@@ -131,10 +131,11 @@ export function ContentCalendarPage() {
                   <span className="lab-calendar-date">{date.getDate()}</span>
                   <div className="space-y-1">
                     {posts.slice(0, 2).map((post) => (
-                      <button
+                      <Button
                         key={post.id}
                         type="button"
-                        className="lab-calendar-chip"
+                        variant="ghost"
+                        className="lab-calendar-chip h-auto min-h-0 justify-start border-0 font-normal whitespace-normal"
                         onClick={() => navigate(`/growth/content?edit=${post.id}`)}
                       >
                         <span
@@ -142,7 +143,7 @@ export function ContentCalendarPage() {
                           style={{ background: statusDot[post.status] }}
                         />
                         <span className="truncate">{post.content}</span>
-                      </button>
+                      </Button>
                     ))}
                     {posts.length > 2 ? (
                       <span className="pl-1 text-[10px] text-muted-foreground">

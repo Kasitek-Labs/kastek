@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
+import { expectSingleSelectOption, selectVisibleOption } from "./select-controls";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const LAB_DEMO = "http://127.0.0.1:3024";
@@ -31,7 +32,10 @@ test("Saved segments, CSV import and contact timeline work from shared contacts"
   const dialog = page.getByRole("dialog", { name: "New segment" });
   await dialog.getByLabel("Name").fill("Repeat customers");
   await dialog.getByLabel("Description").fill("At least two purchases");
-  await dialog.getByLabel("Condition field").selectOption("purchase_count");
+  await selectVisibleOption(
+    dialog.getByRole("combobox", { name: "Condition field" }),
+    "Purchase count",
+  );
   await dialog.getByLabel("Condition value").fill("2");
   await dialog.getByRole("button", { name: "Save segment" }).click();
   await expect(page.locator(".lab-content")).toContainText("Repeat customers");
@@ -66,8 +70,8 @@ test("Purchase outcome links Sales, refunds once and appears on the contact time
   await reset(page, "/growth/campaigns");
   await page.getByRole("button", { name: "Simulation · owner" }).click();
   const sheet = page.getByRole("dialog");
-  await sheet.getByLabel("Outcome").selectOption("purchase");
-  await sheet.getByLabel("Contact").selectOption("contact_thandi");
+  await selectVisibleOption(sheet.getByRole("combobox", { name: "Outcome" }), "purchase");
+  await selectVisibleOption(sheet.getByRole("combobox", { name: "Contact" }), /^Thandi Mokoena/);
   await sheet.getByLabel("Promo code", { exact: true }).fill("WELCOME10");
   await sheet.getByLabel("Reference").fill("ORD-E2E-1");
   await sheet.getByRole("textbox", { name: "Note" }).fill("Promo test order");
@@ -106,7 +110,9 @@ test("Marketing Overview drills into reconciled Results and exports the same per
   }
   await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recent campaigns" })).toBeVisible();
-  const marketingNav = page.locator('.lab-sidebar a[href="/growth/marketing-overview"]');
+  const marketingNav = page.locator(
+    '.kt-sidebar a[href="/growth/marketing-overview"]',
+  ).first();
   await expect(marketingNav).toContainText("Overview");
   await marketingNav.click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/marketing-overview");
@@ -204,9 +210,9 @@ test("Agency owner assigns client team members and opens the scoped cross-client
 
   await page.goto(NORMAL_DEMO + "/agency/calendar");
   await expect(page.locator(".lab-content h1")).toHaveText("Calendar");
-  const clientFilter = page.getByLabel("Client filter");
-  await expect(clientFilter.locator("option", { hasText: "Harbor & Co" })).toHaveCount(1);
-  await expect(clientFilter.locator("option", { hasText: "Northwind Studio" })).toHaveCount(1);
+  const clientFilter = page.getByRole("combobox", { name: "Client filter" });
+  await expectSingleSelectOption(clientFilter, "Harbor & Co");
+  await expectSingleSelectOption(clientFilter, "Northwind Studio");
 });
 
 
@@ -262,7 +268,7 @@ test("Campaign rules preview journeys and the unified Content publish queue open
   await page.getByRole("button", { name: "New rule" }).click();
   const dialog = page.getByRole("dialog", { name: "New rule" });
   await dialog.getByLabel("Name").fill("High value booking reminder");
-  await dialog.getByLabel("Trigger").selectOption("booking");
+  await selectVisibleOption(dialog.getByRole("combobox", { name: "Trigger" }), "Booking");
   await expect(dialog).toContainText("Journey preview");
   await expect(dialog).toContainText("24h wait");
   await dialog.getByRole("button", { name: "Save rule" }).click();
@@ -280,9 +286,9 @@ test("Agency client workspace exposes the shared Marketing Overview with client-
 }) => {
   await signInSeeded(page);
   await page.goto(NORMAL_DEMO + "/agency/clients/harbor/overview");
-  const marketingNav = page.locator(
-    '.lab-sidebar a[href="/agency/clients/harbor/marketing-overview"]',
-  );
+  const marketingNav = page
+    .locator('.kt-sidebar a[href="/agency/clients/harbor/marketing-overview"]')
+    .first();
   await expect(marketingNav).toContainText("Overview");
   await marketingNav.click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/agency/clients/harbor/marketing-overview");

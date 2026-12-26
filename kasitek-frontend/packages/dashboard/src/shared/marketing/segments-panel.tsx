@@ -11,6 +11,13 @@ import {
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { LabPill, LabStatStrip } from "@/shared/components/lab-page";
 import { Plus, Trash2 } from "@/shared/icons";
 import { useMarketingStore } from "./marketing-store";
@@ -33,6 +40,8 @@ import {
   type SegmentGroup,
   type SegmentNode,
 } from "./segments";
+
+const EMPTY_VALUE = "__empty__";
 
 const conditionFields: SegmentConditionField[] = [
   "tag",
@@ -93,12 +102,10 @@ function ConditionEditor({
     <div className="flex flex-wrap items-end gap-2 rounded-lg border bg-background/60 p-2 text-xs">
       <label className="grid gap-1">
         Condition
-        <select
-          aria-label="Condition field"
-          className="h-9 rounded-md border bg-background px-2 text-xs"
+        <Select
           value={item.field}
-          onChange={(event) => {
-            const field = event.target.value as SegmentConditionField;
+          onValueChange={(value) => {
+            const field = value as SegmentConditionField;
             const operator = defaultOperator(field);
             onChange({
               ...item,
@@ -109,45 +116,59 @@ function ConditionEditor({
             });
           }}
         >
-          {conditionFields.map((field) => (
-            <option key={field} value={field}>
-              {fieldLabel(field)}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger className="h-9 w-full text-xs" aria-label="Condition field">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {conditionFields.map((field) => (
+              <SelectItem key={field} value={field}>
+                {fieldLabel(field)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </label>
       <label className="grid gap-1">
         Operator
-        <select
-          aria-label="Condition operator"
-          className="h-9 rounded-md border bg-background px-2 text-xs"
+        <Select
           value={item.operator}
-          onChange={(event) =>
-            onChange({ ...item, operator: event.target.value as SegmentConditionOperator })
+          onValueChange={(value) =>
+            onChange({ ...item, operator: value as SegmentConditionOperator })
           }
         >
-          {operators.map((operator) => (
-            <option key={operator} value={operator}>
-              {operatorLabel(operator)}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger className="h-9 w-full text-xs" aria-label="Condition operator">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {operators.map((operator) => (
+              <SelectItem key={operator} value={operator}>
+                {operatorLabel(operator)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </label>
       <label className="grid min-w-[140px] flex-1 gap-1">
         Value
         {options ? (
-          <select
-            className="h-9 rounded-md border bg-background px-2 text-xs"
-            value={String(item.value)}
-            onChange={(event) => onChange({ ...item, value: event.target.value })}
+          <Select
+            value={String(item.value) === "" ? EMPTY_VALUE : String(item.value)}
+            onValueChange={(value) =>
+              onChange({ ...item, value: value === EMPTY_VALUE ? "" : value })
+            }
           >
-            <option value="">Choose…</option>
-            {options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="h-9 w-full text-xs" aria-label="Value">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EMPTY_VALUE}>Choose…</SelectItem>
+              {options.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : (
           <Input
             aria-label="Condition value"
@@ -241,16 +262,20 @@ function GroupEditor({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <label className="flex items-center gap-2">
           Match
-          <select
-            className="h-8 rounded-md border bg-background px-2"
+          <Select
             value={current.match}
-            onChange={(event) =>
-              onChange({ ...current, match: event.target.value as "all" | "any" })
+            onValueChange={(value) =>
+              onChange({ ...current, match: value as "all" | "any" })
             }
           >
-            <option value="all">All conditions</option>
-            <option value="any">Any condition</option>
-          </select>
+            <SelectTrigger className="h-8" aria-label="Match">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All conditions</SelectItem>
+              <SelectItem value="any">Any condition</SelectItem>
+            </SelectContent>
+          </Select>
         </label>
         <div className="flex flex-wrap gap-1">
           <Button
@@ -603,19 +628,23 @@ export function SegmentsPanel() {
                 </label>
                 <label className="grid gap-1">
                   Membership
-                  <select
-                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                  <Select
                     value={editor.mode}
-                    onChange={(event) =>
+                    onValueChange={(value) =>
                       setEditor({
                         ...editor,
-                        mode: event.target.value as "fixed" | "dynamic",
+                        mode: value as "fixed" | "dynamic",
                       })
                     }
                   >
-                    <option value="dynamic">Dynamic · explicitly recalculated</option>
-                    <option value="fixed">Fixed reviewed membership</option>
-                  </select>
+                    <SelectTrigger className="h-9 w-full" aria-label="Membership">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="dynamic">Dynamic · explicitly recalculated</SelectItem>
+                      <SelectItem value="fixed">Fixed reviewed membership</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </label>
               </div>
               <GroupEditor

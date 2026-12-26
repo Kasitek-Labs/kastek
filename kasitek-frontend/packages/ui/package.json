@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "sideEffects": [
+    "./src/design.css",
     "./src/theme.css"
   ],
   "exports": {
@@ -11,6 +12,15 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./pilot-kit": {
+      "types": "./dist/pilot-kit.d.ts",
+      "default": "./dist/pilot-kit.js"
+    },
+    "./design-provider": {
+      "types": "./dist/design-provider.d.ts",
+      "default": "./dist/design-provider.js"
+    },
+    "./design.css": "./src/design.css",
     "./theme.css": "./src/theme.css",
     "./button": {
       "types": "./dist/button.d.ts",
@@ -136,6 +146,10 @@
       "types": "./dist/app-switcher.d.ts",
       "default": "./dist/app-switcher.js"
     },
+    "./sidebar": {
+      "types": "./dist/sidebar.d.ts",
+      "default": "./dist/sidebar.js"
+    },
     "./utils": {
       "types": "./dist/utils.d.ts",
       "default": "./dist/utils.js"
@@ -155,6 +169,7 @@
     "react-dom": "^19.2.3"
   },
   "dependencies": {
+    "@kasitek/design": "0.1.0-alpha.0",
     "@kasitek-labs/contracts": "workspace:*",
     "@radix-ui/react-alert-dialog": "1.1.15",
     "@radix-ui/react-avatar": "1.1.11",

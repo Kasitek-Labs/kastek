@@ -12,6 +12,14 @@ import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import {
   LabDetailSheet,
@@ -260,16 +268,17 @@ export function GrowthCalendarPage() {
                   ["content", "Content"],
                 ] as const
               ).map(([value, label]) => (
-                <button
+                <Button
                   key={value}
                   type="button"
                   role="tab"
+                  variant="ghost"
                   aria-selected={view === value}
-                  className={`lab-tab${view === value ? " is-active" : ""}`}
+                  className={`lab-tab h-auto justify-start rounded-none font-normal hover:bg-transparent${view === value ? " is-active" : ""}`}
                   onClick={() => setView(value)}
                 >
                   {label}
-                </button>
+                </Button>
               ))}
             </div>
 
@@ -310,22 +319,24 @@ export function GrowthCalendarPage() {
 
             {view === "schedule" ? (
               <div className="lab-source-filters">
-                <button
+                <Button
                   type="button"
-                  className="lab-source-chip"
+                  variant="ghost"
+                  className="lab-source-chip h-auto justify-start rounded-none font-normal hover:bg-transparent"
                   data-active={visibleSources.every((source) => activeSources.has(source))}
                   onClick={() => setActiveSources(new Set(sourceOrder))}
                 >
                   All
-                </button>
+                </Button>
                 {visibleSources.map((source) => {
                   const meta = sourceMeta[source];
                   const count = allEvents.filter((event) => event.source === source).length;
                   return (
-                    <button
+                    <Button
                       key={source}
                       type="button"
-                      className="lab-source-chip"
+                      variant="ghost"
+                      className="lab-source-chip h-auto justify-start rounded-none font-normal hover:bg-transparent"
                       data-active={activeSources.has(source)}
                       onClick={() => toggleSource(source)}
                       aria-pressed={activeSources.has(source)}
@@ -334,7 +345,7 @@ export function GrowthCalendarPage() {
                       <span className="lab-source-dot" />
                       {meta.label}
                       <span className="lab-source-count">{count}</span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -409,41 +420,41 @@ export function GrowthCalendarPage() {
             }
           >
             <div className="lab-data-table-wrap">
-              <table className="lab-data-table">
-                <thead>
-                  <tr>
-                    <th>Client</th>
-                    <th>Service</th>
-                    <th>When</th>
-                    <th>Status</th>
-                    <th>Calendar</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="lab-data-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Client</TableHead>
+                    <TableHead>Service</TableHead>
+                    <TableHead>When</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Calendar</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {upcomingBookings.map((booking) => (
-                    <tr
+                    <TableRow
                       key={booking.id}
                       className="is-clickable"
                       onClick={() => navigate(`/growth/bookings?booking=${booking.id}`)}
                     >
-                      <td>{booking.customerName}</td>
-                      <td>{booking.serviceName}</td>
-                      <td className="whitespace-nowrap tabular-nums">
+                      <TableCell>{booking.customerName}</TableCell>
+                      <TableCell>{booking.serviceName}</TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">
                         {formatDayLabel(dateKeyOf(booking.scheduledStart))} ·{" "}
                         {timeOf(booking.scheduledStart)}
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <LabPill tone={bookingStatusTone[booking.status]}>
                           {bookingStatusLabel(booking.status)}
                         </LabPill>
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <CalendarSyncBadge booking={booking} />
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </LabTableSurface>
         ) : null}
@@ -469,10 +480,11 @@ export function GrowthCalendarPage() {
                     <span className="lab-calendar-date">{Number(dateKey.slice(8))}</span>
                     <div className="space-y-1">
                       {posts.map((post) => (
-                        <button
+                        <Button
                           key={post.id}
                           type="button"
-                          className="lab-calendar-chip"
+                          variant="ghost"
+                          className="lab-calendar-chip h-auto justify-start whitespace-normal rounded-none bg-transparent p-0 text-left font-normal hover:bg-transparent"
                           onClick={() => {
                             setSelected({
                               id: `content_event_${post.id}`,
@@ -490,7 +502,7 @@ export function GrowthCalendarPage() {
                             style={{ background: postStatusColor[post.status] }}
                           />
                           <span className="truncate">{post.content}</span>
-                        </button>
+                        </Button>
                       ))}
                     </div>
                     {!posts.length ? <span className="lab-calendar-empty-mark">—</span> : null}

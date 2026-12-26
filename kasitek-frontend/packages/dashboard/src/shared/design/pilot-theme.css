@@ -1,0 +1,175 @@
+/*
+ * Ripple and Vessel design-system theme bridge.
+ *
+ * Scoped to `.kt-design.kasitek-design-pilot` and the portal-root body class
+ * that DashboardDesignProvider adds while mounted.
+ */
+
+html .kt-design.kasitek-design-pilot,
+body.kt-design.kasitek-design-pilot-portal-root {
+  /* Legacy dashboard + Tailwind tokens mapped onto the design tokens. */
+  --canvas: var(--kt-bg);
+  --background: var(--kt-bg);
+  --surface: var(--kt-surface);
+  --surface-2: var(--kt-hover);
+  /* Derived secondary surface: design exposes one hover surface, so keep a distinct step. */
+  --surface-3: color-mix(in srgb, var(--kt-hover) 78%, var(--kt-strong));
+  --line: var(--kt-line);
+  --line-strong: var(--kt-strong);
+  --ink-1: var(--kt-ink);
+  --ink-2: var(--kt-muted);
+  --ink-3: color-mix(in srgb, var(--kt-muted) 78%, transparent);
+  --foreground: var(--kt-ink);
+  --muted-foreground: var(--kt-muted);
+  --card: var(--kt-surface);
+  --card-foreground: var(--kt-ink);
+  --popover: var(--kt-surface);
+  --popover-foreground: var(--kt-ink);
+  --primary: var(--kt-accent);
+  --primary-foreground: var(--kt-on-accent);
+  --secondary: var(--kt-hover);
+  --secondary-foreground: var(--kt-ink);
+  --muted: var(--kt-hover);
+  --accent: var(--kt-soft);
+  --accent-foreground: var(--kt-ink);
+  --brand: var(--kt-accent);
+  --brand-strong: color-mix(in srgb, var(--kt-accent) 82%, var(--kt-ink));
+  --brand-soft: var(--kt-soft);
+  /* Single-accent contract: --brand-2 has no dashboard consumer; keep the alias until audited. */
+  --brand-2: var(--kt-accent);
+  --destructive: var(--kt-red);
+  --destructive-foreground: var(--kt-on-accent);
+  --border: var(--kt-line);
+  --input: var(--kt-line);
+  --ring: var(--kt-accent);
+  --success: var(--kt-green);
+  --warning: var(--kt-warning);
+  --danger: var(--kt-red);
+  --info: var(--kt-info);
+  --status-attention: var(--kt-warning);
+  --status-attention-soft: color-mix(in srgb, var(--kt-warning) 12%, transparent);
+  --status-success: var(--kt-green);
+  --status-success-soft: color-mix(in srgb, var(--kt-green) 12%, transparent);
+  --status-info: var(--kt-info);
+  --status-info-soft: color-mix(in srgb, var(--kt-info) 12%, transparent);
+  --status-danger-soft: color-mix(in srgb, var(--kt-red) 12%, transparent);
+  --chart-1: var(--kt-accent);
+  --sidebar: var(--kt-surface);
+  --sidebar-foreground: var(--kt-ink);
+  --sidebar-primary: var(--kt-accent);
+  --sidebar-primary-foreground: var(--kt-on-accent);
+  --sidebar-accent: var(--kt-soft);
+  --sidebar-accent-foreground: var(--kt-ink);
+  --sidebar-border: var(--kt-line);
+  --sidebar-ring: var(--kt-accent);
+  /* --overlay intentionally inherits the theme.css dark scrim token (never ink-tinted). */
+  --v-shadow-card: var(--kt-shadow-1);
+  --v-shadow-pop: var(--kt-shadow-2);
+  --shadow-panel: var(--kt-shadow-1);
+  --shadow-floating: var(--kt-shadow-2);
+
+  /* Legacy motion aliases map to the shared scale; content intentionally collapses to slow. */
+  --v-motion-fast: var(--kt-motion-fast);
+  --v-motion-theme: var(--kt-motion-base);
+  --v-motion-shell: var(--kt-motion-slow);
+  --v-motion-content: var(--kt-motion-slow);
+  --v-motion-ease: var(--kt-motion-ease);
+  --v-motion-page-ease: var(--kt-motion-ease);
+
+  /* Dashboard shell: flat design surfaces instead of the lab wallpaper/glass. */
+  --lab-glass-strength: 0;
+  --lab-page-transparency: 0;
+  --lab-bg-blur: 0;
+  --lab-bg-overlay: 0;
+  --lab-bg-opacity: 0;
+  --lab-page-rgb: 244 245 246;
+  --lab-glass-rgb: 255 255 255;
+  --lab-chrome-bg: var(--kt-surface);
+  --lab-control-bg: var(--kt-surface);
+  --lab-border-soft: var(--kt-line);
+  --lab-edge-line: var(--kt-line);
+  --lab-line: var(--kt-line);
+  --lab-hover: var(--kt-hover);
+  --lab-active: var(--kt-soft);
+  --lab-floating-bg: var(--kt-surface);
+  --lab-section-bg: var(--kt-surface);
+  --lab-section-border: var(--kt-line);
+  --lab-section-shadow: none;
+  --lab-shadow-page: none;
+  --lab-section-radius: 10px;
+}
+
+html .kt-design.kasitek-design-pilot {
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: var(--kt-bg);
+  color: var(--kt-ink);
+}
+
+/* Public auth and onboarding routes keep the shared boundary without app chrome. */
+.kt-design.kasitek-design-pilot.kasitek-design-public {
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+}
+
+body.kt-design.kasitek-design-pilot-portal-root {
+  background: var(--kt-bg);
+}
+
+.kt-design.kasitek-design-pilot[data-mode="dark"],
+body.kt-design.kasitek-design-pilot-portal-root[data-mode="dark"] {
+  --lab-page-rgb: 20 20 22;
+  --lab-glass-rgb: 33 33 36;
+}
+
+/* Legacy fields inside the design pilot use a single accent border on focus. */
+.kt-design.kasitek-design-pilot
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible,
+body.kt-design.kasitek-design-pilot-portal-root
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible {
+  outline: none;
+  box-shadow: none;
+  border-color: var(--kt-accent);
+}
+
+.kt-design.kasitek-design-pilot
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"]:focus-visible,
+body.kt-design.kasitek-design-pilot-portal-root
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"]:focus-visible {
+  border-color: var(--kt-red);
+  box-shadow: 0 0 0 var(--kt-focus-width) var(--kt-accent);
+}
+
+/* Align legacy primary buttons with @kasitek/design's charcoal primary fill. */
+.kt-design.kasitek-design-pilot [data-slot="button"][data-variant="default"],
+body.kt-design.kasitek-design-pilot-portal-root [data-slot="button"][data-variant="default"] {
+  background: var(--kt-ink);
+  color: var(--kt-bg);
+}
+
+.kt-design.kasitek-design-pilot [data-slot="button"][data-variant="default"]:hover:not(:disabled),
+body.kt-design.kasitek-design-pilot-portal-root
+  [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--kt-ink) 88%, var(--kt-bg));
+}
+
+.kasitek-pilot-toolbar .kt-datepicker-trigger {
+  min-height: max(1.75rem, calc(var(--kt-ui) * 2));
+  padding: 0.25em 0.55em;
+  border-radius: 6px;
+  font-size: var(--kt-sm);
+  gap: 0.4em;
+}
+
+.kasitek-pilot-board-card,
+.kasitek-pilot-stat-link {
+  cursor: pointer;
+  transition: border-color var(--kt-motion-fast) var(--kt-motion-ease);
+}
+
+.kasitek-pilot-board-card:hover,
+.kasitek-pilot-stat-link:hover {
+  border-color: var(--kt-strong);
+}

@@ -79,6 +79,7 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
     catalogHref: "/agency/catalog",
     navGroups: [
       {
+        id: "client",
         label: "Client",
         items: [
           { name: "Overview", href: `${base}/overview`, icon: OverviewIcon },
@@ -87,6 +88,7 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
         ],
       },
       {
+        id: "marketing",
         label: "Marketing",
         items: [
           { name: "Overview", href: `${base}/marketing-overview`, icon: OverviewIcon },
@@ -127,6 +129,7 @@ export function AgencyClientShell() {
         product={product}
         brand={<ClientMenu client={client} />}
         contextLabel={client.name}
+        workspaceId={`${client.workspaceId ?? store.activeOrg.id}:client:${client.id}`}
         sidebarLeading={
           <Link to="/agency/clients" className="lab-back-link">
             <ClientsIcon className="size-4 shrink-0" />
@@ -281,10 +284,11 @@ export function AgencyClientSettingsPage() {
         toolbar={
           <nav className="lab-tabs" aria-label="Client connection views">
             {connectionFilters.map((item) => (
-              <button
+              <Button
                 key={item.value}
                 type="button"
-                className={`lab-tab${filter === item.value ? " is-active" : ""}`}
+                variant="ghost"
+                className={`lab-tab h-auto rounded-none px-1 hover:bg-transparent${filter === item.value ? " is-active" : ""}`}
                 aria-current={filter === item.value ? "page" : undefined}
                 onClick={() => setFilter(item.value)}
               >
@@ -298,7 +302,7 @@ export function AgencyClientSettingsPage() {
                         ? expired
                         : disconnected}
                 </span>
-              </button>
+              </Button>
             ))}
           </nav>
         }

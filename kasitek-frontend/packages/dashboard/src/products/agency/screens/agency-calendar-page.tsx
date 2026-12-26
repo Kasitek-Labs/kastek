@@ -1,6 +1,13 @@
 import * as React from "react";
 import { Link } from "react-router";
 import { Button } from "@kasitek-labs/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { LabPage, LabPageLayout, LabPill, LabStatGrid, LabStatCard } from "@/shared/components/lab-page";
 import { CalendarDays, ChevronLeft, ChevronRight } from "@/shared/icons";
 import { readScopeSnapshot } from "@/shared/marketing/marketing-store";
@@ -84,19 +91,19 @@ export function AgencyCalendarPage() {
         }
         toolbar={
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Client filter"
-              className="h-9 rounded-md border bg-background px-2 text-xs"
-              value={selectedClient}
-              onChange={(event) => setSelectedClient(event.target.value)}
-            >
-              <option value="all">All clients</option>
-              {clients.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {client.name}
-                </option>
-              ))}
-            </select>
+            <Select value={selectedClient} onValueChange={setSelectedClient}>
+              <SelectTrigger aria-label="Client filter" className="h-9 px-2 text-xs">
+                <SelectValue placeholder="All clients" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All clients</SelectItem>
+                {clients.map((client) => (
+                  <SelectItem key={client.id} value={client.id}>
+                    {client.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <span className="text-xs text-muted-foreground">
               {rows.length} scheduled item{rows.length === 1 ? "" : "s"} in {month}
             </span>

@@ -1,4 +1,8 @@
 import * as React from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Label } from "@kasitek-labs/ui/label";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { toast } from "sonner";
 import { captionAssistApi } from "../api";
 import {
@@ -242,14 +246,20 @@ export function CaptionAssistantPanel({
           <h3>{mode === "tailor" ? "Tailor per platform" : "AI caption assistant"}</h3>
           <p className="cs-ai-context">{captionContextSummary(request)}</p>
         </div>
-        <button type="button" className="cs-link-btn" onClick={onClose} aria-label="Close caption assistant">
+        <Button
+          type="button"
+          variant="link"
+          className="cs-link-btn h-auto whitespace-normal"
+          onClick={onClose}
+          aria-label="Close caption assistant"
+        >
           Close
-        </button>
+        </Button>
       </div>
 
       <div className="cs-field">
-        <label htmlFor="cs-ai-direction">Direction</label>
-        <textarea
+        <Label htmlFor="cs-ai-direction">Direction</Label>
+        <Textarea
           ref={directionRef}
           id="cs-ai-direction"
           className="cs-textarea"
@@ -262,9 +272,11 @@ export function CaptionAssistantPanel({
           }}
         />
         <div className="cs-ai-direction-row">
-          <button
+          <Button
             type="button"
-            className="cs-btn cs-btn-sm"
+            variant="outline"
+            size="sm"
+            className="cs-btn cs-btn-sm h-auto whitespace-normal"
             onClick={() => void startRecording()}
             disabled={recordingState === "transcribing" || busy !== null}
             aria-pressed={recordingState === "recording"}
@@ -274,7 +286,7 @@ export function CaptionAssistantPanel({
               : recordingState === "transcribing"
                 ? "Transcribing…"
                 : "Record direction"}
-          </button>
+          </Button>
           <span className="cs-hint">Optional. The current caption and attached media are used as context.</span>
         </div>
         {voiceError ? (
@@ -285,9 +297,10 @@ export function CaptionAssistantPanel({
       </div>
 
       <div className="cs-ai-generate-row">
-        <button
+        <Button
           type="button"
-          className="cs-btn cs-btn-primary"
+          variant="default"
+          className="cs-btn cs-btn-primary h-auto whitespace-normal"
           disabled={busy !== null || !hasContext || recordingState !== "idle"}
           onClick={() => void generate()}
         >
@@ -296,21 +309,22 @@ export function CaptionAssistantPanel({
             : mode === "tailor"
               ? "Generate tailored captions"
               : "Generate caption"}
-        </button>
+        </Button>
         {!hasContext ? <span className="cs-hint">Add media, a caption or a direction first.</span> : null}
       </div>
 
       {error ? (
         <div className="cs-alert cs-alert-error" role="alert">
           {error}
-          <button
+          <Button
             type="button"
-            className="cs-link-btn"
+            variant="link"
+            className="cs-link-btn h-auto whitespace-normal"
             onClick={() => void generate()}
             disabled={busy !== null}
           >
             Retry
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -325,17 +339,16 @@ export function CaptionAssistantPanel({
               <section className="cs-ai-result" key={key}>
                 <div className="cs-ai-result-head">
                   {draft.accountId ? (
-                    <label className="cs-ai-select">
-                      <input
-                        type="checkbox"
+                    <Label className="cs-ai-select">
+                      <Checkbox
                         checked={Boolean(selected[key])}
-                        onChange={(event) =>
-                          setSelected((current) => ({ ...current, [key]: event.target.checked }))
+                        onCheckedChange={(checked) =>
+                          setSelected((current) => ({ ...current, [key]: checked === true }))
                         }
                         aria-label={`Apply tailored caption to ${draft.handle ?? draft.platform}`}
                       />
                       <span>{draft.handle ?? draft.platform}</span>
-                    </label>
+                    </Label>
                   ) : (
                     <span>Shared caption</span>
                   )}
@@ -347,7 +360,7 @@ export function CaptionAssistantPanel({
                 {account?.hasCustomCaption ? (
                   <p className="cs-hint">Already customised. Apply only if you want to replace it.</p>
                 ) : null}
-                <textarea
+                <Textarea
                   className="cs-textarea"
                   rows={4}
                   aria-label={
@@ -360,41 +373,50 @@ export function CaptionAssistantPanel({
                 />
                 <div className="cs-ai-result-actions">
                   {over ? <span className="cs-ai-error">Over the {draft.limit} character limit.</span> : null}
-                  <button
+                  <Button
                     type="button"
-                    className="cs-link-btn"
+                    variant="link"
+                    className="cs-link-btn h-auto whitespace-normal"
                     disabled={busy !== null}
                     onClick={() => void generate(draft.accountId)}
                   >
                     Regenerate
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="cs-btn cs-btn-sm"
+                    variant="outline"
+                    size="sm"
+                    className="cs-btn cs-btn-sm h-auto whitespace-normal"
                     onClick={() =>
                       mode === "tailor" && draft.accountId ? applySingle(draft) : applyBase()
                     }
                     disabled={over || busy !== null}
                   >
                     Apply
-                  </button>
+                  </Button>
                 </div>
               </section>
             );
           })}
           {mode === "tailor" ? (
-            <button
+            <Button
               type="button"
-              className="cs-btn cs-btn-primary"
+              variant="default"
+              className="cs-btn cs-btn-primary h-auto whitespace-normal"
               onClick={() => applyTailored()}
               disabled={busy !== null}
             >
               Apply selected
-            </button>
+            </Button>
           ) : (
-            <button type="button" className="cs-btn cs-btn-primary" onClick={applyBase}>
+            <Button
+              type="button"
+              variant="default"
+              className="cs-btn cs-btn-primary h-auto whitespace-normal"
+              onClick={applyBase}
+            >
               Use caption
-            </button>
+            </Button>
           )}
         </div>
       ) : null}

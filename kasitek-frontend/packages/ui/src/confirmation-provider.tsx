@@ -32,6 +32,15 @@ type ConfirmationContextValue = {
 
 const ConfirmationContext = React.createContext<ConfirmationContextValue | null>(null)
 
+function restoreFocus(target: HTMLElement | null) {
+  if (!target) return
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (target.isConnected) target.focus()
+    })
+  })
+}
+
 export function ConfirmationProvider({ children }: { children: React.ReactNode }) {
   const [confirmOptions, setConfirmOptions] = React.useState<ConfirmOptions | null>(null)
   const [promptOptions, setPromptOptions] = React.useState<PromptOptions | null>(null)
@@ -40,15 +49,6 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
   const promptResolve = React.useRef<((value: string | null) => void) | null>(null)
   const confirmTrigger = React.useRef<HTMLElement | null>(null)
   const promptTrigger = React.useRef<HTMLElement | null>(null)
-
-  function restoreFocus(target: HTMLElement | null) {
-    if (!target) return
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (target.isConnected) target.focus()
-      })
-    })
-  }
 
   const settleConfirm = React.useCallback((value: boolean) => {
     confirmResolve.current?.(value)

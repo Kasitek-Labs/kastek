@@ -1,0 +1,383 @@
+/*
+ * Shared design-system topbar, search trigger and notifications surface.
+ * Scoped to `.kasitek-design-pilot`.
+ *
+ * Inside @kasitek/design AppShell the library header already supplies padding,
+ * border and the mobile navigation toggle, so this component only lays out its
+ * own row and never adds chrome or duplicate padding.
+ */
+
+.kasitek-design-pilot .kasitek-pilot-topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--kt-ink);
+  font-size: var(--kt-sm);
+  line-height: 1.4;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.kasitek-design-pilot .kasitek-pilot-breadcrumb {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-list {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-item,
+.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-label,
+.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-current {
+  min-width: 0;
+}
+
+.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-label,
+.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-current {
+  padding-block: 0.2em;
+}
+
+.kasitek-design-pilot .kasitek-pilot-search-trigger {
+  flex: 1 1 180px;
+  width: auto;
+  max-width: 360px;
+  min-width: 0;
+  height: max(1.75rem, calc(var(--kt-ui) * 2));
+  min-height: max(1.75rem, calc(var(--kt-ui) * 2));
+  margin-inline: auto;
+  padding: 0 0.6em;
+  justify-content: flex-start;
+  gap: 8px;
+  overflow: hidden;
+  border: 1px solid var(--kt-line);
+  border-radius: var(--kt-radius);
+  background: var(--kt-bg);
+  color: var(--kt-muted);
+  font-size: var(--kt-sm);
+  font-weight: 450;
+  line-height: 1.35;
+  text-align: start;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.kasitek-design-pilot .kasitek-pilot-search-trigger:hover:not(:disabled) {
+  border-color: var(--kt-strong);
+  background: var(--kt-hover);
+  color: var(--kt-ink);
+}
+
+.kasitek-design-pilot .kasitek-pilot-search-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kasitek-design-pilot .kasitek-pilot-kbd {
+  flex: none;
+  padding: 0.08em 0.4em;
+  border: 1px solid var(--kt-line);
+  border-radius: 4px;
+  background: var(--kt-surface);
+  color: var(--kt-muted);
+  font-family: var(--kt-mono);
+  font-size: var(--kt-caption);
+  line-height: 1.45;
+}
+
+.kasitek-design-pilot .kasitek-pilot-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kasitek-design-pilot .kasitek-pilot-actions > * {
+  flex: none;
+}
+
+.kasitek-design-pilot .kasitek-pilot-actions .kt-btn.kt-icon {
+  min-width: var(--kt-control);
+  min-height: var(--kt-control);
+  padding: 0.4em;
+}
+
+/* AssistantTopbarButton stays owned by the assistant module; align its legacy
+   button class with the surrounding design ghost icon buttons in the pilot. */
+.kasitek-design-pilot .kasitek-pilot-actions .lab-icon-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+  min-width: var(--kt-control);
+  min-height: var(--kt-control);
+  padding: 0.4em;
+  border: 1px solid transparent;
+  border-radius: var(--kt-radius);
+  background: transparent;
+  color: var(--kt-muted);
+  transition:
+    background-color var(--kt-motion-fast) var(--kt-motion-ease),
+    color var(--kt-motion-fast) var(--kt-motion-ease);
+}
+
+.kasitek-design-pilot .kasitek-pilot-actions .lab-icon-button:hover {
+  background: var(--kt-hover);
+  color: var(--kt-ink);
+}
+
+.kasitek-design-pilot .kasitek-pilot-actions .lab-icon-button svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-mobile-search {
+  display: none;
+}
+
+.kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-avatar-button {
+  width: var(--kt-control);
+  height: var(--kt-control);
+  min-width: var(--kt-control);
+  min-height: var(--kt-control);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--kt-line);
+  border-radius: 999px;
+  background: var(--kt-surface);
+  color: var(--kt-ink);
+}
+
+.kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-avatar-button:hover:not(:disabled) {
+  border-color: var(--kt-strong);
+  background: var(--kt-hover);
+  color: var(--kt-ink);
+}
+
+.kasitek-design-pilot .kasitek-pilot-avatar {
+  --kt-avatar-size: calc(var(--kt-control) - 4px);
+  background: transparent;
+  color: var(--kt-ink);
+  font-size: var(--kt-caption);
+  font-weight: 550;
+}
+
+.kasitek-design-pilot .kasitek-pilot-avatar-fallback {
+  display: inline-grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* Notifications popover: matches the design notification panel surface while
+   keeping WorkStore groups, unread state and footer navigation. */
+.kasitek-design-pilot .kasitek-pilot-notifications {
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100vw - 16px));
+  min-width: 0;
+  max-width: min(22rem, calc(100vw - 16px));
+  max-height: min(70dvh, 30rem);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--kt-strong);
+  border-radius: 12px;
+  background: var(--kt-surface);
+  color: var(--kt-ink);
+  font-size: var(--kt-ui);
+  line-height: 1.45;
+  box-shadow: var(--kt-shadow-3);
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-scroll {
+  display: grid;
+  align-content: start;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-height: 0;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-group + .kasitek-pilot-notif-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--kt-line);
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-group-label {
+  margin: 0;
+  padding: 6px 8px 2px;
+  color: var(--kt-muted);
+  font-size: var(--kt-caption);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-list {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  list-style: none;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item {
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item[data-read="false"] {
+  background: color-mix(in srgb, var(--kt-accent) 6%, transparent);
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item[data-read="false"]:hover {
+  background: color-mix(in srgb, var(--kt-accent) 9%, var(--kt-hover));
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item:hover {
+  background: var(--kt-hover);
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item-button {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55em;
+  width: 100%;
+  min-width: 0;
+  padding: 0.55em 0.5em;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item-button:focus-visible {
+  outline: var(--kt-focus-width) solid var(--kt-accent);
+  outline-offset: -2px;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item-body {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item-title {
+  display: block;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--kt-sm);
+  font-weight: 550;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.kasitek-design-pilot
+  .kasitek-pilot-notif-item[data-read="true"]
+  .kasitek-pilot-notif-item-title {
+  font-weight: 450;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-item .kt-notif-unread {
+  flex: none;
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--kt-line);
+  background: color-mix(in srgb, var(--kt-bg) 55%, var(--kt-surface));
+}
+
+.kasitek-design-pilot .kasitek-pilot-notif-footer .kt-btn {
+  min-height: max(var(--kt-target-min), calc(var(--kt-control) * 0.85));
+}
+
+@media (max-width: 1100px) {
+  .kasitek-design-pilot .kasitek-pilot-search-trigger {
+    flex-basis: 150px;
+    max-width: 280px;
+  }
+}
+
+@media (max-width: 767px) {
+  .kasitek-design-pilot .kasitek-pilot-topbar {
+    gap: 6px;
+  }
+
+  .kasitek-design-pilot .kasitek-pilot-breadcrumb
+    li:has(.kasitek-pilot-breadcrumb-context) {
+    display: none;
+  }
+
+  .kasitek-design-pilot .kasitek-pilot-search-trigger,
+  .kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-theme-button {
+    display: none;
+  }
+
+  .kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-mobile-search {
+    display: inline-flex;
+  }
+
+  .kasitek-design-pilot .kasitek-pilot-actions {
+    gap: 4px;
+  }
+}

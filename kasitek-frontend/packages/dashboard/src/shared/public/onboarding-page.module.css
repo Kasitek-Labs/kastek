@@ -1,9 +1,8 @@
 .page {
-  color-scheme: light;
   min-height: 100dvh;
-  background: #f4f2ea;
-  color: #182b25;
-  font-family: "Geist Variable", "Geist", sans-serif;
+  background: var(--auth-bg);
+  color: var(--auth-ink);
+  font-family: var(--auth-font);
 }
 
 .page a {
@@ -16,8 +15,8 @@
 .page input:focus-visible,
 .page select:focus-visible,
 .page textarea:focus-visible {
-  outline: 3px solid #699236;
-  outline-offset: 3px;
+  outline: var(--auth-focus-width) solid var(--auth-accent);
+  outline-offset: var(--auth-focus-offset);
 }
 
 .shell {
@@ -31,7 +30,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid #182b251c;
+  border-bottom: 1px solid var(--auth-line-soft);
 }
 
 .brand {
@@ -50,12 +49,12 @@
 
 
 .topLink {
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 13px;
 }
 
 .topLink:hover {
-  color: #182b25;
+  color: var(--auth-ink);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -73,21 +72,21 @@
   list-style: none;
   margin: 0 0 18px;
   padding: 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 14px;
 }
 
 .progress [aria-current="step"] {
-  color: #182b25;
+  color: var(--auth-ink);
   font-weight: 600;
 }
 
 .card {
-  border: 1px solid #182b251f;
+  border: 1px solid var(--auth-line-strong);
   border-radius: 14px;
-  background: #fffdf8;
+  background: var(--auth-surface);
   padding: 30px;
-  box-shadow: 0 18px 54px #182b250f;
+  box-shadow: var(--auth-shadow);
 }
 
 .heading {
@@ -101,17 +100,17 @@
 .description {
   margin: 12px 0 0;
   max-width: 560px;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 14px;
   line-height: 1.65;
 }
 
 .offer {
   margin: 16px 0 0;
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 8px;
   padding: 10px 12px;
-  background: #f8f6ef;
+  background: var(--auth-subtle);
   font-size: 13px;
 }
 
@@ -129,10 +128,10 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  border: 1px solid #182b2529;
+  border: 1px solid var(--auth-line);
   border-radius: 10px;
   padding: 18px;
-  background: #f8f6ef;
+  background: var(--auth-subtle);
   color: inherit;
   font-family: inherit;
   text-align: left;
@@ -140,8 +139,8 @@
 
 .choice:hover,
 .choice:focus-visible {
-  border-color: #699236;
-  background: #eef2e2;
+  border-color: var(--auth-accent);
+  background: var(--auth-success-soft);
 }
 
 .choice svg:first-child {
@@ -159,7 +158,7 @@
 }
 
 .choice span {
-  color: #526259;
+  color: var(--auth-body-text);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -193,11 +192,11 @@
 .textarea {
   width: 100%;
   min-width: 0;
-  border: 1px solid #182b2529;
+  border: 1px solid var(--auth-line);
   border-radius: 8px;
   padding: 0 12px;
-  background: #fffdf8;
-  color: #182b25;
+  background: var(--auth-surface);
+  color: var(--auth-ink);
   font-family: inherit;
   font-size: 14px;
 }
@@ -215,25 +214,25 @@
 
 .input[aria-invalid="true"],
 .select[aria-invalid="true"] {
-  border-color: #a83c34;
+  border-color: var(--auth-danger);
 }
 
 .hint {
   margin: 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 11px;
   line-height: 1.5;
 }
 
 .fieldError {
   margin: 0;
-  color: #a83c34;
+  color: var(--auth-danger);
   font-size: 12px;
   line-height: 1.45;
 }
 
 .section {
-  border-top: 1px solid #182b251a;
+  border-top: 1px solid var(--auth-line-soft);
   padding-top: 18px;
   margin-top: 4px;
 }
@@ -246,7 +245,7 @@
 
 .sectionHint {
   margin: 4px 0 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -260,19 +259,19 @@
 }
 
 .inviteRemove {
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 6px;
   height: 38px;
   padding: 0 10px;
   background: transparent;
-  color: #617168;
+  color: var(--auth-muted);
   font-family: inherit;
   font-size: 12px;
 }
 
 .inviteRemove:hover {
-  color: #182b25;
-  background: #f4f2ea;
+  color: var(--auth-ink);
+  background: var(--auth-bg);
 }
 
 .actions {
@@ -300,15 +299,15 @@
   border: 0;
   border-radius: 7px;
   padding: 10px 16px;
-  background: #182b25;
-  color: #f4f2ea;
+  background: var(--auth-ink);
+  color: var(--auth-bg);
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
 }
 
 .primary:hover {
-  background: #2b453a;
+  background: var(--auth-primary-hover);
 }
 
 .primary:disabled {
@@ -322,18 +321,18 @@
   justify-content: center;
   gap: 8px;
   min-height: 42px;
-  border: 1px solid #182b2529;
+  border: 1px solid var(--auth-line);
   border-radius: 7px;
   padding: 10px 14px;
   background: transparent;
-  color: #182b25;
+  color: var(--auth-ink);
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
 }
 
 .secondary:hover {
-  background: #f4f2ea;
+  background: var(--auth-bg);
 }
 
 .secondary:disabled {
@@ -345,7 +344,7 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: #182b25;
+  color: var(--auth-ink);
   font-family: inherit;
   font-size: 13px;
   text-decoration: underline;
@@ -353,7 +352,7 @@
 }
 
 .textButton:hover {
-  color: #405a17;
+  color: var(--auth-success);
 }
 
 .alert {
@@ -365,15 +364,15 @@
 }
 
 .alertError {
-  border: 1px solid #a83c3433;
-  background: #a83c340f;
-  color: #8c2f28;
+  border: 1px solid color-mix(in srgb, var(--auth-danger) 20%, transparent);
+  background: color-mix(in srgb, var(--auth-danger) 6%, transparent);
+  color: var(--auth-danger);
 }
 
 .alertNotice {
-  border: 1px solid #182b2524;
-  background: #f4f2ea;
-  color: #3d4c44;
+  border: 1px solid var(--auth-line-soft);
+  background: var(--auth-bg);
+  color: var(--auth-body-text);
 }
 
 .inviteList {
@@ -388,15 +387,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 8px;
   padding: 10px 12px;
-  background: #f8f6ef;
+  background: var(--auth-subtle);
   font-size: 13px;
 }
 
 .inviteCard span {
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 11px;
 }
 
@@ -407,7 +406,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   margin: 12px 0 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 13px;
 }
 
@@ -415,7 +414,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #182b25;
+  color: var(--auth-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }

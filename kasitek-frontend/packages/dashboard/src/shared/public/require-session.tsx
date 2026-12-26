@@ -15,12 +15,13 @@ export function RequireSession({ host }: { host: "growth" | "agency" | "demo" })
       <div
         role="status"
         aria-live="polite"
+        className="kt-public-theme"
         style={{
           minHeight: "100vh",
           display: "grid",
           placeItems: "center",
-          background: "#f4f2ea",
-          color: "#617168",
+          background: "var(--auth-bg)",
+          color: "var(--auth-muted)",
           fontSize: 13,
         }}
       >

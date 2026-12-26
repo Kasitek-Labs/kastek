@@ -1,0 +1,120 @@
+/*
+ * Scoped design-token styles for Radix-backed overlay adapters
+ * (Dialog, AlertDialog, Sheet) when rendered inside `.kt-design`.
+ *
+ * Kept inside `@layer components` so consumer Tailwind utilities
+ * (e.g. `p-0`, `gap-0`, `border-0`, `bg-transparent`, `sm:max-w-xl`,
+ * `[&>button]:hidden`) always override adapter defaults.
+ *
+ * Wire into the lazy design entry (e.g. `packages/ui/src/design.css` or
+ * `packages/dashboard/src/shared/design/pilot-theme.css`) so these styles
+ * are only loaded when the design pilot is active.
+ */
+
+@layer components {
+  .kt-design .kt-overlay-backdrop[data-kt-pilot-overlay] {
+    background: var(--overlay, rgba(0, 0, 0, 0.4));
+    backdrop-filter: blur(2px);
+  }
+
+  .kt-design .kt-overlay-content[data-kt-pilot-overlay] {
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    border-color: var(--kt-line);
+    font-family: var(--kt-font-sans);
+    box-shadow: var(--kt-shadow-3);
+  }
+
+  .kt-design .kt-overlay-dialog[data-kt-pilot-overlay] {
+    border-radius: 10px;
+  }
+
+  .kt-design .kt-overlay-alert[data-kt-pilot-overlay] {
+    border-radius: 14px;
+    box-shadow: var(--kt-shadow-3);
+  }
+
+  .kt-design .kt-overlay-sheet[data-kt-pilot-overlay] {
+    transition-timing-function: var(--kt-motion-ease);
+  }
+
+  .kt-design .kt-overlay-sheet[data-kt-pilot-overlay][data-side="right"] {
+    box-shadow: var(--kt-shadow-3);
+  }
+
+  .kt-design .kt-overlay-sheet[data-kt-pilot-overlay][data-side="left"] {
+    box-shadow: var(--kt-shadow-3);
+  }
+
+  .kt-design .kt-overlay-sheet[data-kt-pilot-overlay][data-side="top"] {
+    box-shadow: var(--kt-shadow-3);
+  }
+
+  .kt-design .kt-overlay-sheet[data-kt-pilot-overlay][data-side="bottom"] {
+    box-shadow: var(--kt-shadow-3);
+  }
+
+  .kt-design .kt-overlay-title {
+    margin: 0;
+    color: var(--kt-ink);
+    font-size: 1.15em;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .kt-design .kt-overlay-description {
+    margin: 0;
+    color: var(--kt-muted);
+    font-size: var(--kt-sm);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .kt-design .kt-overlay-footer {
+    gap: var(--kt-space-2);
+  }
+
+  .kt-design .kt-overlay-close {
+    color: var(--kt-muted);
+    border-radius: var(--kt-radius);
+    transition-duration: var(--kt-motion-fast);
+    transition-timing-function: var(--kt-motion-ease);
+  }
+
+  .kt-design .kt-overlay-close:hover:not(:disabled) {
+    background: var(--kt-hover);
+    color: var(--kt-ink);
+  }
+
+  .kt-design .kt-overlay-close:focus-visible {
+    outline: var(--kt-focus-width) solid var(--kt-accent);
+    outline-offset: var(--kt-focus-offset);
+  }
+
+  .kt-design[data-motion="reduce"] .kt-overlay-backdrop[data-kt-pilot-overlay],
+  .kt-design[data-motion="reduce"] .kt-overlay-content[data-kt-pilot-overlay],
+  .kt-design[data-motion="reduce"] .kt-overlay-close {
+    animation: none;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kt-design .kt-overlay-backdrop[data-kt-pilot-overlay],
+    .kt-design .kt-overlay-content[data-kt-pilot-overlay],
+    .kt-design .kt-overlay-close {
+      animation: none;
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .kt-design .kt-overlay-content[data-kt-pilot-overlay],
+    .kt-design .kt-overlay-close:focus-visible {
+      border-color: CanvasText;
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
+}

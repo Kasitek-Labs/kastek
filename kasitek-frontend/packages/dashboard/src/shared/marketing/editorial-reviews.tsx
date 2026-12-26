@@ -2,6 +2,14 @@ import { useEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsStore } from "../agents/agents-store";
 import { useAgentController } from "../agents/agent-controller";
@@ -293,11 +301,11 @@ function Feedback({ item }: { item: Item }) {
       <div className="flex flex-wrap items-center gap-3">
         {actor !== "client" && (
           <label className="flex items-center gap-1.5 text-xs">
-            <input
-              type="checkbox"
+            <Checkbox
               disabled={reply?.internal}
               checked={internal || !!reply?.internal}
-              onChange={(e) => setInternal(e.target.checked)}
+              aria-label="Internal only (hidden from client)"
+              onCheckedChange={(checked) => setInternal(checked === true)}
             />
             Internal only (hidden from client)
           </label>
@@ -561,22 +569,16 @@ export function ReviewQueue({
         <strong>Reviews · {items.filter((i) => i.status === "needs_review").length} pending</strong>
         <label className="editorial-select">
           Workspace review
-          <select
+          <Select
             value={library.policy}
-            disabled={!canManagePolicy}
-            title={
-              !canManagePolicy
-                ? (marketingDenialReason(baseScope, "manageReviewPolicy") ?? undefined)
-                : undefined
-            }
-            onChange={async (ev) => {
+            onValueChange={async (value) => {
               if (!canManagePolicy) {
                 toast.error(
                   marketingDenialReason(baseScope, "manageReviewPolicy") ?? "Owner only",
                 );
                 return;
               }
-              const policy = ev.target.value as ReviewPolicy;
+              const policy = value as ReviewPolicy;
               if (
                 await confirm({
                   title: "Change review policy?",
@@ -591,11 +593,25 @@ export function ReviewQueue({
                 });
             }}
           >
-            <option value="solo">Solo</option>
-            <option value="internal">Internal</option>
-            <option value="client">Client</option>
-            <option value="internal_client">Internal → client</option>
-          </select>
+            <SelectTrigger
+              className="w-full"
+              aria-label="Workspace review"
+              disabled={!canManagePolicy}
+              title={
+                !canManagePolicy
+                  ? (marketingDenialReason(baseScope, "manageReviewPolicy") ?? undefined)
+                  : undefined
+              }
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="solo">Solo</SelectItem>
+              <SelectItem value="internal">Internal</SelectItem>
+              <SelectItem value="client">Client</SelectItem>
+              <SelectItem value="internal_client">Internal → client</SelectItem>
+            </SelectContent>
+          </Select>
         </label>
         {items.some(canSelectItem) && (
           <Button variant="outline" disabled={!batch.length} onClick={() => approve(batch)}>
@@ -612,21 +628,22 @@ export function ReviewQueue({
               return (
                 <div className="editorial-row" key={i.id}>
                   {canSelectItem(i) && (
-                    <input
+                    <Checkbox
                       className="size-4"
-                      type="checkbox"
                       aria-label={"Select " + i.title}
                       checked={selected.includes(key)}
-                      onChange={(ev) =>
+                      onCheckedChange={(checked) =>
                         setSelected(
-                          ev.target.checked
+                          checked === true
                             ? [...selected, key]
                             : selected.filter((k) => k !== key),
                         )
                       }
                     />
                   )}
-                  <button
+                  <Button
+                    type="button"
+                    variant="ghost"
                     aria-pressed={active === i}
                     onClick={() => {
                       setFocus(i.id);
@@ -635,7 +652,8 @@ export function ReviewQueue({
                       setParams(next, { replace: true });
                     }}
                     className={
-                      "min-w-0 flex-1 text-left text-sm " + (active === i ? "text-primary" : "")
+                      "h-auto min-w-0 flex-1 justify-start whitespace-normal p-0 text-left text-sm font-normal " +
+                      (active === i ? "text-primary" : "")
                     }
                   >
                     <strong>
@@ -657,7 +675,7 @@ export function ReviewQueue({
                           (due < dayAt(now) && i.status === "needs_review" ? "Overdue " : "Due ") +
                           due}
                     </span>
-                  </button>
+                  </Button>
                 </div>
               );
             })}

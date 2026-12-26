@@ -1,7 +1,15 @@
 import * as React from "react";
 import { Link } from "react-router";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import {
   Dialog,
@@ -595,11 +603,10 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
                     className="flex flex-wrap items-center gap-2 rounded-md bg-muted/40 p-3 text-sm"
                   >
                     <label className="flex min-w-0 flex-1 items-center gap-3">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={g.done}
                         disabled={!canEdit || !!waiting.length}
-                        onChange={() => toggleGate(g.id)}
+                        onCheckedChange={() => toggleGate(g.id)}
                       />
                       <span className="break-words">
                         {g.title}
@@ -757,22 +764,26 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
             {(editor.kind === "task" || editor.kind === "work") && (
               <>
                 <Field title="Phase">
-                  <select
-                    className={fieldStyle}
+                  <Select
                     value={editor.row.phaseKey ?? c.phases[0].key}
-                    onChange={(e) => {
-                      const phaseKey = e.target.value as CampaignPhaseKey;
+                    onValueChange={(value) => {
+                      const phaseKey = value as CampaignPhaseKey;
                       if (editor.kind === "task")
                         open({ ...editor, row: { ...editor.row, phaseKey } });
                       else open({ ...editor, row: { ...editor.row, phaseKey } });
                     }}
                   >
-                    {c.phases.map((p) => (
-                      <option key={p.key} value={p.key}>
-                        {p.title}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger aria-label="Phase" className={fieldStyle}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {c.phases.map((p) => (
+                        <SelectItem key={p.key} value={p.key}>
+                          {p.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <Field title="Owner">
                   <Input
@@ -796,32 +807,38 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
                       />
                     </Field>
                     <Field title="Category">
-                      <select
-                        className={fieldStyle}
+                      <Select
                         value={editor.row.category}
-                        onChange={(e) =>
+                        onValueChange={(value) =>
                           open({
                             ...editor,
                             row: {
                               ...editor.row,
-                              category: e.target.value as OperationalGate["category"],
+                              category: value as OperationalGate["category"],
                             },
                           })
                         }
                       >
-                        {["qa", "approval", "tracking", "audience", "rollback"].map((k) => (
-                          <option key={k} value={k}>
-                            {k === "rollback" ? "Cleanup" : k.toUpperCase()}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger aria-label="Category" className={fieldStyle}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {["qa", "approval", "tracking", "audience", "rollback"].map((k) => (
+                            <SelectItem key={k} value={k}>
+                              {k === "rollback" ? "Cleanup" : k.toUpperCase()}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </Field>
                     <label>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={editor.row.blocking}
-                        onChange={(e) =>
-                          open({ ...editor, row: { ...editor.row, blocking: e.target.checked } })
+                        onCheckedChange={(checked) =>
+                          open({
+                            ...editor,
+                            row: { ...editor.row, blocking: checked === true },
+                          })
                         }
                       />{" "}
                       Blocks phase launch
@@ -857,11 +874,13 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
                       />
                     </Field>
                     <label>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={!!editor.row.fixedDate}
-                        onChange={(e) =>
-                          open({ ...editor, row: { ...editor.row, fixedDate: e.target.checked } })
+                        onCheckedChange={(checked) =>
+                          open({
+                            ...editor,
+                            row: { ...editor.row, fixedDate: checked === true },
+                          })
                         }
                       />{" "}
                       Keep date when shifting
@@ -877,10 +896,9 @@ export function CampaignsPlanView({ campaign: c, context, onJumpToStage }: Props
                     .filter((item) => item.id !== editor.row.id)
                     .map((i) => (
                       <label key={i.id}>
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={editor.row.dependsOn?.includes(i.id) ?? false}
-                          onChange={() => {
+                          onCheckedChange={() => {
                             const dependsOn = toggle(editor.row.dependsOn, i.id);
                             if (editor.kind === "task")
                               open({ ...editor, row: { ...editor.row, dependsOn } });

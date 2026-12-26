@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
+import { selectVisibleOption } from "./select-controls";
 
 test.use({ baseURL: "http://127.0.0.1:3024" });
 
@@ -103,8 +104,8 @@ test("whatsapp supports template, language, buttons, test preview, and batch rev
   await page.getByLabel("Internal title").fill("VIP drop alert");
 
   const templateSelect = page.getByLabel("Approved WhatsApp template");
-  await templateSelect.selectOption({ value: "bfcm_vip_early_access" });
-  await page.getByLabel("Template language").selectOption("English (ZA)");
+  await selectVisibleOption(templateSelect, /bfcm_vip_early_access/);
+  await selectVisibleOption(page.getByLabel("Template language"), "English (ZA)");
   await page
     .getByRole("textbox", { name: "Body", exact: true })
     .fill("Hi {{name}}, Reply BOOK to reserve.");
@@ -126,7 +127,7 @@ test("whatsapp supports template, language, buttons, test preview, and batch rev
   await expect(page.getByRole("main").getByText("Batch review confirmed")).toBeVisible();
 
   // Changing language invalidates batch review immediately.
-  await page.getByLabel("Template language").selectOption("isiZulu (ZA)");
+  await selectVisibleOption(page.getByLabel("Template language"), "isiZulu (ZA)");
   await expect(page.getByRole("alert").filter({ hasText: /Batch review invalidated/i })).toBeVisible();
 
   // Re-confirm after reviewing updated language, then submit.
@@ -168,7 +169,7 @@ test("paid ad blocks missing placement, previews paused export, and accepts corr
   await expect(page.getByText(/Paused export only/i).first()).toBeVisible();
   await page.getByRole("button", { name: "Submit for review" }).click();
   await expect(page.getByRole("alert")).toContainText(/placement/i);
-  await page.getByLabel("Placement").selectOption("Feed");
+  await selectVisibleOption(page.getByLabel("Placement"), "Feed");
   await page.getByRole("button", { name: "Submit for review" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

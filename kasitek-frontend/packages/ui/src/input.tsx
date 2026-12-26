@@ -1,8 +1,11 @@
+import { useDesignPilotKit } from './pilot-kit.js'
 import * as React from 'react'
 
 import { cn } from './utils.js'
 
 function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+  const kit = useDesignPilotKit()
+  if (kit) return <kit.Input type={type} data-slot="input" className={className} {...props} />
   return (
     <input
       type={type}

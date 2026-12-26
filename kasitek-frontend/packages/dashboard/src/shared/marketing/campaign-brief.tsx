@@ -1,6 +1,14 @@
 import * as React from "react";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -28,6 +36,7 @@ import {
 } from "@/shared/icons";
 import { LabPill } from "@/shared/components/lab-page";
 import { ChannelFormatIcon } from "./shared-composer";
+import "./marketing-layout.css";
 import { defaultDestinations } from "./lab-state";
 import { awaitChange, useMarketingStore } from "./marketing-store";
 import { CHANNEL_META, CAMPAIGN_MODE_LABEL } from "./marketing-fixtures";
@@ -66,6 +75,8 @@ import {
 
 export const fieldStyle =
   "h-9 min-w-0 w-full rounded-md border bg-background px-2.5 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+
+const EMPTY_SELECT_VALUE = "__empty__";
 
 export function Field({
   title,
@@ -1109,7 +1120,7 @@ export function CampaignBriefDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="flex max-h-[88vh] w-[94vw] sm:max-w-[720px] flex-col gap-0 overflow-hidden p-0"
+        className="kasitek-campaign-dialog flex max-h-[88vh] w-[94vw] sm:max-w-[720px] flex-col gap-0 overflow-hidden p-0"
         onCloseAutoFocus={(event) => {
           const trigger = document.getElementById("new-campaign-trigger");
           if (!trigger) return;
@@ -1118,9 +1129,9 @@ export function CampaignBriefDialog({
         }}
       >
         {/* Top Header + Adaptive Stepper */}
-        <div className="border-b bg-muted/20 px-6 pt-5 pb-4">
+        <div className="kasitek-campaign-dialog-header border-b bg-muted/20 px-6 pt-5 pb-4">
           <DialogHeader className="space-y-1">
-            <div className="flex items-center justify-between gap-3 pr-8">
+            <div className="kasitek-campaign-dialog-title-row flex items-center justify-between gap-3 pr-8">
               <DialogTitle className="text-lg font-semibold tracking-tight">
                 {campaign ? "Edit campaign brief" : "New campaign"}
               </DialogTitle>
@@ -1130,7 +1141,7 @@ export function CampaignBriefDialog({
                 </span>
               )}
             </div>
-            <DialogDescription className="text-xs text-muted-foreground">
+            <DialogDescription className="kasitek-campaign-dialog-description text-xs text-muted-foreground">
               {currentStep.key === "type" &&
                 "Choose the campaign shape — each step adapts to what you pick."}
               {currentStep.key === "goal" &&
@@ -1147,7 +1158,7 @@ export function CampaignBriefDialog({
           {/* Horizontal Adaptive Stepper */}
           <nav
             aria-label="Campaign setup steps"
-            className="mt-4 flex items-center gap-2 overflow-x-auto pb-0.5"
+            className="kasitek-campaign-stepper mt-4 flex items-center gap-2 overflow-x-auto pb-0.5"
           >
             {steps.map((s, idx) => {
               const active = idx === safeIndex;
@@ -1155,8 +1166,9 @@ export function CampaignBriefDialog({
               const reachable = Boolean(campaign) || idx <= safeIndex;
               return (
                 <React.Fragment key={s.key}>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
                     disabled={!reachable}
                     onClick={() => {
                       if (reachable) {
@@ -1165,7 +1177,7 @@ export function CampaignBriefDialog({
                       }
                     }}
                     className={
-                      "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors " +
+                      "inline-flex h-auto shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors hover:bg-transparent hover:text-current " +
                       (active
                         ? "bg-primary text-primary-foreground shadow-xs"
                         : done
@@ -1188,9 +1200,12 @@ export function CampaignBriefDialog({
                       {done ? <Check className="size-2.5" /> : idx + 1}
                     </span>
                     <span>{s.label}</span>
-                  </button>
+                  </Button>
                   {idx < steps.length - 1 && (
-                    <span className="h-px min-w-2 flex-1 bg-border" aria-hidden="true" />
+                    <span
+                      className="kasitek-campaign-stepper-connector h-px min-w-2 flex-1 bg-border"
+                      aria-hidden="true"
+                    />
                   )}
                 </React.Fragment>
               );
@@ -1199,7 +1214,7 @@ export function CampaignBriefDialog({
         </div>
 
         {/* Scrollable Step Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="kasitek-campaign-dialog-body min-h-0 flex-1 overflow-y-auto px-6 py-5">
           {error && (
             <div
               role="alert"
@@ -1217,12 +1232,13 @@ export function CampaignBriefDialog({
                   const Icon = card.icon;
                   const active = draft.mode === card.mode;
                   return (
-                    <button
+                    <Button
                       key={card.mode}
                       type="button"
+                      variant="ghost"
                       onClick={() => selectMode(card.mode)}
                       className={
-                        "group flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-all " +
+                        "group flex h-auto w-full items-start justify-start gap-4 whitespace-normal rounded-xl border p-4 text-left transition-all hover:bg-transparent " +
                         (active
                           ? "border-primary bg-primary/[0.06] ring-1 ring-primary/25"
                           : "border-border bg-card/60 hover:border-foreground/25 hover:bg-muted/30")
@@ -1262,17 +1278,18 @@ export function CampaignBriefDialog({
                       >
                         {active && <Check className="size-3" />}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
 
               {/* Optional Starter / Playbook Drawer */}
               <div className="rounded-xl border bg-muted/20 p-3.5">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => setShowStarters((v) => !v)}
-                  className="flex w-full items-center justify-between text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+                  className="flex h-auto w-full items-center justify-between whitespace-normal text-left text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground"
                 >
                   <span className="flex items-center gap-2">
                     <Copy className="size-3.5" />
@@ -1287,53 +1304,65 @@ export function CampaignBriefDialog({
                   <ChevronDown
                     className={"size-4 transition-transform " + (showStarters ? "rotate-180" : "")}
                   />
-                </button>
+                </Button>
                 {showStarters && (
                   <div className="mt-3 space-y-3 border-t pt-3">
                     <div className="flex flex-wrap gap-1.5">
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
                         onClick={() => chooseStarter("blank")}
                         className={
-                          "rounded-full border px-3 py-1 text-xs transition-colors " +
+                          "h-auto rounded-full border px-3 py-1 text-xs transition-colors hover:bg-transparent hover:text-current " +
                           (origin === "blank"
                             ? "border-primary bg-primary/10 font-medium text-primary"
-                            : "border-border bg-background text-muted-foreground hover:text-foreground")
+                            : "border-border bg-background font-normal text-muted-foreground hover:text-foreground")
                         }
                       >
                         Start blank
-                      </button>
+                      </Button>
                       {playbooks.map((pb) => (
-                        <button
+                        <Button
                           key={pb.id}
                           type="button"
+                          variant="ghost"
                           onClick={() => chooseStarter(pb.id)}
                           className={
-                            "rounded-full border px-3 py-1 text-xs transition-colors " +
+                            "h-auto rounded-full border px-3 py-1 text-xs transition-colors hover:bg-transparent hover:text-current " +
                             (origin === pb.id
                               ? "border-primary bg-primary/10 font-medium text-primary"
-                              : "border-border bg-background text-muted-foreground hover:text-foreground")
+                              : "border-border bg-background font-normal text-muted-foreground hover:text-foreground")
                           }
                         >
                           {pb.name}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                     {campaigns.length > 0 && (
                       <Field title="Copy an existing campaign">
-                        <select
-                          aria-label="Copy an existing campaign"
-                          className={fieldStyle}
-                          value={from ? from.id : ""}
-                          onChange={(e) => chooseStarter(e.target.value || "blank")}
+                        <Select
+                          value={from ? from.id : EMPTY_SELECT_VALUE}
+                          onValueChange={(value) =>
+                            chooseStarter(value === EMPTY_SELECT_VALUE ? "blank" : value)
+                          }
                         >
-                          <option value="">Select a campaign to duplicate…</option>
-                          {campaigns.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name} ({CAMPAIGN_MODE_LABEL[c.mode]})
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            aria-label="Copy an existing campaign"
+                            className={fieldStyle}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={EMPTY_SELECT_VALUE}>
+                              Select a campaign to duplicate…
+                            </SelectItem>
+                            {campaigns.map((c) => (
+                              <SelectItem key={c.id} value={c.id}>
+                                {c.name} ({CAMPAIGN_MODE_LABEL[c.mode]})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </Field>
                     )}
                     {blueprint && (
@@ -1372,12 +1401,13 @@ export function CampaignBriefDialog({
                     const Icon = item.icon;
                     const active = obj === item.key;
                     return (
-                      <button
+                      <Button
                         key={item.key}
                         type="button"
+                        variant="ghost"
                         onClick={() => selectObjective(item.key)}
                         className={
-                          "flex items-start gap-3 rounded-xl border p-3 text-left transition-all " +
+                          "flex h-auto w-full items-start justify-start gap-3 whitespace-normal rounded-xl border p-3 text-left transition-all hover:bg-transparent " +
                           (active
                             ? "border-primary bg-primary/[0.06] ring-1 ring-primary/25"
                             : "border-border bg-card/60 hover:border-foreground/25 hover:bg-muted/30")
@@ -1401,7 +1431,7 @@ export function CampaignBriefDialog({
                             {item.description}
                           </span>
                         </span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -1410,19 +1440,20 @@ export function CampaignBriefDialog({
                   {SECONDARY_OBJECTIVES.map((key) => {
                     const active = obj === key;
                     return (
-                      <button
+                      <Button
                         key={key}
                         type="button"
+                        variant="ghost"
                         onClick={() => selectObjective(key)}
                         className={
-                          "rounded-full border px-3 py-1 text-xs transition-colors " +
+                          "h-auto rounded-full border px-3 py-1 text-xs transition-colors hover:bg-transparent hover:text-current " +
                           (active
                             ? "border-primary bg-primary/10 font-medium text-primary"
-                            : "border-border bg-background text-muted-foreground hover:text-foreground")
+                            : "border-border bg-background font-normal text-muted-foreground hover:text-foreground")
                         }
                       >
                         {key}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -1553,39 +1584,41 @@ export function CampaignBriefDialog({
                 {isQuick && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 gap-2.5">
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
                         onClick={() => {
                           setQuickTiming("later");
                           updatePlan({ start: "", end: "" });
                         }}
                         className={
-                          "rounded-lg border p-3 text-left text-xs transition-colors " +
+                          "block h-auto w-full whitespace-normal rounded-lg border p-3 text-left text-xs transition-colors hover:bg-transparent hover:text-current " +
                           (quickTiming === "later"
                             ? "border-primary bg-primary/[0.06] font-medium text-foreground"
-                            : "border-border bg-background text-muted-foreground hover:text-foreground")
+                            : "border-border bg-background font-normal text-muted-foreground hover:text-foreground")
                         }
                       >
                         <span className="block font-medium text-foreground">Decide in Content</span>
                         <span className="mt-0.5 block text-[11px] text-muted-foreground">
                           Draft now and schedule or publish when ready
                         </span>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        variant="ghost"
                         onClick={() => setQuickTiming("date")}
                         className={
-                          "rounded-lg border p-3 text-left text-xs transition-colors " +
+                          "block h-auto w-full whitespace-normal rounded-lg border p-3 text-left text-xs transition-colors hover:bg-transparent hover:text-current " +
                           (quickTiming === "date"
                             ? "border-primary bg-primary/[0.06] font-medium text-foreground"
-                            : "border-border bg-background text-muted-foreground hover:text-foreground")
+                            : "border-border bg-background font-normal text-muted-foreground hover:text-foreground")
                         }
                       >
                         <span className="block font-medium text-foreground">Pick a target day</span>
                         <span className="mt-0.5 block text-[11px] text-muted-foreground">
                           Pre-fill the launch date on your draft
                         </span>
-                      </button>
+                      </Button>
                     </div>
                     {quickTiming === "date" && (
                       <Field title="Target date">
@@ -1695,16 +1728,17 @@ export function CampaignBriefDialog({
                       {REVIEW_CADENCE_OPTIONS.map((c) => {
                         const active = reviewCadence === c.value;
                         return (
-                          <button
+                          <Button
                             key={c.value}
                             type="button"
+                            variant="ghost"
                             aria-pressed={active}
                             onClick={() => {
                               setReviewCadence(c.value);
                               edit({ reviewCadence: c.value });
                             }}
                             className={
-                              "rounded-lg border p-2.5 text-left transition-colors " +
+                              "block h-auto w-full whitespace-normal rounded-lg border p-2.5 text-left transition-colors hover:bg-transparent " +
                               (active
                                 ? "border-primary bg-primary/[0.06]"
                                 : "border-border bg-background hover:bg-muted/30")
@@ -1716,7 +1750,7 @@ export function CampaignBriefDialog({
                             <span className="mt-0.5 block text-[11px] text-muted-foreground">
                               {c.hint}
                             </span>
-                          </button>
+                          </Button>
                         );
                       })}
                     </div>
@@ -1746,18 +1780,21 @@ export function CampaignBriefDialog({
                   title="Timezone"
                   hint={brief.timezone === workspaceTimeZone ? "Workspace default" : "Custom"}
                 >
-                  <select
-                    aria-label="Campaign timezone"
-                    className={fieldStyle}
+                  <Select
                     value={brief.timezone}
-                    onChange={(e) => updateBrief({ timezone: e.target.value })}
+                    onValueChange={(value) => updateBrief({ timezone: value })}
                   >
-                    {availableTimeZones(workspaceTimeZone, brief.timezone).map((zone) => (
-                      <option key={zone} value={zone}>
-                        {zone}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger aria-label="Campaign timezone" className={fieldStyle}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableTimeZones(workspaceTimeZone, brief.timezone).map((zone) => (
+                        <SelectItem key={zone} value={zone}>
+                          {zone}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
               </section>
 
@@ -1791,12 +1828,12 @@ export function CampaignBriefDialog({
                     </Field>
                   </div>
                   <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-foreground">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={showDiscount}
-                      onChange={(e) => {
-                        setShowDiscount(e.target.checked);
-                        if (!e.target.checked) {
+                      onCheckedChange={(checked) => {
+                        const next = checked === true;
+                        setShowDiscount(next);
+                        if (!next) {
                           updatePlan({ priceMinor: undefined, discount: undefined });
                           updateBrief({ promoCode: "" });
                         }
@@ -1863,12 +1900,12 @@ export function CampaignBriefDialog({
                     </Field>
                   </div>
                   <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-foreground">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={showCapacity}
-                      onChange={(e) => {
-                        setShowCapacity(e.target.checked);
-                        if (!e.target.checked) updatePlan({ availability: undefined });
+                      onCheckedChange={(checked) => {
+                        const next = checked === true;
+                        setShowCapacity(next);
+                        if (!next) updatePlan({ availability: undefined });
                       }}
                     />
                     Cap available slots or seats
@@ -1941,12 +1978,12 @@ export function CampaignBriefDialog({
                   {!isQuick && draft.channels.length > 1 && (
                     <>
                       <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={showChannelSplit}
-                          onChange={(e) => {
-                            setShowChannelSplit(e.target.checked);
-                            if (!e.target.checked) updatePlan({ allocation: {} });
+                          onCheckedChange={(checked) => {
+                            const next = checked === true;
+                            setShowChannelSplit(next);
+                            if (!next) updatePlan({ allocation: {} });
                           }}
                         />
                         Split budget by channel
@@ -1975,16 +2012,17 @@ export function CampaignBriefDialog({
 
               {/* Collapsed Progressive Disclosure for Secondary Fields */}
               <div className="rounded-xl border bg-muted/15 p-3.5">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => setShowAdvanced((v) => !v)}
-                  className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
+                  className="flex h-auto w-full items-center justify-between whitespace-normal text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground"
                 >
                   <span>More options (owner, UTM tracking, exclusions)</span>
                   <ChevronDown
                     className={"size-4 transition-transform " + (showAdvanced ? "rotate-180" : "")}
                   />
-                </button>
+                </Button>
                 {showAdvanced && (
                   <div className="mt-3 grid gap-3 border-t pt-3 sm:grid-cols-2">
                     <Field title="Owner">
@@ -2139,10 +2177,9 @@ export function CampaignBriefDialog({
 
               {from && copied.length > 0 && (
                 <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border bg-amber-500/10 p-3.5 text-xs text-foreground">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={reconfirmed}
-                    onChange={(e) => setReconfirmed(e.target.checked)}
+                    onCheckedChange={(checked) => setReconfirmed(checked === true)}
                     className="mt-0.5"
                   />
                   <span>
@@ -2209,11 +2246,10 @@ export function CampaignBriefDialog({
                   </p>
                   {impacts.map((i) => (
                     <label key={i.id} className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         disabled={!!i.templateName}
                         checked={checked.includes(i.id)}
-                        onChange={() =>
+                        onCheckedChange={() =>
                           setChecked((list) =>
                             list.includes(i.id)
                               ? list.filter((x) => x !== i.id)
@@ -2238,7 +2274,7 @@ export function CampaignBriefDialog({
         </div>
 
         {/* Sticky Footer */}
-        <DialogFooter className="flex flex-row items-center justify-between sm:justify-between gap-2 border-t bg-muted/20 px-6 py-3.5">
+        <DialogFooter className="kasitek-campaign-dialog-footer flex flex-row items-center justify-between sm:justify-between gap-2 border-t bg-muted/20 px-6 py-3.5">
           <div>
             {!isFirst ? (
               <Button

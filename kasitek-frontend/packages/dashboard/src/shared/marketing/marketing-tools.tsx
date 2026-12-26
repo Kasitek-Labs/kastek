@@ -2,7 +2,10 @@ import * as React from "react";
 import {Link,useLocation,useSearchParams} from "react-router";
 import {toast} from "sonner";
 import {Button} from "@kasitek-labs/ui/button";
+import {Checkbox} from "@kasitek-labs/ui/checkbox";
+import {Input} from "@kasitek-labs/ui/input";
 import {useConfirmationDialog} from "@kasitek-labs/ui/confirmation-provider";
+import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from "@kasitek-labs/ui/select";
 import {Sheet,SheetContent,SheetTitle,SheetDescription,SheetHeader} from "@kasitek-labs/ui/sheet";
 import {Bot,FlaskConical} from "../icons";
 import {useMarketingStore} from "./marketing-store";
@@ -16,6 +19,8 @@ import {MARKETING_PRESETS,seedMarketingPreset,type MarketingPresetId} from "./fi
 import {MarketingAssistant} from "./marketing-assistant";
 import {AgentsLabControls} from "../agents/lab-controls";
 import "./marketing-tools.css";
+
+const EMPTY_VALUE="__empty__";
 
 function OutcomeForm(){
  const {state,simulate}=useMarketingStore();
@@ -41,16 +46,16 @@ function OutcomeForm(){
   setReference("");setNote("");setPromoCode("");
  }
  }}>
- <label>Outcome<select value={kind} onChange={e=>change(e.target.value as Outcome["kind"])}>{["booking","purchase","lead","reply","click"].map(k=><option key={k}>{k}</option>)}</select></label>
- <label>Content<select value={item} onChange={e=>choose(e.target.value)}>{state.deliverables.map(i=><option key={i.id} value={i.id}>{i.title}</option>)}</select></label>
- <label>Contact<select value={contact} onChange={e=>select(e.target.value)}>{state.delivery.contacts.map(c=><option key={c.id} value={c.id}>{c.name}{itemContacts.has(c.id)?" · delivered":""}{c.booked?" · booked":""}{c.purchased?" · purchased":""}</option>)}</select></label>
- {kind==="purchase"&&<><label>Product<select value={productId} onChange={e=>setProductId(e.target.value)}>{state.products.filter(p=>p.active).map(p=><option key={p.id} value={p.id}>{p.name} · R{(p.priceMinor/100).toFixed(2)}{p.stock>900?"":" · "+p.stock+" left"}</option>)}</select></label>
- <label>Promo code<input value={promoCode} onChange={e=>setPromoCode(e.target.value)} placeholder="WELCOME10"/></label>
+ <label>Outcome<Select value={kind} onValueChange={value=>change(value as Outcome["kind"])}><SelectTrigger className="w-full" aria-label="Outcome"><SelectValue /></SelectTrigger><SelectContent>{["booking","purchase","lead","reply","click"].map(k=><SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent></Select></label>
+ <label>Content<Select value={item} onValueChange={choose}><SelectTrigger className="w-full" aria-label="Content"><SelectValue /></SelectTrigger><SelectContent>{state.deliverables.map(i=><SelectItem key={i.id} value={i.id}>{i.title}</SelectItem>)}</SelectContent></Select></label>
+ <label>Contact<Select value={contact} onValueChange={select}><SelectTrigger className="w-full" aria-label="Contact"><SelectValue /></SelectTrigger><SelectContent>{state.delivery.contacts.map(c=><SelectItem key={c.id} value={c.id}>{c.name}{itemContacts.has(c.id)?" · delivered":""}{c.booked?" · booked":""}{c.purchased?" · purchased":""}</SelectItem>)}</SelectContent></Select></label>
+ {kind==="purchase"&&<><label>Product<Select value={productId} onValueChange={setProductId}><SelectTrigger className="w-full" aria-label="Product"><SelectValue /></SelectTrigger><SelectContent>{state.products.filter(p=>p.active).map(p=><SelectItem key={p.id} value={p.id}>{p.name} · R{(p.priceMinor/100).toFixed(2)}{p.stock>900?"":" · "+p.stock+" left"}</SelectItem>)}</SelectContent></Select></label>
+ <label>Promo code<Input value={promoCode} onChange={e=>setPromoCode(e.target.value)} placeholder="WELCOME10"/></label>
  {promoCode.trim()&&!promoCheck.valid&&<p role="alert" className="text-destructive">{promoCheck.reason}</p>}
  {promoCode.trim()&&promoCheck.valid&&<p className="text-xs text-muted-foreground">Subtotal R{(promoCheck.subtotalMinor/100).toFixed(2)} · Discount -R{(promoCheck.discountMinor/100).toFixed(2)}</p>}</>}
- {kind!=="click"&&<label>Reference<input value={reference} onChange={e=>setReference(e.target.value)} maxLength={80} required={referenced}/></label>}
- {referenced&&<label>Amount (ZAR)<input value={amount} onChange={e=>setAmount(e.target.value)} type="number" min="0" step="0.01" required={kind==="purchase"}/></label>}
- <label>{kind==="reply"?"Message":"Note"}<input value={note} onChange={e=>setNote(e.target.value)} required={kind==="reply"} maxLength={400}/></label>
+ {kind!=="click"&&<label>Reference<Input value={reference} onChange={e=>setReference(e.target.value)} maxLength={80} required={referenced}/></label>}
+ {referenced&&<label>Amount (ZAR)<Input value={amount} onChange={e=>setAmount(e.target.value)} type="number" min="0" step="0.01" required={kind==="purchase"}/></label>}
+ <label>{kind==="reply"?"Message":"Note"}<Input value={note} onChange={e=>setNote(e.target.value)} required={kind==="reply"} maxLength={400}/></label>
  <Button size="sm" type="submit" disabled={kind==="purchase"&&Boolean(promoCode.trim())&&!promoCheck.valid}>Record outcome</Button></form>
 }
 function Simulation(){
@@ -61,30 +66,32 @@ function Simulation(){
  const mode=offline.includes(format)?"offline":delivery.failures[format]??"connected";
  return <div className="space-y-5 divide-y [&>section]:pt-4">
  <div className="marketing-fields">
- <label>Act as<select value={actor} onChange={e=>simulate("Switched to "+e.target.value,d=>{d.actor=e.target.value as Actor;d.actorOverride=true})}>{["owner","editor","reviewer","client"].map(r=><option key={r}>{r}</option>)}</select></label>
- <label>Open slots<input type="number" value={capacity} min="0" max="999" onChange={e=>{const n=e.target.valueAsNumber;if(Number.isInteger(n)&&n>=0&&n<=999)simulate("Capacity changed",d=>{d.capacity=n})}}/></label></div>
+ <label>Act as<Select value={actor} onValueChange={value=>simulate("Switched to "+value,d=>{d.actor=value as Actor;d.actorOverride=true})}><SelectTrigger className="w-full" aria-label="Act as"><SelectValue /></SelectTrigger><SelectContent>{["owner","editor","reviewer","client"].map(r=><SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></Select></label>
+ <label>Open slots<Input type="number" value={capacity} min="0" max="999" onChange={e=>{const n=e.target.valueAsNumber;if(Number.isInteger(n)&&n>=0&&n<=999)simulate("Capacity changed",d=>{d.capacity=n})}}/></label></div>
  <section><h3>Demo clock</h3><p className="mb-3 text-sm">{new Date(now).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"})} SAST</p>
  <div className="flex flex-wrap gap-2">{[1,60,1440,10080].map((mins,i)=><Button key={mins} variant="outline" size="sm" onClick={()=>simulate("Advanced clock "+mins+" minutes",d=>{d.offset+=mins*60000;d.now+=mins*60000;processDue(d)})}>{["+1 min","+1 hour","+1 day","+1 week"][i]}</Button>)}</div></section>
  <section><h3>Delivery conditions</h3><div className="marketing-fields">
- <label>Channel<select value={format} onChange={e=>setFormat(e.target.value as ChannelFormat)}>{Object.entries(CHANNEL_META).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></label>
- <label>Connection<select value={mode} onChange={e=>simulate(format+" · "+e.target.value,d=>{
- const v=e.target.value;d.offline=d.offline.filter(x=>x!==format);delete d.delivery.failures[format];
- if(v==="offline")d.offline.push(format);else if(v==="fail"||v==="unknown")d.delivery.failures[format]=v;
- })}><option value="connected">Connected</option><option value="offline">Disconnected</option><option value="fail">Delivery failure</option><option value="unknown">Missing receipt</option></select></label></div>
- {(["soldOut","brokenCode"] as const).map(k=><label className="mt-3 flex items-center gap-2 text-sm" key={k}><input type="checkbox" checked={delivery[k]} onChange={()=>simulate("Changed "+k,d=>{d.delivery[k]=!d.delivery[k]})}/>{k==="soldOut"?"Sold out":"Broken promo code"}</label>)}
- <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={insightsDisconnected} onChange={()=>setInsightsDisconnected(!insightsDisconnected)}/>Simulate platform insights disconnected</label>
+ <label>Channel<Select value={format} onValueChange={value=>setFormat(value as ChannelFormat)}><SelectTrigger className="w-full" aria-label="Channel"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(CHANNEL_META).map(([k,v])=><SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent></Select></label>
+ <label>Connection<Select value={mode} onValueChange={value=>simulate(format+" · "+value,d=>{
+ d.offline=d.offline.filter(x=>x!==format);delete d.delivery.failures[format];
+ if(value==="offline")d.offline.push(format);else if(value==="fail"||value==="unknown")d.delivery.failures[format]=value;
+ })}><SelectTrigger className="w-full" aria-label="Connection"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="connected">Connected</SelectItem><SelectItem value="offline">Disconnected</SelectItem><SelectItem value="fail">Delivery failure</SelectItem><SelectItem value="unknown">Missing receipt</SelectItem></SelectContent></Select></label></div>
+ {(["soldOut","brokenCode"] as const).map(k=><label className="mt-3 flex items-center gap-2 text-sm" key={k}><Checkbox aria-label={k==="soldOut"?"Sold out":"Broken promo code"} checked={delivery[k]} onCheckedChange={checked=>simulate("Changed "+k,d=>{d.delivery[k]=checked===true})}/>{k==="soldOut"?"Sold out":"Broken promo code"}</label>)}
+ <label className="mt-3 flex items-center gap-2 text-sm"><Checkbox aria-label="Simulate platform insights disconnected" checked={insightsDisconnected} onCheckedChange={checked=>setInsightsDisconnected(checked===true)}/>Simulate platform insights disconnected</label>
  <div className="mt-3 space-y-2 border-t pt-3">
  <div className="text-xs font-medium text-muted-foreground">Per-platform publishing failure</div>
  <div className="grid grid-cols-2 gap-2">
  {(["instagram","facebook","linkedin","tiktok"] as const).map(provider=>{
   const val=delivery.destinationFailures?.[provider]??"";
   return <label key={provider} className="grid gap-1 text-xs capitalize">{provider}
-   <select value={val} onChange={e=>simulate(`Platform ${provider} · ${e.target.value||"normal"}`,d=>{
-    d.delivery.destinationFailures??={};
-    const next=e.target.value as ""|"fail"|"unknown";
-    if(!next)delete d.delivery.destinationFailures[provider];
-    else d.delivery.destinationFailures[provider]=next;
-   })}><option value="">Normal</option><option value="fail">Failure</option><option value="unknown">Unknown</option></select>
+   <Select value={val||EMPTY_VALUE} onValueChange={value=>{
+    const next=value===EMPTY_VALUE?"":value as ""|"fail"|"unknown";
+    simulate(`Platform ${provider} · ${next||"normal"}`,d=>{
+     d.delivery.destinationFailures??={};
+     if(!next)delete d.delivery.destinationFailures[provider];
+     else d.delivery.destinationFailures[provider]=next;
+    });
+   }}><SelectTrigger className="w-full" aria-label={provider}><SelectValue /></SelectTrigger><SelectContent><SelectItem value={EMPTY_VALUE}>Normal</SelectItem><SelectItem value="fail">Failure</SelectItem><SelectItem value="unknown">Unknown</SelectItem></SelectContent></Select>
   </label>
  })}
  </div>
@@ -105,7 +112,7 @@ function Simulation(){
  </section>
  <section><h3>Customer activity</h3><OutcomeForm/></section>
  <section><h3>Workspace preset</h3><div className="marketing-fields">
- <label>Preset<select value={preset} onChange={e=>setPreset(e.target.value as MarketingPresetId)}>{MARKETING_PRESETS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+ <label>Preset<Select value={preset} onValueChange={value=>setPreset(value as MarketingPresetId)}><SelectTrigger className="w-full" aria-label="Preset"><SelectValue /></SelectTrigger><SelectContent>{MARKETING_PRESETS.map(item=><SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectContent></Select></label>
  <p className="text-xs text-muted-foreground">{MARKETING_PRESETS.find(item=>item.id===preset)?.description}</p>
  <Button size="sm" variant="outline" onClick={()=>{const label=MARKETING_PRESETS.find(item=>item.id===preset)?.label??preset;if(mutate("Loaded preset · "+label,d=>{const next=seedMarketingPreset(preset,d.now,scopeKey.split("kasitek-lab:marketing:")[1]??"growth:labs");const contentFixture=preset.startsWith("content-");Object.assign(d,next,{now:contentFixture?next.now:d.now,offset:contentFixture?next.offset:d.offset,actor:d.actor,actorOverride:d.actorOverride});}))toast.success("Preset loaded.")}}>Load preset</Button>
  </div></section>

@@ -42,6 +42,21 @@ import {
   DropdownMenuTrigger,
 } from "@kasitek-labs/ui/dropdown-menu";
 import { Progress } from "@kasitek-labs/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import { CampaignStatusBadge } from "@/shared/components/campaign-status-badge";
 import type { Campaign, CampaignStatus } from "@/shared/data/types";
@@ -416,18 +431,19 @@ export function CampaignDetailPage() {
         toolbar={
           <nav className="lab-tabs" aria-label="Campaign detail views">
             {tabs.map((item) => (
-              <button
+              <Button
                 key={item.id}
                 type="button"
+                variant="ghost"
                 aria-current={tab === item.id ? "page" : undefined}
-                className={`lab-tab${tab === item.id ? " is-active" : ""}`}
+                className={`lab-tab h-auto justify-start rounded-none font-normal hover:bg-transparent${tab === item.id ? " is-active" : ""}`}
                 onClick={() => setTab(item.id)}
               >
                 {item.label}
                 {item.count !== undefined ? (
                   <span className="lab-tab-count">{formatNumber(item.count)}</span>
                 ) : null}
-              </button>
+              </Button>
             ))}
           </nav>
         }
@@ -561,18 +577,24 @@ export function CampaignDetailPage() {
               <section className="lab-panel">
                 <header className="lab-panel-header">
                   <h2>Message preview</h2>
-                  <select
-                    className="lab-native-select"
-                    aria-label="Preview recipient"
+                  <Select
                     value={previewRecipient?.id ?? ""}
-                    onChange={(event) => setPreviewRecipientId(event.target.value)}
+                    onValueChange={setPreviewRecipientId}
                   >
-                    {recipients.slice(0, 30).map((recipient) => (
-                      <option key={recipient.id} value={recipient.id}>
-                        {recipient.name}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      className="lab-native-select min-h-0 shadow-none"
+                      aria-label="Preview recipient"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {recipients.slice(0, 30).map((recipient) => (
+                        <SelectItem key={recipient.id} value={recipient.id}>
+                          {recipient.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </header>
                 <div className="flex justify-center px-4 pb-5">
                   <CampaignTemplatePreview
@@ -619,9 +641,11 @@ export function CampaignDetailPage() {
                   ["skipped", "Skipped", skipped],
                 ] as const
               ).map(([value, label, count]) => (
-                <button
+                <Button
                   key={value}
                   type="button"
+                  variant="ghost"
+                  className="h-auto justify-start rounded-none font-normal hover:bg-transparent"
                   aria-current={recipientGroup === value ? "page" : undefined}
                   onClick={() => {
                     setRecipientGroup(value);
@@ -630,7 +654,7 @@ export function CampaignDetailPage() {
                 >
                   {label}
                   <span>{formatNumber(count)}</span>
-                </button>
+                </Button>
               ))}
             </nav>
             <div className="lab-recipient-toolbar">
@@ -640,19 +664,22 @@ export function CampaignDetailPage() {
                 placeholder="Search recipients…"
                 ariaLabel="Search recipients"
               />
-              <select
-                className="lab-native-select"
-                aria-label="Recipient status"
-                value={recipientStatus}
-                onChange={(event) => setRecipientStatus(event.target.value)}
-              >
-                <option value="ALL">All statuses</option>
-                {recipientStatuses.map((status) => (
-                  <option key={status} value={status}>
-                    {status.charAt(0) + status.slice(1).toLowerCase()}
-                  </option>
-                ))}
-              </select>
+              <Select value={recipientStatus} onValueChange={setRecipientStatus}>
+                <SelectTrigger
+                  className="lab-native-select min-h-0 shadow-none"
+                  aria-label="Recipient status"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All statuses</SelectItem>
+                  {recipientStatuses.map((status) => (
+                    <SelectItem key={status} value={status}>
+                      {status.charAt(0) + status.slice(1).toLowerCase()}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
         ) : null}
@@ -698,47 +725,47 @@ export function CampaignDetailPage() {
           {filteredRecipients.length ? (
             <>
               <div className="lab-data-table-wrap">
-                <table className="lab-data-table lab-recipient-table">
-                  <thead>
-                    <tr>
-                      <th>Recipient</th>
-                      <th>Phone</th>
-                      <th>Status</th>
-                      <th>Sent</th>
-                      <th>Delivered</th>
-                      <th>
+                <Table className="lab-data-table lab-recipient-table">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Recipient</TableHead>
+                      <TableHead>Phone</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Sent</TableHead>
+                      <TableHead>Delivered</TableHead>
+                      <TableHead>
                         <span className="sr-only">Recipient actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {pageRows.map((recipient) => (
-                      <tr
+                      <TableRow
                         key={recipient.id}
                         className="is-clickable"
                         onClick={() => setSelectedRecipientId(recipient.id)}
                       >
-                        <td>
+                        <TableCell className="whitespace-normal">
                           <span className="lab-cell-title">{recipient.name}</span>
                           <div className="lab-secondary">{recipient.list}</div>
-                        </td>
-                        <td className="text-xs text-muted-foreground">
+                        </TableCell>
+                        <TableCell className="whitespace-normal text-xs text-muted-foreground">
                           {recipient.phone}
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <RecipientStatusBadge status={recipient.status} />
-                        </td>
-                        <td className="text-xs text-muted-foreground">
+                        </TableCell>
+                        <TableCell className="whitespace-normal text-xs text-muted-foreground">
                           {recipient.sentAt
                             ? formatShortDateTime(recipient.sentAt)
                             : "—"}
-                        </td>
-                        <td className="text-xs text-muted-foreground">
+                        </TableCell>
+                        <TableCell className="whitespace-normal text-xs text-muted-foreground">
                           {recipient.deliveredAt
                             ? formatShortDateTime(recipient.deliveredAt)
                             : "—"}
-                        </td>
-                        <td onClick={(event) => event.stopPropagation()}>
+                        </TableCell>
+                        <TableCell onClick={(event) => event.stopPropagation()}>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button
@@ -783,18 +810,20 @@ export function CampaignDetailPage() {
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
 
               <div className="lab-recipient-mobile">
                 {pageRows.map((recipient) => (
-                  <button
+                  <Button
                     key={recipient.id}
                     type="button"
+                    variant="ghost"
+                    className="h-auto w-full justify-between whitespace-normal rounded-none bg-transparent p-0 text-left font-normal hover:bg-transparent"
                     onClick={() => setSelectedRecipientId(recipient.id)}
                   >
                     <div className="min-w-0">
@@ -802,7 +831,7 @@ export function CampaignDetailPage() {
                       <span>{recipient.phone}</span>
                     </div>
                     <RecipientStatusBadge status={recipient.status} />
-                  </button>
+                  </Button>
                 ))}
               </div>
             </>

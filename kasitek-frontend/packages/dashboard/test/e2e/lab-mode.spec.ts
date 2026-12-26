@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function expectNoLabControlsOrCatalogNavigation(page: Page) {
-  const sidebar = page.locator(".lab-sidebar").first();
+  const sidebar = page.locator(".kt-sidebar").first();
   await expect(sidebar).toBeVisible();
   await expect(sidebar.getByRole("button", { name: "Lab", exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: "Catalog", exact: true })).toHaveCount(0);
@@ -27,7 +27,7 @@ async function expectNoLabControlsOrCatalogNavigation(page: Page) {
   await expect(palette).toBeVisible();
   await expect(palette.getByText("Component catalog")).toHaveCount(0);
   await expect(palette.getByText("Catalog", { exact: true })).toHaveCount(0);
-  await expect(palette.locator(".lab-command-item").filter({ hasText: /catalog/i })).toHaveCount(0);
+  await expect(palette.getByText(/catalog/i)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(palette).toHaveCount(0);
 }
@@ -101,7 +101,7 @@ test("Demo Lab mode exposes intact catalog only through Lab panel for both produ
   await expect(page.locator(".lab-content h1")).toContainText("Campaigns");
 
   // Lab and Catalog stay out of the main sidebar and command palette in Lab mode too.
-  const sidebar = page.locator(".lab-sidebar").first();
+  const sidebar = page.locator(".kt-sidebar").first();
   await expect(sidebar.getByRole("button", { name: "Lab", exact: true })).toHaveCount(0);
   await expect(sidebar.getByRole("link", { name: "Catalog", exact: true })).toHaveCount(0);
   await page.keyboard.press("Control+K");

@@ -1,6 +1,8 @@
 import { ArrowRight, ArrowUpRight, Bot, Megaphone, MessageSquare } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router";
 
+import { Button } from "@kasitek-labs/ui/button";
+
 import { useRealAuth } from "@/shared/auth/real-auth";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { DOCS_URL, PUBLIC_SITE_URL, demoAppUrl } from "@/shared/public/public-routes";
@@ -37,7 +39,7 @@ function GrowthLandingPage() {
   usePageTitle("Ripple by KasiTek — Marketing and customer management");
 
   return (
-    <div className={styles.landing}>
+    <div className={`${styles.landing} kt-public-theme`}>
       <header className={styles.nav}>
         <Link to="/growth" className={styles.brand} aria-label="Ripple home">
           <img src="/ripple/svg/ripple-horizontal-on-light.svg" alt="Ripple" />
@@ -72,16 +74,17 @@ function GrowthLandingPage() {
                 Try demo
               </a>
             ) : (
-              <button
+              <Button
                 type="button"
-                className={styles.tryDemo}
+                variant="ghost"
+                className={`${styles.tryDemo} inline-block h-auto rounded-none p-0 align-baseline font-normal hover:bg-transparent`}
                 onClick={() => {
                   enterDemo();
                   navigate("/growth/campaigns");
                 }}
               >
                 Try demo
-              </button>
+              </Button>
             )}
           </div>
         </section>

@@ -4,7 +4,7 @@ import { BarChart3, Moon, Plus } from "@/shared/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@kasitek-labs/ui/sheet";
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 
 import { CampaignsIcon, ContactsIcon, ContentIcon, CreditCard, InboxIcon, OverviewIcon } from "@/shared/icons";
 import { isDemoLabMode } from "@/shared/lab-mode";
@@ -23,12 +23,15 @@ export function AppShell({
   brand,
   sidebarLeading,
   contextLabel,
+  workspaceId,
 }: {
   product: ProductConfig;
   brand: React.ReactNode;
   sidebarLeading?: React.ReactNode;
   contextLabel?: string;
+  workspaceId?: string;
 }) {
+  const kit = useDesignPilotKit();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { toggleTheme } = useTheme();
@@ -58,9 +61,45 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const restoreMobileFocusRef = React.useRef(false);
+
+  const handleMobileNavOpenChange = React.useCallback((open: boolean) => {
+    if (!open) restoreMobileFocusRef.current = true;
+    setMobileNavOpen(open);
+  }, []);
+
   React.useEffect(() => {
+    if (mobileNavOpen) restoreMobileFocusRef.current = true;
     setMobileNavOpen(false);
   }, [pathname]);
+
+  React.useEffect(() => {
+    if (mobileNavOpen) {
+      restoreMobileFocusRef.current = false;
+      return;
+    }
+    if (!restoreMobileFocusRef.current) return;
+    restoreMobileFocusRef.current = false;
+    document
+      .querySelector<HTMLButtonElement>(".kt-app-menu")
+      ?.focus({ preventScroll: true });
+  }, [mobileNavOpen]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const desktop = window.matchMedia("(min-width: 861px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setMobileNavOpen(false);
+    };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
+
+  const closeMobileNav = React.useCallback(() => {
+    if (!mobileNavOpen) return;
+    handleMobileNavOpenChange(false);
+  }, [handleMobileNavOpenChange, mobileNavOpen]);
 
   const commands = React.useMemo<LabCommand[]>(() => {
     const navCommands: LabCommand[] = product.navGroups.flatMap((group) =>
@@ -197,64 +236,59 @@ export function AppShell({
     ];
   }, [marketingState.campaigns, marketingState.deliverables, marketingState.delivery.contacts, marketingState.orders, navigate, product, toggleTheme]);
 
+  const routeContent = (
+    <div key={pathname} className="lab-route-enter">
+      {storageProblem ? (
+        <div
+          role="alert"
+          className="lab-section mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-xs"
+        >
+          <span>{storageProblem}</span>
+          <Button size="sm" variant="outline" onClick={recoverStorage}>
+            Reset local demo data
+          </Button>
+        </div>
+      ) : null}
+      {isDemoLabMode("demo") ? <MarketingTools /> : null}
+      <Outlet />
+    </div>
+  );
+
+  if (!kit) return null;
   return (
     <>
-      <img src="/lab-bg.jpg" alt="" aria-hidden="true" className="lab-bg" />
-      <div className="lab-bg-overlay" aria-hidden="true" />
-      <div className="lab-shell">
-        <div className="hidden md:block">
-          <SidebarContent product={product} brand={brand} sidebarLeading={sidebarLeading} />
-        </div>
-
-        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-          <SheetContent
-            side="left"
-            className="w-[290px] max-w-[86vw] gap-0 overflow-hidden border-0 bg-transparent p-0 [&>button]:hidden"
-          >
-            <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
-            <SheetDescription className="sr-only">
-              Navigate between workspace sections.
-            </SheetDescription>
-            <SidebarContent
-              product={product}
-              brand={brand}
-              sidebarLeading={sidebarLeading}
-              mobile
-              onNavigate={() => setMobileNavOpen(false)}
-            />
-          </SheetContent>
-        </Sheet>
-
-        <main className="lab-main">
+      <kit.AppShell
+        sidebar={
+          <SidebarContent
+            product={product}
+            brand={brand}
+            sidebarLeading={sidebarLeading}
+            workspaceId={workspaceId}
+            onNavigate={closeMobileNav}
+          />
+        }
+        header={
           <Topbar
             product={product}
             sectionLabel={sectionLabel}
             contextLabel={contextLabel}
             onOpenCommand={() => setCommandOpen(true)}
-            onOpenMobileNav={() => setMobileNavOpen(true)}
           />
-          <div className="lab-content" ref={contentRef}>
-            <div key={pathname} className="lab-route-enter">
-              {storageProblem ? (
-                <div
-                  role="alert"
-                  className="lab-section mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-xs"
-                >
-                  <span>{storageProblem}</span>
-                  <Button size="sm" variant="outline" onClick={recoverStorage}>
-                    Reset local demo data
-                  </Button>
-                </div>
-              ) : null}
-              {isDemoLabMode("demo") ? <MarketingTools /> : null}
-              <Outlet />
-            </div>
-          </div>
-        </main>
+        }
+        mobileOpen={mobileNavOpen}
+        onMobileOpenChange={handleMobileNavOpenChange}
+        layout="auto"
+        frame="flush"
+        className="lab-pilot-app"
+        contentClassName="lab-pilot-main"
+      >
+        <div className="lab-content" ref={contentRef}>
+          {routeContent}
+        </div>
+      </kit.AppShell>
 
-        <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
-        <ContextualAssistant />
-      </div>
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
+      <ContextualAssistant />
     </>
   );
 }

@@ -6,7 +6,6 @@ import {
   PiFileText,
   PiImages,
   PiListBullets,
-  PiMagnifyingGlass,
   PiPlus,
 } from "react-icons/pi";
 import {
@@ -42,11 +41,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../dialog.js";
-import { Input } from "../input.js";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select.js";
+import { useDesignPilotKit } from "../pilot-kit.js";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../tabs.js";
 import { cn } from "../utils.js";
 import { ContentCalendar } from "./content-calendar.js";
 import { ContentComposer } from "./content-composer.js";
+import {
+  ContentCheckbox,
+  ContentLabel,
+  ContentSearchField,
+  ContentSelect,
+} from "./content-controls.js";
 import { ContentFeedList } from "./content-feed-list.js";
 import { getContentStatusMeta, getContentTypeLabel } from "./content-icons.js";
 import { ContentMediaLibrary } from "./content-media-library.js";
@@ -132,6 +137,7 @@ export function ContentStudio({
   onError,
   className,
 }: ContentStudioProps) {
+  const kit = useDesignPilotKit();
   const defaultSections = React.useMemo<ContentStudioSection[]>(() => {
     if (adapter.config.sections?.length) return [...adapter.config.sections];
     const base: ContentStudioSection[] = ["content", "calendar"];
@@ -403,6 +409,12 @@ export function ContentStudio({
     }
   }
 
+  function handleSectionChange(key: ContentStudioSection) {
+    setSection(key);
+    if (key === "calendar") setView("calendar");
+    if (key === "content" && view === "calendar") setView("list");
+  }
+
   function openRepurpose(item: ContentItem) {
     if (!adapter.repurpose) return;
     const supported = adapter.capabilities.supportedTypes ?? CONTENT_TYPES;
@@ -499,171 +511,107 @@ export function ContentStudio({
 
   const HeadingTag = headingLevel === "h1" ? "h1" : "h2";
 
-  return (
-    <div className={cn("space-y-5", className)}>
-      {/* Top Studio Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <HeadingTag className="text-xl font-semibold tracking-tight text-foreground">
-            {adapter.config.title}
-          </HeadingTag>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {adapter.slots?.headerActions
-            ? adapter.slots.headerActions.render({ section, query })
-            : null}
-          {adapter.capabilities.create ? (
-            <Button type="button" onClick={() => openNewComposer()}>
-              <PiPlus className="size-4" />
-              {adapter.config.labels?.create ?? "New content"}
-            </Button>
-          ) : null}
-        </div>
-      </div>
+  const filters = (section === "content" || section === "calendar") ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <ContentSearchField
+        ariaLabel="Search content"
+        placeholder={adapter.config.labels?.searchPlaceholder ?? "Search content..."}
+        wrapperClassName="relative min-w-52 flex-1"
+        value={query.search ?? ""}
+        onChange={(value) => setQuery((current) => ({ ...current, search: value }))}
+      />
 
-      {/* Section Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        {adapter.renderSectionNav ? (
-          adapter.renderSectionNav(section)
-        ) : (
-          <nav aria-label="Content studio sections" className="flex flex-wrap gap-1.5">
-            {defaultSections.map((key) => {
-              const meta = sectionLabel(key);
-              const Icon = meta.icon;
-              const active = section === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => {
-                    setSection(key);
-                    if (key === "calendar") setView("calendar");
-                    if (key === "content" && view === "calendar") setView("list");
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-                    active
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                  )}
-                >
-                  <Icon className="size-4" />
-                  {meta.label}
-                </button>
-              );
-            })}
-          </nav>
-        )}
-
-        {adapter.slots?.toolbar ? adapter.slots.toolbar.render(context) : null}
-      </div>
-
-      {/* Filters (Content & Calendar sections) */}
-      {(section === "content" || section === "calendar") ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-52 flex-1">
-            <PiMagnifyingGlass className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <Input
-              aria-label="Search content"
-              placeholder={adapter.config.labels?.searchPlaceholder ?? "Search content..."}
-              className="pl-9"
-              value={query.search ?? ""}
-              onChange={(event) =>
-                setQuery((current) => ({ ...current, search: event.target.value }))
-              }
-            />
-          </div>
-
-          {supportedTypes.length > 1 ? (
-            <Select
-              value={(query.filters?.type as string) || "all"}
-              onValueChange={(value) =>
-                setQuery((current) => ({
-                  ...current,
-                  filters: {
-                    ...current.filters,
-                    type: value as ContentType | "all",
-                  },
-                }))
-              }
-            >
-              <SelectTrigger aria-label="Filter content format" className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All formats</SelectItem>
-                {supportedTypes.map((type) => (
-                  <SelectItem key={type} value={type}>
-                    {getContentTypeLabel(type)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-
-          <Select
-            value={(query.filters?.status as string) || "all"}
-            onValueChange={(value) =>
-              setQuery((current) => ({
-                ...current,
-                filters: {
-                  ...current.filters,
-                  status: value as ContentStatus | "all",
-                },
-              }))
-            }
-          >
-            <SelectTrigger aria-label="Filter status" className="w-44">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              {CONTENT_STATUSES.map((status) => (
-                <SelectItem key={status} value={status}>
-                  {getContentStatusMeta(status).label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={(query.filters?.platform as string) || "all"}
-            onValueChange={(value) =>
-              setQuery((current) => ({
-                ...current,
-                filters: {
-                  ...current.filters,
-                  platform: value as ChannelPlatform | "all",
-                },
-              }))
-            }
-          >
-            <SelectTrigger aria-label="Filter platform" className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All platforms</SelectItem>
-              {CHANNEL_PLATFORMS.map((platform) => (
-                <SelectItem key={platform} value={platform}>
-                  {getChannelLabel(platform)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+      {supportedTypes.length > 1 ? (
+        <ContentSelect
+          ariaLabel="Filter content format"
+          triggerClassName="w-40"
+          value={(query.filters?.type as string) || "all"}
+          onValueChange={(value) =>
+            setQuery((current) => ({
+              ...current,
+              filters: {
+                ...current.filters,
+                type: value as ContentType | "all",
+              },
+            }))
+          }
+          options={[
+            { value: "all", label: "All formats" },
+            ...supportedTypes.map((type) => ({
+              value: type,
+              label: getContentTypeLabel(type),
+            })),
+          ]}
+        />
       ) : null}
 
-      {errorMessage ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-destructive/40 bg-status-danger-soft px-4 py-3 text-sm text-destructive"
-        >
-          {errorMessage}
-        </div>
-      ) : null}
+      <ContentSelect
+        ariaLabel="Filter status"
+        triggerClassName="w-44"
+        value={(query.filters?.status as string) || "all"}
+        onValueChange={(value) =>
+          setQuery((current) => ({
+            ...current,
+            filters: {
+              ...current.filters,
+              status: value as ContentStatus | "all",
+            },
+          }))
+        }
+        options={[
+          { value: "all", label: "All statuses" },
+          ...CONTENT_STATUSES.map((status) => ({
+            value: status,
+            label: getContentStatusMeta(status).label,
+          })),
+        ]}
+      />
 
-      {/* Section Workspace */}
+      <ContentSelect
+        ariaLabel="Filter platform"
+        triggerClassName="w-40"
+        value={(query.filters?.platform as string) || "all"}
+        onValueChange={(value) =>
+          setQuery((current) => ({
+            ...current,
+            filters: {
+              ...current.filters,
+              platform: value as ChannelPlatform | "all",
+            },
+          }))
+        }
+        options={[
+          { value: "all", label: "All platforms" },
+          ...CHANNEL_PLATFORMS.map((platform) => ({
+            value: platform,
+            label: getChannelLabel(platform),
+          })),
+        ]}
+      />
+    </div>
+  ) : null;
+
+  const errorAlert = errorMessage ? (
+    kit ? (
+      <kit.Callout
+        role="alert"
+        tone="danger"
+        className="rounded-xl px-4 py-3 text-sm text-destructive"
+      >
+        {errorMessage}
+      </kit.Callout>
+    ) : (
+      <div
+        role="alert"
+        className="rounded-xl border border-destructive/40 bg-status-danger-soft px-4 py-3 text-sm text-destructive"
+      >
+        {errorMessage}
+      </div>
+    )
+  ) : null;
+
+  const sectionWorkspace = (
+    <>
       {section === "content" ? (
         items.length === 0 && !loading && adapter.slots?.empty ? (
           adapter.slots.empty.render(context)
@@ -729,7 +677,11 @@ export function ContentStudio({
           }}
         />
       ) : null}
+    </>
+  );
 
+  const modals = (
+    <>
       <Dialog
         open={Boolean(repurposeTarget)}
         onOpenChange={(open) => {
@@ -744,44 +696,34 @@ export function ContentStudio({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <label className="block space-y-2 text-sm">
+            <ContentLabel className="block space-y-2 text-sm">
               <span className="font-medium">Format</span>
-              <Select
+              <ContentSelect
                 value={repurposeType}
                 onValueChange={(value) => setRepurposeType(value as ContentType)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(adapter.capabilities.supportedTypes ?? CONTENT_TYPES).map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {getContentTypeLabel(type)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
+                options={(adapter.capabilities.supportedTypes ?? CONTENT_TYPES).map((type) => ({
+                  value: type,
+                  label: getContentTypeLabel(type),
+                }))}
+              />
+            </ContentLabel>
             {repurposeType === "social_post" ? (
-              <label className="block space-y-2 text-sm">
+              <ContentLabel className="block space-y-2 text-sm">
                 <span className="font-medium">Channel</span>
-                <Select
+                <ContentSelect
                   value={repurposePlatform}
-                  onValueChange={(value) => setRepurposePlatform(value as ChannelPlatform | "same")}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="same">Keep current channel</SelectItem>
-                    {CHANNEL_PLATFORMS.map((platform) => (
-                      <SelectItem key={platform} value={platform}>
-                        {getChannelLabel(platform)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
+                  onValueChange={(value) =>
+                    setRepurposePlatform(value as ChannelPlatform | "same")
+                  }
+                  options={[
+                    { value: "same", label: "Keep current channel" },
+                    ...CHANNEL_PLATFORMS.map((platform) => ({
+                      value: platform,
+                      label: getChannelLabel(platform),
+                    })),
+                  ]}
+                />
+              </ContentLabel>
             ) : null}
           </div>
           <DialogFooter>
@@ -814,14 +756,12 @@ export function ContentStudio({
             {deleteTarget?.publishJobs?.some(
               (job) => job.status === "published" && Boolean(job.externalPostId),
             ) ? (
-              <label className="mt-2 flex items-center gap-2 text-xs text-foreground">
-                <input
-                  type="checkbox"
-                  checked={deleteFromPlatforms}
-                  onChange={(event) => setDeleteFromPlatforms(event.target.checked)}
-                />
-                Also delete from connected social platforms (where supported)
-              </label>
+              <ContentCheckbox
+                label="Also delete from connected social platforms (where supported)"
+                labelClassName="mt-2 flex items-center gap-2 text-xs text-foreground"
+                checked={deleteFromPlatforms}
+                onChange={setDeleteFromPlatforms}
+              />
             ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -830,6 +770,111 @@ export function ContentStudio({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </>
+  );
+
+  return (
+    <div className={cn("space-y-5", className)}>
+      {/* Top Studio Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <HeadingTag className="text-xl font-semibold tracking-tight text-foreground">
+            {adapter.config.title}
+          </HeadingTag>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {adapter.slots?.headerActions
+            ? adapter.slots.headerActions.render({ section, query })
+            : null}
+          {adapter.capabilities.create ? (
+            <Button type="button" onClick={() => openNewComposer()}>
+              <PiPlus className="size-4" />
+              {adapter.config.labels?.create ?? "New content"}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {kit && !adapter.renderSectionNav ? (
+        <>
+          {adapter.slots?.toolbar ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {adapter.slots.toolbar.render(context)}
+            </div>
+          ) : null}
+          <Tabs
+            value={section}
+            onValueChange={(value) => handleSectionChange(value as ContentStudioSection)}
+            className="space-y-4"
+          >
+            <TabsList aria-label="Content studio sections">
+              {defaultSections.map((key) => {
+                const meta = sectionLabel(key);
+                const Icon = meta.icon;
+                return (
+                  <TabsTrigger key={key} value={key}>
+                    <Icon className="size-4" />
+                    {meta.label}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+            {defaultSections.map((key) => (
+              <TabsContent key={key} value={key}>
+                {key === section ? (
+                  <div className="space-y-4">
+                    {filters}
+                    {errorAlert}
+                    {sectionWorkspace}
+                  </div>
+                ) : null}
+              </TabsContent>
+            ))}
+          </Tabs>
+        </>
+      ) : (
+        <>
+          {/* Section Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+            {adapter.renderSectionNav ? (
+              adapter.renderSectionNav(section)
+            ) : (
+              <nav aria-label="Content studio sections" className="flex flex-wrap gap-1.5">
+                {defaultSections.map((key) => {
+                  const meta = sectionLabel(key);
+                  const Icon = meta.icon;
+                  const active = section === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => handleSectionChange(key)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="size-4" />
+                      {meta.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+
+            {adapter.slots?.toolbar ? adapter.slots.toolbar.render(context) : null}
+          </div>
+
+          {filters}
+          {errorAlert}
+          {sectionWorkspace}
+        </>
+      )}
+
+      {modals}
     </div>
   );
 }

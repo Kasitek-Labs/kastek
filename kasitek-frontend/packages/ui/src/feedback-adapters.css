@@ -1,0 +1,103 @@
+/*
+ * Scoped design-token styles for feedback adapters (Sonner, MotionReveal and
+ * the legacy Radix Progress fallback inside the pilot).
+ *
+ * Sonner is mounted above SharedDesignProvider, so its scope comes from the
+ * body portal root (`body.kt-design.kasitek-design-pilot-portal-root`) that
+ * DashboardDesignProvider owns while the pilot is active. Everything stays in
+ * `@layer components` so consumer Tailwind utilities keep overriding defaults.
+ *
+ * Wire this file into the lazy design entry alongside design.css.
+ */
+
+@layer components {
+  body.kt-design.kasitek-design-pilot-portal-root [data-sonner-toaster],
+  .kt-design [data-sonner-toaster] {
+    font-family: var(--kt-font-sans);
+  }
+
+  body.kt-design.kasitek-design-pilot-portal-root [data-sonner-toast],
+  .kt-design [data-sonner-toast] {
+    --normal-bg: var(--kt-surface);
+    --normal-text: var(--kt-ink);
+    --normal-border: var(--kt-line);
+    --border-radius: 10px;
+    --gray2: var(--kt-hover);
+    --gray4: var(--kt-line);
+    --gray5: var(--kt-strong);
+    --gray12: var(--kt-ink);
+    font-family: var(--kt-font-sans);
+  }
+
+  .kt-design [data-sonner-toast] [data-icon] {
+    color: var(--kt-muted);
+  }
+
+  .kt-design [data-sonner-toast][data-type="success"] [data-icon] {
+    color: var(--kt-green);
+  }
+
+  .kt-design [data-sonner-toast][data-type="error"] [data-icon] {
+    color: var(--kt-red);
+  }
+
+  .kt-design [data-sonner-toast][data-type="warning"] [data-icon] {
+    color: var(--kt-warning);
+  }
+
+  .kt-design [data-sonner-toast][data-type="info"] [data-icon] {
+    color: var(--kt-info);
+  }
+
+  .kt-design [data-kt-pilot-feedback="motion"] {
+    --kt-feedback-motion-duration: var(--kt-motion-base);
+    --kt-feedback-motion-ease: var(--kt-motion-ease);
+    transition-timing-function: var(--kt-motion-ease);
+  }
+
+  .kt-design .kt-feedback-progress {
+    background: color-mix(in srgb, var(--kt-accent) 18%, transparent);
+    border-radius: 999px;
+  }
+
+  .kt-design .kt-feedback-progress [data-slot="progress-indicator"] {
+    background: var(--kt-accent);
+    transition-duration: var(--kt-motion-base);
+    transition-timing-function: var(--kt-motion-ease);
+  }
+
+  .kt-design[data-motion="reduce"] [data-sonner-toast],
+  .kt-design[data-motion="reduce"] [data-sonner-toaster],
+  .kt-design[data-motion="reduce"] [data-kt-pilot-feedback="motion"],
+  .kt-design[data-motion="reduce"] .kt-feedback-progress [data-slot="progress-indicator"],
+  body.kt-design.kasitek-design-pilot-portal-root[data-motion="reduce"] [data-sonner-toast],
+  body.kt-design.kasitek-design-pilot-portal-root[data-motion="reduce"] [data-sonner-toaster] {
+    animation: none;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kt-design [data-sonner-toast],
+    .kt-design [data-sonner-toaster],
+    .kt-design [data-kt-pilot-feedback="motion"],
+    .kt-design .kt-feedback-progress [data-slot="progress-indicator"] {
+      animation: none;
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .kt-design [data-sonner-toast] {
+      --normal-border: CanvasText;
+    }
+
+    .kt-design .kt-feedback-progress [data-slot="progress-indicator"] {
+      background: Highlight;
+    }
+
+    .kt-design [data-kt-pilot-feedback="motion"] {
+      animation: none;
+      transition: none;
+    }
+  }
+}

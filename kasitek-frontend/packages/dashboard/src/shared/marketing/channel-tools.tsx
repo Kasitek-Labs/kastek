@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { capabilities, reuseFields, type ReuseField } from "./channel-capabilities";
 import type { MarketingDeliverable as Item } from "./marketing-types";
@@ -54,11 +55,11 @@ export function ReuseOptions({
       {reuseFields.map((key, i) =>
         available[i] ? (
           <label key={key} className="flex min-h-10 items-center gap-2">
-            <input
-              type="checkbox"
+            <Checkbox
+              aria-label={key}
               checked={selected.includes(key)}
-              onChange={(ev) =>
-                change(ev.target.checked ? [...selected, key] : selected.filter((k) => k !== key))
+              onCheckedChange={(checked) =>
+                change(checked ? [...selected, key] : selected.filter((k) => k !== key))
               }
             />
             {key}

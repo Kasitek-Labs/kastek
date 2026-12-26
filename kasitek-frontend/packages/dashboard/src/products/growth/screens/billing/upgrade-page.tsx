@@ -13,6 +13,14 @@ import {
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
 import { Label } from "@kasitek-labs/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 
 import type { ProductId } from "@/shared/data/types";
@@ -270,19 +278,20 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                 aria-label="Billing cadence"
               >
                 {(["monthly", "annual"] as const).map((value) => (
-                  <button
+                  <Button
                     key={value}
                     type="button"
                     onClick={() => setCadence(value)}
                     aria-pressed={cadence === value}
-                    className={`rounded px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
+                    variant="ghost"
+                    className={`h-auto rounded px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
                       cadence === value
                         ? "bg-secondary text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
+                        : "text-muted-foreground hover:bg-transparent hover:text-foreground"
                     }`}
                   >
                     {value}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <span className="text-[11px] text-muted-foreground">
@@ -432,25 +441,25 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                 Compare all features
               </summary>
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[560px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="py-2 pr-3 font-medium text-muted-foreground">Feature</th>
+                <Table className="w-full min-w-[560px] border-collapse text-left text-xs">
+                  <TableHeader>
+                    <TableRow className="border-b">
+                      <TableHead className="py-2 pr-3 font-medium text-muted-foreground">Feature</TableHead>
                       {plans.map((plan) => (
-                        <th key={plan.id} className="px-3 py-2 font-semibold">
+                        <TableHead key={plan.id} className="px-3 py-2 font-semibold">
                           {plan.name}
-                        </th>
+                        </TableHead>
                       ))}
-                    </tr>
-                  </thead>
-                  <tbody>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {compareGroups.map((group) => (
                       <React.Fragment key={group}>
-                        <tr className="bg-secondary/30">
-                          <th colSpan={plans.length + 1} className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                        <TableRow className="bg-secondary/30">
+                          <TableHead colSpan={plans.length + 1} className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                             {group}
-                          </th>
-                        </tr>
+                          </TableHead>
+                        </TableRow>
                         {Array.from(
                           new Set(
                             plans.flatMap((plan) =>
@@ -460,16 +469,16 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                             ),
                           ),
                         ).map((label) => (
-                          <tr key={label} className="border-b last:border-0">
-                            <th className="py-2 pr-3 font-normal text-muted-foreground">
+                          <TableRow key={label} className="border-b last:border-0">
+                            <TableHead className="py-2 pr-3 font-normal text-muted-foreground">
                               {label}
-                            </th>
+                            </TableHead>
                             {plans.map((plan) => {
                               const capability = planCapabilities(product, plan).find(
                                 (item) => item.row.label === label,
                               );
                               return (
-                                <td key={plan.id} className="px-3 py-2">
+                                <TableCell key={plan.id} className="px-3 py-2">
                                   {capability?.row.included ? (
                                     <Check className="size-3.5 text-[var(--success)]" aria-label="Included" />
                                   ) : (
@@ -477,15 +486,15 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                                       —
                                     </span>
                                   )}
-                                </td>
+                                </TableCell>
                               );
                             })}
-                          </tr>
+                          </TableRow>
                         ))}
                       </React.Fragment>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </details>
           ) : null}

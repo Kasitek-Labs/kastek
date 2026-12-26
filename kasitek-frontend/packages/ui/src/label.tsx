@@ -4,6 +4,7 @@ import * as React from "react";
 import * as LabelPrimitive from "@radix-ui/react-label";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { useDesignPilotKit } from "./pilot-kit.js";
 import { cn } from "./utils.js";
 
 const labelVariants = cva(
@@ -14,13 +15,16 @@ const Label = React.forwardRef<
   React.ElementRef<typeof LabelPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof LabelPrimitive.Root> &
     VariantProps<typeof labelVariants>
->(({ className, ...props }, ref) => (
-  <LabelPrimitive.Root
-    ref={ref}
-    className={cn(labelVariants(), className)}
-    {...props}
-  />
-));
+>(({ className, ...props }, ref) => {
+  const kit = useDesignPilotKit();
+  return (
+    <LabelPrimitive.Root
+      ref={ref}
+      className={cn(kit ? "kt-form-label" : labelVariants(), className)}
+      {...props}
+    />
+  );
+});
 Label.displayName = LabelPrimitive.Root.displayName;
 
 export { Label, labelVariants };

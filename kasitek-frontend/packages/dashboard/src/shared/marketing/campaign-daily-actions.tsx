@@ -661,11 +661,12 @@ export function CampaignDailyActions({
           </DialogHeader>
           <div className="space-y-3 text-xs">
             <div className="grid gap-2 sm:grid-cols-2">
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={() => setPlanMode("continue")}
                 className={
-                  "rounded-lg border p-3 text-left transition-colors " +
+                  "block h-auto w-full whitespace-normal rounded-lg border p-3 text-left transition-colors hover:bg-transparent " +
                   (planMode === "continue"
                     ? "border-primary bg-primary/[0.06]"
                     : "border-border bg-background hover:bg-muted/30")
@@ -677,12 +678,13 @@ export function CampaignDailyActions({
                 <span className="mt-0.5 block text-muted-foreground">
                   New dates, keep results, content and decisions in history.
                 </span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={() => setPlanMode("duplicate")}
                 className={
-                  "rounded-lg border p-3 text-left transition-colors " +
+                  "block h-auto w-full whitespace-normal rounded-lg border p-3 text-left transition-colors hover:bg-transparent " +
                   (planMode === "duplicate"
                     ? "border-primary bg-primary/[0.06]"
                     : "border-border bg-background hover:bg-muted/30")
@@ -694,7 +696,7 @@ export function CampaignDailyActions({
                 <span className="mt-0.5 block text-muted-foreground">
                   Copy content and tasks as drafts for the new dates.
                 </span>
-              </button>
+              </Button>
             </div>
             <div className="rounded-lg border bg-secondary/15 p-3 text-muted-foreground">
               Previous period: {dateRange(plan.start, open ? undefined : plan.end)}.{" "}

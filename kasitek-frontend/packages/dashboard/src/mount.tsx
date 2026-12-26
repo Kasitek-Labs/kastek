@@ -18,6 +18,7 @@ import { DemoStoreProvider } from "@/shared/store/demo-store";
 import { ThemeProvider } from "@/shared/theme";
 import "./index.css";
 import "./lab.css";
+import "./shared/public/public-theme.css";
 import "@/shared/agents/agents.css";
 
 export type { DashboardProduct } from "@/app";

@@ -1,3 +1,4 @@
+import { Button } from "@kasitek-labs/ui/button";
 import { Check } from "@/shared/icons";
 import { useTheme, type LabTheme } from "@/shared/theme";
 
@@ -36,10 +37,11 @@ export function ColorScheme() {
         {(["system", "light", "dark"] as const).map((mode) => {
           const selected = themePreference === mode;
           return (
-            <button
+            <Button
               type="button"
               key={mode}
-              className="scheme-choice"
+              variant="ghost"
+              className="scheme-choice block h-auto w-full justify-start whitespace-normal rounded-none bg-transparent p-0 text-left font-normal text-inherit hover:bg-transparent"
               aria-pressed={selected}
               onClick={() => setTheme(mode)}
             >
@@ -51,7 +53,7 @@ export function ColorScheme() {
                 {mode[0].toUpperCase() + mode.slice(1)}
                 {selected && <Check aria-hidden="true" className="size-4" strokeWidth={3} />}
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>

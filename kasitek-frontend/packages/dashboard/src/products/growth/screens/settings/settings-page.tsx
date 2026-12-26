@@ -23,6 +23,7 @@ import {
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Progress } from "@kasitek-labs/ui/progress";
+import { RadioGroup, RadioGroupItem } from "@kasitek-labs/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -54,6 +55,7 @@ import {
   MessageSquare,
   Users,
 } from "@/shared/icons";
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 import { ColorScheme } from "./color-scheme";
 import "./settings.css";
 import { useTheme } from "@/shared/theme";
@@ -109,6 +111,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
     now,
   } = store;
   const { accentPreset, reduceMotion, setReduceMotion } = useTheme();
+  const kit = useDesignPilotKit();
   const { confirm } = useConfirmationDialog();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -177,6 +180,8 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
       });
     }
   }, [activeOrg.name, account?.email, activeSubscription?.billingProfile]);
+
+  if (!kit) return null;
 
   function setTab(next: string) {
     const params = new URLSearchParams(searchParams);
@@ -777,6 +782,10 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
         </TabsContent>
 
         <TabsContent value="appearance">
+          <kit.Callout tone="info" className="mb-3">
+            Shared design system — surface finish and the {product === "agency" ? "Vessel" : "Ripple"} product accent are controlled by{" "}
+            <code>@kasitek/design</code>. Color scheme and Reduce motion still apply.
+          </kit.Callout>
           <ColorScheme />
           <div className="settings-accent">
             <h2 className="settings-label">
@@ -1219,18 +1228,21 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
               Demo cards only. No real card details or charges.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          <RadioGroup
+            name="demo-payment-method"
+            value={selectedMethodId}
+            onValueChange={setSelectedMethodId}
+            className="grid gap-3"
+          >
             {paymentMethods.map((method) => (
               <label
                 key={method.id}
                 className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm"
               >
-                <input
-                  type="radio"
-                  name="demo-payment-method"
+                <RadioGroupItem
                   value={method.id}
-                  checked={selectedMethodId === method.id}
-                  onChange={() => setSelectedMethodId(method.id)}
+                  aria-label={method.label}
+                  className="mt-0.5"
                 />
                 <span>
                   <span className="block font-medium">{method.label}</span>
@@ -1241,14 +1253,14 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                 </span>
               </label>
             ))}
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => addDemoCard("visa")}>
-                Add demo Visa 4242
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => addDemoCard("declined")}>
-                Add demo Visa 0002
-              </Button>
-            </div>
+          </RadioGroup>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => addDemoCard("visa")}>
+              Add demo Visa 4242
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => addDemoCard("declined")}>
+              Add demo Visa 0002
+            </Button>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPaymentDialogOpen(false)}>

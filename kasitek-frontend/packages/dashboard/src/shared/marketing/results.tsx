@@ -3,6 +3,13 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { LabPill, LabStatCard } from "../components/lab-page";
 import { evaluateCommitments, evaluateDeliveryExceptions } from "./agency-commitments";
 import { money } from "./campaign-planning";
@@ -19,6 +26,8 @@ import { useMarketingStore } from "./marketing-store";
 import { buildMarketingSummary, summaryQueryParams, type MetricsFilter } from "./metrics";
 import { formatZonedDateTime } from "../lib/timezone";
 import { isDemoLabMode } from "../lab-mode";
+
+const EMPTY_VALUE = "__empty__";
 
 function formatDateRangeLabel(since: string, until: string) {
   return since === until ? since : `${since} → ${until}`;
@@ -407,83 +416,105 @@ export function Results({
           {!campaignId && (
             <label>
               Scope
-              <select
-                value={scope}
-                onChange={(event) => {
-                  const next = event.target.value;
+              <Select
+                value={scope || EMPTY_VALUE}
+                onValueChange={(value) => {
+                  const next = value === EMPTY_VALUE ? "" : value;
                   setScope(next);
                   setSelected("");
                   syncParams({ campaignId: next || undefined, deliverableId: undefined });
                 }}
               >
-                <option value="">All campaigns and content</option>
-                <option value="standalone">Standalone</option>
-                {s.campaigns.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full" aria-label="Scope">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={EMPTY_VALUE}>All campaigns and content</SelectItem>
+                  <SelectItem value="standalone">Standalone</SelectItem>
+                  {s.campaigns.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
           )}
           <label>
             Channel
-            <select
-              value={channel ?? ""}
-              onChange={(event) => {
-                const next = event.target.value as MetricsFilter["channel"];
+            <Select
+              value={channel || EMPTY_VALUE}
+              onValueChange={(value) => {
+                const next = (value === EMPTY_VALUE ? "" : value) as MetricsFilter["channel"];
                 setChannel(next);
                 setSelected("");
                 syncParams({ channel: next || undefined, deliverableId: undefined });
               }}
             >
-              <option value="">All channels</option>
-              {Object.entries(CHANNEL_META).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className="w-full" aria-label="Channel">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_VALUE}>All channels</SelectItem>
+                {Object.entries(CHANNEL_META).map(([k, v]) => (
+                  <SelectItem key={k} value={k}>
+                    {v.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <label>
             Account
-            <select
-              value={account}
-              onChange={(event) => {
-                setAccount(event.target.value);
-                syncParams({ account: event.target.value || undefined });
+            <Select
+              value={account || EMPTY_VALUE}
+              onValueChange={(value) => {
+                const next = value === EMPTY_VALUE ? "" : value;
+                setAccount(next);
+                syncParams({ account: next || undefined });
               }}
             >
-              <option value="">All accounts</option>
-              {[...new Set(s.connections.flatMap((connection) => [connection.selectedAccount, ...connection.availableAccounts]))]
-                .sort()
-                .map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-            </select>
+              <SelectTrigger className="w-full" aria-label="Account">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_VALUE}>All accounts</SelectItem>
+                {[...new Set(s.connections.flatMap((connection) => [connection.selectedAccount, ...connection.availableAccounts]))]
+                  .sort()
+                  .map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </label>
           <label>
             Content
-            <select
-              value={selectedAccessible}
-              onChange={(event) => {
-                setSelected(event.target.value);
-                syncParams({ deliverableId: event.target.value || undefined });
+            <Select
+              value={selectedAccessible || EMPTY_VALUE}
+              onValueChange={(value) => {
+                const next = value === EMPTY_VALUE ? "" : value;
+                setSelected(next);
+                syncParams({ deliverableId: next || undefined });
               }}
             >
-              <option value="">All content</option>
-              {items.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.title}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className="w-full" aria-label="Content">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_VALUE}>All content</SelectItem>
+                {items.map((i) => (
+                  <SelectItem key={i.id} value={i.id}>
+                    {i.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <label>
             From
-            <input
+            <Input
               type="date"
               max={until || undefined}
               value={since}
@@ -495,7 +526,7 @@ export function Results({
           </label>
           <label>
             Until
-            <input
+            <Input
               type="date"
               min={since || undefined}
               value={until}
@@ -1005,10 +1036,11 @@ export function Results({
             <p className="text-xs text-muted-foreground">No content activity in this period.</p>
           )}
           {rows.map((r) => (
-            <button
+            <Button
               key={r.id}
               type="button"
-              className="flex w-full flex-wrap justify-between gap-2 border-t py-2.5 text-left text-sm"
+              variant="ghost"
+              className="flex h-auto w-full flex-wrap items-start justify-between gap-2 whitespace-normal rounded-none border-t bg-transparent px-0 py-2.5 text-left text-sm font-normal hover:bg-transparent hover:text-inherit"
               onClick={() => {
                 const next = selected === r.id ? "" : r.id;
                 setSelected(next);
@@ -1023,7 +1055,7 @@ export function Results({
                 {r.delivered}/{r.attempts} delivered · {r.purchases} orders · {r.bookings} bookings ·{" "}
                 {r.confirmedConversions} confirmed
               </span>
-            </button>
+            </Button>
           ))}
           <p className="text-xs text-muted-foreground">
             {summary.counts.leads} qualified leads · Cost per lead{" "}
@@ -1036,10 +1068,11 @@ export function Results({
             <div className="rounded-lg border p-2.5 text-xs">
               <strong>Accounts</strong>
               {summary.accounts.map((row) => (
-                <button
+                <Button
                   key={row.account}
                   type="button"
-                  className="mt-1 flex w-full flex-wrap justify-between gap-2 border-t pt-1 text-left"
+                  variant="ghost"
+                  className="mt-1 flex h-auto w-full flex-wrap items-start justify-between gap-2 whitespace-normal rounded-none border-t bg-transparent px-0 pb-0 pt-1 text-left text-xs font-normal hover:bg-transparent hover:text-inherit"
                   onClick={() => {
                     const next = account === row.account ? "" : row.account;
                     setAccount(next);
@@ -1051,7 +1084,7 @@ export function Results({
                     {row.delivered}/{row.attempts} delivered · {row.outcomes} outcomes ·{" "}
                     {money(row.revenueMinor)}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -1067,17 +1100,20 @@ export function Results({
               with unattributed events kept visible.
             </p>
           </div>
-          <select
-            aria-label="Outcome attribution filter"
-            className="h-8 rounded-md border bg-background px-2 text-xs"
+          <Select
             value={outcomeFilter}
-            onChange={(event) => setOutcomeFilter(event.target.value as typeof outcomeFilter)}
+            onValueChange={(value) => setOutcomeFilter(value as typeof outcomeFilter)}
           >
-            <option value="all">All outcomes</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="inferred">Inferred</option>
-            <option value="unattributed">Unattributed</option>
-          </select>
+            <SelectTrigger className="h-8 text-xs" aria-label="Outcome attribution filter">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All outcomes</SelectItem>
+              <SelectItem value="confirmed">Confirmed</SelectItem>
+              <SelectItem value="inferred">Inferred</SelectItem>
+              <SelectItem value="unattributed">Unattributed</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         {!outcomes.length && <p className="text-sm text-muted-foreground">No outcomes yet</p>}
         {outcomes
