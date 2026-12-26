@@ -1,6 +1,13 @@
 import * as React from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import {
   Dialog,
@@ -19,6 +26,8 @@ import type {
   RecurringScheduleItem,
   RecurringScheduleKind,
 } from "./marketing-types";
+
+const EMPTY_SELECT_VALUE = "__empty__";
 
 const kinds: Record<RecurringScheduleKind, string> = {
   creative_refresh: "Creative refresh",
@@ -204,34 +213,47 @@ export function Recurrence({ campaign }: { campaign: MarketingCampaign }) {
                     />
                   </Field>
                   <Field title="Type">
-                    <select
-                      className={fieldStyle}
+                    <Select
                       value={draft.kind}
-                      onChange={(e) =>
-                        setDraft({ ...draft, kind: e.target.value as RecurringScheduleKind })
+                      onValueChange={(value) =>
+                        setDraft({ ...draft, kind: value as RecurringScheduleKind })
                       }
                     >
-                      {Object.entries(kinds).map(([key, name]) => (
-                        <option key={key} value={key}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger aria-label="Type" className={fieldStyle}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(kinds).map(([key, name]) => (
+                          <SelectItem key={key} value={key}>
+                            {name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   {draft.kind === "recurring_send" && (
                     <Field title="Content">
-                      <select
-                        className={fieldStyle}
-                        value={draft.deliverableId ?? ""}
-                        onChange={(e) => setDraft({ ...draft, deliverableId: e.target.value })}
+                      <Select
+                        value={draft.deliverableId || EMPTY_SELECT_VALUE}
+                        onValueChange={(value) =>
+                          setDraft({
+                            ...draft,
+                            deliverableId: value === EMPTY_SELECT_VALUE ? "" : value,
+                          })
+                        }
                       >
-                        <option value="">Select content</option>
-                        {items.map((i) => (
-                          <option key={i.id} value={i.id}>
-                            {i.title}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger aria-label="Content" className={fieldStyle}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={EMPTY_SELECT_VALUE}>Select content</SelectItem>
+                          {items.map((i) => (
+                            <SelectItem key={i.id} value={i.id}>
+                              {i.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </Field>
                   )}
                   <Field title="Owner">
@@ -250,22 +272,25 @@ export function Recurrence({ campaign }: { campaign: MarketingCampaign }) {
                     />
                   </Field>
                   <Field title="Timezone">
-                    <select
-                      className={fieldStyle}
+                    <Select
                       value={zone}
-                      onChange={(e) => {
-                        const nextZone = e.target.value;
+                      onValueChange={(nextZone) => {
                         const instant = localInstant(time, zone);
                         setDraft({ ...draft, timezone: nextZone });
                         if (Number.isFinite(instant)) setTime(wallTime(instant, nextZone));
                       }}
                     >
-                      {availableTimeZones(workspaceTimeZone, zone).map((z) => (
-                        <option key={z} value={z}>
-                          {z}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger aria-label="Timezone" className={fieldStyle}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableTimeZones(workspaceTimeZone, zone).map((z) => (
+                          <SelectItem key={z} value={z}>
+                            {z}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field title="End date">
                     <Input

@@ -9,6 +9,13 @@ import {
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { toast } from "sonner";
 import { ChannelFormatIcon } from "./shared-composer";
 import { CHANNEL_META, STATUS_META } from "./marketing-fixtures";
@@ -18,6 +25,8 @@ import type {
   MarketingCampaign,
   MarketingDeliverable,
 } from "./marketing-types";
+
+const EMPTY_SELECT_VALUE = "__empty__";
 
 type LinkItem = {
   id?: string;
@@ -148,18 +157,21 @@ export function CampaignLinkDialog({
               {target!.phases.length > 1 ? (
                 <label className="grid gap-1.5 font-medium text-foreground">
                   Campaign phase
-                  <select
-                    aria-label="Campaign phase"
-                    className="h-9 w-full rounded-md border bg-background px-2.5 text-sm text-foreground"
+                  <Select
                     value={phaseKey ?? target!.phases[0]?.key}
-                    onChange={(event) => setPhaseKey(event.target.value as CampaignPhaseKey)}
+                    onValueChange={(value) => setPhaseKey(value as CampaignPhaseKey)}
                   >
-                    {target!.phases.map((phase) => (
-                      <option key={phase.id} value={phase.key}>
-                        {phase.title}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger aria-label="Campaign phase" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {target!.phases.map((phase) => (
+                        <SelectItem key={phase.id} value={phase.key}>
+                          {phase.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </label>
               ) : null}
             </>
@@ -255,27 +267,29 @@ export function CampaignLinkSelect({
             {label}
           </label>
         ) : null}
-        <select
-          id={selectId}
-          aria-label={label}
-          className="cs-select"
-          value={value}
+        <Select
+          value={value || EMPTY_SELECT_VALUE}
           disabled={disabled}
-          onChange={(event) => {
-            const next = event.target.value || null;
+          onValueChange={(nextValue) => {
+            const next = nextValue === EMPTY_SELECT_VALUE ? null : nextValue;
             if (next === (campaignId ?? null)) return;
             setPending({ open: true, target: next });
           }}
         >
-          <option value="">{noneLabel}</option>
-          {campaigns
-            .filter((entry) => entry.id === campaignId || entry.status !== "completed")
-            .map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.name}
-              </option>
-            ))}
-        </select>
+          <SelectTrigger id={selectId} aria-label={label} className="cs-select">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={EMPTY_SELECT_VALUE}>{noneLabel}</SelectItem>
+            {campaigns
+              .filter((entry) => entry.id === campaignId || entry.status !== "completed")
+              .map((entry) => (
+                <SelectItem key={entry.id} value={entry.id}>
+                  {entry.name}
+                </SelectItem>
+              ))}
+          </SelectContent>
+        </Select>
       </div>
       <CampaignLinkDialog
         open={pending.open}
@@ -368,17 +382,20 @@ export function AddExistingToCampaignDialog({
           {standalone.length ? (
             <div className="max-h-64 divide-y overflow-y-auto rounded-lg border">
               {standalone.map((item) => (
-                <button
+                <Button
                   key={item.id}
                   type="button"
+                  variant="ghost"
                   aria-pressed={selectedId === item.id}
                   onClick={() => {
                     setSelectedId(item.id);
                     setError("");
                   }}
                   className={
-                    "flex w-full items-center gap-3 p-3 text-left text-xs transition-colors " +
-                    (selectedId === item.id ? "bg-primary/10" : "hover:bg-muted/40")
+                    "flex h-auto w-full items-center justify-start gap-3 whitespace-normal rounded-none p-3 text-left text-xs font-normal transition-colors hover:bg-transparent " +
+                    (selectedId === item.id
+                      ? "bg-primary/10 hover:bg-primary/10"
+                      : "hover:bg-muted/40")
                   }
                 >
                   <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md border bg-muted/40 text-muted-foreground">
@@ -399,7 +416,7 @@ export function AddExistingToCampaignDialog({
                         : " · Unscheduled"}
                     </span>
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           ) : (
@@ -419,20 +436,21 @@ export function AddExistingToCampaignDialog({
               {campaign.phases.length > 1 ? (
                 <label className="grid gap-1.5 font-medium text-foreground">
                   Campaign phase
-                  <select
-                    aria-label="Link phase"
-                    className="h-9 w-full rounded-md border bg-background px-2.5 text-sm text-foreground"
+                  <Select
                     value={phaseKey ?? campaign.phases[0]?.key}
-                    onChange={(event) =>
-                      setPhaseKey(event.target.value as CampaignPhaseKey)
-                    }
+                    onValueChange={(value) => setPhaseKey(value as CampaignPhaseKey)}
                   >
-                    {campaign.phases.map((phase) => (
-                      <option key={phase.id} value={phase.key}>
-                        {phase.title}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger aria-label="Link phase" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {campaign.phases.map((phase) => (
+                        <SelectItem key={phase.id} value={phase.key}>
+                          {phase.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </label>
               ) : null}
               <WorkWarning active={active} />

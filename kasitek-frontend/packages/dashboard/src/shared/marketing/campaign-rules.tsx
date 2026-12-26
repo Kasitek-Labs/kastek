@@ -1,6 +1,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -10,6 +11,13 @@ import {
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill } from "@/shared/components/lab-page";
 import {
@@ -39,6 +47,8 @@ const PRESETS = seedAutomationRules(0);
 
 const fieldClass =
   "h-9 min-w-0 w-full rounded-md border bg-background px-2.5 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+
+const EMPTY_SELECT_VALUE = "__empty__";
 
 function fieldLabel(text: string) {
   return <span className="text-xs font-medium text-foreground">{text}</span>;
@@ -508,16 +518,22 @@ export function CampaignRules({
               </label>
               <label className="grid gap-1.5">
                 {fieldLabel("Scope")}
-                <select
-                  className={fieldClass}
-                  value={draft.campaignId ?? ""}
-                  onChange={(event) =>
-                    patch({ campaignId: event.target.value || null })
+                <Select
+                  value={draft.campaignId ?? EMPTY_SELECT_VALUE}
+                  onValueChange={(value) =>
+                    patch({ campaignId: value === EMPTY_SELECT_VALUE ? null : value })
                   }
                 >
-                  <option value="">Workspace</option>
-                  <option value={campaign.id}>This campaign · {campaign.name}</option>
-                </select>
+                  <SelectTrigger aria-label="Scope" className={fieldClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={EMPTY_SELECT_VALUE}>Workspace</SelectItem>
+                    <SelectItem value={campaign.id}>
+                      This campaign · {campaign.name}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </label>
               <label className="grid gap-1.5">
                 {fieldLabel("Owner")}
@@ -528,35 +544,41 @@ export function CampaignRules({
               </label>
               <label className="grid gap-1.5">
                 {fieldLabel("Trigger")}
-                <select
-                  className={fieldClass}
+                <Select
                   value={draft.trigger}
-                  onChange={(event) =>
-                    patch({ trigger: event.target.value as AutomationTrigger })
+                  onValueChange={(value) =>
+                    patch({ trigger: value as AutomationTrigger })
                   }
                 >
-                  {TRIGGERS.map((trigger) => (
-                    <option key={trigger} value={trigger}>
-                      {automationTriggerLabel(trigger)}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Trigger" className={fieldClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TRIGGERS.map((trigger) => (
+                      <SelectItem key={trigger} value={trigger}>
+                        {automationTriggerLabel(trigger)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
               <label className="grid gap-1.5">
                 {fieldLabel("Action")}
-                <select
-                  className={fieldClass}
+                <Select
                   value={draft.action}
-                  onChange={(event) =>
-                    patch({ action: event.target.value as AutomationAction })
-                  }
+                  onValueChange={(value) => patch({ action: value as AutomationAction })}
                 >
-                  {ACTIONS.map((action) => (
-                    <option key={action} value={action}>
-                      {automationActionLabel(action)}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Action" className={fieldClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ACTIONS.map((action) => (
+                      <SelectItem key={action} value={action}>
+                        {automationActionLabel(action)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
               <label className="grid gap-1.5">
                 {fieldLabel("Delay hours")}
@@ -571,10 +593,9 @@ export function CampaignRules({
                 />
               </label>
               <label className="flex items-center gap-2 self-end pb-2 text-xs font-medium text-foreground">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={draft.enabled}
-                  onChange={(event) => patch({ enabled: event.target.checked })}
+                  onCheckedChange={(checked) => patch({ enabled: checked === true })}
                 />
                 Enabled
               </label>
@@ -604,22 +625,20 @@ export function CampaignRules({
                   />
                 </label>
                 <label className="flex items-center gap-2 text-xs text-foreground">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={!!draft.conditions.requireNoPurchase}
-                    onChange={(event) =>
-                      patchCondition({ requireNoPurchase: event.target.checked })
+                    onCheckedChange={(checked) =>
+                      patchCondition({ requireNoPurchase: checked === true })
                     }
                   />
                   Require no purchase since the event
                 </label>
                 <label className="flex items-center gap-2 text-xs text-foreground">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={!!draft.conditions.requireUnownedConversation}
-                    onChange={(event) =>
+                    onCheckedChange={(checked) =>
                       patchCondition({
-                        requireUnownedConversation: event.target.checked,
+                        requireUnownedConversation: checked === true,
                       })
                     }
                   />
@@ -634,16 +653,20 @@ export function CampaignRules({
                   </legend>
                   <label className="grid gap-1.5">
                     {fieldLabel("Channel")}
-                    <select
-                      className={fieldClass}
+                    <Select
                       value={draft.channel ?? "whatsapp"}
-                      onChange={(event) =>
-                        patch({ channel: event.target.value as "email" | "whatsapp" })
+                      onValueChange={(value) =>
+                        patch({ channel: value as "email" | "whatsapp" })
                       }
                     >
-                      <option value="whatsapp">WhatsApp</option>
-                      <option value="email">Email</option>
-                    </select>
+                      <SelectTrigger aria-label="Channel" className={fieldClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                        <SelectItem value="email">Email</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </label>
                   <label className="grid gap-1.5">
                     {fieldLabel("Follow-up due after hours")}

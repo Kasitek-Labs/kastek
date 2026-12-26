@@ -3,6 +3,11 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from "@kasitek-labs/ui/radio-group";
 import {
   Dialog,
   DialogContent,
@@ -995,10 +1000,11 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
               <h2 className="p-4 text-sm font-semibold">Upcoming content</h2>
               {upcoming.length ? (
                 upcoming.map((i) => (
-                  <button
+                  <Button
                     key={i.id}
                     type="button"
-                    className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left text-sm hover:bg-muted/40"
+                    variant="ghost"
+                    className="flex h-auto w-full flex-wrap items-center justify-between gap-3 whitespace-normal rounded-none p-4 text-left text-sm font-normal transition-colors hover:bg-muted/40"
                     onClick={() => setStage("Content")}
                   >
                     <span>{i.title}</span>
@@ -1008,7 +1014,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                     <LabPill tone={STATUS_META[i.status].tone}>
                       {STATUS_META[i.status].label}
                     </LabPill>
-                  </button>
+                  </Button>
                 ))
               ) : (
                 <p className="p-4 text-sm text-muted-foreground">Nothing scheduled</p>
@@ -1124,33 +1130,26 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                     <div className="text-muted-foreground">
                       Original due: {wallTime(a.due, zone).replace("T", " ")} ({zone})
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <RadioGroup
+                      name={"missed_" + a.id}
+                      value={choice.action}
+                      onValueChange={(value) =>
+                        setMissedChoices((prev) => ({
+                          ...prev,
+                          [a.id]: {
+                            ...choice,
+                            action: value as "skip" | "reschedule",
+                          },
+                        }))
+                      }
+                      className="flex flex-wrap items-center gap-3 pt-1"
+                    >
                       <label className="flex items-center gap-1.5">
-                        <input
-                          type="radio"
-                          name={"missed_" + a.id}
-                          checked={choice.action === "skip"}
-                          onChange={() =>
-                            setMissedChoices((prev) => ({
-                              ...prev,
-                              [a.id]: { ...choice, action: "skip" },
-                            }))
-                          }
-                        />
+                        <RadioGroupItem value="skip" />
                         Skip missed item
                       </label>
                       <label className="flex items-center gap-1.5">
-                        <input
-                          type="radio"
-                          name={"missed_" + a.id}
-                          checked={choice.action === "reschedule"}
-                          onChange={() =>
-                            setMissedChoices((prev) => ({
-                              ...prev,
-                              [a.id]: { ...choice, action: "reschedule" },
-                            }))
-                          }
-                        />
+                        <RadioGroupItem value="reschedule" />
                         Reschedule
                       </label>
                       {choice.action === "reschedule" && (
@@ -1166,7 +1165,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                           }
                         />
                       )}
-                    </div>
+                    </RadioGroup>
                   </div>
                 );
               })
@@ -1205,33 +1204,26 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                           : "Unknown"}{" "}
                         ({schedule.timezone || zone})
                       </div>
-                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <RadioGroup
+                        name={"missed_schedule_" + schedule.id}
+                        value={choice.action}
+                        onValueChange={(value) =>
+                          setMissedScheduleChoices((prev) => ({
+                            ...prev,
+                            [schedule.id]: {
+                              ...choice,
+                              action: value as "skip" | "reschedule",
+                            },
+                          }))
+                        }
+                        className="flex flex-wrap items-center gap-3 pt-1"
+                      >
                         <label className="flex items-center gap-1.5">
-                          <input
-                            type="radio"
-                            name={"missed_schedule_" + schedule.id}
-                            checked={choice.action === "skip"}
-                            onChange={() =>
-                              setMissedScheduleChoices((prev) => ({
-                                ...prev,
-                                [schedule.id]: { ...choice, action: "skip" },
-                              }))
-                            }
-                          />
+                          <RadioGroupItem value="skip" />
                           Skip missed occurrence
                         </label>
                         <label className="flex items-center gap-1.5">
-                          <input
-                            type="radio"
-                            name={"missed_schedule_" + schedule.id}
-                            checked={choice.action === "reschedule"}
-                            onChange={() =>
-                              setMissedScheduleChoices((prev) => ({
-                                ...prev,
-                                [schedule.id]: { ...choice, action: "reschedule" },
-                              }))
-                            }
-                          />
+                          <RadioGroupItem value="reschedule" />
                           Reschedule next run
                         </label>
                         {choice.action === "reschedule" && (
@@ -1247,7 +1239,7 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                             }
                           />
                         )}
-                      </div>
+                      </RadioGroup>
                     </div>
                   );
                 })}
@@ -1286,10 +1278,9 @@ export function CampaignsWorkspace({ context }: { context: MarketingWorkspaceCon
                     key={g.id}
                     className="flex items-start gap-2 rounded-lg border p-2.5 text-foreground"
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={g.done}
-                      onChange={() => toggleGate(g.id)}
+                      onCheckedChange={() => toggleGate(g.id)}
                       className="mt-0.5"
                     />
                     <span>

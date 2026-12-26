@@ -15,9 +15,17 @@ import {
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { CampaignBriefDialog, fieldStyle } from "./campaign-brief";
 import { campaignSummary, planFor } from "./campaign-planning";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { toast } from "sonner";
 import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
@@ -48,6 +56,8 @@ import type {
 
 type PortfolioTab = "Overview" | CampaignStatus | "Playbooks";
 type StatusTone = "neutral" | "info" | "success" | "warning" | "danger";
+
+const EMPTY_SELECT_VALUE = "__empty__";
 
 function PortfolioPill({
   tone = "neutral",
@@ -589,19 +599,9 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     </span>
                   ) : null}
                 </div>
-                {kit ? (
-                  <Button size="sm" variant="ghost" onClick={() => setSchedulesOpen(true)}>
-                    View schedules ({activeSchedules.length})
-                  </Button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setSchedulesOpen(true)}
-                    className="text-xs font-semibold text-primary hover:underline"
-                  >
-                    View schedules ({activeSchedules.length})
-                  </button>
-                )}
+                <Button size="sm" variant="ghost" onClick={() => setSchedulesOpen(true)}>
+                  View schedules ({activeSchedules.length})
+                </Button>
               </div>
             ) : null}
 
@@ -618,60 +618,91 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                       onClear={() => setParam("q", "")}
                     />
                   </div>
-                  <kit.Select
-                    aria-label="Filter by owner"
-                    size="sm"
-                    value={owner ?? ""}
-                    onChange={(value) => setParam("owner", value)}
-                    className="w-36 max-w-full"
-                    options={[
-                      { value: "", label: "All owners" },
-                      ...[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => ({
-                        value: o,
-                        label: o,
-                      })),
-                    ]}
-                  />
-                  <kit.Select
-                    aria-label="Filter by channel"
-                    size="sm"
-                    value={channel ?? ""}
-                    onChange={(value) => setParam("channel", value)}
-                    className="w-36 max-w-full"
-                    options={[
-                      { value: "", label: "All channels" },
-                      ...Object.entries(CHANNEL_META).map(([key, info]) => ({
-                        value: key,
-                        label: info.shortLabel,
-                      })),
-                    ]}
-                  />
-                  <kit.Select
-                    aria-label="Filter by duration"
-                    size="sm"
+                  <Select
+                    value={owner || EMPTY_SELECT_VALUE}
+                    onValueChange={(value) =>
+                      setParam("owner", value === EMPTY_SELECT_VALUE ? "" : value)
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by owner"
+                      size="sm"
+                      className="w-36 max-w-full"
+                    >
+                      <SelectValue placeholder="All owners" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>All owners</SelectItem>
+                      {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
+                        <SelectItem key={o} value={o}>
+                          {o}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={channel || EMPTY_SELECT_VALUE}
+                    onValueChange={(value) =>
+                      setParam("channel", value === EMPTY_SELECT_VALUE ? "" : value)
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by channel"
+                      size="sm"
+                      className="w-36 max-w-full"
+                    >
+                      <SelectValue placeholder="All channels" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>All channels</SelectItem>
+                      {Object.entries(CHANNEL_META).map(([key, info]) => (
+                        <SelectItem key={key} value={key}>
+                          {info.shortLabel}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
                     value={durationFilter}
-                    onChange={(value) => setParam("duration", value === "all" ? "" : value)}
-                    className="w-36 max-w-full"
-                    options={[
-                      { value: "all", label: "All durations" },
-                      { value: "open", label: "Open-ended" },
-                      { value: "fixed", label: "Fixed window" },
-                    ]}
-                  />
-                  <kit.Select
-                    aria-label="Filter by objective"
-                    size="sm"
-                    value={objectiveFilter}
-                    onChange={(value) => setParam("objective", value)}
-                    className="w-40 max-w-full"
-                    options={[
-                      { value: "", label: "All objectives" },
-                      ...[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => ({
-                        value: obj,
-                        label: obj,
-                      })),
-                    ]}
-                  />
+                    onValueChange={(value) =>
+                      setParam("duration", value === "all" ? "" : value)
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by duration"
+                      size="sm"
+                      className="w-36 max-w-full"
+                    >
+                      <SelectValue placeholder="All durations" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All durations</SelectItem>
+                      <SelectItem value="open">Open-ended</SelectItem>
+                      <SelectItem value="fixed">Fixed window</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={objectiveFilter || EMPTY_SELECT_VALUE}
+                    onValueChange={(value) =>
+                      setParam("objective", value === EMPTY_SELECT_VALUE ? "" : value)
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by objective"
+                      size="sm"
+                      className="w-40 max-w-full"
+                    >
+                      <SelectValue placeholder="All objectives" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>All objectives</SelectItem>
+                      {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
+                        <SelectItem key={obj} value={obj}>
+                          {obj}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <kit.DateRangePicker
                     aria-label="Filter by date range"
                     placeholder="Date range"
@@ -701,21 +732,30 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     Save view
                   </Button>
                   {savedViews.length ? (
-                    <kit.Select
-                      aria-label="Saved campaign views"
-                      placeholder="Saved views"
-                      size="sm"
-                      value=""
-                      className="w-40 max-w-full"
-                      options={savedViews.map((view) => ({
-                        value: view.name,
-                        label: view.name,
-                      }))}
-                      onChange={(value) => {
+                    <Select
+                      value={EMPTY_SELECT_VALUE}
+                      onValueChange={(value) => {
+                        if (value === EMPTY_SELECT_VALUE) return;
                         const view = savedViews.find((entry) => entry.name === value);
                         if (view) setParams(new URLSearchParams(view.query), { replace: true });
                       }}
-                    />
+                    >
+                      <SelectTrigger
+                        aria-label="Saved campaign views"
+                        size="sm"
+                        className="w-40 max-w-full"
+                      >
+                        <SelectValue placeholder="Saved views" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={EMPTY_SELECT_VALUE}>Saved views</SelectItem>
+                        {savedViews.map((view) => (
+                          <SelectItem key={view.name} value={view.name}>
+                            {view.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   ) : null}
                 </div>
               ) : (
@@ -728,53 +768,87 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     value={query}
                     onChange={(e) => setParam("q", e.target.value)}
                   />
-                  <select
-                    className={fieldStyle + " max-w-40"}
-                    aria-label="Filter by owner"
-                    value={owner ?? ""}
-                    onChange={(e) => setParam("owner", e.target.value)}
+                  <Select
+                    value={owner || EMPTY_SELECT_VALUE}
+                    onValueChange={(value) =>
+                      setParam("owner", value === EMPTY_SELECT_VALUE ? "" : value)
+                    }
                   >
-                    <option value="">All owners</option>
-                    {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
-                      <option key={o}>{o}</option>
-                    ))}
-                  </select>
-                  <select
-                    className={fieldStyle + " max-w-44"}
-                    aria-label="Filter by channel"
-                    value={channel ?? ""}
-                    onChange={(e) => setParam("channel", e.target.value)}
+                    <SelectTrigger
+                      className={fieldStyle + " max-w-40"}
+                      aria-label="Filter by owner"
+                    >
+                      <SelectValue placeholder="All owners" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>All owners</SelectItem>
+                      {[...new Set(campaigns.map((c) => planFor(c).owner))].map((o) => (
+                        <SelectItem key={o} value={o}>
+                          {o}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={channel || EMPTY_SELECT_VALUE}
+                    onValueChange={(value) =>
+                      setParam("channel", value === EMPTY_SELECT_VALUE ? "" : value)
+                    }
                   >
-                    <option value="">All channels</option>
-                    {Object.entries(CHANNEL_META).map(([key, info]) => (
-                      <option key={key} value={key}>
-                        {info.shortLabel}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className={fieldStyle + " max-w-40"}
-                    aria-label="Filter by duration"
+                    <SelectTrigger
+                      className={fieldStyle + " max-w-44"}
+                      aria-label="Filter by channel"
+                    >
+                      <SelectValue placeholder="All channels" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>All channels</SelectItem>
+                      {Object.entries(CHANNEL_META).map(([key, info]) => (
+                        <SelectItem key={key} value={key}>
+                          {info.shortLabel}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
                     value={durationFilter}
-                    onChange={(e) => setParam("duration", e.target.value === "all" ? "" : e.target.value)}
+                    onValueChange={(value) =>
+                      setParam("duration", value === "all" ? "" : value)
+                    }
                   >
-                    <option value="all">All durations</option>
-                    <option value="open">Open-ended</option>
-                    <option value="fixed">Fixed window</option>
-                  </select>
-                  <select
-                    className={fieldStyle + " max-w-40"}
-                    aria-label="Filter by objective"
-                    value={objectiveFilter}
-                    onChange={(e) => setParam("objective", e.target.value)}
+                    <SelectTrigger
+                      className={fieldStyle + " max-w-40"}
+                      aria-label="Filter by duration"
+                    >
+                      <SelectValue placeholder="All durations" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All durations</SelectItem>
+                      <SelectItem value="open">Open-ended</SelectItem>
+                      <SelectItem value="fixed">Fixed window</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={objectiveFilter || EMPTY_SELECT_VALUE}
+                    onValueChange={(value) =>
+                      setParam("objective", value === EMPTY_SELECT_VALUE ? "" : value)
+                    }
                   >
-                    <option value="">All objectives</option>
-                    {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
-                      <option key={obj} value={obj}>
-                        {obj}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      className={fieldStyle + " max-w-40"}
+                      aria-label="Filter by objective"
+                    >
+                      <SelectValue placeholder="All objectives" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>All objectives</SelectItem>
+                      {[...new Set(campaigns.map((c) => planFor(c).objective))].map((obj) => (
+                        <SelectItem key={obj} value={obj}>
+                          {obj}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <label className="text-xs">
                     From
                     <Input
@@ -800,23 +874,30 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                     Save view
                   </Button>
                   {savedViews.length ? (
-                    <select
-                      aria-label="Saved campaign views"
-                      className={fieldStyle + " max-w-44"}
-                      value=""
-                      onChange={(event) => {
-                        const view = savedViews.find((entry) => entry.name === event.target.value);
+                    <Select
+                      value={EMPTY_SELECT_VALUE}
+                      onValueChange={(value) => {
+                        if (value === EMPTY_SELECT_VALUE) return;
+                        const view = savedViews.find((entry) => entry.name === value);
                         if (view)
                           setParams(new URLSearchParams(view.query), { replace: true });
                       }}
                     >
-                      <option value="">Saved views</option>
-                      {savedViews.map((view) => (
-                        <option key={view.name} value={view.name}>
-                          {view.name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger
+                        aria-label="Saved campaign views"
+                        className={fieldStyle + " max-w-44"}
+                      >
+                        <SelectValue placeholder="Saved views" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={EMPTY_SELECT_VALUE}>Saved views</SelectItem>
+                        {savedViews.map((view) => (
+                          <SelectItem key={view.name} value={view.name}>
+                            {view.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   ) : null}
                 </div>
               )}
@@ -825,34 +906,25 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                   <label className="sr-only" htmlFor="campaign-type-filter">
                     Filter by campaign type
                   </label>
-                  {kit ? (
-                    <kit.Select
+                  <Select
+                    value={modeFilter}
+                    onValueChange={(value) => setParam("mode", value)}
+                  >
+                    <SelectTrigger
                       id="campaign-type-filter"
                       aria-label="Filter by campaign type"
                       size="sm"
                       className="w-44 max-w-full"
-                      value={modeFilter}
-                      onChange={(value) => setParam("mode", value)}
-                      options={[
-                        { value: "all", label: "All types" },
-                        { value: "ongoing", label: "Open-ended programme" },
-                        { value: "multi_phase", label: "Phased launch" },
-                        { value: "quick_send", label: "Quick promotion" },
-                      ]}
-                    />
-                  ) : (
-                    <select
-                      id="campaign-type-filter"
-                      value={modeFilter}
-                      onChange={(e) => setParam("mode", e.target.value)}
-                      className="h-8 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                     >
-                      <option value="all">All types</option>
-                      <option value="ongoing">Open-ended programme</option>
-                      <option value="multi_phase">Phased launch</option>
-                      <option value="quick_send">Quick promotion</option>
-                    </select>
-                  )}
+                      <SelectValue placeholder="All types" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All types</SelectItem>
+                      <SelectItem value="ongoing">Open-ended programme</SelectItem>
+                      <SelectItem value="multi_phase">Phased launch</SelectItem>
+                      <SelectItem value="quick_send">Quick promotion</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <span className="text-xs font-medium text-muted-foreground tabular-nums">
                     {visibleCampaigns.length} campaign{visibleCampaigns.length === 1 ? "" : "s"}
                   </span>
@@ -861,22 +933,18 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                 {tab === "Overview" ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {viewMode === "roadmap" ? (
-                      kit ? (
-                        <kit.Checkbox
-                          label="Overlay Content"
+                      <label
+                        className={
+                          "inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground " +
+                          (kit ? "" : "rounded-md border bg-background px-2.5 py-1")
+                        }
+                      >
+                        <Checkbox
                           checked={overlayAlwaysOn}
-                          onChange={(e) => setOverlayAlwaysOn(e.target.checked)}
+                          onCheckedChange={(checked) => setOverlayAlwaysOn(checked === true)}
                         />
-                      ) : (
-                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground">
-                          <input
-                            type="checkbox"
-                            checked={overlayAlwaysOn}
-                            onChange={(e) => setOverlayAlwaysOn(e.target.checked)}
-                          />
-                          Overlay Content
-                        </label>
-                      )
+                        Overlay Content
+                      </label>
                     ) : null}
                     {kit ? (
                       <kit.SegmentedControl<"list" | "board" | "roadmap">
@@ -913,19 +981,21 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                         ).map((opt) => {
                           const Icon = opt.icon;
                           return (
-                            <button
+                            <Button
                               key={opt.key}
                               type="button"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => setViewMode(opt.key)}
-                              className={`inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
+                              className={`h-auto gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
                                 viewMode === opt.key
-                                  ? "bg-muted text-foreground"
-                                  : "text-muted-foreground hover:text-foreground"
+                                  ? "bg-muted text-foreground hover:bg-muted hover:text-foreground"
+                                  : "text-muted-foreground hover:bg-transparent hover:text-foreground"
                               }`}
                             >
                               <Icon className="size-3.5" />
                               {opt.label}
-                            </button>
+                            </Button>
                           );
                         })}
                       </div>
@@ -1217,29 +1287,16 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
                   <span className="font-medium text-foreground">{sch.nextRunLabel}</span>
                   <div className="flex items-center gap-3">
                     {parent ? (
-                      kit ? (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            setSchedulesOpen(false);
-                            openCampaign(parent);
-                          }}
-                        >
-                          Open
-                        </Button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSchedulesOpen(false);
-                            openCampaign(parent);
-                          }}
-                          className="font-medium text-muted-foreground underline hover:text-foreground"
-                        >
-                          Open
-                        </button>
-                      )
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setSchedulesOpen(false);
+                          openCampaign(parent);
+                        }}
+                      >
+                        Open
+                      </Button>
                     ) : null}
                   </div>
                 </div>
