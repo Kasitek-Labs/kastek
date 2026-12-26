@@ -76,7 +76,7 @@ Set the issuer to `https://auth.kasitek.co.za` and keep the Hydra admin port pri
 
 - `GET /login?login_challenge=...` — reads the Kratos session cookie, accepts the Hydra login with the Kratos identity id, or redirects to the login UI when there is no session.
 - `GET /consent?consent_challenge=...` — auto-accepts first-party scopes and forwards `email`, `email_verified` and `name` as ID-token claims.
-- `GET /logout?logout_challenge=...` — accepts the logout request.
+- `GET /logout?logout_challenge=...` — ends the browser's Kratos session and accepts the logout request.
 
 Verified on 2026-12-04: authorization code flow through Hydra, bridge login, consent, callback, token exchange. The ID token contained `sub`, `email`, `email_verified: true`, `name`, `aud` and `iss`.
 

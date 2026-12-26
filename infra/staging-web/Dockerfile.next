@@ -1,0 +1,29 @@
+# Next.js requires a server for Admin API routes and Labs form submissions.
+FROM node:24-bookworm-slim AS dependencies
+WORKDIR /workspace
+RUN corepack enable && corepack prepare pnpm@10.30.1 --activate
+COPY . .
+RUN pnpm install --frozen-lockfile
+RUN pnpm build:shared
+ENV NEXT_TELEMETRY_DISABLED=1
+
+FROM dependencies AS admin-build
+ARG CORE_BACKEND_URL=http://growth:4000
+ARG TENANTS_BACKEND_URL=http://agency:8090
+ENV CORE_BACKEND_URL=$CORE_BACKEND_URL TENANTS_BACKEND_URL=$TENANTS_BACKEND_URL
+RUN pnpm --filter @kasitek/admin-site build
+
+FROM admin-build AS admin
+ENV NODE_ENV=production
+EXPOSE 3001
+CMD ["pnpm", "--filter", "@kasitek/admin-site", "start"]
+
+FROM dependencies AS labs-build
+ARG NEXT_PUBLIC_AGENTS_PUBLIC_URL=https://staging-agents.kasitek.co.za
+ENV NEXT_PUBLIC_AGENTS_PUBLIC_URL=$NEXT_PUBLIC_AGENTS_PUBLIC_URL
+RUN pnpm --filter labs build
+
+FROM labs-build AS labs
+ENV NODE_ENV=production
+EXPOSE 3007
+CMD ["pnpm", "--filter", "labs", "start"]

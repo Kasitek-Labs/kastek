@@ -22,6 +22,16 @@
 !products/agency/web/**
 !products/agents/web/**
 !infra/staging-web/**
+!apps/console/**
+!apps/docs/**
+!apps/admin-site/**
+!apps/labs-site/**
+!products/cloud/web/**
+!products/spectra/web/**
+!packages/docs-help/**
+!scripts/hosting/**
+!scripts/verify-docs.mjs
+!scripts/verify-internal-docs.mjs
 **/.git
 **/node_modules
 **/dist
@@ -36,3 +46,10 @@
 **/.data
 **/.runtime
 **/.local
+
+**/.next
+**/.astro
+**/*.secret
+**/*.sqlite*
+**/*.sql.gz
+.audit
