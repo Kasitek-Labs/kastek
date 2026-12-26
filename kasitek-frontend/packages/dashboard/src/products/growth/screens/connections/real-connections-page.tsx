@@ -11,6 +11,7 @@ import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { Skeleton } from "@kasitek-labs/ui/skeleton";
 
@@ -252,10 +253,11 @@ export function RealConnectionsPage({ workspaceId }: { workspaceId: string | nul
         toolbar={
           <nav className="lab-tabs" aria-label="Connection views">
             {filters.map((item) => (
-              <button
+              <Button
                 key={item.value}
                 type="button"
-                className={`lab-tab${filter === item.value ? " is-active" : ""}`}
+                variant="ghost"
+                className={`lab-tab h-auto justify-start rounded-none font-normal hover:bg-transparent${filter === item.value ? " is-active" : ""}`}
                 aria-current={filter === item.value ? "page" : undefined}
                 onClick={() => setFilter(item.value)}
               >
@@ -269,7 +271,7 @@ export function RealConnectionsPage({ workspaceId }: { workspaceId: string | nul
                         ? expiredCount
                         : disconnectedCount}
                 </span>
-              </button>
+              </Button>
             ))}
           </nav>
         }
@@ -337,10 +339,11 @@ export function RealConnectionsPage({ workspaceId }: { workspaceId: string | nul
               </header>
               <div className="lab-connection-list">
                 {group.items.map((connection) => (
-                  <button
+                  <Button
                     key={connection.id}
                     type="button"
-                    className="lab-connection-row"
+                    variant="ghost"
+                    className="lab-connection-row h-auto justify-start whitespace-normal rounded-none bg-transparent p-0 text-left font-normal hover:bg-transparent"
                     onClick={() => openConnection(connection)}
                   >
                     <ProviderIcon provider={connection.providerKey} kind={connection.kind} />
@@ -367,7 +370,7 @@ export function RealConnectionsPage({ workspaceId }: { workspaceId: string | nul
                         <MoreHorizontal className="size-4" />
                       )}
                     </span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </section>
@@ -512,14 +515,13 @@ export function RealConnectionsPage({ workspaceId }: { workspaceId: string | nul
                         }`}
                       >
                         {requestable ? (
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             aria-label={`Request ${permission.label ?? permission.key}`}
-                            className="mt-0.5 size-4 accent-primary"
+                            className="mt-0.5 size-4"
                             checked={requestedKeys.includes(permission.key)}
-                            onChange={(event) =>
+                            onCheckedChange={(checked) =>
                               setRequestedKeys((current) =>
-                                event.target.checked
+                                checked
                                   ? [...current, permission.key]
                                   : current.filter((key) => key !== permission.key),
                               )

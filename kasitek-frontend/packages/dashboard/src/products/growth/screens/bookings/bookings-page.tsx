@@ -34,6 +34,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 
 import { useCalendarStore } from "@/shared/calendar/calendar-store";
@@ -634,9 +642,10 @@ export function BookingsPage() {
                 </div>
                 <LabPill>{formatDuration(service.durationMinutes)}</LabPill>
               </div>
-              <button
+              <Button
                 type="button"
-                className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--brand)]"
+                variant="ghost"
+                className="mt-4 h-auto justify-start gap-1.5 rounded-none bg-transparent p-0 text-xs font-medium text-[var(--brand)] hover:bg-transparent"
                 onClick={() => {
                   setServiceId(service.id);
                   setSlotStart(null);
@@ -645,7 +654,7 @@ export function BookingsPage() {
               >
                 <Plus className="size-3.5" />
                 Book this service
-              </button>
+              </Button>
             </div>
           ))}
         </div>
@@ -672,18 +681,18 @@ export function BookingsPage() {
         >
           {filtered.length ? (
             <div className="lab-data-table-wrap">
-              <table className="lab-data-table">
-                <thead>
-                  <tr>
-                    <th>Client</th>
-                    <th>Service</th>
-                    <th>When</th>
-                    <th>Status</th>
-                    <th>Calendar</th>
-                    <th aria-label="Open" />
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="lab-data-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Client</TableHead>
+                    <TableHead>Service</TableHead>
+                    <TableHead>When</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Calendar</TableHead>
+                    <TableHead aria-label="Open" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {filtered.map((row) => {
                     const sourceText = row.linked
                       ? [
@@ -695,44 +704,45 @@ export function BookingsPage() {
                         ].join(" · ")
                       : "";
                     return (
-                      <tr
+                      <TableRow
                         key={row.key}
                         className="is-clickable"
                         onClick={() => openBookingRow(row)}
                       >
-                        <td>
-                          <button
+                        <TableCell>
+                          <Button
                             type="button"
-                            className="lab-cell-title text-left hover:text-[var(--brand)]"
+                            variant="ghost"
+                            className="lab-cell-title h-auto justify-start whitespace-normal rounded-none bg-transparent p-0 text-[13px] leading-[20px] font-medium hover:bg-transparent"
                             onClick={(event) => {
                               event.stopPropagation();
                               openBookingRow(row);
                             }}
                           >
                             {row.customerName}
-                          </button>
+                          </Button>
                           <div className="lab-secondary">{row.phone}</div>
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           {row.serviceName}
                           {sourceText ? (
                             <div className="lab-secondary">{sourceText}</div>
                           ) : null}
-                        </td>
-                        <td className="whitespace-nowrap text-xs text-muted-foreground">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                           {formatWeekdayDateTime(row.scheduledStart)}
                           {row.linked?.reference ? (
                             <div className="lab-secondary">
                               Ref {row.linked.reference}
                             </div>
                           ) : null}
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <LabPill tone={statusTone[row.status]}>
                             {statusLabel(row.status)}
                           </LabPill>
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <div className="flex flex-wrap items-center gap-1.5">
                             {row.booking ? (
                               <CalendarSyncBadge booking={row.booking} />
@@ -746,13 +756,13 @@ export function BookingsPage() {
                               <LabPill tone="warning">No open slots</LabPill>
                             ) : null}
                           </div>
-                        </td>
-                        <td className="lab-cell-actions text-muted-foreground">→</td>
-                      </tr>
+                        </TableCell>
+                        <TableCell className="lab-cell-actions text-muted-foreground">→</TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           ) : (
             <LabEmptyState
@@ -861,10 +871,11 @@ export function BookingsPage() {
                     const disabled = !slot.available;
                     const active = slotStart === slot.start;
                     return (
-                      <button
+                      <Button
                         key={slot.start}
                         type="button"
-                        className="lab-slot"
+                        variant="ghost"
+                        className="lab-slot h-auto w-full justify-center rounded-none font-normal hover:bg-transparent"
                         data-active={active}
                         data-busy={disabled}
                         disabled={disabled}
@@ -876,7 +887,7 @@ export function BookingsPage() {
                         onClick={() => setSlotStart(slot.start)}
                       >
                         {timeOf(slot.start)}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -959,10 +970,11 @@ export function BookingsPage() {
                 {rescheduleSlots.map((slot) => {
                   const disabled = !slot.available;
                   return (
-                    <button
+                    <Button
                       key={slot.start}
                       type="button"
-                      className="lab-slot"
+                      variant="ghost"
+                      className="lab-slot h-auto w-full justify-center rounded-none font-normal hover:bg-transparent"
                       data-active={rescheduleSlot === slot.start}
                       data-busy={disabled}
                       disabled={disabled}
@@ -974,7 +986,7 @@ export function BookingsPage() {
                       onClick={() => setRescheduleSlot(slot.start)}
                     >
                       {timeOf(slot.start)}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>

@@ -34,10 +34,11 @@ export function ContentTemplatesPage() {
       >
         <div className="lab-card-grid">
           {contentTemplates.map((template) => (
-            <button
+            <Button
               key={template.id}
               type="button"
-              className="lab-card text-left"
+              variant="ghost"
+              className="lab-card block h-auto min-h-0 w-full whitespace-normal text-left font-normal text-foreground"
               onClick={() => setSelected(template)}
             >
               <div className="flex items-start justify-between gap-3">
@@ -55,7 +56,7 @@ export function ContentTemplatesPage() {
               <div className="mt-4 border-t border-[var(--lab-line)] pt-3 text-[10px] text-muted-foreground">
                 Updated {formatDate(template.updatedAt)}
               </div>
-            </button>
+            </Button>
           ))}
         </div>
       </LabPage>

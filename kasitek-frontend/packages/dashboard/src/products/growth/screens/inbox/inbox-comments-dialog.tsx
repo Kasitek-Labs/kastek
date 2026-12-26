@@ -18,6 +18,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 
 type CommentState = "new" | "needs_review" | "replied";
@@ -212,27 +219,33 @@ export function InboxCommentsDialog({
         </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter comments by channel"
-            className="lab-native-select"
-            value={provider}
-            onChange={(event) => setProvider(event.target.value)}
-          >
-            <option value="all">All channels</option>
-            <option value="instagram">Instagram</option>
-            <option value="facebook">Facebook</option>
-          </select>
-          <select
-            aria-label="Filter comments by state"
-            className="lab-native-select"
-            value={state}
-            onChange={(event) => setState(event.target.value)}
-          >
-            <option value="all">All states</option>
-            <option value="new">New</option>
-            <option value="needs_review">Needs review</option>
-            <option value="replied">Replied</option>
-          </select>
+          <Select value={provider} onValueChange={setProvider}>
+            <SelectTrigger
+              aria-label="Filter comments by channel"
+              className="lab-native-select min-h-0 shadow-none"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All channels</SelectItem>
+              <SelectItem value="instagram">Instagram</SelectItem>
+              <SelectItem value="facebook">Facebook</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={state} onValueChange={setState}>
+            <SelectTrigger
+              aria-label="Filter comments by state"
+              className="lab-native-select min-h-0 shadow-none"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All states</SelectItem>
+              <SelectItem value="new">New</SelectItem>
+              <SelectItem value="needs_review">Needs review</SelectItem>
+              <SelectItem value="replied">Replied</SelectItem>
+            </SelectContent>
+          </Select>
           <span className="ml-auto text-xs tabular-nums text-muted-foreground">
             {filtered.length} {filtered.length === 1 ? "comment" : "comments"}
           </span>

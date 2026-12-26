@@ -23,6 +23,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import {
   LabDetailSheet,
@@ -546,19 +554,19 @@ export function TeamPage({ product = "growth" }: { product?: ProductId }) {
         >
           {filteredMembers.length ? (
             <div className="lab-data-table-wrap">
-              <table className="lab-data-table">
-                <thead>
-                  <tr>
-                    <th>Member</th>
-                    <th>Role</th>
-                    <th>Status</th>
-                    <th>Last active</th>
-                    <th aria-label="Open" />
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="lab-data-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Member</TableHead>
+                    <TableHead>Role</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Last active</TableHead>
+                    <TableHead aria-label="Open" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {filteredMembers.map(({ account: member, membership }) => (
-                    <tr
+                    <TableRow
                       key={member.id}
                       className="is-clickable"
                       onClick={() => {
@@ -566,20 +574,20 @@ export function TeamPage({ product = "growth" }: { product?: ProductId }) {
                         setSelectedRole(membership.role);
                       }}
                     >
-                      <td>
+                      <TableCell>
                         <span className="lab-cell-title">
                           {member.name}
                           {member.id === account?.id ? " (you)" : ""}
                         </span>
                         <div className="lab-secondary">{member.email}</div>
-                      </td>
-                      <td>{ROLE_LABELS[membership.role] ?? membership.role}</td>
-                      <td>
+                      </TableCell>
+                      <TableCell>{ROLE_LABELS[membership.role] ?? membership.role}</TableCell>
+                      <TableCell>
                         <LabPill tone={member.emailVerified ? "success" : "warning"}>
                           {member.emailVerified ? "Active" : "Unverified"}
                         </LabPill>
-                      </td>
-                      <td className="text-xs text-muted-foreground">
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
                         {member.lastActiveAt
                           ? new Intl.DateTimeFormat("en-ZA", {
                               day: "numeric",
@@ -589,12 +597,12 @@ export function TeamPage({ product = "growth" }: { product?: ProductId }) {
                               timeZone: "Africa/Johannesburg",
                             }).format(new Date(member.lastActiveAt))
                           : "—"}
-                      </td>
-                      <td className="lab-cell-actions text-muted-foreground">→</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="lab-cell-actions text-muted-foreground">→</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           ) : (
             <div className="lab-empty-state">

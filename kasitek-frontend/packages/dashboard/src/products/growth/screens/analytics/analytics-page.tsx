@@ -11,6 +11,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import { CampaignStatusBadge } from "@/shared/components/campaign-status-badge";
 import {
@@ -144,23 +152,23 @@ export function AnalyticsPage() {
               </Link>
             </header>
             <div className="lab-data-table-wrap">
-              <table className="lab-data-table min-w-[540px]">
-                <thead>
-                  <tr>
-                    <th>Campaign</th>
-                    <th>Delivered</th>
-                    <th>Rate</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="lab-data-table min-w-[540px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Campaign</TableHead>
+                    <TableHead>Delivered</TableHead>
+                    <TableHead>Rate</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {topCampaigns.map((campaign) => {
                     const rate = campaign.sentCount
                       ? Math.round((campaign.deliveredCount / campaign.sentCount) * 100)
                       : 0;
                     return (
-                      <tr key={campaign.id}>
-                        <td>
+                      <TableRow key={campaign.id}>
+                        <TableCell>
                           <Link
                             to={`/growth/campaigns/${campaign.id}`}
                             className="lab-cell-title hover:text-[var(--brand)]"
@@ -168,20 +176,20 @@ export function AnalyticsPage() {
                             {campaign.name}
                           </Link>
                           <div className="lab-secondary">{campaign.templateName}</div>
-                        </td>
-                        <td className="lab-cell-num">
+                        </TableCell>
+                        <TableCell className="lab-cell-num">
                           {formatNumber(campaign.deliveredCount)} /{" "}
                           {formatNumber(campaign.totalRecipients)}
-                        </td>
-                        <td className="lab-cell-num">{rate}%</td>
-                        <td>
+                        </TableCell>
+                        <TableCell className="lab-cell-num">{rate}%</TableCell>
+                        <TableCell>
                           <CampaignStatusBadge status={campaign.status} />
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </section>
 
