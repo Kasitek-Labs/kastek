@@ -6,6 +6,7 @@ import {
   connectablePresetsForBrand,
   connectionName,
   connectionOptionSubtitle,
+  filterConnectableBrands,
   filterProviderPicker,
   groupConnectedAccounts,
   isBrandConnectable,
@@ -280,6 +281,32 @@ test("search filters connected accounts and available providers by brand, varian
   });
   assert.deepEqual(noMatches.groups, []);
   assert.deepEqual(noMatches.unconnected, []);
+});
+
+test("shared provider chooser lists connectable brands and searches brand details", () => {
+  assert.deepEqual(
+    filterConnectableBrands(CATALOGUE, "").map((entry) => entry.id),
+    ["openai", "anthropic", "google", "custom"],
+  );
+  assert.deepEqual(
+    filterConnectableBrands(CATALOGUE, "responses api").map((entry) => entry.id),
+    ["openai"],
+  );
+  assert.deepEqual(
+    filterConnectableBrands(CATALOGUE, "openai-compatible").map((entry) => entry.id),
+    ["custom"],
+  );
+  assert.deepEqual(filterConnectableBrands(CATALOGUE, "kasitek"), []);
+  assert.deepEqual(filterConnectableBrands(null, ""), []);
+
+  const brokenCatalogue: ProviderCatalogue = {
+    ...CATALOGUE,
+    brands: [...CATALOGUE.brands, brand("missing", "Missing", ["not-in-catalogue"])],
+  };
+  assert.equal(
+    filterConnectableBrands(brokenCatalogue, "").some((entry) => entry.id === "missing"),
+    false,
+  );
 });
 
 test("connection form payloads preserve the selected variant and keep secrets out of update reuse", () => {

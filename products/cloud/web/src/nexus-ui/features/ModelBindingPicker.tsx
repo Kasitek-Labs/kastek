@@ -40,6 +40,7 @@ import {
 import { inferenceFailureLabel, usePlatformInference } from "../platformInference";
 import { ProviderIcon } from "../ProviderIcon";
 import { ConnectionFormDialog, submitProviderConnection } from "./ProviderConnectionDialog";
+import { ProviderPickerDialog, type ProviderPickerSelection } from "./ProviderPickerDialog";
 
 const MODEL_PAGE_LIMIT = 200;
 
@@ -166,7 +167,6 @@ export function ModelBindingPicker({
   disabled = false,
   runtimeMode,
   allowUnbound = false,
-  onNavigate,
 }: {
   value: ModelBindingValue;
   onChange: (next: ModelBindingValue) => void;
@@ -174,7 +174,6 @@ export function ModelBindingPicker({
   runtimeMode: "fixture" | "live";
   /** Allow keeping a legacy unbound/deterministic model for existing agents. */
   allowUnbound?: boolean;
-  onNavigate?: (path: string) => void;
   mode?: "full" | "compact";
 }) {
   const { pushToast } = useAgentsUi();
@@ -201,6 +200,7 @@ export function ModelBindingPicker({
   const [providerSelectorOpen, setProviderSelectorOpen] = useState(false);
   const [providerSearch, setProviderSearch] = useState("");
   const [providerActiveIndex, setProviderActiveIndex] = useState(-1);
+  const [providerPickerOpen, setProviderPickerOpen] = useState(false);
   const [connectDialog, setConnectDialog] = useState<{ brandId: string; presetId: string } | null>(null);
 
   const valueRef = useRef(value);
@@ -550,6 +550,17 @@ export function ModelBindingPicker({
     setConnectDialog({ brandId: brand.id, presetId: primary.id });
   };
 
+  const openConnectPicker = () => {
+    if (!serverCanManage || disabled || !catalogue) return;
+    closeProviderSelector();
+    setProviderPickerOpen(true);
+  };
+
+  const handleConnectPickerSelect = ({ brand, presetId }: ProviderPickerSelection) => {
+    setProviderPickerOpen(false);
+    setConnectDialog({ brandId: brand.id, presetId });
+  };
+
   const handleConnectSubmit = async (payload: ConnectionFormPayload): Promise<void> => {
     const result = await submitProviderConnection(payload, { defaultBinding });
     let nextConnections = connections;
@@ -738,6 +749,10 @@ export function ModelBindingPicker({
   useEffect(() => {
     if (disabled && providerSelectorOpen) closeProviderSelector();
   }, [disabled, providerSelectorOpen]);
+
+  useEffect(() => {
+    if (disabled && providerPickerOpen) setProviderPickerOpen(false);
+  }, [disabled, providerPickerOpen]);
 
   // Keep paging through search results when the current query has no match on loaded pages.
   useEffect(() => {
@@ -1151,10 +1166,36 @@ export function ModelBindingPicker({
                   </div>
                 ) : null}
               </div>
+              {serverCanManage && catalogue ? (
+                <div className="provider-select-footer">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={openConnectPicker}
+                    disabled={disabled || connectionsLoading}
+                  >
+                    <Plus size={12} aria-hidden="true" /> Connect provider
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
-        {providerHint ? <span className="field-hint">{providerHint}</span> : null}
+        {providerHint ? (
+          <div className="row wrap provider-field-hint" style={{ gap: 8, alignItems: "center" }}>
+            <span className="field-hint">{providerHint}</span>
+            {serverCanManage && catalogueState === "ready" && connections.length === 0 && !disabled ? (
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={openConnectPicker}
+                disabled={connectionsLoading}
+              >
+                <Plus size={12} aria-hidden="true" /> Connect provider
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {selectedConnection && capabilitySummary ? (
@@ -1167,13 +1208,13 @@ export function ModelBindingPicker({
         <div className="callout callout-warning" role="alert">
           <AlertTriangle size={16} />
           <div>
-            This agent references a provider that is no longer available. Choose another
-            {serverCanManage && onNavigate ? " or review Providers." : "."}
-            {serverCanManage && onNavigate ? (
+            This agent references a provider that is no longer available. Choose another provider
+            {serverCanManage && catalogue ? " or connect one." : "."}
+            {serverCanManage && catalogue ? (
               <>
                 {" "}
-                <button type="button" className="chip-btn" onClick={() => onNavigate("/providers")}>
-                  Open providers
+                <button type="button" className="chip-btn" onClick={openConnectPicker} disabled={disabled}>
+                  Connect provider
                 </button>
               </>
             ) : null}
@@ -1186,6 +1227,14 @@ export function ModelBindingPicker({
           <div>
             Provider “{connectionName(selectedConnection!)}” is disabled. Re-enable it in Providers or choose another
             provider.
+            {serverCanManage && catalogue ? (
+              <>
+                {" "}
+                <button type="button" className="chip-btn" onClick={openConnectPicker} disabled={disabled}>
+                  Connect another provider
+                </button>
+              </>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1534,15 +1583,23 @@ export function ModelBindingPicker({
               <div>{platform.actionError ?? platform.error}</div>
             </div>
           ) : null}
-          {serverCanManage && onNavigate ? (
+          {serverCanManage && catalogue ? (
             <div>
-              <Button size="sm" variant="secondary" onClick={() => onNavigate("/providers")} disabled={disabled}>
-                Providers
+              <Button size="sm" variant="secondary" onClick={openConnectPicker} disabled={disabled}>
+                <Plus size={12} aria-hidden="true" /> Connect provider
               </Button>
             </div>
           ) : null}
         </div>
       ) : null}
+      <ProviderPickerDialog
+        open={providerPickerOpen}
+        catalogue={catalogue}
+        canManage={serverCanManage}
+        onClose={() => setProviderPickerOpen(false)}
+        onSelectBrand={handleConnectPickerSelect}
+        returnFocusRef={providerTriggerRef}
+      />
       {connectDialog && connectBrand && connectPresets.length > 0
         ? createPortal(
             <ConnectionFormDialog

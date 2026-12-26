@@ -1,19 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, RefreshCw, Wrench } from "lucide-react";
+import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
 import { Badge, Button } from "../primitives";
 import { useTransportEpoch } from "../providerConnections";
 import { ToolIcon } from "../ToolIcon";
+import { WebSearchConfigModal } from "./WebSearchSection";
 import {
   BUILTIN_TOOLS,
   buildWorkspaceToolChoices,
+  isWebSearchBuiltinTool,
   mcpStatusLabel,
   normalizeBuiltinToolOptions,
   normalizeMcpConnection,
+  subscribeWorkspaceToolCatalog,
   type BuiltinToolOption,
   type McpConnectionRecord,
   type WorkspaceToolRecord,
 } from "../toolBindings";
+
+export { isWebSearchBuiltinTool };
 
 const FIXTURE_TOOLS: WorkspaceToolRecord[] = [
   { id: "crm.search_campaigns", name: "crm.search_campaigns", kind: "http", config: { description: "Search CRM campaigns" } },
@@ -83,6 +89,8 @@ export function useWorkspaceToolCatalog(runtimeMode: "fixture" | "live"): Worksp
 
   const reload = useCallback(() => setReloadTick((value) => value + 1), []);
 
+  useEffect(() => subscribeWorkspaceToolCatalog(reload), [reload]);
+
   return { tools, mcpConnections, builtinTools, loading, error, reload };
 }
 
@@ -103,6 +111,10 @@ export function ToolBindingPicker({
   onNavigate?: (path: string) => void;
   compact?: boolean;
 }) {
+  const { permissions } = useAgentsUi();
+  const canSetupWebSearch = runtimeMode === "live" && permissions.manageWebSearch;
+  const [webSearchModalOpen, setWebSearchModalOpen] = useState(false);
+  const [pendingWebToolId, setPendingWebToolId] = useState<string | null>(null);
   const catalog = useWorkspaceToolCatalog(runtimeMode);
   const choices = useMemo(
     () => buildWorkspaceToolChoices(catalog.tools, catalog.mcpConnections, toolIds),
@@ -278,7 +290,22 @@ export function ToolBindingPicker({
                 {unconfigured ? (
                   <span className="row" style={{ gap: 6 }}>
                     <Badge tone="warning">Not configured</Badge>
-                    {onNavigate ? (
+                    {isWebSearchBuiltinTool(item.id) ? (
+                      canSetupWebSearch ? (
+                        <button
+                          type="button"
+                          className="chip-btn"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setPendingWebToolId(item.id);
+                            setWebSearchModalOpen(true);
+                          }}
+                        >
+                          Set up
+                        </button>
+                      ) : null
+                    ) : onNavigate ? (
                       <button
                         type="button"
                         className="chip-btn"
@@ -304,12 +331,19 @@ export function ToolBindingPicker({
             <AlertTriangle size={15} />
             <div className="stack" style={{ gap: 6 }}>
               <span>
-                Web search is not configured on this server. Uncheck Web search / Web fetch or configure a provider
-                under Providers before deploying.
+                Web search is not configured on this server. Uncheck Web search / Web fetch or configure a web search
+                provider before deploying.
               </span>
-              {onNavigate ? (
+              {canSetupWebSearch ? (
                 <div>
-                  <Button size="sm" variant="secondary" onClick={() => onNavigate("/providers")}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setPendingWebToolId(null);
+                      setWebSearchModalOpen(true);
+                    }}
+                  >
                     Configure web search
                   </Button>
                 </div>
@@ -318,6 +352,25 @@ export function ToolBindingPicker({
           </div>
         ) : null}
       </div>
+      {canSetupWebSearch ? (
+        <WebSearchConfigModal
+          open={webSearchModalOpen}
+          defaultEnabled
+          onClose={() => {
+            setWebSearchModalOpen(false);
+            setPendingWebToolId(null);
+          }}
+          onSaved={(next) => {
+            const autoSelectId = pendingWebToolId;
+            setWebSearchModalOpen(false);
+            setPendingWebToolId(null);
+            catalog.reload();
+            if (next.enabled && autoSelectId && !builtinTools.includes(autoSelectId)) {
+              onChange({ toolIds: [...toolIds], builtinTools: [...builtinTools, autoSelectId] });
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

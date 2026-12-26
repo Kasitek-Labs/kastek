@@ -14,11 +14,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { useAgentsUi } from "../context";
-import { apiV1, errorMessage } from "../api";
+import { apiV1, errorMessage, isApiError } from "../api";
 import type { ApplicationFixture } from "../types";
 import { Badge, Button, EmptyState, Field, Modal, PasswordField, cx } from "../primitives";
 import { ToolIcon } from "../ToolIcon";
 import { endpointHost, useTransportEpoch } from "../providerConnections";
+import { oauthAppUseLabel } from "../oauthApps";
 import {
   ALL_TOOL_CATEGORY,
   FALLBACK_MCP_CATALOGUE,
@@ -97,11 +98,12 @@ function openOAuthTab(url: string): void {
 }
 
 export function ApplicationsScreen() {
-  const { applications, navigate, role, pushToast, fixtureMode, runtimeMode, permissions, refresh } = useAgentsUi();
+  const { applications, navigate, role, pushToast, fixtureMode, runtimeMode, permissions, refresh, isAdmin } = useAgentsUi();
   const epoch = useTransportEpoch();
   const [tab, setTab] = useState<ToolsTab>("discover");
   const [filter, setFilter] = useState<"all" | "attention" | "connected">("all");
   const canManage = runtimeMode === "fixture" ? role !== "member" : permissions.manageTools;
+  const canManageOAuthApps = runtimeMode === "live" && (isAdmin || permissions.manageProviders);
 
   // MCP catalogue + connections
   const [catalogue, setCatalogue] = useState<McpCatalogueItem[]>([...FALLBACK_MCP_CATALOGUE]);
@@ -125,9 +127,6 @@ export function ApplicationsScreen() {
   const [catName, setCatName] = useState("");
   const [catAuthType, setCatAuthType] = useState<"oauth" | "bearer">("oauth");
   const [catToken, setCatToken] = useState("");
-  const [catClientId, setCatClientId] = useState("");
-  const [catClientSecret, setCatClientSecret] = useState("");
-  const [catScope, setCatScope] = useState("");
   const [catRequireApproval, setCatRequireApproval] = useState(false);
   const [catError, setCatError] = useState<string | null>(null);
   const [catSubmitting, setCatSubmitting] = useState(false);
@@ -159,21 +158,11 @@ export function ApplicationsScreen() {
     transport: "streamable_http" as "streamable_http" | "sse",
     authType: "none" as "none" | "bearer" | "oauth",
     token: "",
-    clientId: "",
-    clientSecret: "",
     scope: "",
     requiresApproval: false,
   });
   const [mcpFormError, setMcpFormError] = useState<string | null>(null);
   const [mcpCreating, setMcpCreating] = useState(false);
-
-  // OAuth client modal state
-  const [mcpOauthTarget, setMcpOauthTarget] = useState<McpConnectionRecord | null>(null);
-  const [mcpOauthClientId, setMcpOauthClientId] = useState("");
-  const [mcpOauthClientSecret, setMcpOauthClientSecret] = useState("");
-  const [mcpOauthScope, setMcpOauthScope] = useState("");
-  const [mcpOauthError, setMcpOauthError] = useState<string | null>(null);
-  const [mcpOauthBusy, setMcpOauthBusy] = useState(false);
 
   // HTTP connection modal state
   const [httpOpen, setHttpOpen] = useState(false);
@@ -320,9 +309,6 @@ export function ApplicationsScreen() {
     setCatName(suggestConnectionName(entry.name, mcpConnections.map((item) => item.name)));
     setCatAuthType("oauth");
     setCatToken("");
-    setCatClientId("");
-    setCatClientSecret("");
-    setCatScope(entry.scopes?.join(" ") ?? "");
     setCatRequireApproval(entry.risk === "high");
     setCatError(null);
   };
@@ -338,6 +324,15 @@ export function ApplicationsScreen() {
       setCatError("Bearer token is required.");
       return;
     }
+    const oauthNeedsSetup =
+      catAuthType === "oauth" &&
+      runtimeMode === "live" &&
+      selectedCatalogue.registration === "pre_registered" &&
+      !selectedCatalogue.oauthApp?.configured;
+    if (oauthNeedsSetup) {
+      setCatError(`${selectedCatalogue.name} isn’t configured yet. Configure an OAuth app in Settings → OAuth apps.`);
+      return;
+    }
     setCatSubmitting(true);
     setCatError(null);
     try {
@@ -349,13 +344,11 @@ export function ApplicationsScreen() {
         authType: catAuthType,
         ...(catRequireApproval ? { risk: "high" } : {}),
         ...(catAuthType === "bearer" ? { token: catToken.trim() } : {}),
-        ...(catAuthType === "oauth" && catClientId.trim() ? { clientId: catClientId.trim() } : {}),
-        ...(catAuthType === "oauth" && catClientSecret ? { clientSecret: catClientSecret } : {}),
-        ...(catAuthType === "oauth" && catScope.trim() ? { scope: catScope.trim() } : {}),
       });
       const entry = selectedCatalogue;
       const shouldStartOAuth =
-        catAuthType === "oauth" && (entry.registration === "auto" || Boolean(catClientId.trim()));
+        catAuthType === "oauth" &&
+        (entry.registration === "auto" || runtimeMode !== "live" || Boolean(entry.oauthApp?.configured));
       const createdRecord = created.connection ? normalizeMcpConnection(created.connection) : null;
       await loadMcpConnections();
       setSelectedCatalogue(null);
@@ -385,7 +378,7 @@ export function ApplicationsScreen() {
       } else {
         pushToast(
           catAuthType === "oauth"
-            ? `“${name}” added. Configure OAuth client or click Connect OAuth.`
+            ? `“${name}” added. Click Connect OAuth.`
             : `“${name}” connected.`,
         );
       }
@@ -415,8 +408,6 @@ export function ApplicationsScreen() {
         ...(mcpForm.requiresApproval ? { risk: "high" } : {}),
         ...(mcpForm.description.trim() ? { description: mcpForm.description.trim() } : {}),
         ...(mcpForm.authType === "bearer" && mcpForm.token.trim() ? { token: mcpForm.token.trim() } : {}),
-        ...(mcpForm.authType === "oauth" && mcpForm.clientId.trim() ? { clientId: mcpForm.clientId.trim() } : {}),
-        ...(mcpForm.authType === "oauth" && mcpForm.clientSecret ? { clientSecret: mcpForm.clientSecret } : {}),
         ...(mcpForm.authType === "oauth" && mcpForm.scope.trim() ? { scope: mcpForm.scope.trim() } : {}),
       });
       await loadMcpConnections();
@@ -429,8 +420,6 @@ export function ApplicationsScreen() {
         transport: "streamable_http",
         authType: "none",
         token: "",
-        clientId: "",
-        clientSecret: "",
         scope: "",
         requiresApproval: false,
       });
@@ -461,8 +450,16 @@ export function ApplicationsScreen() {
       }
       await loadMcpConnections();
     } catch (error) {
-      setMcpError(errorMessage(error));
-      pushToast(errorMessage(error), "danger");
+      const callbackUrl =
+        isApiError(error) && error.code === "MCP_CLIENT_REGISTRATION_REQUIRED"
+          ? error.details?.callbackUrl
+          : undefined;
+      const message =
+        typeof callbackUrl === "string" && callbackUrl
+          ? `${errorMessage(error)} Callback URL: ${callbackUrl}`
+          : errorMessage(error);
+      setMcpError(message);
+      pushToast(message, "danger");
     } finally {
       setMcpBusyId(null);
     }
@@ -530,33 +527,6 @@ export function ApplicationsScreen() {
       setHttpError(errorMessage(error));
     } finally {
       setHttpBusy(false);
-    }
-  };
-
-  const saveMcpOauthClient = async () => {
-    if (!mcpOauthTarget || mcpOauthBusy) return;
-    if (!mcpOauthClientId.trim() && !mcpOauthClientSecret.trim()) {
-      setMcpOauthError("Enter a client ID or a replacement client secret.");
-      return;
-    }
-    setMcpOauthBusy(true);
-    setMcpOauthError(null);
-    try {
-      await apiV1("PATCH", `/v1/mcp/connections/${encodeURIComponent(mcpOauthTarget.id)}/oauth/client`, {
-        ...(mcpOauthClientId.trim() ? { clientId: mcpOauthClientId.trim() } : {}),
-        ...(mcpOauthClientSecret ? { clientSecret: mcpOauthClientSecret } : {}),
-        scope: mcpOauthScope.trim(),
-      });
-      await loadMcpConnections();
-      setMcpOauthTarget(null);
-      setMcpOauthClientId("");
-      setMcpOauthClientSecret("");
-      setMcpOauthScope("");
-      pushToast(`OAuth client updated for “${mcpOauthTarget.name}”.`);
-    } catch (error) {
-      setMcpOauthError(errorMessage(error));
-    } finally {
-      setMcpOauthBusy(false);
     }
   };
 
@@ -1036,21 +1006,9 @@ export function ApplicationsScreen() {
                               disabled={Boolean(mcpBusyId)}
                               onClick={() => void startMcpOAuth(connection)}
                             >
-                              {connection.status === "connected" ? "Reconnect" : "Connect OAuth"}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={Boolean(mcpBusyId)}
-                              onClick={() => {
-                                setMcpOauthTarget(connection);
-                                setMcpOauthClientId("");
-                                setMcpOauthClientSecret("");
-                                setMcpOauthScope("");
-                                setMcpOauthError(null);
-                              }}
-                            >
-                              <KeyRound size={13} /> OAuth client
+                              {connection.status === "connected" || connection.status === "needs_auth"
+                                ? "Reconnect"
+                                : "Connect OAuth"}
                             </Button>
                             {connection.status === "connected" ? (
                               <Button
@@ -1449,7 +1407,17 @@ export function ApplicationsScreen() {
             <Button variant="secondary" onClick={() => setSelectedCatalogue(null)} disabled={catSubmitting}>
               Cancel
             </Button>
-            <Button variant="primary" onClick={() => void submitCatalogueConnection()} disabled={catSubmitting}>
+            <Button
+              variant="primary"
+              onClick={() => void submitCatalogueConnection()}
+              disabled={
+                catSubmitting ||
+                (catAuthType === "oauth" &&
+                  runtimeMode === "live" &&
+                  selectedCatalogue?.registration === "pre_registered" &&
+                  !selectedCatalogue.oauthApp?.configured)
+              }
+            >
               {catSubmitting
                 ? "Connecting…"
                 : catAuthType === "oauth"
@@ -1490,42 +1458,61 @@ export function ApplicationsScreen() {
                 <option value="bearer">Bearer token</option>
               </select>
             </Field>
-            {catAuthType === "oauth" && selectedCatalogue.requiresSetup ? (
-              <>
+            {catAuthType === "oauth" &&
+            selectedCatalogue.registration === "pre_registered" &&
+            runtimeMode === "live" ? (
+              selectedCatalogue.oauthApp?.configured ? (
                 <div className="callout callout-info">
                   <ShieldCheck size={16} />
-                  <div>
-                    OAuth app setup required: {selectedCatalogue.setupNote ??
-                      "enter the provider OAuth client credentials below."}
+                  <div>{oauthAppUseLabel(selectedCatalogue.oauthApp)}</div>
+                </div>
+              ) : (
+                <div className="callout callout-warning" role="status">
+                  <AlertTriangle size={16} />
+                  <div className="stack" style={{ gap: 8 }}>
+                    <div>{selectedCatalogue.name} isn’t configured yet</div>
+                    {selectedCatalogue.oauthApp?.callbackUrl ? (
+                      <div className="row wrap" style={{ gap: 8 }}>
+                        <input
+                          className="text-input mono"
+                          value={selectedCatalogue.oauthApp.callbackUrl}
+                          readOnly
+                          aria-label="OAuth callback URL"
+                        />
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            void navigator.clipboard
+                              ?.writeText(selectedCatalogue.oauthApp!.callbackUrl)
+                              .then(() => pushToast("Callback URL copied."));
+                          }}
+                        >
+                          <Copy size={13} /> Copy
+                        </Button>
+                      </div>
+                    ) : null}
+                    <div>
+                      {selectedCatalogue.setupNote ??
+                        "Configure an OAuth app in Settings → OAuth apps."}
+                    </div>
+                    {canManageOAuthApps ? (
+                      <div>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setSelectedCatalogue(null);
+                            navigate("/settings/oauth-apps");
+                          }}
+                        >
+                          Configure OAuth app
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
-                <div className="section-grid">
-                  <Field label="OAuth client ID" optional>
-                    <input
-                      className="text-input"
-                      value={catClientId}
-                      onChange={(event) => setCatClientId(event.target.value)}
-                      placeholder="client_id"
-                    />
-                  </Field>
-                  <PasswordField
-                    id="catalogue-oauth-secret"
-                    label="OAuth client secret"
-                    value={catClientSecret}
-                    onChange={setCatClientSecret}
-                    autoComplete="new-password"
-                    placeholder="client secret"
-                  />
-                </div>
-                <Field label="Scope" optional>
-                  <input
-                    className="text-input"
-                    value={catScope}
-                    onChange={(event) => setCatScope(event.target.value)}
-                    placeholder="e.g. tools:read"
-                  />
-                </Field>
-              </>
+              )
             ) : null}
             {catAuthType === "bearer" ? (
               <PasswordField
@@ -1662,34 +1649,18 @@ export function ApplicationsScreen() {
           />
         ) : null}
         {mcpForm.authType === "oauth" ? (
-          <div className="section-grid">
-            <Field label="OAuth client ID" optional>
-              <input
-                className="text-input"
-                value={mcpForm.clientId}
-                onChange={(event) => setMcpForm({ ...mcpForm, clientId: event.target.value })}
-                placeholder="client id"
-              />
-            </Field>
-            <Field label="OAuth client secret" optional>
-              <input
-                className="text-input"
-                type="password"
-                value={mcpForm.clientSecret}
-                onChange={(event) => setMcpForm({ ...mcpForm, clientSecret: event.target.value })}
-                autoComplete="new-password"
-                placeholder="client secret"
-              />
-            </Field>
-            <Field label="Scope" optional>
-              <input
-                className="text-input"
-                value={mcpForm.scope}
-                onChange={(event) => setMcpForm({ ...mcpForm, scope: event.target.value })}
-                placeholder="e.g. tools:read"
-              />
-            </Field>
-          </div>
+          <Field
+            label="Scope hint"
+            optional
+            hint="Only needed when the server does not advertise scopes in discovery."
+          >
+            <input
+              className="text-input"
+              value={mcpForm.scope}
+              onChange={(event) => setMcpForm({ ...mcpForm, scope: event.target.value })}
+              placeholder="e.g. tools:read"
+            />
+          </Field>
         ) : null}
         <label className="checkbox-row">
           <input
@@ -1699,76 +1670,6 @@ export function ApplicationsScreen() {
           />
           <span>Require approval for tool calls from this connection</span>
         </label>
-      </Modal>
-
-      <Modal
-        open={mcpOauthTarget !== null}
-        title={mcpOauthTarget ? `OAuth client · ${mcpOauthTarget.name}` : "MCP OAuth client"}
-        description="Changing the client requires reauthorization."
-        onClose={() => {
-          if (mcpOauthBusy) return;
-          setMcpOauthTarget(null);
-          setMcpOauthError(null);
-        }}
-        size="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setMcpOauthTarget(null)} disabled={mcpOauthBusy}>Cancel</Button>
-            <Button variant="primary" onClick={() => void saveMcpOauthClient()} disabled={mcpOauthBusy}>
-              {mcpOauthBusy ? "Saving…" : "Save OAuth client"}
-            </Button>
-          </>
-        }
-      >
-        {mcpOauthError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{mcpOauthError}</div>
-          </div>
-        ) : null}
-        {mcpOauthTarget?.oauthCallbackUrl ? (
-          <Field label="Callback URL" hint="Register this redirect URI with your OAuth app.">
-            <div className="row" style={{ gap: 8 }}>
-              <input className="text-input mono" value={mcpOauthTarget.oauthCallbackUrl} readOnly />
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  void navigator.clipboard
-                    ?.writeText(mcpOauthTarget.oauthCallbackUrl!)
-                    .then(() => pushToast("Callback URL copied."));
-                }}
-              >
-                <Copy size={13} /> Copy
-              </Button>
-            </div>
-          </Field>
-        ) : null}
-        <Field label="Client ID" optional>
-          <input
-            className="text-input"
-            value={mcpOauthClientId}
-            onChange={(event) => setMcpOauthClientId(event.target.value)}
-            placeholder="client_id"
-            autoFocus
-          />
-        </Field>
-        <PasswordField
-          id="mcp-oauth-client-secret"
-          label="Client secret"
-          value={mcpOauthClientSecret}
-          onChange={setMcpOauthClientSecret}
-          autoComplete="new-password"
-          placeholder="New secret"
-        />
-        <Field label="Scope" optional>
-          <input
-            className="text-input"
-            value={mcpOauthScope}
-            onChange={(event) => setMcpOauthScope(event.target.value)}
-            placeholder="e.g. tools:read"
-          />
-        </Field>
       </Modal>
 
       <Modal

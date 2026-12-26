@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -9,7 +9,6 @@ import {
   Plus,
   Power,
   RefreshCw,
-  Search,
   Server,
   Star,
   Trash2,
@@ -47,9 +46,10 @@ import {
 } from "../providerConnections";
 import { BrandTile, ModelBindingPicker } from "./ModelBindingPicker";
 import { ConnectionFormDialog, submitProviderConnection, type ConnectionFormPayload } from "./ProviderConnectionDialog";
+import { ProviderPickerDialog, type ProviderPickerSelection } from "./ProviderPickerDialog";
 import { PlatformInferenceCard } from "./PlatformInferenceCard";
+import { WebSearchSection } from "./WebSearchSection";
 import { usePlatformInference } from "../platformInference";
-import { ProviderIcon } from "../ProviderIcon";
 
 // ---------------------------------------------------------------------------
 // Fixture catalogue for the prototype fixture mode only. Live mode always
@@ -221,18 +221,6 @@ export function ProvidersPanel() {
   const [legacyDialogOpen, setLegacyDialogOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const providerListId = useId();
-  const pickerInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (pickerOpen) pickerInput.current?.focus();
-  }, [pickerOpen]);
-  const [highlight, setHighlight] = useState(0);
-  const closePicker = () => {
-    setPickerOpen(false);
-    setCatalogueSearch("");
-    setHighlight(0);
-  };
-  const [catalogueSearch, setCatalogueSearch] = useState("");
   const [cardStatus, setCardStatus] = useState<Record<string, { tone: "success" | "danger"; message: string }>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
 
@@ -300,6 +288,7 @@ export function ProvidersPanel() {
 
   // Close dialogs and clear action state when the connection/server changes.
   useEffect(() => {
+    setPickerOpen(false);
     setFormDialog(null);
     setOtherDialog(null);
     setLegacyDialogOpen(false);
@@ -319,45 +308,15 @@ export function ProvidersPanel() {
     return map;
   }, [catalogue]);
 
-  const filteredBrands = useMemo(() => {
-    if (!catalogue) return [];
-    const query = catalogueSearch.trim().toLowerCase();
-    return catalogue.brands.filter((brand) => {
-      if (!brand.presetIds.some(id => presetById.has(id))) return false;
-      if (brand.id === "kasitek" || brand.id === "nexus" || brand.presetIds.some((id) => presetById.get(id)?.managedInference)) return false;
-      if (!query) return true;
-      const presets = brand.presetIds
-        .map((id) => catalogue.presets.find((preset) => preset.id === id))
-        .filter((preset): preset is ProviderCataloguePreset => Boolean(preset));
-      const haystack = [
-        brand.name,
-        brand.description,
-        ...presets.flatMap((preset) => [preset.id, preset.displayName, preset.variantName, preset.protocol, preset.description]),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    });
-  }, [catalogue, catalogueSearch, presetById]);
-
-  const activeIndex = Math.min(highlight, filteredBrands.length - 1);
-  useEffect(() => {
-    if (pickerOpen) document.getElementById(providerListId + activeIndex)?.scrollIntoView({ block: "nearest" });
-  }, [pickerOpen, activeIndex, providerListId, catalogueSearch]);
-
   const refreshAll = () => setReloadTick((value) => value + 1);
 
-  const openFormForBrand = (brand: ProviderCatalogueBrand) => {
+  const handlePickerSelect = ({ brand, presetId }: ProviderPickerSelection) => {
     if (!canManageProviders) {
       pushToast("You need provider management access to connect model providers.", "info");
       return;
     }
-    closePicker();
-    const primary = presetById.has(brand.primaryPresetId)
-      ? brand.primaryPresetId
-      : brand.presetIds.find(id => presetById.has(id));
-    if (!primary) return;
-    setFormDialog({ kind: "connect", brandId: brand.id, presetId: primary });
+    setPickerOpen(false);
+    setFormDialog({ kind: "connect", brandId: brand.id, presetId });
   };
 
   const handleFormSubmit = async (payload: ConnectionFormPayload): Promise<void> => {
@@ -899,73 +858,16 @@ export function ProvidersPanel() {
               onChanged={refreshAll}
             />
           ) : null}
-          <Modal open={pickerOpen && canManageProviders} title="Connect provider" onClose={closePicker} size="lg">
-            <div className="provider-picker">
-              <div className="search-field">
-                <Search aria-hidden="true" />
-                <input
-                  className="search-input"
-                  role="combobox"
-                  aria-label="Search provider catalogue"
-                  aria-expanded={pickerOpen}
-                  aria-controls={pickerOpen ? providerListId : undefined}
-                  aria-autocomplete="list"
-                  aria-activedescendant={pickerOpen && activeIndex >= 0 ? providerListId + activeIndex : undefined}
-                  name="provider-catalogue-search"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                  type="search"
-                  placeholder="Search providers"
-                  value={catalogueSearch}
-                  ref={pickerInput}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setCatalogueSearch(/^\s*https?:\/\//i.test(value) ? "" : value);
-                    setHighlight(0);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return;
-                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                      event.preventDefault();
-                      const count = filteredBrands.length;
-                      const down = event.key === "ArrowDown";
-                      if (count) setHighlight((activeIndex + (down ? 1 : -1) + count) % count);
-                    }
-                    if (event.key === "Enter" && pickerOpen) {
-                      event.preventDefault();
-                      if (canManageProviders && filteredBrands[activeIndex]) openFormForBrand(filteredBrands[activeIndex]);
-                    }
-                  }}
-                />
-              </div>
-              <div id={providerListId} role="listbox" aria-label="Providers" className="provider-picker-grid">
-                {filteredBrands.length === 0 ? (
-                  <div role="status" className="provider-picker-empty muted">No matching providers</div>
-                ) : null}
-                {filteredBrands.map((brand, index) => (
-                  <div
-                    key={brand.id}
-                    id={providerListId + index}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    aria-disabled={!canManageProviders}
-                    className="provider-pick-card"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setHighlight(index)}
-                    onClick={() => canManageProviders && openFormForBrand(brand)}
-                  >
-                    <ProviderIcon brandId={brand.id} name={brand.name} size={24} />
-                    <span className="provider-pick-name">{brand.name}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Modal>
         </>
       )}
+
+      <ProviderPickerDialog
+        open={pickerOpen && canManageProviders}
+        catalogue={catalogue}
+        canManage={canManageProviders}
+        onClose={() => setPickerOpen(false)}
+        onSelectBrand={handlePickerSelect}
+      />
 
       {formDialog ? (
         <ConnectionFormDialog
@@ -1561,361 +1463,3 @@ function LegacyProviderDialog({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Web search provider (kept on the Providers tab)
-// ---------------------------------------------------------------------------
-
-function WebSearchSection({ canManage, runtimeMode }: { canManage: boolean; runtimeMode: "fixture" | "live" }) {
-  const { pushToast } = useAgentsUi();
-  const [webSearch, setWebSearch] = useState<{
-    provider: string;
-    enabled: boolean;
-    providers: Array<{ id: string; name: string; hasApiKey?: boolean }>;
-  } | null>(null);
-  const [webProvider, setWebProvider] = useState("tavily");
-  const [webEnabled, setWebEnabled] = useState(false);
-  const [webApiKey, setWebApiKey] = useState("");
-  const [webEditing, setWebEditing] = useState(false);
-  const [webReplacingKey, setWebReplacingKey] = useState(false);
-  const [webBusy, setWebBusy] = useState<null | "save" | "test" | "toggle">(null);
-  const [webStatus, setWebStatus] = useState("");
-  const [webError, setWebError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (runtimeMode !== "live" || !canManage) return;
-    let cancelled = false;
-    void apiV1<{
-      provider?: string;
-      enabled?: boolean;
-      providers?: Array<{ id: string; name: string; hasApiKey?: boolean }>;
-    }>("GET", "/v1/web-search")
-      .then((payload) => {
-        if (cancelled) return;
-        setWebSearch({
-          provider: payload.provider ?? "tavily",
-          enabled: Boolean(payload.enabled),
-          providers: payload.providers ?? [],
-        });
-        setWebProvider(payload.provider ?? "tavily");
-        setWebEnabled(Boolean(payload.enabled));
-        setWebEditing(false);
-        setWebReplacingKey(false);
-        setWebError(null);
-      })
-      .catch((error) => {
-        if (!cancelled) setWebError(errorMessage(error));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canManage, runtimeMode]);
-
-  if (runtimeMode !== "live") return null;
-
-  const savedProvider = webSearch?.providers.find((provider) => provider.id === webSearch.provider);
-  const selectedProvider = webSearch?.providers.find((provider) => provider.id === webProvider);
-  const hasSavedCredential = Boolean(savedProvider?.hasApiKey);
-  const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
-  const isBusy = webBusy !== null;
-  const showSummary = Boolean(webSearch && hasSavedCredential && !webEditing);
-  const needsKey = !selectedHasSavedKey || webReplacingKey;
-  const canSave = !isBusy && (!needsKey || webApiKey.trim().length > 0);
-  const canTest = !isBusy && (!needsKey || webApiKey.trim().length > 0);
-
-  const startEditing = (replaceKey = false) => {
-    if (!webSearch) return;
-    setWebProvider(webSearch.provider);
-    setWebEnabled(webSearch.enabled);
-    setWebApiKey("");
-    setWebReplacingKey(replaceKey && Boolean(savedProvider?.hasApiKey));
-    setWebEditing(true);
-    setWebStatus("");
-    setWebError(null);
-  };
-
-  const cancelEditing = () => {
-    if (!webSearch) return;
-    setWebProvider(webSearch.provider);
-    setWebEnabled(webSearch.enabled);
-    setWebApiKey("");
-    setWebReplacingKey(false);
-    setWebEditing(false);
-    setWebStatus("");
-    setWebError(null);
-  };
-
-  const handleProviderChange = (nextProvider: string) => {
-    setWebProvider(nextProvider);
-    setWebApiKey("");
-    setWebReplacingKey(false);
-    setWebStatus("");
-    if (webError) setWebError(null);
-  };
-
-  const saveWebSearch = async () => {
-    if (!webSearch || isBusy || !canSave) return;
-    setWebBusy("save");
-    setWebError(null);
-    setWebStatus("");
-    try {
-      const payload = await apiV1<{
-        provider?: string;
-        enabled?: boolean;
-        providers?: Array<{ id: string; name: string; hasApiKey?: boolean }>;
-      }>("PUT", "/v1/web-search", {
-        provider: webProvider,
-        enabled: webEnabled,
-        ...(webApiKey.trim() ? { apiKey: webApiKey.trim() } : {}),
-      });
-      setWebSearch({
-        provider: payload.provider ?? webProvider,
-        enabled: Boolean(payload.enabled),
-        providers: payload.providers ?? webSearch.providers,
-      });
-      setWebProvider(payload.provider ?? webProvider);
-      setWebEnabled(Boolean(payload.enabled));
-      setWebApiKey("");
-      setWebReplacingKey(false);
-      setWebEditing(false);
-      pushToast("Web search saved.");
-    } catch (error) {
-      setWebError(errorMessage(error));
-    } finally {
-      setWebBusy(null);
-    }
-  };
-
-  const testWebSearch = async (provider = webProvider, apiKey = webApiKey) => {
-    if (isBusy) return;
-    setWebBusy("test");
-    setWebError(null);
-    setWebStatus("Testing…");
-    try {
-      const result = await apiV1<{ resultCount?: number }>("POST", "/v1/web-search/test", {
-        provider,
-        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-      });
-      const count = Number(result.resultCount ?? 0);
-      setWebStatus(`Connected · ${count} result${count === 1 ? "" : "s"}`);
-    } catch (error) {
-      setWebStatus("");
-      setWebError(errorMessage(error));
-    } finally {
-      setWebBusy(null);
-    }
-  };
-
-  const toggleWebSearch = async () => {
-    if (!webSearch || isBusy || !hasSavedCredential) return;
-    setWebBusy("toggle");
-    setWebError(null);
-    setWebStatus("");
-    try {
-      const payload = await apiV1<{
-        provider?: string;
-        enabled?: boolean;
-        providers?: Array<{ id: string; name: string; hasApiKey?: boolean }>;
-      }>("PUT", "/v1/web-search", {
-        provider: webSearch.provider,
-        enabled: !webSearch.enabled,
-      });
-      setWebSearch({
-        provider: payload.provider ?? webSearch.provider,
-        enabled: Boolean(payload.enabled),
-        providers: payload.providers ?? webSearch.providers,
-      });
-      setWebEnabled(Boolean(payload.enabled));
-      pushToast(payload.enabled ? "Web search enabled." : "Web search disabled.");
-    } catch (error) {
-      setWebError(errorMessage(error));
-    } finally {
-      setWebBusy(null);
-    }
-  };
-
-  if (!canManage) return null;
-  return (
-    <section className="card card-pad">
-      <div className="card-head" style={{ alignItems: "flex-start" }}>
-        <div>
-          <h2 className="card-title">Web search</h2>
-          <div className="card-subtitle">Give agents live web results and page fetch.</div>
-        </div>
-        {webSearch ? (
-          hasSavedCredential ? (
-            <Badge tone={webSearch.enabled ? "success" : "warning"}>
-              {webSearch.enabled ? "Connected" : "Disabled"}
-            </Badge>
-          ) : (
-            <Badge tone="neutral">Not connected</Badge>
-          )
-        ) : null}
-      </div>
-      {!webSearch ? (
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          {webError ? `Web search unavailable: ${webError}` : "Loading…"}
-        </p>
-      ) : (
-        <div className="stack" style={{ gap: 12 }}>
-          {webError ? (
-            <div className="callout callout-danger" role="alert">
-              <AlertTriangle size={16} />
-              <div>{webError}</div>
-            </div>
-          ) : null}
-          {webStatus && webStatus !== "Testing…" ? (
-            <div className="callout callout-success" role="status">
-              <CheckCircle2 size={16} />
-              <div>{webStatus}</div>
-            </div>
-          ) : null}
-          {showSummary ? (
-            <div className="provider-connection-card">
-              <div className="provider-connection-head">
-                <div className="row" style={{ gap: 10, minWidth: 0 }}>
-                  <span className="web-search-provider-icon" aria-hidden="true">
-                    <Search size={18} />
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="cell-title">{savedProvider?.name ?? webSearch.provider}</div>
-                    <div className="cell-sub">Web search provider</div>
-                  </div>
-                </div>
-                <div className="provider-badge-row">
-                  <Badge tone={webSearch.enabled ? "success" : "warning"}>
-                    {webSearch.enabled ? "Enabled" : "Disabled"}
-                  </Badge>
-                  <Badge tone="success">
-                    <CheckCircle2 size={11} /> API key saved
-                  </Badge>
-                </div>
-              </div>
-              <div className="kv-list provider-connection-meta">
-                <div className="kv-row">
-                  <span className="kv-key">API key</span>
-                  <span className="kv-val">
-                    <span className="mono" aria-label="Saved API key">••••••••••••••••</span>
-                  </span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key">Available to agents</span>
-                  <span className="kv-val">{webSearch.enabled ? "Yes" : "No"}</span>
-                </div>
-              </div>
-              <div className="row wrap provider-connection-actions">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void testWebSearch(webSearch.provider, "")}
-                  disabled={isBusy}
-                >
-                  <RefreshCw size={13} /> {webBusy === "test" ? "Testing…" : "Test connection"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => startEditing(true)}
-                  disabled={isBusy}
-                >
-                  <Pencil size={13} /> Replace key
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void toggleWebSearch()}
-                  disabled={isBusy}
-                >
-                  <Power size={13} />{" "}
-                  {webBusy === "toggle" ? "Updating…" : webSearch.enabled ? "Disable" : "Enable"}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="section-grid">
-                <Field label="Provider">
-                  <select
-                    className="select-input"
-                    style={{ width: "100%" }}
-                    value={webProvider}
-                    onChange={(event) => handleProviderChange(event.target.value)}
-                    disabled={isBusy}
-                  >
-                    {webSearch.providers.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {provider.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <div className="field">
-                  <span className="field-label">Status</span>
-                  <label className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={webEnabled}
-                      onChange={(event) => setWebEnabled(event.target.checked)}
-                      disabled={isBusy}
-                    />
-                    Enabled
-                  </label>
-                </div>
-              </div>
-              {selectedHasSavedKey && !webReplacingKey ? (
-                <div className="muted-box row-between wrap" style={{ gap: 10 }}>
-                  <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                    <KeyRound size={15} />
-                    <div>
-                      <div className="cell-title">API key saved</div>
-                      <div className="cell-sub">
-                        You can save other changes without replacing it.
-                      </div>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setWebReplacingKey(true)}
-                    disabled={isBusy}
-                  >
-                    <Pencil size={13} /> Replace key
-                  </Button>
-                </div>
-              ) : (
-                <PasswordField
-                  key={`web-search-${webProvider}-${webReplacingKey ? "replace" : "new"}`}
-                  id="web-search-api-key"
-                  label="API key"
-                  value={webApiKey}
-                  onChange={(value) => {
-                    setWebApiKey(value);
-                    if (webError) setWebError(null);
-                  }}
-                  autoComplete="off"
-                  placeholder={
-                    selectedHasSavedKey
-                      ? "Enter a new key to replace the saved key"
-                      : `Paste ${selectedProvider?.name ?? "provider"} API key`
-                  }
-                />
-              )}
-              <div className="row wrap">
-                <Button variant="primary" onClick={() => void saveWebSearch()} disabled={!canSave}>
-                  {webBusy === "save" ? "Saving…" : webEditing ? "Save changes" : "Save & connect"}
-                </Button>
-                <Button variant="secondary" onClick={() => void testWebSearch()} disabled={!canTest}>
-                  <RefreshCw size={13} /> {webBusy === "test" ? "Testing…" : "Test connection"}
-                </Button>
-                {webEditing ? (
-                  <Button variant="ghost" onClick={cancelEditing} disabled={isBusy}>
-                    Cancel
-                  </Button>
-                ) : null}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}

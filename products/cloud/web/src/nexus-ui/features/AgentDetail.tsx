@@ -2065,7 +2065,6 @@ function AgentConfigure({
               runtimeMode === "live" &&
               (agent.model === "deterministic" || agent.model === "scripted" || !agent.connectionId)
             }
-            onNavigate={onNavigate}
           />
           <Field
             label="Project group"

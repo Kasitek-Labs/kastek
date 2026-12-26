@@ -159,12 +159,17 @@ async function requestJson<T>(path: string, options: RequestOptions = {}): Promi
         ? (payload as { error?: ApiErrorPayload }).error
         : undefined;
     const retryAfter = Number(response.headers.get("retry-after"));
-    const error = new ApiError(response.status, envelope?.code ?? `HTTP_${response.status}`, envelope?.message ?? `Request failed with HTTP ${response.status}`, {
+    const code = envelope?.code ?? `HTTP_${response.status}`;
+    const error = new ApiError(response.status, code, envelope?.message ?? `Request failed with HTTP ${response.status}`, {
       ...(envelope?.details ? { details: envelope.details } : {}),
       ...(envelope?.requestId ? { requestId: envelope.requestId } : {}),
       ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
     });
-    if (response.status === 401 && !options.skipUnauthorizedHandler) unauthorizedHandler?.();
+    // A provider rejecting its own API key is a provider error, not an expired
+    // Nexus session. Keep the user signed in so the picker can show guidance.
+    if (response.status === 401 && code !== "INVALID_CREDENTIALS" && !options.skipUnauthorizedHandler) {
+      unauthorizedHandler?.();
+    }
     throw error;
   }
   return payload as T;
