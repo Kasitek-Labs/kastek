@@ -21,10 +21,10 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 
 - [ ] `social-composer.tsx` — 54 button, 11 input, 5 select, 3 textarea
 - [ ] `campaign-brief.tsx` — 11 button, 6 input, 2 select
-- [ ] `content-workspace.tsx` — 8 button, 1 input, 9 select
+- [x] `content-workspace.tsx` — 8 button, 1 input, 9 select
 - [ ] `delivery.tsx` — 2 input, 13 select, 1 textarea
 - [ ] `marketing-tools.tsx` — 7 input, 9 select
-- [ ] `editorial-calendar.tsx` — 5 button, 3 input, 6 select
+- [x] `editorial-calendar.tsx` — 5 button, 3 input, 6 select
 - [ ] `campaigns-portfolio-view.tsx` — 6 button, 1 input, 6 select
 - [ ] `caption-assistant-panel.tsx` — 8 button, 1 input, 2 textarea
 - [ ] `shared-composer.tsx` — 1 button, 1 input, 8 select
@@ -32,20 +32,20 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 - [ ] `results.tsx` — 2 button, 2 input, 5 select
 - [ ] `campaign-rules.tsx` — 3 input, 4 select
 - [ ] `campaigns-workspace.tsx` — 2 button, 5 input
-- [ ] `content-variants.tsx` — 1 button, 4 input, 2 select
+- [x] `content-variants.tsx` — 1 button, 4 input, 2 select
 - [ ] `campaigns-plan-view.tsx` — 4 input, 2 select
 - [ ] `segments-panel.tsx` — 5 select
 - [ ] `campaign-linking.tsx` — 1 button, 3 select
-- [ ] `editorial-reviews.tsx` — 1 button, 2 input, 1 select
+- [x] `editorial-reviews.tsx` — 1 button, 2 input, 1 select
 - [ ] `campaign-recurrence.tsx` — 3 select
 - [ ] `campaign-daily-actions.tsx` — 2 button
 - [ ] `campaign-review.tsx` — 2 select
 - [ ] `connections-workspace.tsx` — 1 button, 1 select
-- [ ] `content-publish-queue.tsx` — 1 input, 1 select
+- [x] `content-publish-queue.tsx` — 1 input, 1 select
 - [ ] `direct-fields.tsx` — 2 select
 - [ ] `social-preview.tsx` — 2 button
 - [ ] `channel-tools.tsx` — 1 input
-- [ ] `editorial-library.tsx` — 1 select
+- [x] `editorial-library.tsx` — 1 select
 
 ## 2. Remaining Ripple-specific screens
 
@@ -151,3 +151,4 @@ Add one row per batch. For native exceptions include the file, control and reaso
 | Initial inventory | 2d9baa0e5 | Ripple and Vessel | 265 shared marketing, 124 Ripple, 6 Vessel | Static scan only |
 | First push | b78b81c79 | Both flags off by default | PR #153 head and merge parents verified against origin/main. 16 implementation commits and two plan commits pushed. | PR body update pending |
 | Marketing baseline | b78b81c79 | Both flags off, synthetic Lab session | 10 local captures at 390 and 1440 px for Ripple campaigns, creation and content plus Vessel client campaigns and content | Local files under /tmp/kt-marketing-base-*.png. Other workflows still need coverage. |
+| Editorial and content controls | fdab39c9b | Ripple and Vessel, both on and off | Four filter persistence and keyboard reset checks passed. No remaining native tags in these six files. | Broader composer test expects summary on unscheduled draft. Workflow review pending. |
