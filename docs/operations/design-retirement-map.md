@@ -3,8 +3,9 @@
 Read-only source audit for `kasitek-frontend` on the `kastek-design-pilot` worktree
 (2026-12-26, after the default-on rollout commits and the Section 7 visual fixes).
 This pass was source-only: no install, build, typecheck, test, browser, server,
-snapshot or delegated job ran. Do not treat anything below as verified in a browser
-or runtime; transition verification is still queued for the single heavy slot.
+snapshot or delegated job ran. Transition verification later passed on 2026-12-26
+(see the migration log evidence log); flags and legacy source remain in place until
+the parent applies the retirement patch.
 Related documents: [ripple-vessel-design-migration.md](./ripple-vessel-design-migration.md)
 and [design-style-inventory.md](./design-style-inventory.md).
 
