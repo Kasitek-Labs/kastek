@@ -1,11 +1,13 @@
 # Design system retirement application
 
-Source-only Section 8 retirement draft for the dashboard design transition. The reviewed draft
-is stored outside the worktree at `/tmp/kt-section8-retirement-reviewed.patch`, based on HEAD
+Applied Section 8 retirement change for the dashboard design transition. The reviewed draft
+stored outside the worktree at `/tmp/kt-section8-retirement-reviewed.patch`, based on HEAD
 `7e1a67b16` (`Document concrete flag-free retirement patch and retained shared
-dependencies`). It has not been applied, built, typechecked or tested. Apply only after the
-Section 8 transition verification matrix in
-[ripple-vessel-design-migration.md](./ripple-vessel-design-migration.md) passes.
+dependencies`), was applied and committed as `aea274537` (`Retire product design flags,
+legacy dashboard branches and dead shell styles`) after the Section 8 transition verification
+matrix in [ripple-vessel-design-migration.md](./ripple-vessel-design-migration.md) passed.
+Post-application verification is recorded in that document's Section 8 evidence log. Keep
+this document for the retired scope, retained dependencies, checks and CSS constraints.
 
 See [design-retirement-map.md](./design-retirement-map.md) for the full source audit and
 keep/retire inventory.
