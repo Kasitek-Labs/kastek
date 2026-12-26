@@ -5,7 +5,9 @@ on:
     paths:
       - VERSION
       - scripts/release-version.mjs
+      - scripts/release-version.test.mjs
       - products/growth/docs/internal/operations/platform-versioning.md
+      - products/growth/docs/internal/operations/platform-release-notes.md
       - .github/workflows/release-version.yml
   push:
     branches: [main]
@@ -33,8 +35,11 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Validate VERSION and release tag
+      - name: Validate VERSION, release tag, and release notes entry
         run: node scripts/release-version.mjs check
+
+      - name: Run release validation tests
+        run: node --test scripts/release-version.test.mjs
 
       - name: Print release metadata
         run: node scripts/release-version.mjs metadata

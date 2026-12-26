@@ -3,7 +3,7 @@ id: platform-versioning
 title: Platform Versioning
 sidebar_position: 3
 owner: platform-ops
-last_reviewed: 2026-10-03
+last_reviewed: 2026-12-26
 ---
 
 # Platform Versioning
@@ -36,8 +36,13 @@ node scripts/release-version.mjs tag
 node scripts/release-version.mjs metadata
 ```
 
-It does not create tags or deploy services. A release tag is created only after the candidate
-commit has passed the staging release gates.
+`check` validates `VERSION`, the matching `platform-vX.Y.Z` tag when running from a tag, and the
+dated entry in [Platform Release Notes](./platform-release-notes.md). It runs in the release
+version workflow and is reused by the deployment workflows. It does not create tags or deploy
+services. A release tag is created only after the candidate commit has passed the staging release
+gates. Consolidated release notes are prepared in [Platform Release Notes](./platform-release-notes.md)
+and published using its manual tagged-source procedure from the existing commit, CI, and selected
+deployment run links.
 
 ## What each version means
 

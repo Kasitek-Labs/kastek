@@ -54,6 +54,7 @@ export const sidebar = [
     items: [
       { label: 'Feature and Platform Release Process', link: '/operations/release-process/' },
       { label: 'Platform Versioning', link: '/operations/platform-versioning/' },
+      { label: 'Platform Release Notes', link: '/operations/platform-release-notes/' },
       { label: 'Environments', link: '/operations/environments/' },
       { label: 'Observability', link: '/operations/observability/' },
       { label: 'Documentation Maintenance', link: '/operations/documentation-maintenance/' },
