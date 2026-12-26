@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import * as design from "@kasitek/design";
-import { DesignPilotKitContext } from "./pilot-kit.js";
+import { AppShell, Sidebar, WorkspaceSwitcher, ProductSwitcher, AccountMenu } from "@kasitek/design/shell";
+import { DesignPilotKitContext, type DesignPilotKit } from "./pilot-kit.js";
+
+const kit: DesignPilotKit = {
+  ...design, AppShell, Sidebar, WorkspaceSwitcher, ProductSwitcher, AccountMenu,
+};
 
 export { defaults } from "@kasitek/design";
 
@@ -20,7 +25,7 @@ export function SharedDesignProvider({
       motion={reduceMotion ? "reduce" : "system"}
       className={className}
     >
-      <DesignPilotKitContext.Provider value={design}>
+      <DesignPilotKitContext.Provider value={kit}>
         {children}
       </DesignPilotKitContext.Provider>
     </design.DesignProvider>

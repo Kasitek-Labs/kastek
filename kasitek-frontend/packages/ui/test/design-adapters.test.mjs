@@ -40,3 +40,19 @@ test("optional form attributes and utility overrides survive adaptation", () => 
   assert.match(pilot(h(Textarea, { className: "min-h-36" })), /field-sizing-content min-h-36/);
   assert.match(pilot(h(Input, { className: "w-auto" })), /w-auto/);
 });
+
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import * as shell from "@kasitek/design/shell";
+
+test("shell primitives share the opt-in provider", () => {
+  function Probe() {
+    const kit = useDesignPilotKit();
+    if (!kit) return "legacy";
+    for (const name of ["AppShell", "Sidebar", "WorkspaceSwitcher", "ProductSwitcher", "AccountMenu"]) {
+      assert.equal(kit[name], shell[name], name);
+    }
+    return "pilot";
+  }
+  assert.equal(render(h(Probe)), "legacy");
+  assert.match(pilot(h(Probe)), />pilot</);
+});
