@@ -4,7 +4,6 @@ import * as React from "react";
 import {
   PiDotsSixVertical,
   PiImage,
-  PiMagnifyingGlass,
   PiPlay,
   PiUploadSimple,
   PiX,
@@ -22,9 +21,16 @@ import {
   DialogTitle,
 } from "../dialog.js";
 import { Input } from "../input.js";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select.js";
 import { Textarea } from "../textarea.js";
+import { useDesignPilotKit } from "../pilot-kit.js";
 import { cn } from "../utils.js";
+import {
+  ContentButton,
+  ContentCheckbox,
+  ContentLabel,
+  ContentSearchField,
+  ContentSelect,
+} from "./content-controls.js";
 import type { ContentStudioMediaAdapter } from "./content-types.js";
 
 export type ComposerMediaGridProps = {
@@ -42,6 +48,7 @@ export function ComposerMediaGrid({
   onRemove,
   readOnly = false,
 }: ComposerMediaGridProps) {
+  const kit = useDesignPilotKit();
   return (
     <ol aria-label="Media attachments" className="grid grid-cols-2 gap-3 md:grid-cols-3">
       {media.map((item, index) => {
@@ -113,16 +120,22 @@ export function ComposerMediaGrid({
               ) : null}
               {!readOnly && media.length > 1 ? (
                 <div className="absolute bottom-1 left-1 flex gap-1">
-                  <button
+                  <ContentButton
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     disabled={index === 0}
                     aria-label={`Move ${label} earlier`}
                     onClick={() => onMove(item.assetId, media[index - 1]!.assetId, "before")}
-                    className="inline-flex items-center gap-0.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white disabled:opacity-40"
+                    className={cn(
+                      "h-auto gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-white disabled:opacity-40",
+                      kit && "bg-black/70 hover:bg-black/80",
+                    )}
+                    legacyClassName="inline-flex items-center gap-0.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white disabled:opacity-40"
                   >
                     <PiDotsSixVertical className="size-3" />
                     Earlier
-                  </button>
+                  </ContentButton>
                 </div>
               ) : null}
               {item.kind === "video" ? (
@@ -156,6 +169,7 @@ export function ContentMediaPicker({
   onSelect,
   validateSelection,
 }: ContentMediaPickerProps) {
+  const kit = useDesignPilotKit();
   const [items, setItems] = React.useState<MediaAssetSummary[]>([]);
   const [search, setSearch] = React.useState("");
   const [kind, setKind] = React.useState("");
@@ -193,26 +207,24 @@ export function ContentMediaPicker({
           <DialogDescription>Select an asset from your library.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2">
-          <div className="relative min-w-44 flex-1">
-            <PiMagnifyingGlass className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <Input
-              aria-label="Search media"
-              placeholder="Search media"
-              className="pl-9"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          <Select value={kind || "all"} onValueChange={(value) => setKind(value === "all" ? "" : value)}>
-            <SelectTrigger aria-label="Filter media type" className="w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All files</SelectItem>
-              <SelectItem value="image">Images</SelectItem>
-              <SelectItem value="video">Videos</SelectItem>
-            </SelectContent>
-          </Select>
+          <ContentSearchField
+            ariaLabel="Search media"
+            placeholder="Search media"
+            wrapperClassName="relative min-w-44 flex-1"
+            value={search}
+            onChange={setSearch}
+          />
+          <ContentSelect
+            ariaLabel="Filter media type"
+            triggerClassName="w-36"
+            value={kind || "all"}
+            onValueChange={(value) => setKind(value === "all" ? "" : value)}
+            options={[
+              { value: "all", label: "All files" },
+              { value: "image", label: "Images" },
+              { value: "video", label: "Videos" },
+            ]}
+          />
         </div>
         {error ? (
           <p role="alert" className="text-sm text-destructive">
@@ -225,9 +237,10 @@ export function ContentMediaPicker({
             const selected = selectedIds.includes(asset.id);
             const validationError = validateSelection?.(asset);
             return (
-              <button
+              <ContentButton
                 key={asset.id}
                 type="button"
+                variant="ghost"
                 onClick={() => {
                   if (validationError) {
                     setError(validationError);
@@ -237,6 +250,11 @@ export function ContentMediaPicker({
                   onOpenChange(false);
                 }}
                 className={cn(
+                  "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-lg border p-2 text-left font-normal transition-colors hover:border-primary",
+                  selected ? "border-primary bg-primary/5" : "border-border",
+                  kit && "bg-transparent",
+                )}
+                legacyClassName={cn(
                   "rounded-lg border p-2 text-left transition-colors hover:border-primary",
                   selected ? "border-primary bg-primary/5" : "border-border",
                 )}
@@ -261,7 +279,7 @@ export function ContentMediaPicker({
                 <p className="mt-2 truncate text-xs font-medium text-foreground">
                   {asset.displayName || asset.fileName || "Untitled"}
                 </p>
-              </button>
+              </ContentButton>
             );
           })}
         </div>
@@ -284,6 +302,7 @@ export function ContentMediaLibrary({
   onUseAsset,
   className,
 }: ContentMediaLibraryProps) {
+  const kit = useDesignPilotKit();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [assets, setAssets] = React.useState<MediaAssetSummary[]>([]);
   const [selected, setSelected] = React.useState<MediaAssetSummary | null>(null);
@@ -379,34 +398,30 @@ export function ContentMediaLibrary({
     <div className={cn("grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]", className)}>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-48 flex-1">
-            <PiMagnifyingGlass className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <Input
-              aria-label="Search media library"
-              placeholder="Search media..."
-              className="pl-9"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          <Select value={kind || "all"} onValueChange={(value) => setKind(value === "all" ? "" : value)}>
-            <SelectTrigger aria-label="Media type" className="w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All files</SelectItem>
-              <SelectItem value="image">Images</SelectItem>
-              <SelectItem value="video">Videos</SelectItem>
-            </SelectContent>
-          </Select>
-          <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={archived}
-              onChange={(event) => setArchived(event.target.checked)}
-            />
-            Archived
-          </label>
+          <ContentSearchField
+            ariaLabel="Search media library"
+            placeholder="Search media..."
+            wrapperClassName="relative min-w-48 flex-1"
+            value={search}
+            onChange={setSearch}
+          />
+          <ContentSelect
+            ariaLabel="Media type"
+            triggerClassName="w-32"
+            value={kind || "all"}
+            onValueChange={(value) => setKind(value === "all" ? "" : value)}
+            options={[
+              { value: "all", label: "All files" },
+              { value: "image", label: "Images" },
+              { value: "video", label: "Videos" },
+            ]}
+          />
+          <ContentCheckbox
+            label="Archived"
+            labelClassName="flex items-center gap-1.5 text-sm text-muted-foreground"
+            checked={archived}
+            onChange={setArchived}
+          />
           <Button type="button" disabled={busy} onClick={() => fileInputRef.current?.click()}>
             <PiUploadSimple className="size-4" />
             {busy ? "Uploading..." : "Upload"}
@@ -431,11 +446,17 @@ export function ContentMediaLibrary({
           {assets.map((asset) => {
             const src = mediaAdapter.mediaUrl?.(asset.id) || asset.previewUrl || asset.url;
             return (
-              <button
+              <ContentButton
                 key={asset.id}
                 type="button"
+                variant="ghost"
                 onClick={() => selectAsset(asset)}
                 className={cn(
+                  "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-xl border p-2 text-left font-normal transition-colors hover:border-primary/60",
+                  selected?.id === asset.id ? "border-primary bg-primary/5" : "border-border bg-card",
+                  kit && "bg-transparent",
+                )}
+                legacyClassName={cn(
                   "rounded-xl border p-2 text-left transition-colors hover:border-primary/60",
                   selected?.id === asset.id ? "border-primary bg-primary/5" : "border-border bg-card",
                 )}
@@ -464,7 +485,7 @@ export function ContentMediaLibrary({
                   {asset.kind === "video" ? "Video" : "Image"}
                   {asset.width && asset.height ? ` · ${asset.width}×${asset.height}` : ""}
                 </p>
-              </button>
+              </ContentButton>
             );
           })}
         </div>
@@ -518,22 +539,22 @@ export function ContentMediaLibrary({
           </p>
           {mediaAdapter.update ? (
             <>
-              <label className="block space-y-1 text-xs font-medium">
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>Name</span>
                 <Input value={name} onChange={(event) => setName(event.target.value)} />
-              </label>
-              <label className="block space-y-1 text-xs font-medium">
+              </ContentLabel>
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>Alt text</span>
                 <Textarea value={altText} onChange={(event) => setAltText(event.target.value)} />
-              </label>
-              <label className="block space-y-1 text-xs font-medium">
+              </ContentLabel>
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>Tags</span>
                 <Input
                   value={tags}
                   onChange={(event) => setTags(event.target.value)}
                   placeholder="tag-1, tag-2"
                 />
-              </label>
+              </ContentLabel>
               <Button
                 type="button"
                 className="w-full"

@@ -11,7 +11,9 @@ import { Button } from "../button.js";
 import { Badge } from "../badge.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../card.js";
 import { Input } from "../input.js";
+import { useDesignPilotKit } from "../pilot-kit.js";
 import { cn } from "../utils.js";
+import { ContentButton } from "./content-controls.js";
 import {
   ChannelPlatformIcon,
   ContentTypeIcon,
@@ -119,6 +121,7 @@ export function ContentCalendar({
   onReschedule,
   className,
 }: ContentCalendarProps) {
+  const kit = useDesignPilotKit();
   const [mode, setMode] = React.useState<ContentCalendarMode>(initialMode);
   const [anchorDate, setAnchorDate] = React.useState<Date>(() => new Date());
   const [draggedItemId, setDraggedItemId] = React.useState<string | null>(null);
@@ -347,14 +350,19 @@ export function ContentCalendar({
                         {date.getDate()}
                       </span>
                       {canCreate && onCreateForDate ? (
-                        <button
+                        <ContentButton
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => onCreateForDate(date)}
                           aria-label={`Add content for ${date.toLocaleDateString()}`}
-                          className="rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100"
+                          className={cn(
+                            "h-auto rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100",
+                          )}
+                          legacyClassName="rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100"
                         >
                           <PiPlus className="size-3.5" />
-                        </button>
+                        </ContentButton>
                       ) : null}
                     </div>
 
@@ -372,11 +380,18 @@ export function ContentCalendar({
                             onDragEnd={() => setDraggedItemId(null)}
                             className="group relative"
                           >
-                            <button
+                            <ContentButton
                               type="button"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => onSelectItem(item)}
                               title={`${itemLabel(item)} · ${statusMeta.label}`}
                               className={cn(
+                                "flex w-full items-center justify-start gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] font-medium transition-colors hover:brightness-95",
+                                kit && "h-auto",
+                                statusPillTone(item.status),
+                              )}
+                              legacyClassName={cn(
                                 "flex w-full items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] font-medium transition-colors hover:brightness-95",
                                 statusPillTone(item.status),
                               )}
@@ -390,7 +405,7 @@ export function ContentCalendar({
                                 );
                               })()}
                               <span className="min-w-0 flex-1 truncate">{itemLabel(item)}</span>
-                            </button>
+                            </ContentButton>
                           </div>
                         );
                       })}
@@ -427,13 +442,16 @@ export function ContentCalendar({
                   className="rounded-lg border border-border bg-muted/20 p-3 transition-colors hover:bg-muted/40"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <button
+                    <ContentButton
                       type="button"
+                      variant="ghost"
+                      size="sm"
                       onClick={() => onSelectItem(item)}
-                      className="min-w-0 flex-1 text-left text-sm font-medium text-foreground hover:underline"
+                      className="h-auto min-w-0 flex-1 justify-start whitespace-normal rounded-md p-0 text-left text-sm font-medium text-foreground hover:underline"
+                      legacyClassName="min-w-0 flex-1 text-left text-sm font-medium text-foreground hover:underline"
                     >
                       <span className="block truncate">{itemLabel(item)}</span>
-                    </button>
+                    </ContentButton>
                     <Badge className={cn("shrink-0 text-[10px]", statusMeta.className)}>
                       {statusMeta.label}
                     </Badge>
@@ -441,17 +459,20 @@ export function ContentCalendar({
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                     <span>{formatContentDateTime(item.publishAt || item.dueAt)}</span>
                     {canReschedule && onReschedule ? (
-                      <button
+                      <ContentButton
                         type="button"
+                        variant="ghost"
+                        size="sm"
                         onClick={() => {
                           setRescheduleTarget(item);
                           setRescheduleValue(formatContentDateInput(item.publishAt || item.dueAt));
                         }}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                        className="h-auto gap-1 p-0 text-[11px] font-medium text-primary hover:underline"
+                        legacyClassName="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
                       >
                         <PiClock className="size-3" />
                         Move
-                      </button>
+                      </ContentButton>
                     ) : null}
                   </div>
                   {platforms.length ? (
@@ -485,14 +506,17 @@ export function ContentCalendar({
                 key={item.id}
                 className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 p-3"
               >
-                <button
+                <ContentButton
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => onSelectItem(item)}
-                  className="min-w-0 flex-1 text-left"
+                  className="h-auto min-w-0 flex-1 flex-col items-start justify-start gap-0 whitespace-normal p-0 text-left"
+                  legacyClassName="min-w-0 flex-1 text-left"
                 >
                   <p className="truncate text-sm font-medium text-foreground">{itemLabel(item)}</p>
                   <p className="text-[11px] text-muted-foreground">{getContentTypeLabel(item.type)}</p>
-                </button>
+                </ContentButton>
                 {canReschedule && onReschedule ? (
                   <Button
                     type="button"
@@ -525,13 +549,16 @@ export function ContentCalendar({
               <p className="text-xs font-semibold text-foreground">
                 Reschedule: {itemLabel(rescheduleTarget)}
               </p>
-              <button
+              <ContentButton
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={() => setRescheduleTarget(null)}
-                className="text-xs text-muted-foreground hover:text-foreground"
+                className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-foreground"
+                legacyClassName="text-xs text-muted-foreground hover:text-foreground"
               >
                 Cancel
-              </button>
+              </ContentButton>
             </div>
             <Input
               type="datetime-local"

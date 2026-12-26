@@ -28,9 +28,20 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../dropdown-menu.js";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../empty.js";
+import { useDesignPilotKit } from "../pilot-kit.js";
 import { Skeleton } from "../skeleton.js";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../table.js";
 import { cn } from "../utils.js";
 import { ChannelPreview } from "./channel-preview.js";
+import { ContentButton } from "./content-controls.js";
 import {
   ChannelPlatformIcon,
   ContentTypeIcon,
@@ -78,6 +89,7 @@ export function ContentFeedList({
   resolveMediaUrl,
   className,
 }: ContentFeedListProps) {
+  const kit = useDesignPilotKit();
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [ascending, setAscending] = React.useState(false);
   const [previewPlatformIndex, setPreviewPlatformIndex] = React.useState(0);
@@ -140,28 +152,51 @@ export function ContentFeedList({
             ) : null}
           </div>
           {onDisplayModeChange ? (
-            <div role="group" aria-label="List display mode" className="inline-flex rounded-md border border-border p-0.5">
-              <Button
-                type="button"
-                variant={displayMode === "table" ? "secondary" : "ghost"}
-                size="icon-sm"
-                aria-label="Table view"
-                aria-pressed={displayMode === "table"}
-                onClick={() => onDisplayModeChange("table")}
-              >
-                <PiListBullets className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                variant={displayMode === "cards" ? "secondary" : "ghost"}
-                size="icon-sm"
-                aria-label="Card feed view"
-                aria-pressed={displayMode === "cards"}
-                onClick={() => onDisplayModeChange("cards")}
-              >
-                <PiGridFour className="size-4" />
-              </Button>
-            </div>
+            kit ? (
+              <kit.SegmentedControl
+                label="List display mode"
+                size="sm"
+                value={displayMode}
+                onChange={(value) => onDisplayModeChange(value as "table" | "cards")}
+                options={[
+                  {
+                    value: "table",
+                    label: <span className="sr-only">Table view</span>,
+                    ariaLabel: "Table view",
+                    icon: <PiListBullets className="size-4" />,
+                  },
+                  {
+                    value: "cards",
+                    label: <span className="sr-only">Card feed view</span>,
+                    ariaLabel: "Card feed view",
+                    icon: <PiGridFour className="size-4" />,
+                  },
+                ]}
+              />
+            ) : (
+              <div role="group" aria-label="List display mode" className="inline-flex rounded-md border border-border p-0.5">
+                <Button
+                  type="button"
+                  variant={displayMode === "table" ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  aria-label="Table view"
+                  aria-pressed={displayMode === "table"}
+                  onClick={() => onDisplayModeChange("table")}
+                >
+                  <PiListBullets className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant={displayMode === "cards" ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  aria-label="Card feed view"
+                  aria-pressed={displayMode === "cards"}
+                  onClick={() => onDisplayModeChange("cards")}
+                >
+                  <PiGridFour className="size-4" />
+                </Button>
+              </div>
+            )
           ) : null}
         </div>
 
@@ -174,6 +209,17 @@ export function ContentFeedList({
         ) : sortedItems.length === 0 ? (
           slots?.empty ? (
             <>{slots.empty.render(context)}</>
+          ) : kit ? (
+            <Empty className="border">
+              <EmptyMedia variant="icon">
+                <PiFileText className="size-8" />
+              </EmptyMedia>
+              <EmptyHeader>
+                <EmptyTitle>
+                  {context.capabilities.create ? "No content yet" : "No content available"}
+                </EmptyTitle>
+              </EmptyHeader>
+            </Empty>
           ) : (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-14 text-center">
               <PiFileText className="size-8 text-muted-foreground" />
@@ -212,10 +258,13 @@ export function ContentFeedList({
                   ) : null}
                   <div className="flex flex-1 flex-col gap-3 p-4">
                     <div className="flex items-start justify-between gap-2">
-                      <button
+                      <ContentButton
                         type="button"
+                        variant="ghost"
+                        size="sm"
                         onClick={() => onSelectItem(item)}
-                        className="min-w-0 flex-1 text-left"
+                        className="h-auto min-w-0 flex-1 flex-col items-start justify-start gap-0 whitespace-normal rounded-md p-0 text-left"
+                        legacyClassName="min-w-0 flex-1 text-left"
                       >
                         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                           <ContentTypeIcon type={item.type} className="size-3.5" />
@@ -224,7 +273,7 @@ export function ContentFeedList({
                         <h3 className="mt-1 line-clamp-1 text-sm font-semibold text-foreground hover:underline">
                           {item.title || "Untitled content"}
                         </h3>
-                      </button>
+                      </ContentButton>
                       <Badge className={cn("shrink-0 text-[10px]", statusMeta.className)}>
                         <StatusIcon className="mr-1 size-3" />
                         {statusMeta.label}
@@ -255,11 +304,11 @@ export function ContentFeedList({
             })}
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-              <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
-                <tr>
-                  <th className="w-10 px-3 py-3">
+          <div className="rounded-xl border border-border bg-card">
+            <Table className="min-w-[720px] border-collapse text-left text-sm">
+              <TableHeader className="border-b border-border bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+                <TableRow>
+                  <TableHead className="h-auto w-10 px-3 py-3">
                     <Checkbox
                       aria-label="Select all content items"
                       checked={allChecked ? true : selectedIds.size > 0 ? "indeterminate" : false}
@@ -270,36 +319,39 @@ export function ContentFeedList({
                         );
                       }}
                     />
-                  </th>
-                  <th className="px-3 py-3 font-semibold">Content</th>
-                  <th className="px-3 py-3 font-semibold">Format</th>
-                  <th className="px-3 py-3 font-semibold">Channels</th>
-                  <th className="px-3 py-3 font-semibold">Status</th>
-                  <th className="px-3 py-3 font-semibold">
-                    <button
+                  </TableHead>
+                  <TableHead className="h-auto px-3 py-3 font-semibold">Content</TableHead>
+                  <TableHead className="h-auto px-3 py-3 font-semibold">Format</TableHead>
+                  <TableHead className="h-auto px-3 py-3 font-semibold">Channels</TableHead>
+                  <TableHead className="h-auto px-3 py-3 font-semibold">Status</TableHead>
+                  <TableHead className="h-auto px-3 py-3 font-semibold">
+                    <ContentButton
                       type="button"
+                      variant="ghost"
+                      size="sm"
                       onClick={() => setAscending((value) => !value)}
-                      className="inline-flex items-center gap-1 hover:text-foreground"
+                      className="h-auto gap-1 p-0 text-xs font-semibold uppercase tracking-wider hover:text-foreground"
+                      legacyClassName="inline-flex items-center gap-1 hover:text-foreground"
                     >
                       Schedule / Date
                       <PiCaretDown
                         className={cn("size-3 transition-transform", ascending ? "rotate-180" : "")}
                       />
-                    </button>
-                  </th>
-                  <th className="w-14 px-3 py-3 text-right">
+                    </ContentButton>
+                  </TableHead>
+                  <TableHead className="h-auto w-14 px-3 py-3 text-right">
                     <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-border">
                 {sortedItems.map((item) => {
                   const statusMeta = getContentStatusMeta(item.status);
                   const StatusIcon = statusMeta.icon;
                   const isSelected = selectedItem?.id === item.id;
                   const dateValue = item.publishAt || item.dueAt || item.publishedAt || item.createdAt;
                   return (
-                    <tr
+                    <TableRow
                       key={item.id}
                       data-selected={isSelected ? "true" : undefined}
                       className={cn(
@@ -307,18 +359,21 @@ export function ContentFeedList({
                         isSelected ? "bg-primary/5" : "",
                       )}
                     >
-                      <td className="px-3 py-3">
+                      <TableCell className="px-3 py-3">
                         <Checkbox
                           aria-label={`Select ${item.title || "content"}`}
                           checked={selectedIds.has(item.id)}
                           onCheckedChange={(checked) => toggleRow(item.id, checked === true)}
                         />
-                      </td>
-                      <td className="max-w-[320px] px-3 py-3">
-                        <button
+                      </TableCell>
+                      <TableCell className="max-w-[320px] px-3 py-3">
+                        <ContentButton
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => onSelectItem(item)}
-                          className="flex min-w-0 items-center gap-3 text-left"
+                          className="h-auto min-w-0 justify-start gap-3 whitespace-normal rounded-md p-0 text-left"
+                          legacyClassName="flex min-w-0 items-center gap-3 text-left"
                         >
                           <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
                             {item.media[0] ? (
@@ -335,15 +390,15 @@ export function ContentFeedList({
                               {summarizeContentExcerpt(item)}
                             </span>
                           </span>
-                        </button>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-xs text-muted-foreground">
+                        </ContentButton>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap px-3 py-3 text-xs text-muted-foreground">
                         <span className="inline-flex items-center gap-1.5">
                           <ContentTypeIcon type={item.type} className="size-3.5" />
                           {getContentTypeLabel(item.type)}
                         </span>
-                      </td>
-                      <td className="px-3 py-3">
+                      </TableCell>
+                      <TableCell className="px-3 py-3">
                         {(() => {
                           const platforms = item.channels?.length
                             ? item.channels
@@ -364,17 +419,17 @@ export function ContentFeedList({
                             </span>
                           );
                         })()}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3">
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap px-3 py-3">
                         <Badge className={statusMeta.className}>
                           <StatusIcon className="mr-1 size-3" />
                           {statusMeta.label}
                         </Badge>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-xs text-muted-foreground">
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap px-3 py-3 text-xs text-muted-foreground">
                         {formatContentDateTime(dateValue)}
-                      </td>
-                      <td className="px-3 py-3 text-right">
+                      </TableCell>
+                      <TableCell className="px-3 py-3 text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -423,12 +478,12 @@ export function ContentFeedList({
                             ) : null}
                           </DropdownMenuContent>
                         </DropdownMenu>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </div>
@@ -460,20 +515,41 @@ export function ContentFeedList({
           </div>
 
           {selectedItem.type === "social_post" && selectedPlatforms.length > 1 ? (
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Preview platform">
-              {selectedPlatforms.map((platform, index) => (
-                <Button
-                  key={platform}
-                  type="button"
-                  size="sm"
-                  variant={previewPlatform === platform ? "secondary" : "ghost"}
-                  onClick={() => setPreviewPlatformIndex(index)}
-                >
-                  <ChannelPlatformIcon platform={platform} className="size-3.5" />
-                  {getChannelLabel(platform)}
-                </Button>
-              ))}
-            </div>
+            kit ? (
+              <kit.SegmentedControl
+                label="Preview platform"
+                size="sm"
+                value={previewPlatform ?? ""}
+                onChange={(value) =>
+                  setPreviewPlatformIndex(
+                    Math.max(
+                      0,
+                      selectedPlatforms.findIndex((platform) => platform === value),
+                    ),
+                  )
+                }
+                options={selectedPlatforms.map((platform) => ({
+                  value: platform,
+                  label: getChannelLabel(platform),
+                  icon: <ChannelPlatformIcon platform={platform} className="size-3.5" />,
+                }))}
+              />
+            ) : (
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Preview platform">
+                {selectedPlatforms.map((platform, index) => (
+                  <Button
+                    key={platform}
+                    type="button"
+                    size="sm"
+                    variant={previewPlatform === platform ? "secondary" : "ghost"}
+                    onClick={() => setPreviewPlatformIndex(index)}
+                  >
+                    <ChannelPlatformIcon platform={platform} className="size-3.5" />
+                    {getChannelLabel(platform)}
+                  </Button>
+                ))}
+              </div>
+            )
           ) : null}
 
           <ChannelPreview

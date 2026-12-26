@@ -29,10 +29,16 @@ import {
 import { Badge } from "../badge.js";
 import { Button } from "../button.js";
 import { Input } from "../input.js";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select.js";
 import { Textarea } from "../textarea.js";
+import { useDesignPilotKit } from "../pilot-kit.js";
 import { cn } from "../utils.js";
 import { ChannelPreview } from "./channel-preview.js";
+import {
+  ContentButton,
+  ContentCheckbox,
+  ContentLabel,
+  ContentSelect,
+} from "./content-controls.js";
 import {
   ChannelPlatformIcon,
   ContentTypeIcon,
@@ -108,6 +114,7 @@ export function ContentComposer({
   onCancel,
   className,
 }: ContentComposerProps) {
+  const kit = useDesignPilotKit();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [mediaPickerOpen, setMediaPickerOpen] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
@@ -362,18 +369,17 @@ export function ContentComposer({
             </Badge>
           ) : null}
           {!editingItem && availableTypes.length > 1 ? (
-            <Select value={draft.type} onValueChange={(v) => handleTypeSwitch(v as ContentType)}>
-              <SelectTrigger aria-label="Content format" className="h-8 w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {availableTypes.map((type) => (
-                  <SelectItem key={type} value={type}>
-                    {getContentTypeLabel(type)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <ContentSelect
+              ariaLabel="Content format"
+              size="sm"
+              triggerClassName="h-8 w-40"
+              value={draft.type}
+              onValueChange={(value) => handleTypeSwitch(value as ContentType)}
+              options={availableTypes.map((type) => ({
+                value: type,
+                label: getContentTypeLabel(type),
+              }))}
+            />
           ) : null}
         </div>
 
@@ -441,7 +447,7 @@ export function ContentComposer({
           {/* Core Identity & Campaign Slot */}
           <section className="space-y-4 rounded-xl border border-border bg-card p-5">
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block space-y-1.5 text-xs font-medium text-foreground">
+              <ContentLabel className="block space-y-1.5 text-xs font-medium text-foreground">
                 <span>Title</span>
                 <Input
                   value={draft.title}
@@ -451,10 +457,10 @@ export function ContentComposer({
                     onChangeDraft((current) => ({ ...current, title: event.target.value }))
                   }
                 />
-              </label>
+              </ContentLabel>
 
               {capabilities.schedule !== false ? (
-                <label className="block space-y-1.5 text-xs font-medium text-foreground">
+                <ContentLabel className="block space-y-1.5 text-xs font-medium text-foreground">
                   <span>Publish schedule</span>
                   <Input
                     type="datetime-local"
@@ -467,9 +473,9 @@ export function ContentComposer({
                       }))
                     }
                   />
-                </label>
+                </ContentLabel>
               ) : (
-                <label className="block space-y-1.5 text-xs font-medium text-foreground">
+                <ContentLabel className="block space-y-1.5 text-xs font-medium text-foreground">
                   <span>Due date</span>
                   <Input
                     type="datetime-local"
@@ -482,7 +488,7 @@ export function ContentComposer({
                       }))
                     }
                   />
-                </label>
+                </ContentLabel>
               )}
             </div>
 
@@ -522,19 +528,22 @@ export function ContentComposer({
                         const matched = channels.filter(
                           (c) => c.platform === platform && c.status === "connected",
                         );
+                        const toggleClass = cn(
+                          "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+                          active
+                            ? "border-primary bg-primary/10 text-foreground"
+                            : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                        );
                         return (
-                          <button
+                          <ContentButton
                             key={platform}
                             type="button"
+                            variant={active ? "secondary" : "ghost"}
                             disabled={isReadOnly}
                             onClick={() => toggleSocialPlatform(platform)}
                             aria-pressed={active}
-                            className={cn(
-                              "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-                              active
-                                ? "border-primary bg-primary/10 text-foreground"
-                                : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-                            )}
+                            className={cn(toggleClass, "h-auto")}
+                            legacyClassName={toggleClass}
                           >
                             <ChannelPlatformIcon platform={platform} className="size-3.5" />
                             <span>{getChannelLabel(platform)}</span>
@@ -545,7 +554,7 @@ export function ContentComposer({
                                   : matched[0]?.handle || "Connected"}
                               </span>
                             ) : null}
-                          </button>
+                          </ContentButton>
                         );
                       })}
                     </div>
@@ -569,12 +578,13 @@ export function ContentComposer({
                             matchingAccounts[0]?.id ??
                             "";
                           return (
-                            <label
+                            <ContentLabel
                               key={`acct-${platform}`}
                               className="block space-y-1 text-xs font-medium text-foreground"
                             >
                               <span>{getChannelLabel(platform)} account</span>
-                              <Select
+                              <ContentSelect
+                                ariaLabel={`${getChannelLabel(platform)} account`}
                                 disabled={isReadOnly}
                                 value={selectedAccountId}
                                 onValueChange={(nextId) =>
@@ -596,19 +606,12 @@ export function ContentComposer({
                                     };
                                   })
                                 }
-                              >
-                                <SelectTrigger aria-label={`${getChannelLabel(platform)} account`}>
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {matchingAccounts.map((account) => (
-                                    <SelectItem key={account.id} value={account.id}>
-                                      {account.displayName || account.handle || account.id}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </label>
+                                options={matchingAccounts.map((account) => ({
+                                  value: account.id,
+                                  label: account.displayName || account.handle || account.id,
+                                }))}
+                              />
+                            </ContentLabel>
                           );
                         })}
                       </div>
@@ -652,45 +655,81 @@ export function ContentComposer({
 
               <section className="space-y-3 rounded-xl border border-border bg-card p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setActivePreviewPlatform("base")}
-                      className={cn(
-                        "rounded-md px-2.5 py-1 text-xs font-medium",
-                        activePreviewPlatform === "base"
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      Master caption
-                    </button>
-                    {selectedChannels.map((platform) => {
-                      const customized = Boolean(
-                        draft.payload.type === "social_post" &&
-                          draft.payload.variants
-                            .find((v) => v.platform === platform)
-                            ?.content?.trim(),
-                      );
-                      return (
-                        <button
-                          key={platform}
-                          type="button"
-                          onClick={() => setActivePreviewPlatform(platform)}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium",
-                            activePreviewPlatform === platform
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-muted text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          <ChannelPlatformIcon platform={platform} className="size-3" />
-                          {getChannelLabel(platform)}
-                          {customized ? <span className="size-1.5 rounded-full bg-current" /> : null}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {kit ? (
+                    <kit.SegmentedControl
+                      label="Caption preview platform"
+                      size="sm"
+                      value={activePreviewPlatform}
+                      onChange={(value) =>
+                        setActivePreviewPlatform(value as ChannelPlatform | "base")
+                      }
+                      options={[
+                        { value: "base", label: "Master caption" },
+                        ...selectedChannels.map((platform) => {
+                          const customized = Boolean(
+                            draft.payload.type === "social_post" &&
+                              draft.payload.variants
+                                .find((v) => v.platform === platform)
+                                ?.content?.trim(),
+                          );
+                          return {
+                            value: platform,
+                            label: (
+                              <span className="inline-flex items-center gap-1.5">
+                                <ChannelPlatformIcon platform={platform} className="size-3" />
+                                {getChannelLabel(platform)}
+                                {customized ? (
+                                  <span className="size-1.5 rounded-full bg-current" />
+                                ) : null}
+                              </span>
+                            ),
+                          };
+                        }),
+                      ]}
+                    />
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setActivePreviewPlatform("base")}
+                        className={cn(
+                          "rounded-md px-2.5 py-1 text-xs font-medium",
+                          activePreviewPlatform === "base"
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Master caption
+                      </button>
+                      {selectedChannels.map((platform) => {
+                        const customized = Boolean(
+                          draft.payload.type === "social_post" &&
+                            draft.payload.variants
+                              .find((v) => v.platform === platform)
+                              ?.content?.trim(),
+                        );
+                        return (
+                          <button
+                            key={platform}
+                            type="button"
+                            onClick={() => setActivePreviewPlatform(platform)}
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium",
+                              activePreviewPlatform === platform
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            <ChannelPlatformIcon platform={platform} className="size-3" />
+                            {getChannelLabel(platform)}
+                            {customized ? (
+                              <span className="size-1.5 rounded-full bg-current" />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {slots?.aiAssist ? (
                     <div className="flex items-center gap-1">
@@ -767,7 +806,7 @@ export function ContentComposer({
                 </div>
 
                 <div className="grid gap-3 pt-2 sm:grid-cols-2">
-                  <label className="block space-y-1 text-xs font-medium">
+                  <ContentLabel className="block space-y-1 text-xs font-medium">
                     <span>Link URL (optional)</span>
                     <Input
                       disabled={isReadOnly}
@@ -784,8 +823,8 @@ export function ContentComposer({
                         )
                       }
                     />
-                  </label>
-                  <label className="block space-y-1 text-xs font-medium">
+                  </ContentLabel>
+                  <ContentLabel className="block space-y-1 text-xs font-medium">
                     <span>First comment (optional)</span>
                     <Input
                       disabled={isReadOnly}
@@ -802,12 +841,12 @@ export function ContentComposer({
                         )
                       }
                     />
-                  </label>
+                  </ContentLabel>
                 </div>
 
                 {selectedChannels.includes("instagram") ? (
                   <div className="rounded-lg border border-border bg-muted/30 p-3">
-                    <label className="block space-y-1 text-xs font-medium">
+                    <ContentLabel className="block space-y-1 text-xs font-medium">
                       <span>Instagram image URL override (optional)</span>
                       <Input
                         disabled={isReadOnly}
@@ -830,15 +869,16 @@ export function ContentComposer({
                           )
                         }
                       />
-                    </label>
+                    </ContentLabel>
                   </div>
                 ) : null}
 
                 {selectedChannels.includes("tiktok") ? (
                   <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-2">
-                    <label className="block space-y-1 text-xs font-medium">
+                    <ContentLabel className="block space-y-1 text-xs font-medium">
                       <span>TikTok privacy</span>
-                      <Select
+                      <ContentSelect
+                        ariaLabel="TikTok privacy"
                         disabled={isReadOnly}
                         value={draft.payload.platformOptions?.tiktokPrivacyLevel ?? "PUBLIC_TO_EVERYONE"}
                         onValueChange={(value) =>
@@ -861,30 +901,24 @@ export function ContentComposer({
                               : current,
                           )
                         }
-                      >
-                        <SelectTrigger aria-label="TikTok privacy">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(tiktokPrivacyOptions.length
-                            ? tiktokPrivacyOptions
-                            : [
-                                "PUBLIC_TO_EVERYONE",
-                                "MUTUAL_FOLLOW_FRIENDS",
-                                "FOLLOWER_OF_CREATOR",
-                                "SELF_ONLY",
-                              ]
-                          ).map((option) => (
-                            <SelectItem key={option} value={option}>
-                              {option.replace(/_/g, " ").toLowerCase()}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </label>
-                    <label className="block space-y-1 text-xs font-medium">
+                        options={(tiktokPrivacyOptions.length
+                          ? tiktokPrivacyOptions
+                          : [
+                              "PUBLIC_TO_EVERYONE",
+                              "MUTUAL_FOLLOW_FRIENDS",
+                              "FOLLOWER_OF_CREATOR",
+                              "SELF_ONLY",
+                            ]
+                        ).map((option) => ({
+                          value: option,
+                          label: option.replace(/_/g, " ").toLowerCase(),
+                        }))}
+                      />
+                    </ContentLabel>
+                    <ContentLabel className="block space-y-1 text-xs font-medium">
                       <span>TikTok media type</span>
-                      <Select
+                      <ContentSelect
+                        ariaLabel="TikTok media type"
                         disabled={isReadOnly}
                         value={draft.payload.platformOptions?.tiktokMediaType ?? "VIDEO"}
                         onValueChange={(value) =>
@@ -903,17 +937,13 @@ export function ContentComposer({
                               : current,
                           )
                         }
-                      >
-                        <SelectTrigger aria-label="TikTok media type">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="VIDEO">Video</SelectItem>
-                          <SelectItem value="PHOTO">Photo</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </label>
-                    <label className="block space-y-1 text-xs font-medium sm:col-span-2">
+                        options={[
+                          { value: "VIDEO", label: "Video" },
+                          { value: "PHOTO", label: "Photo" },
+                        ]}
+                      />
+                    </ContentLabel>
+                    <ContentLabel className="block space-y-1 text-xs font-medium sm:col-span-2">
                       <span>TikTok media URL override (optional)</span>
                       <Input
                         disabled={isReadOnly}
@@ -936,31 +966,29 @@ export function ContentComposer({
                           )
                         }
                       />
-                    </label>
-                    <label className="flex items-center gap-2 sm:col-span-2 text-xs text-foreground">
-                      <input
-                        type="checkbox"
-                        disabled={isReadOnly}
-                        checked={Boolean(draft.payload.platformOptions?.tiktokConsent)}
-                        onChange={(event) =>
-                          onChangeDraft((current) =>
-                            current.payload.type === "social_post"
-                              ? {
-                                  ...current,
-                                  payload: {
-                                    ...current.payload,
-                                    platformOptions: {
-                                      ...current.payload.platformOptions,
-                                      tiktokConsent: event.target.checked,
-                                    },
+                    </ContentLabel>
+                    <ContentCheckbox
+                      labelClassName="flex items-center gap-2 sm:col-span-2 text-xs text-foreground"
+                      disabled={isReadOnly}
+                      checked={Boolean(draft.payload.platformOptions?.tiktokConsent)}
+                      onChange={(checked) =>
+                        onChangeDraft((current) =>
+                          current.payload.type === "social_post"
+                            ? {
+                                ...current,
+                                payload: {
+                                  ...current.payload,
+                                  platformOptions: {
+                                    ...current.payload.platformOptions,
+                                    tiktokConsent: checked,
                                   },
-                                }
-                              : current,
-                          )
-                        }
-                      />
-                      Confirm direct publishing consent to TikTok
-                    </label>
+                                },
+                              }
+                            : current,
+                        )
+                      }
+                      label="Confirm direct publishing consent to TikTok"
+                    />
                   </div>
                 ) : null}
               </section>
@@ -970,9 +998,10 @@ export function ContentComposer({
           {draft.payload.type === "ad_creative" ? (
             <section className="space-y-4 rounded-xl border border-border bg-card p-5">
               <div className="grid gap-3 sm:grid-cols-3">
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Ad network</span>
-                  <Select
+                  <ContentSelect
+                    ariaLabel="Ad network"
                     value={draft.payload.adPlatform}
                     onValueChange={(value) =>
                       onChangeDraft((current) =>
@@ -987,23 +1016,20 @@ export function ContentComposer({
                           : current,
                       )
                     }
-                  >
-                    <SelectTrigger aria-label="Ad network">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="meta">Meta Ads</SelectItem>
-                      <SelectItem value="linkedin">LinkedIn Ads</SelectItem>
-                      <SelectItem value="tiktok">TikTok Ads</SelectItem>
-                      <SelectItem value="google">Google Ads</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
+                    options={[
+                      { value: "meta", label: "Meta Ads" },
+                      { value: "linkedin", label: "LinkedIn Ads" },
+                      { value: "tiktok", label: "TikTok Ads" },
+                      { value: "google", label: "Google Ads" },
+                      { value: "other", label: "Other" },
+                    ]}
+                  />
+                </ContentLabel>
 
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Creative format</span>
-                  <Select
+                  <ContentSelect
+                    ariaLabel="Creative format"
                     value={draft.payload.format}
                     onValueChange={(value) =>
                       onChangeDraft((current) =>
@@ -1018,19 +1044,15 @@ export function ContentComposer({
                           : current,
                       )
                     }
-                  >
-                    <SelectTrigger aria-label="Creative format">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="single_image">Single image</SelectItem>
-                      <SelectItem value="video">Video</SelectItem>
-                      <SelectItem value="carousel">Carousel</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
+                    options={[
+                      { value: "single_image", label: "Single image" },
+                      { value: "video", label: "Video" },
+                      { value: "carousel", label: "Carousel" },
+                    ]}
+                  />
+                </ContentLabel>
 
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Call to action</span>
                   <Input
                     value={draft.payload.callToAction ?? ""}
@@ -1046,10 +1068,10 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
+                </ContentLabel>
               </div>
 
-              <label className="block space-y-1 text-xs font-medium">
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>Primary text</span>
                 <Textarea
                   rows={4}
@@ -1066,10 +1088,10 @@ export function ContentComposer({
                     )
                   }
                 />
-              </label>
+              </ContentLabel>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Headline</span>
                   <Input
                     value={draft.payload.headline}
@@ -1085,8 +1107,8 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
-                <label className="block space-y-1 text-xs font-medium">
+                </ContentLabel>
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Destination URL</span>
                   <Input
                     value={draft.payload.destinationUrl ?? ""}
@@ -1102,10 +1124,10 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
+                </ContentLabel>
               </div>
 
-              <label className="block space-y-1 text-xs font-medium">
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>Description</span>
                 <Input
                   value={draft.payload.description ?? ""}
@@ -1121,14 +1143,14 @@ export function ContentComposer({
                     )
                   }
                 />
-              </label>
+              </ContentLabel>
             </section>
           ) : null}
 
           {draft.payload.type === "email" ? (
             <section className="space-y-4 rounded-xl border border-border bg-card p-5">
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Subject line</span>
                   <Input
                     value={draft.payload.subject}
@@ -1141,8 +1163,8 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
-                <label className="block space-y-1 text-xs font-medium">
+                </ContentLabel>
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Preview text</span>
                   <Input
                     value={draft.payload.previewText ?? ""}
@@ -1158,10 +1180,10 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
+                </ContentLabel>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>From name</span>
                   <Input
                     value={draft.payload.fromName ?? ""}
@@ -1174,8 +1196,8 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
-                <label className="block space-y-1 text-xs font-medium">
+                </ContentLabel>
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Audience segment</span>
                   <Input
                     value={draft.payload.audienceSegment ?? ""}
@@ -1191,9 +1213,9 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
+                </ContentLabel>
               </div>
-              <label className="block space-y-1 text-xs font-medium">
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>Body (Markdown)</span>
                 <Textarea
                   rows={8}
@@ -1210,9 +1232,9 @@ export function ContentComposer({
                     )
                   }
                 />
-              </label>
+              </ContentLabel>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>CTA button label</span>
                   <Input
                     value={draft.payload.ctaLabel ?? ""}
@@ -1225,8 +1247,8 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
-                <label className="block space-y-1 text-xs font-medium">
+                </ContentLabel>
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>CTA URL</span>
                   <Input
                     value={draft.payload.ctaUrl ?? ""}
@@ -1239,7 +1261,7 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
+                </ContentLabel>
               </div>
             </section>
           ) : null}
@@ -1247,7 +1269,7 @@ export function ContentComposer({
           {draft.payload.type === "blog_post" ? (
             <section className="space-y-4 rounded-xl border border-border bg-card p-5">
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Headline</span>
                   <Input
                     value={draft.payload.headline}
@@ -1263,8 +1285,8 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
-                <label className="block space-y-1 text-xs font-medium">
+                </ContentLabel>
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Slug</span>
                   <Input
                     value={draft.payload.slug ?? ""}
@@ -1277,9 +1299,9 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
+                </ContentLabel>
               </div>
-              <label className="block space-y-1 text-xs font-medium">
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>Excerpt</span>
                 <Textarea
                   rows={2}
@@ -1293,8 +1315,8 @@ export function ContentComposer({
                     )
                   }
                 />
-              </label>
-              <label className="block space-y-1 text-xs font-medium">
+              </ContentLabel>
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>Article body (Markdown)</span>
                 <Textarea
                   rows={10}
@@ -1311,9 +1333,9 @@ export function ContentComposer({
                     )
                   }
                 />
-              </label>
+              </ContentLabel>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium">
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>SEO title</span>
                   <Input
                     value={draft.payload.seoTitle ?? ""}
@@ -1329,8 +1351,8 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
-                <label className="block space-y-1 text-xs font-medium">
+                </ContentLabel>
+                <ContentLabel className="block space-y-1 text-xs font-medium">
                   <span>Tags</span>
                   <Input
                     value={(draft.payload.tags ?? []).join(", ")}
@@ -1352,9 +1374,9 @@ export function ContentComposer({
                       )
                     }
                   />
-                </label>
+                </ContentLabel>
               </div>
-              <label className="block space-y-1 text-xs font-medium">
+              <ContentLabel className="block space-y-1 text-xs font-medium">
                 <span>SEO description</span>
                 <Textarea
                   rows={2}
@@ -1371,7 +1393,7 @@ export function ContentComposer({
                     )
                   }
                 />
-              </label>
+              </ContentLabel>
             </section>
           ) : null}
 
@@ -1500,24 +1522,43 @@ export function ContentComposer({
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-foreground">Live preview</h3>
               {draft.payload.type === "social_post" && selectedChannels.length > 0 ? (
-                <div className="flex flex-wrap gap-1">
-                  {selectedChannels.map((platform) => (
-                    <button
-                      key={platform}
-                      type="button"
-                      onClick={() => setActivePreviewPlatform(platform)}
-                      aria-label={`Preview ${getChannelLabel(platform)}`}
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px]",
-                        activeSocialPlatform === platform
-                          ? "border-primary bg-primary/10 text-foreground"
-                          : "border-border text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <ChannelPlatformIcon platform={platform} className="size-3" />
-                    </button>
-                  ))}
-                </div>
+                kit ? (
+                  <kit.SegmentedControl
+                    label="Preview channel"
+                    size="sm"
+                    value={activeSocialPlatform ?? "base"}
+                    onChange={(value) =>
+                      setActivePreviewPlatform(value as ChannelPlatform | "base")
+                    }
+                    options={selectedChannels.map((platform) => ({
+                      value: platform,
+                      label: (
+                        <span className="sr-only">{getChannelLabel(platform)}</span>
+                      ),
+                      ariaLabel: `Preview ${getChannelLabel(platform)}`,
+                      icon: <ChannelPlatformIcon platform={platform} className="size-3" />,
+                    }))}
+                  />
+                ) : (
+                  <div className="flex flex-wrap gap-1">
+                    {selectedChannels.map((platform) => (
+                      <button
+                        key={platform}
+                        type="button"
+                        onClick={() => setActivePreviewPlatform(platform)}
+                        aria-label={`Preview ${getChannelLabel(platform)}`}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px]",
+                          activeSocialPlatform === platform
+                            ? "border-primary bg-primary/10 text-foreground"
+                            : "border-border text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <ChannelPlatformIcon platform={platform} className="size-3" />
+                      </button>
+                    ))}
+                  </div>
+                )
               ) : null}
             </div>
 
