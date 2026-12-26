@@ -16,6 +16,27 @@ export type AgencyClientDto = {
 
 export type AgencyAnalyticsSummaryDto = Record<string, unknown>;
 
+export type PartnerMeDto = {
+  partner: { id: string; email: string; display_name: string | null };
+  accountUrl?: string;
+};
+
+export type PartnerBusinessDto = {
+  id: string;
+  slug: string;
+  portalPath: string;
+  displayName: string;
+  status: string;
+  createdAt?: string | null;
+  branding?: {
+    primaryColor?: string | null;
+    secondaryColor?: string | null;
+    logoUrl?: string | null;
+  };
+  staffCount?: number;
+  clientCount?: number;
+};
+
 function unavailable(operation: string): never {
   throw new LiveCapabilityUnavailableError(
     `Agency live API does not support ${operation} yet.`,
@@ -25,6 +46,32 @@ function unavailable(operation: string): never {
 
 export const agencyApi = {
   auth: authApi.agency,
+  partner: {
+    me: (signal?: AbortSignal) =>
+      agencyApiRequest<PartnerMeDto>(agencyApiRoutes.partner.me, {
+        method: "GET",
+        signal,
+      }),
+    activity: () =>
+      agencyApiRequest<void>(agencyApiRoutes.partner.activity, {
+        method: "POST",
+        body: {},
+      }),
+    listBusinesses: (signal?: AbortSignal) =>
+      agencyApiRequest<{ businesses: PartnerBusinessDto[] }>(agencyApiRoutes.partner.businesses, {
+        method: "GET",
+        signal,
+      }),
+    createBusiness: (input: {
+      name: string;
+      reportingTimezone?: string;
+      primaryColor?: string | null;
+    }) =>
+      agencyApiRequest<{ business: PartnerBusinessDto }>(agencyApiRoutes.partner.businesses, {
+        method: "POST",
+        body: input,
+      }),
+  },
   clients: {
     list: (signal?: AbortSignal) =>
       agencyApiRequest<{ workspaceId: string; clients: AgencyClientDto[] }>(

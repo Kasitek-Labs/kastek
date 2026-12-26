@@ -43,6 +43,32 @@ export function maskEmail(email: string): string {
   return `${visible}${"•".repeat(Math.max(2, local.length - visible.length))}@${domain}`;
 }
 
+const GROWTH_LEGACY_PREFIXES = [
+  "/workspace",
+  "/inbox",
+  "/connections",
+  "/billing",
+  "/campaigns",
+  "/content",
+  "/contacts",
+  "/bookings",
+  "/calendar",
+  "/calls",
+  "/agents",
+  "/developers",
+  "/templates",
+  "/analytics",
+  "/oauth/consent",
+  "/operations/reviews",
+];
+
+function isGrowthLegacyPath(raw: string): boolean {
+  const pathname = raw.split(/[?#]/, 1)[0] ?? "";
+  return GROWTH_LEGACY_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
 export function safeReturnTo(
   raw: string | null | undefined,
   product: ProductId,
@@ -63,6 +89,9 @@ export function safeReturnTo(
     ) {
       return fallback;
     }
+    return raw;
+  }
+  if (product === "growth" && isGrowthLegacyPath(raw)) {
     return raw;
   }
   return fallback;

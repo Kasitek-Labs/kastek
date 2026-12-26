@@ -126,15 +126,19 @@ function initialThemePreference(): LabThemePreference {
   }
 }
 
-const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+const darkScheme =
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : null;
 
 function subscribeToScheme(onChange: () => void) {
+  if (!darkScheme) return () => {};
   darkScheme.addEventListener("change", onChange);
   return () => darkScheme.removeEventListener("change", onChange);
 }
 
 function getSystemTheme(): LabTheme {
-  return darkScheme.matches ? "dark" : "light";
+  return darkScheme?.matches ? "dark" : "light";
 }
 
 function initialAccent(): LabAccentId {

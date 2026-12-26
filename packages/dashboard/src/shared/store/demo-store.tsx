@@ -12,6 +12,7 @@ import type {
   User,
 } from "@/shared/data/types";
 
+import { agencyApi, type AgencyClientDto } from "@/shared/api";
 import { useRealAuth, type RealAuthContextValue } from "@/shared/auth/real-auth";
 
 import * as actions from "../simulation/actions";
@@ -304,7 +305,22 @@ function accessibleWorkspacesFor(sim: SimState, accountId: string, product: Prod
   });
 }
 
-function applyRealOverlay(state: SimState, auth: RealAuthContextValue): SimState {
+function mapAgencyClientStatus(status: string): AgencyClientRecord["status"] {
+  const normalized = status.toLowerCase();
+  if (normalized === "paused" || normalized === "archived" || normalized === "inactive") {
+    return "paused";
+  }
+  if (normalized === "invited" || normalized === "onboarding" || normalized === "pending") {
+    return "onboarding";
+  }
+  return "active";
+}
+
+function applyRealOverlay(
+  state: SimState,
+  auth: RealAuthContextValue,
+  fetchedAgencyClients: AgencyClientDto[] = [],
+): SimState {
   if (auth.mode !== "real") return state;
   const base: SimState = {
     ...state,
@@ -361,26 +377,42 @@ function applyRealOverlay(state: SimState, auth: RealAuthContextValue): SimState
     ...(workspace.clientId ? { clientId: workspace.clientId } : {}),
     joinedAt: now,
   }));
-  const realClients: AgencyClientRecord[] = auth.workspaces.flatMap((workspace) =>
-    product === "agency" && workspace.clientId
-      ? [
-          {
-            id: workspace.clientId,
-            workspaceId: workspace.id,
-            product: "agency" as const,
-            name: user.tenantClientName || workspace.name,
-            initials: initialsFor(user.tenantClientName || workspace.name, user.email),
-            website: "",
-            contactName: user.name,
-            contactEmail: user.email,
-            status: "active" as const,
-            lastActivity: "Today",
-            createdAt: now,
-            timezone: workspace.timezone,
-          },
-        ]
-      : [],
-  );
+  const realClients: AgencyClientRecord[] =
+    product === "agency" && user.audience === "tenant" && fetchedAgencyClients.length > 0
+      ? fetchedAgencyClients.map((client) => ({
+          id: client.id,
+          workspaceId: auth.activeWorkspaceId || auth.workspaces[0]?.id || "agency-studio",
+          product: "agency" as const,
+          name: client.name,
+          initials: initialsFor(client.name, `${client.slug}@client.local`),
+          website: "",
+          contactName: client.name,
+          contactEmail: "",
+          status: mapAgencyClientStatus(client.status),
+          lastActivity: client.updated_at ? new Date(client.updated_at).toLocaleDateString() : "Today",
+          createdAt: client.created_at ? Date.parse(client.created_at) || now : now,
+          timezone: "Africa/Johannesburg",
+        }))
+      : auth.workspaces.flatMap((workspace) =>
+          product === "agency" && workspace.clientId
+            ? [
+                {
+                  id: workspace.clientId,
+                  workspaceId: workspace.id,
+                  product: "agency" as const,
+                  name: user.tenantClientName || workspace.name,
+                  initials: initialsFor(user.tenantClientName || workspace.name, user.email),
+                  website: "",
+                  contactName: user.name,
+                  contactEmail: user.email,
+                  status: "active" as const,
+                  lastActivity: "Today",
+                  createdAt: now,
+                  timezone: workspace.timezone,
+                },
+              ]
+            : [],
+        );
   const subscriptions: Subscription[] = realWorkspaces.map((workspace) => ({
     id: `sub_${workspace.id}`,
     workspaceId: workspace.id,
@@ -616,9 +648,28 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       : loadSimState();
   }
   const [simState, setSim] = React.useState<SimState>(loadedRef.current.state);
+  const [realAgencyClients, setRealAgencyClients] = React.useState<AgencyClientDto[]>([]);
+  const realAudience = realAuth.user?.audience ?? null;
+  const realActiveWorkspaceId = realAuth.activeWorkspaceId;
+  React.useEffect(() => {
+    if (!isReal || realAuth.product !== "agency" || realAudience !== "tenant" || !realActiveWorkspaceId) {
+      setRealAgencyClients([]);
+      return;
+    }
+    const controller = new AbortController();
+    void agencyApi.clients
+      .list(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setRealAgencyClients(res.clients ?? []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRealAgencyClients([]);
+      });
+    return () => controller.abort();
+  }, [isReal, realAuth.product, realAudience, realActiveWorkspaceId]);
   const sim = React.useMemo(
-    () => (isReal ? applyRealOverlay(simState, realAuth) : simState),
-    [isReal, realAuth, simState],
+    () => (isReal ? applyRealOverlay(simState, realAuth, realAgencyClients) : simState),
+    [isReal, realAuth, realAgencyClients, simState],
   );
   const simRef = React.useRef(sim);
   React.useEffect(() => {
@@ -822,6 +873,10 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         setRealSelection(workspaceId);
         if (realAuth.product === "growth") {
           void realAuth.growthSetActiveWorkspace(workspaceId).then((ok) => {
+            if (!ok) setRealSelection(null);
+          });
+        } else if (realAuth.product === "agency") {
+          void realAuth.agencySetActiveWorkspace(workspaceId).then((ok) => {
             if (!ok) setRealSelection(null);
           });
         }

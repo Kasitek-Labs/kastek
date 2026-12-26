@@ -679,8 +679,19 @@ export function SignInPage({ product }: { product: ProductId }) {
     const expiredNotice = searchParams.get("expired") === "1";
     const verifyNotice = searchParams.get("verify") === "1";
     if (product === "agency") {
-      if (searchParams.get("audience") === "partner") {
-        return <AgencyRealPartnerSignIn intent="login" returnTo={returnTo} />;
+      const audienceParam = searchParams.get("audience");
+      const isRootHost =
+        !realAuth.tenantLoading &&
+        !realAuth.tenantContext.workspace &&
+        !realAuth.tenantContext.branding;
+      if (audienceParam === "partner" || (audienceParam !== "tenant" && audienceParam !== "client" && isRootHost)) {
+        return (
+          <AgencyRealPartnerSignIn
+            intent="login"
+            error={searchParams.get("error")}
+            returnTo={returnTo}
+          />
+        );
       }
       return (
         <AgencyRealSignIn

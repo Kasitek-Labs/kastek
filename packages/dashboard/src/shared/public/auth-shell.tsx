@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { useRealAuth } from "@/shared/auth/real-auth";
 import type { ProductId } from "@/shared/data/types";
 import { DesignPilotBoundary } from "@/shared/design/pilot-boundary";
+import { useDashboardHostOptions } from "@/shared/host-options";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { PUBLIC_SITE_URL } from "./public-routes";
 import styles from "./auth-shell.module.css";
@@ -24,6 +25,13 @@ export function AuthShell({
 }) {
   const copy = LABELS[product];
   const { mode } = useRealAuth();
+  const hostOptions = useDashboardHostOptions();
+  const homeHref =
+    product === "growth"
+      ? (hostOptions.growthEntryRedirect ?? "/growth")
+      : hostOptions.landingAtRoot
+        ? "/"
+        : "/agency";
   usePageTitle(`${title} | ${copy.label}`);
 
   return (
@@ -32,7 +40,7 @@ export function AuthShell({
         <div className={styles.shell}>
           <header className={styles.topbar}>
             <Link
-              to={`/${product}`}
+              to={homeHref}
               className={styles.brand}
               aria-label={`${copy.label} home`}
             >
@@ -47,7 +55,7 @@ export function AuthShell({
                 className={`${copy.brand}-mark-dark`}
               />
             </Link>
-            <Link to={`/${product}`} className={styles.home}>
+            <Link to={homeHref} className={styles.home}>
               Back to {copy.label}
             </Link>
           </header>

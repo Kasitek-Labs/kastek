@@ -2,9 +2,13 @@ import * as React from "react";
 
 import type { MembershipRole } from "@/shared/simulation/identity";
 import {
+  AGENCY_SLUG_STORAGE_KEY,
   ApiClientError,
+  agencyApi,
   authApi,
   buildAgencyTenantUrl,
+  getActiveTenantSlug,
+  type PartnerBusinessDto,
 } from "../api";
 import { productReturnTo } from "./return-to";
 import { buildTenantThemeStyle, TENANT_THEME_KEYS } from "./tenant-theme";
@@ -189,6 +193,12 @@ export type RealAuthContextValue = RealAuthSnapshot & {
     provider?: "google";
     returnTo?: string | null;
   }) => string;
+  agencySetActiveWorkspace: (workspaceId: string) => Promise<boolean>;
+  agencyCreateBusiness: (input: {
+    name: string;
+    reportingTimezone?: string;
+    primaryColor?: string | null;
+  }) => Promise<PartnerBusinessDto>;
   logout: (opts?: { allDevices?: boolean }) => Promise<void>;
 };
 
@@ -377,7 +387,65 @@ function mapTenantRole(roles: string[]): MembershipRole {
   return "member";
 }
 
+function toRealPartnerWorkspace(business: PartnerBusinessDto): RealWorkspace {
+  return {
+    id: business.id,
+    name: business.displayName,
+    slug: business.slug,
+    logo: business.branding?.logoUrl ?? null,
+    ownerId: null,
+    role: "owner",
+    createdAt: business.createdAt ?? null,
+    timezone: "Africa/Johannesburg",
+  };
+}
+
+function storeActiveTenantSlug(slug: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (slug && slug.trim()) window.localStorage.setItem(AGENCY_SLUG_STORAGE_KEY, slug.trim());
+    else window.localStorage.removeItem(AGENCY_SLUG_STORAGE_KEY);
+  } catch {
+    // Ignore blocked storage.
+  }
+}
+
 const RealAuthContext = React.createContext<RealAuthContextValue | null>(null);
+
+function PartnerSessionActivity() {
+  React.useEffect(() => {
+    let lastSent = 0;
+    let pending = false;
+    async function record(event: Event) {
+      if (
+        !event.isTrusted ||
+        document.visibilityState !== "visible" ||
+        pending ||
+        Date.now() - lastSent < 5 * 60_000
+      ) {
+        return;
+      }
+      pending = true;
+      lastSent = Date.now();
+      try {
+        await agencyApi.partner.activity();
+      } catch {
+        // Ignore transient activity refresh errors.
+      } finally {
+        pending = false;
+      }
+    }
+    document.addEventListener("pointerdown", record, { passive: true });
+    document.addEventListener("keydown", record);
+    document.addEventListener("wheel", record, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", record);
+      document.removeEventListener("keydown", record);
+      document.removeEventListener("wheel", record);
+    };
+  }, []);
+  return null;
+}
 
 function GrowthSessionActivity() {
   React.useEffect(() => {
@@ -599,13 +667,97 @@ export function RealAuthProvider({
       setTenantLoading(false);
       if (sessionResult.status === "fulfilled") {
         applyAgencyPayload(sessionResult.value, nextContext);
-      } else {
+        if (sessionResult.value.audience === "tenant" && sessionResult.value.user.agencyPartner) {
+          try {
+            const biz = await agencyApi.partner.listBusinesses();
+            if (!signal?.cancelled && biz.businesses.length > 0) {
+              const partnerWorkspaces = biz.businesses.map(toRealPartnerWorkspace);
+              setWorkspaces((current) =>
+                partnerWorkspaces.map((item) => {
+                  const match = current.find((existing) => existing.id === item.id);
+                  return match ? { ...item, role: match.role, ownerId: match.ownerId } : item;
+                }),
+              );
+            }
+          } catch {
+            // Keep the active workspace session if partner list fails transiently.
+          }
+        }
+        if (!signal?.cancelled) setLoading(false);
+        return;
+      }
+
+      // Root hosts may not have an active tenant slug yet; fall back to partner session.
+      try {
+        const [mePayload, bizPayload] = await Promise.all([
+          agencyApi.partner.me(),
+          agencyApi.partner.listBusinesses(),
+        ]);
+        if (signal?.cancelled) return;
+        const partnerWorkspaces = bizPayload.businesses.map(toRealPartnerWorkspace);
+        if (partnerWorkspaces.length > 0) {
+          const currentSlug = getActiveTenantSlug();
+          const selected =
+            partnerWorkspaces.find((item) => item.slug === currentSlug) ?? partnerWorkspaces[0];
+          storeActiveTenantSlug(selected.slug);
+          const [resolvedCtxRes, resolvedSessionRes] = await Promise.allSettled([
+            fetchTenantContext(),
+            wrapTenantError(() => authApi.agency.session()),
+          ]);
+          if (signal?.cancelled) return;
+          const resolvedCtx =
+            resolvedCtxRes.status === "fulfilled" ? resolvedCtxRes.value : nextContext;
+          setTenantContext(resolvedCtx);
+          tenantContextRef.current = resolvedCtx;
+          if (resolvedSessionRes.status === "fulfilled") {
+            applyAgencyPayload(resolvedSessionRes.value, resolvedCtx);
+            setWorkspaces((current) =>
+              partnerWorkspaces.map((item) => {
+                const match = current.find((existing) => existing.id === item.id);
+                return match ? { ...item, role: match.role, ownerId: match.ownerId } : item;
+              }),
+            );
+            setActiveWorkspaceId(selected.id);
+          } else {
+            setUser({
+              id: mePayload.partner.id,
+              name: (mePayload.partner.display_name ?? "").trim() || mePayload.partner.email,
+              email: mePayload.partner.email,
+              image: null,
+              emailVerified: true,
+              createdAt: null,
+              audience: "tenant",
+              agencyPartner: true,
+              roles: ["owner"],
+            });
+            setWorkspaces(partnerWorkspaces);
+            setActiveWorkspaceId(selected.id);
+          }
+          setUnverified(false);
+        } else {
+          setUser({
+            id: mePayload.partner.id,
+            name: (mePayload.partner.display_name ?? "").trim() || mePayload.partner.email,
+            email: mePayload.partner.email,
+            image: null,
+            emailVerified: true,
+            createdAt: null,
+            audience: "tenant",
+            agencyPartner: true,
+            roles: ["owner"],
+          });
+          setWorkspaces([]);
+          setActiveWorkspaceId(null);
+          setUnverified(false);
+        }
+      } catch {
+        if (signal?.cancelled) return;
         setUser(null);
         setWorkspaces([]);
         setActiveWorkspaceId(null);
         setUnverified(false);
       }
-      setLoading(false);
+      if (!signal?.cancelled) setLoading(false);
     },
     [applyAgencyPayload],
   );
@@ -630,6 +782,7 @@ export function RealAuthProvider({
 
   React.useEffect(() => {
     if (mode !== "real" || product !== "agency") return;
+    if (typeof window !== "undefined" && window.location.pathname === "/") return;
     if (tenantContext.workspace || tenantContext.branding) {
       document.title = getTenantDisplayName(tenantContext);
     }
@@ -723,6 +876,39 @@ export function RealAuthProvider({
     [],
   );
 
+  const workspacesRef = React.useRef(workspaces);
+  workspacesRef.current = workspaces;
+
+  const agencySetActiveWorkspace = React.useCallback(
+    async (workspaceId: string) => {
+      if (mode !== "real" || product !== "agency") return false;
+      const target = workspacesRef.current.find((item) => item.id === workspaceId);
+      if (!target) return false;
+      storeActiveTenantSlug(target.slug);
+      setActiveWorkspaceId(target.id);
+      await bootstrapAgency();
+      return true;
+    },
+    [bootstrapAgency, mode, product],
+  );
+
+  const agencyCreateBusiness = React.useCallback(
+    async (input: {
+      name: string;
+      reportingTimezone?: string;
+      primaryColor?: string | null;
+    }) => {
+      if (mode !== "real" || product !== "agency") {
+        throw new Error("Real authentication is not enabled.");
+      }
+      const created = await wrapTenantError(() => agencyApi.partner.createBusiness(input));
+      storeActiveTenantSlug(created.business.slug);
+      await bootstrapAgency();
+      return created.business;
+    },
+    [bootstrapAgency, mode, product],
+  );
+
   const logout = React.useCallback(
     async (opts?: { allDevices?: boolean }) => {
       if (mode !== "real") return;
@@ -810,13 +996,17 @@ export function RealAuthProvider({
       agencyContinue,
       agencyLogin,
       agencyPartnerStartUrl,
+      agencySetActiveWorkspace,
+      agencyCreateBusiness,
       logout,
     }),
     [
       activeWorkspaceId,
       agencyContinue,
+      agencyCreateBusiness,
       agencyLogin,
       agencyPartnerStartUrl,
+      agencySetActiveWorkspace,
       error,
       growthCreateOrg,
       growthSetActiveWorkspace,
@@ -836,6 +1026,9 @@ export function RealAuthProvider({
   return (
     <RealAuthContext.Provider value={value}>
       {mode === "real" && product === "growth" && user ? <GrowthSessionActivity /> : null}
+      {mode === "real" && product === "agency" && user?.agencyPartner ? (
+        <PartnerSessionActivity />
+      ) : null}
       {children}
     </RealAuthContext.Provider>
   );

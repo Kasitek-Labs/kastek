@@ -13,6 +13,7 @@ import { App, type DashboardProduct } from "@/app";
 import { RealAuthProvider } from "@/shared/auth/real-auth";
 import { AgentsStoreProvider } from "@/shared/agents/agents-store";
 import { CalendarStoreProvider } from "@/shared/calendar/calendar-store";
+import { DashboardHostProvider, type DashboardOptions } from "@/shared/host-options";
 import { MarketingStoreProvider } from "@/shared/marketing/marketing-store";
 import { DemoStoreProvider } from "@/shared/store/demo-store";
 import { ThemeProvider } from "@/shared/theme";
@@ -22,29 +23,50 @@ import "./shared/public/public-theme.css";
 import "@/shared/agents/agents.css";
 
 export type { DashboardProduct } from "@/app";
+export type { DashboardOptions } from "@/shared/host-options";
 
-export function DashboardRoot({ product }: { product?: DashboardProduct }) {
+export function DashboardContent({
+  product,
+  options,
+}: {
+  product?: DashboardProduct;
+  options?: DashboardOptions;
+}) {
+  return (
+    <DashboardHostProvider options={options}>
+      <ThemeProvider>
+        <RealAuthProvider product={product ?? "demo"}>
+          <DemoStoreProvider>
+            <MarketingStoreProvider>
+              <AgentsStoreProvider>
+                <CalendarStoreProvider>
+                  <TooltipProvider>
+                    <ConfirmationProvider>
+                      <App product={product} />
+                      <Toaster position="bottom-center" />
+                    </ConfirmationProvider>
+                  </TooltipProvider>
+                </CalendarStoreProvider>
+              </AgentsStoreProvider>
+            </MarketingStoreProvider>
+          </DemoStoreProvider>
+        </RealAuthProvider>
+      </ThemeProvider>
+    </DashboardHostProvider>
+  );
+}
+
+export function DashboardRoot({
+  product,
+  options,
+}: {
+  product?: DashboardProduct;
+  options?: DashboardOptions;
+}) {
   return (
     <React.StrictMode>
       <BrowserRouter>
-        <ThemeProvider>
-          <RealAuthProvider product={product ?? "demo"}>
-            <DemoStoreProvider>
-              <MarketingStoreProvider>
-                <AgentsStoreProvider>
-                  <CalendarStoreProvider>
-                    <TooltipProvider>
-                      <ConfirmationProvider>
-                        <App product={product} />
-                        <Toaster position="bottom-center" />
-                      </ConfirmationProvider>
-                    </TooltipProvider>
-                  </CalendarStoreProvider>
-                </AgentsStoreProvider>
-              </MarketingStoreProvider>
-            </DemoStoreProvider>
-          </RealAuthProvider>
-        </ThemeProvider>
+        <DashboardContent product={product} options={options} />
       </BrowserRouter>
     </React.StrictMode>
   );
@@ -53,7 +75,8 @@ export function DashboardRoot({ product }: { product?: DashboardProduct }) {
 export function mountDashboard(
   root: Element | null,
   product?: DashboardProduct,
+  options?: DashboardOptions,
 ) {
   if (!root) throw new Error("Dashboard root element not found");
-  ReactDOM.createRoot(root).render(<DashboardRoot product={product} />);
+  ReactDOM.createRoot(root).render(<DashboardRoot product={product} options={options} />);
 }

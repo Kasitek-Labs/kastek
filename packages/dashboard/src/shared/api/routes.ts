@@ -185,7 +185,10 @@ export const agencyApiRoutes = {
   partner: {
     start: (query?: string | URLSearchParams | null) =>
       withQuery("/api/tenant/api/partner/auth/start", query),
+    me: "/api/partner/auth/me",
+    activity: "/api/partner/auth/activity",
     logout: "/api/partner/auth/logout",
+    businesses: "/api/partner/businesses",
   },
   clientAuth: {
     invite: (token: string) => `/api/client-auth/invite?token=${enc(token)}`,

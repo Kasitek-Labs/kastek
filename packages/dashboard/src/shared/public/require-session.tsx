@@ -1,12 +1,14 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 
 import { useRealAuth } from "@/shared/auth/real-auth";
+import { useDashboardHostOptions } from "@/shared/host-options";
 import { accessibleWorkspacesForAccount } from "@/shared/simulation/actions";
 import { useDemoStore } from "@/shared/store/demo-store";
 
 export function RequireSession({ host }: { host: "growth" | "agency" | "demo" }) {
   const { session, account, sim } = useDemoStore();
   const realAuth = useRealAuth();
+  const hostOptions = useDashboardHostOptions();
   const location = useLocation();
   const routeProduct = location.pathname.startsWith("/agency") ? "agency" : "growth";
 
@@ -52,7 +54,12 @@ export function RequireSession({ host }: { host: "growth" | "agency" | "demo" })
   }
 
   if (session.status !== "signed-in" || !account) {
-    const target = host === "growth" ? "/growth" : host === "agency" ? "/agency" : "/";
+    const target =
+      host === "growth"
+        ? (hostOptions.growthEntryRedirect ?? "/growth")
+        : host === "agency"
+          ? (hostOptions.landingAtRoot ? "/" : "/agency")
+          : "/";
     return <Navigate to={target} replace />;
   }
 

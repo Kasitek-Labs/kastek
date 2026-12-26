@@ -28,6 +28,7 @@ import {
   signupHref,
   type Cadence,
 } from "@/shared/simulation/pricing";
+import { useDashboardHostOptions } from "@/shared/host-options";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { DOCS_URL, PUBLIC_SITE_URL, demoAppUrl } from "./public-routes";
 import styles from "./public-pricing-page.module.css";
@@ -207,6 +208,13 @@ function ComparePlans({
 
 export function PublicPricingPage({ product }: { product: ProductId }) {
   const copy = COPY[product];
+  const hostOptions = useDashboardHostOptions();
+  const homeHref =
+    product === "growth"
+      ? (hostOptions.growthEntryRedirect ?? copy.home)
+      : hostOptions.landingAtRoot
+        ? "/"
+        : copy.home;
   const plans = plansFor(product);
   const [cadence, setCadence] = React.useState<Cadence>("monthly");
   const store = useDemoStore();
@@ -238,7 +246,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
   return (
     <div className={`${styles.page} kt-public-theme`}>
       <header className={styles.nav}>
-        <Link to={copy.home} className={styles.brand} aria-label={`${copy.homeLabel} home`}>
+        <Link to={homeHref} className={styles.brand} aria-label={`${copy.homeLabel} home`}>
           <img
             src={`/${product === "growth" ? "ripple" : "vessel"}/svg/${product === "growth" ? "ripple" : "vessel"}-horizontal-on-light.svg`}
             alt={copy.homeLabel}
@@ -346,7 +354,7 @@ export function PublicPricingPage({ product }: { product: ProductId }) {
       <footer className={styles.footer}>
         <span>© {new Date().getFullYear()} KasiTek</span>
         <nav aria-label="Footer navigation">
-          <Link to={copy.home}>{copy.homeLabel}</Link>
+          <Link to={homeHref}>{copy.homeLabel}</Link>
           <Link to={`/${product}/pricing`}>Pricing</Link>
           <a href={`${DOCS_URL}/${product === "growth" ? "ripple" : "vessel"}/`}>Docs</a>
           {session.status === "signed-in" ? (

@@ -24,7 +24,10 @@ export function productReturnTo(
   const pathname = safe.split(/[?#]/, 1)[0] ?? "";
   const base = `/${product}`;
   if (pathname === base) return safe;
-  if (!pathname.startsWith(`${base}/`)) return null;
+  if (!pathname.startsWith(`${base}/`)) {
+    if (product === "growth") return safe;
+    return null;
+  }
   const segment = pathname.slice(base.length + 1).split("/")[0];
   if (segment && AUTH_ENTRY_SEGMENTS.has(segment)) return null;
   return safe;

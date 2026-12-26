@@ -51,6 +51,8 @@ import { SettingsPage } from "@/products/growth/screens/settings/settings-page";
 import { TeamPage } from "@/products/growth/screens/settings/team-page";
 import { TemplatesPage } from "@/products/growth/screens/templates/templates-page";
 import { GrowthEntryPage } from "@/products/growth/screens/public/growth-landing-page";
+import { AGENCY_SLUG_STORAGE_KEY } from "@/shared/api";
+import { useDashboardHostOptions } from "@/shared/host-options";
 import { LabPanel } from "@/shared/lab-panel";
 import { isDemoLabMode } from "@/shared/lab-mode";
 import { CampaignsPortfolioView } from "@/shared/marketing/campaigns-portfolio-view";
@@ -120,6 +122,59 @@ const PUBLIC_ALIASES = new Set([
   "/activate",
 ]);
 
+const GROWTH_LEGACY_EXACT_ALIASES = new Set([
+  "/workspace",
+  "/workspace/settings",
+  "/workspace/team",
+  "/workspace/team/new",
+  "/workspace/notifications",
+  "/workspace/profile",
+  "/billing",
+  "/campaigns",
+  "/campaigns/create",
+  "/content",
+  "/content/posts",
+  "/content/calendar",
+  "/content/media",
+  "/content/history",
+  "/content/templates",
+  "/content/analytics",
+  "/templates",
+  "/analytics",
+  "/inbox",
+  "/contacts",
+  "/bookings",
+  "/calendar",
+  "/calls",
+  "/connections",
+  "/connections/whatsapp-onboarding",
+  "/agents",
+  "/developers",
+  "/developers/api-keys",
+  "/developers/api",
+  "/developers/cli",
+  "/developers/mcp",
+  "/developers/resources",
+]);
+
+function isGrowthLegacyPathname(pathname: string) {
+  return (
+    GROWTH_LEGACY_EXACT_ALIASES.has(pathname) ||
+    pathname.startsWith("/campaigns/") ||
+    pathname.startsWith("/content/posts/") ||
+    pathname.startsWith("/contacts/") ||
+    pathname.startsWith("/agents/")
+  );
+}
+
+function isAgencyBackendRedirectPathname(pathname: string) {
+  return (
+    pathname === "/app/businesses" ||
+    pathname.startsWith("/app/businesses/") ||
+    pathname.startsWith("/portal/")
+  );
+}
+
 function isAliasPathname(pathname: string) {
   return PUBLIC_ALIASES.has(pathname) || pathname.startsWith("/invite/");
 }
@@ -140,6 +195,47 @@ function PageAlias({ product, page }: { product: DashboardProduct; page: string 
   if (product === "demo") return <Navigate to="/" replace />;
   const base = product === "agency" ? "/agency" : "/growth";
   return <Navigate to={`${base}/${page}${location.search}${location.hash}`} replace />;
+}
+
+function GrowthPathAlias({ to, mergeQuery }: { to: string; mergeQuery?: Record<string, string> }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  if (mergeQuery) {
+    for (const [k, v] of Object.entries(mergeQuery)) {
+      if (!params.has(k)) params.set(k, v);
+    }
+  }
+  const search = params.toString();
+  return <Navigate to={`${to}${search ? `?${search}` : ""}${location.hash}`} replace />;
+}
+
+function GrowthParamAlias({ prefix }: { prefix: string }) {
+  const { id } = useParams();
+  const location = useLocation();
+  return (
+    <Navigate
+      to={`${prefix}/${encodeURIComponent(id ?? "")}${location.search}${location.hash}`}
+      replace
+    />
+  );
+}
+
+function AgencyPortalSlugRedirect({ signedIn }: { signedIn: boolean }) {
+  const { slug } = useParams();
+  useEffect(() => {
+    if (!slug) return;
+    try {
+      window.localStorage.setItem(AGENCY_SLUG_STORAGE_KEY, decodeURIComponent(slug));
+    } catch {
+      // Ignore blocked storage.
+    }
+  }, [slug]);
+  return (
+    <Navigate
+      to={signedIn ? "/agency/overview" : "/agency/login?audience=tenant"}
+      replace
+    />
+  );
 }
 
 function InviteAlias({ product }: { product: DashboardProduct }) {
@@ -169,16 +265,28 @@ function PostDetailRedirect() {
 
 export type DashboardProduct = "growth" | "agency" | "demo";
 
-function SwitchHost({ port }: { port: string }) {
+function SwitchHost({ port, envUrl }: { port: string; envUrl?: string }) {
   const { pathname, search, hash } = useLocation();
   useEffect(() => {
-    const target = new URL(window.location.origin);
-    target.port = port;
+    const configured = envUrl?.trim();
+    const isLoopback = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+    let target: URL;
+    if (configured) {
+      try {
+        target = new URL(configured);
+      } catch {
+        target = new URL(window.location.origin);
+        if (isLoopback) target.port = port;
+      }
+    } else {
+      target = new URL(window.location.origin);
+      if (isLoopback) target.port = port;
+    }
     target.pathname = pathname;
     target.search = search;
     target.hash = hash;
     window.location.replace(target.href);
-  }, [port, pathname, search, hash]);
+  }, [port, envUrl, pathname, search, hash]);
   return null;
 }
 
@@ -186,10 +294,18 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
   const { pathname } = useLocation();
   const navigation = useNavigationType();
   const home = product === "agency" ? agencyProduct : growthProduct;
+  const hostOptions = useDashboardHostOptions();
   const labMode = isDemoLabMode(product);
   const realAuth = useOptionalRealAuth();
-  const { activeOrg } = useDemoStore();
+  const { activeOrg, session, account } = useDemoStore();
   const isRealMode = realAuth?.mode === "real";
+  const isSignedIn = isRealMode
+    ? !realAuth.loading && Boolean(realAuth.user)
+    : session.status === "signed-in" && Boolean(account);
+  const agencySignedInDestination =
+    isRealMode && realAuth?.user?.audience === "client" && realAuth.user.tenantClientId
+      ? `/agency/clients/${encodeURIComponent(realAuth.user.tenantClientId)}/overview`
+      : "/agency/overview";
   const activeRealWorkspace = isRealMode
     ? realAuth.workspaces.find((w) => w.id === realAuth.activeWorkspaceId)
     : undefined;
@@ -203,19 +319,27 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
     [isRealMode, activeRealWorkspace?.name, realAuth?.brandName, activeOrg.name],
   );
 
-  const isGrowthConnectionAlias = product === "growth" && pathname === "/connections";
+  const isGrowthLegacy = product === "growth" && isGrowthLegacyPathname(pathname);
+  const isAgencyBackendRedirect =
+    product === "agency" && isAgencyBackendRedirectPathname(pathname);
   if (
     product !== "demo" &&
     pathname !== "/" &&
     pathname !== home.basePath &&
     !pathname.startsWith(home.basePath + "/") &&
     !isAliasPathname(pathname) &&
-    !isGrowthConnectionAlias
+    !isGrowthLegacy &&
+    !isAgencyBackendRedirect
   ) {
     // Preserve the Lab switcher on the local previews while keeping direct entry product-specific.
     const other = product === "agency" ? growthProduct : agencyProduct;
     if (navigation === "PUSH" && pathname.startsWith(other.basePath + "/")) {
-      return <SwitchHost port={product === "agency" ? "3030" : "3031"} />;
+      const targetPort = product === "agency" ? "3030" : "3031";
+      const targetUrl =
+        product === "agency"
+          ? (import.meta.env.VITE_GROWTH_APP_URL as string | undefined)
+          : (import.meta.env.VITE_AGENCY_APP_URL as string | undefined);
+      return <SwitchHost port={targetPort} envUrl={targetUrl} />;
     }
     return <Navigate to={home.basePath} replace />;
   }
@@ -232,6 +356,12 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           element={
             product === "demo" ? (
               <DemoChooserPage />
+            ) : product === "agency" && hostOptions.landingAtRoot ? (
+              isSignedIn ? (
+                <Navigate to={agencySignedInDestination} replace />
+              ) : (
+                (hostOptions.agencyLanding ?? <AgencyEntryPage />)
+              )
             ) : (
               <Navigate to={home.basePath} replace />
             )
@@ -261,11 +391,149 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
           element={<Navigate to={labMode ? "/growth/catalog" : "/growth/campaigns"} replace />}
         />
         {product === "growth" ? (
-          <Route path="/connections" element={<PageAlias product="growth" page="connections" />} />
+          <>
+            <Route path="/workspace" element={<GrowthPathAlias to="/growth/workspace" />} />
+            <Route
+              path="/workspace/settings"
+              element={<GrowthPathAlias to="/growth/workspace/settings" />}
+            />
+            <Route
+              path="/workspace/team"
+              element={<GrowthPathAlias to="/growth/workspace/team" />}
+            />
+            <Route
+              path="/workspace/team/new"
+              element={<GrowthPathAlias to="/growth/workspace/team" mergeQuery={{ invite: "1" }} />}
+            />
+            <Route
+              path="/workspace/notifications"
+              element={
+                <GrowthPathAlias
+                  to="/growth/workspace/settings"
+                  mergeQuery={{ section: "notifications" }}
+                />
+              }
+            />
+            <Route
+              path="/workspace/profile"
+              element={
+                <GrowthPathAlias
+                  to="/growth/workspace/settings"
+                  mergeQuery={{ section: "profile" }}
+                />
+              }
+            />
+            <Route
+              path="/billing"
+              element={
+                <GrowthPathAlias
+                  to="/growth/workspace/settings"
+                  mergeQuery={{ section: "billing" }}
+                />
+              }
+            />
+            <Route path="/campaigns" element={<GrowthPathAlias to="/growth/campaigns" />} />
+            <Route
+              path="/campaigns/create"
+              element={<GrowthPathAlias to="/growth/campaigns" mergeQuery={{ new: "1" }} />}
+            />
+            <Route path="/campaigns/:id" element={<GrowthParamAlias prefix="/growth/campaigns" />} />
+            <Route path="/content" element={<GrowthPathAlias to="/growth/content" />} />
+            <Route path="/content/posts" element={<GrowthPathAlias to="/growth/content" />} />
+            <Route path="/content/posts/:id" element={<PostDetailRedirect />} />
+            <Route
+              path="/content/calendar"
+              element={<GrowthPathAlias to="/growth/content" mergeQuery={{ view: "calendar" }} />}
+            />
+            <Route
+              path="/content/media"
+              element={<GrowthPathAlias to="/growth/content" mergeQuery={{ view: "library" }} />}
+            />
+            <Route
+              path="/content/history"
+              element={<GrowthPathAlias to="/growth/content" mergeQuery={{ view: "history" }} />}
+            />
+            <Route
+              path="/content/templates"
+              element={<GrowthPathAlias to="/growth/content" mergeQuery={{ view: "templates" }} />}
+            />
+            <Route
+              path="/content/analytics"
+              element={<GrowthPathAlias to="/growth/content/analytics" />}
+            />
+            <Route path="/templates" element={<GrowthPathAlias to="/growth/templates" />} />
+            <Route path="/analytics" element={<GrowthPathAlias to="/growth/analytics" />} />
+            <Route path="/inbox" element={<GrowthPathAlias to="/growth/inbox" />} />
+            <Route path="/contacts" element={<GrowthPathAlias to="/growth/contacts" />} />
+            <Route path="/contacts/:id" element={<ContactDetailRedirect />} />
+            <Route path="/bookings" element={<GrowthPathAlias to="/growth/bookings" />} />
+            <Route path="/calendar" element={<GrowthPathAlias to="/growth/calendar" />} />
+            <Route path="/calls" element={<GrowthPathAlias to="/growth/inbox" />} />
+            <Route path="/connections" element={<PageAlias product="growth" page="connections" />} />
+            <Route
+              path="/connections/whatsapp-onboarding"
+              element={<GrowthPathAlias to="/growth/connections" />}
+            />
+            <Route path="/agents" element={<GrowthPathAlias to="/growth/agents" />} />
+            <Route path="/agents/:featureId" element={<GrowthPathAlias to="/growth/agents" />} />
+            <Route
+              path="/agents/conversations/:id"
+              element={<GrowthPathAlias to="/growth/agents" />}
+            />
+            <Route path="/developers" element={<GrowthPathAlias to="/growth/developers" />} />
+            <Route
+              path="/developers/api-keys"
+              element={<GrowthPathAlias to="/growth/developers/api-keys" />}
+            />
+            <Route
+              path="/developers/api"
+              element={<GrowthPathAlias to="/growth/developers/api" />}
+            />
+            <Route
+              path="/developers/cli"
+              element={<GrowthPathAlias to="/growth/developers/cli" />}
+            />
+            <Route
+              path="/developers/mcp"
+              element={<GrowthPathAlias to="/growth/developers/mcp" />}
+            />
+            <Route
+              path="/developers/resources"
+              element={<GrowthPathAlias to="/growth/developers/resources" />}
+            />
+          </>
+        ) : null}
+        {product === "agency" ? (
+          <>
+            <Route
+              path="/app/businesses"
+              element={<Navigate to="/agency/overview" replace />}
+            />
+            <Route
+              path="/app/businesses/:id"
+              element={<Navigate to="/agency/overview" replace />}
+            />
+            <Route
+              path="/portal/:slug"
+              element={<AgencyPortalSlugRedirect signedIn={isSignedIn} />}
+            />
+          </>
         ) : null}
 
         <Route path="/growth">
-          <Route index element={<GrowthEntryPage />} />
+          <Route
+            index
+            element={
+              product === "growth" && hostOptions.growthEntryRedirect ? (
+                <Navigate
+                  to={isSignedIn ? "/growth/campaigns" : hostOptions.growthEntryRedirect}
+                  replace
+                />
+              ) : (
+                <GrowthEntryPage />
+              )
+            }
+          />
           <Route path="pricing" element={<PublicPricingPage product="growth" />} />
           <Route path="login" element={<SignInPage product="growth" />} />
           <Route path="signup" element={<SignUpPage product="growth" />} />
@@ -426,7 +694,16 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
         </Route>
 
         <Route path="/agency">
-          <Route index element={<AgencyEntryPage />} />
+          <Route
+            index
+            element={
+              product === "agency" && hostOptions.landingAtRoot ? (
+                <Navigate to={isSignedIn ? agencySignedInDestination : "/"} replace />
+              ) : (
+                <AgencyEntryPage />
+              )
+            }
+          />
           <Route path="pricing" element={<PublicPricingPage product="agency" />} />
           <Route path="login" element={<SignInPage product="agency" />} />
           <Route path="signup" element={<SignUpPage product="agency" />} />

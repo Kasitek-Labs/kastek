@@ -81,4 +81,6 @@ export {
   agencyApi,
   type AgencyAnalyticsSummaryDto,
   type AgencyClientDto,
+  type PartnerBusinessDto,
+  type PartnerMeDto,
 } from "./domains/agency";

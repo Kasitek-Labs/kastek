@@ -6,6 +6,7 @@ import { useRealAuth } from "@/shared/auth/real-auth";
 import { productLoginPath, productReturnTo } from "@/shared/auth/return-to";
 import type { ProductId } from "@/shared/data/types";
 import { DesignPilotBoundary } from "@/shared/design/pilot-boundary";
+import { useDashboardHostOptions } from "@/shared/host-options";
 import { isValidEmail, normalizeEmail } from "@/shared/simulation/auth";
 import { hasBillingCadence } from "@/shared/simulation/pricing";
 import { effectiveInvitationStatus } from "@/shared/simulation/actions";
@@ -128,17 +129,24 @@ const Field = React.forwardRef<HTMLInputElement, FieldProps>(function Field(
 });
 
 function OnboardingLoading({ product }: { product: ProductId }) {
+  const hostOptions = useDashboardHostOptions();
+  const homeHref =
+    product === "growth"
+      ? (hostOptions.growthEntryRedirect ?? "/growth")
+      : hostOptions.landingAtRoot
+        ? "/"
+        : "/agency";
   return (
     <div className={`${styles.page} kt-public-theme`}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
-          <Link to={`/${product}`} className={styles.brand} aria-label={`${PRODUCT_LABEL[product]} home`}>
+          <Link to={homeHref} className={styles.brand} aria-label={`${PRODUCT_LABEL[product]} home`}>
             <img
               src={`/${product === "growth" ? "ripple" : "vessel"}/svg/${product === "growth" ? "ripple" : "vessel"}-horizontal-on-light.svg`}
               alt={PRODUCT_LABEL[product]}
             />
           </Link>
-          <Link to={`/${product}`} className={styles.topLink}>
+          <Link to={homeHref} className={styles.topLink}>
             Back to {PRODUCT_LABEL[product]}
           </Link>
         </header>
@@ -154,6 +162,8 @@ function OnboardingLoading({ product }: { product: ProductId }) {
 
 function RealGrowthOnboarding() {
   const realAuth = useRealAuth();
+  const hostOptions = useDashboardHostOptions();
+  const homeHref = hostOptions.growthEntryRedirect ?? "/growth";
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isNew = searchParams.get("new") === "1";
@@ -215,10 +225,10 @@ function RealGrowthOnboarding() {
     <div className={`${styles.page} kt-public-theme`}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
-          <Link to="/growth" className={styles.brand} aria-label="Ripple home">
+          <Link to={homeHref} className={styles.brand} aria-label="Ripple home">
             <img src="/ripple/svg/ripple-horizontal-on-light.svg" alt="Ripple" />
           </Link>
-          <Link to="/growth" className={styles.topLink}>
+          <Link to={homeHref} className={styles.topLink}>
             Back to Ripple
           </Link>
         </header>
@@ -260,7 +270,7 @@ function RealGrowthOnboarding() {
                 </p>
               ) : null}
               <div className={styles.actions}>
-                <Link className={styles.secondary} to="/growth">
+                <Link className={styles.secondary} to={homeHref}>
                   Cancel
                 </Link>
                 <button
@@ -288,16 +298,128 @@ function RealGrowthOnboarding() {
 
 function AgencyRealOnboarding() {
   const realAuth = useRealAuth();
+  const hostOptions = useDashboardHostOptions();
+  const homeHref = hostOptions.landingAtRoot ? "/" : "/agency";
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isNew = searchParams.get("new") === "1";
+  const [businessName, setBusinessName] = React.useState("");
+  const [reportingTimezone, setReportingTimezone] = React.useState("Africa/Johannesburg");
+  const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const [notice, setNotice] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
+  const nameRef = React.useRef<HTMLInputElement>(null);
+  const noticeRef = React.useRef<HTMLParagraphElement>(null);
   usePageTitle("Set up Vessel | Vessel");
+
+  React.useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
+
   if (realAuth.loading) {
     return <OnboardingLoading product="agency" />;
   }
   if (!realAuth.user) {
     return <Navigate to={productLoginPath("agency", "/agency/onboarding")} replace />;
   }
-  // Agency workspace creation has no backend onboarding contract yet; keep the
-  // existing redirect instead of inventing a local onboarding flow.
-  return <Navigate to="/agency/overview" replace />;
+  if (realAuth.workspaces.length > 0 && !isNew) {
+    return <Navigate to="/agency/overview" replace />;
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    const name = businessName.trim();
+    if (name.length < 2) {
+      setErrors({ businessName: "Enter a business name (at least 2 characters)." });
+      nameRef.current?.focus();
+      return;
+    }
+    setErrors({});
+    setNotice("");
+    setSubmitting(true);
+    try {
+      await realAuth.agencyCreateBusiness({
+        name,
+        reportingTimezone: reportingTimezone.trim() || "Africa/Johannesburg",
+      });
+      navigate("/agency/overview", { replace: true });
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not create the business. Try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className={`${styles.page} kt-public-theme`}>
+      <div className={styles.shell}>
+        <header className={styles.topbar}>
+          <Link to={homeHref} className={styles.brand} aria-label="Vessel home">
+            <img src="/vessel/svg/vessel-horizontal-on-light.svg" alt="Vessel" />
+          </Link>
+          <Link to={homeHref} className={styles.topLink}>
+            Back to Vessel
+          </Link>
+        </header>
+        <main className={styles.main}>
+          <section className={styles.card}>
+            <h1 className={styles.heading}>Set up your agency business.</h1>
+            <form className={styles.form} onSubmit={submit} noValidate>
+              <Field
+                ref={nameRef}
+                id="agency-business-name"
+                label="Business name"
+                value={businessName}
+                autoComplete="organization"
+                disabled={submitting}
+                error={errors.businessName}
+                onChange={(value) => {
+                  setBusinessName(value);
+                  setErrors({});
+                  setNotice("");
+                }}
+              />
+              <Field
+                id="agency-timezone"
+                label="Reporting timezone"
+                value={reportingTimezone}
+                placeholder="Africa/Johannesburg"
+                disabled={submitting}
+                onChange={(value) => setReportingTimezone(value)}
+              />
+              {notice ? (
+                <p
+                  ref={noticeRef}
+                  tabIndex={-1}
+                  className={`${styles.alert} ${styles.alertError}`}
+                  role="alert"
+                >
+                  {notice}
+                </p>
+              ) : null}
+              <div className={styles.actions}>
+                <Link className={styles.secondary} to={homeHref}>
+                  Cancel
+                </Link>
+                <button
+                  type="submit"
+                  className={styles.primary}
+                  disabled={submitting}
+                  aria-busy={submitting || undefined}
+                >
+                  {submitting ? "Creating business..." : "Create business"}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </form>
+          </section>
+        </main>
+      </div>
+    </div>
+  );
 }
 
 export function OnboardingPage({ product }: { product: ProductId }) {
