@@ -1,0 +1,63 @@
+/*
+ * Shared marketing layout rules for the campaign portfolio toolbar and the
+ * campaign brief stepper. Keep these unlayered so they override Tailwind
+ * utility defaults without depending on the design-pilot theme bridge.
+ */
+
+.kasitek-campaign-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.kasitek-campaign-toolbar > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kasitek-campaign-toolbar > .kasitek-campaign-toolbar-search {
+  flex: 1 1 10rem;
+  min-width: min(100%, 8rem);
+}
+
+.kasitek-campaign-toolbar > .kt-form-select-trigger,
+.kasitek-campaign-toolbar > [data-slot="select-trigger"] {
+  flex: 0 1 8.5rem;
+  width: auto;
+  min-width: min(100%, 6.5rem);
+}
+
+.kasitek-campaign-toolbar > .kt-daterange {
+  flex: 0 1 11rem;
+  width: auto;
+  min-width: min(100%, 9rem);
+}
+
+.kasitek-campaign-toolbar > .kt-btn,
+.kasitek-campaign-toolbar > [data-slot="button"] {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.kasitek-campaign-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  min-width: 0;
+  overflow: visible;
+}
+
+.kasitek-campaign-stepper > button {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kasitek-campaign-stepper-connector {
+  flex: 1 1 12px;
+  min-width: 12px;
+  max-width: 72px;
+}

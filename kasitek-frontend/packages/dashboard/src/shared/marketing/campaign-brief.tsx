@@ -36,6 +36,7 @@ import {
 } from "@/shared/icons";
 import { LabPill } from "@/shared/components/lab-page";
 import { ChannelFormatIcon } from "./shared-composer";
+import "./marketing-layout.css";
 import { defaultDestinations } from "./lab-state";
 import { awaitChange, useMarketingStore } from "./marketing-store";
 import { CHANNEL_META, CAMPAIGN_MODE_LABEL } from "./marketing-fixtures";
@@ -1157,7 +1158,7 @@ export function CampaignBriefDialog({
           {/* Horizontal Adaptive Stepper */}
           <nav
             aria-label="Campaign setup steps"
-            className="mt-4 flex items-center gap-2 overflow-x-auto pb-0.5"
+            className="kasitek-campaign-stepper mt-4 flex items-center gap-2 overflow-x-auto pb-0.5"
           >
             {steps.map((s, idx) => {
               const active = idx === safeIndex;
@@ -1201,7 +1202,10 @@ export function CampaignBriefDialog({
                     <span>{s.label}</span>
                   </Button>
                   {idx < steps.length - 1 && (
-                    <span className="h-px min-w-2 flex-1 bg-border" aria-hidden="true" />
+                    <span
+                      className="kasitek-campaign-stepper-connector h-px min-w-2 flex-1 bg-border"
+                      aria-hidden="true"
+                    />
                   )}
                 </React.Fragment>
               );

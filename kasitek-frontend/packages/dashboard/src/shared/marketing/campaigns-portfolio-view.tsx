@@ -17,6 +17,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { CampaignBriefDialog, fieldStyle } from "./campaign-brief";
+import "./marketing-layout.css";
 import { campaignSummary, planFor } from "./campaign-planning";
 import { Input } from "@kasitek-labs/ui/input";
 import {
@@ -612,8 +613,8 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
 
             <section className="lab-section @container overflow-hidden" aria-label="Campaigns">
               {kit ? (
-                <div className="kasitek-pilot-toolbar flex flex-wrap items-center gap-2 border-b px-[var(--lab-section-x)] py-3">
-                  <div className="min-w-48 flex-1">
+                <div className="kasitek-pilot-toolbar kasitek-campaign-toolbar flex flex-wrap items-center gap-2 border-b px-[var(--lab-section-x)] py-3">
+                  <div className="kasitek-campaign-toolbar-search min-w-48 flex-1">
                     <kit.SearchField
                       aria-label="Search campaigns"
                       placeholder="Search campaigns"
