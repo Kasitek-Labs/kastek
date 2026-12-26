@@ -137,8 +137,8 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 
 ## 9. Push outstanding commits and update the PR
 
-- [ ] First checkpoint, before further migration batches, fetch origin and verify branch, clean status, PR head/base and the 16 original commits from `eca96c6ae` through `2d9baa0e5`. The plan and later changes increase the ahead count.
-- [ ] Review the outgoing diff for secrets, local fixtures and unrelated files. Run `git diff --check @{u}..HEAD`, then push the reviewed branch without force. Verify remote head matches local HEAD.
+- [x] First checkpoint, before further migration batches, fetch origin and verify branch, clean status, PR head/base and the 16 original commits from `eca96c6ae` through `2d9baa0e5`. The plan and later changes increase the ahead count.
+- [x] Review the outgoing diff for secrets, local fixtures and unrelated files. Run `git diff --check @{u}..HEAD`, then push the reviewed branch without force. Verify remote head matches local HEAD.
 - [ ] Update PR #153 with scope, flags, screenshots, test results, remaining gaps and rollback instructions. Keep later batches separately reviewable and refresh the PR after each push.
 - [ ] Verify final CI results and address review findings. Track merge and production deployment separately.
 
@@ -149,3 +149,5 @@ Add one row per batch. For native exceptions include the file, control and reaso
 | Batch | Commit | Products and flags | Checks and evidence | Exceptions or blockers |
 | --- | --- | --- | --- | --- |
 | Initial inventory | 2d9baa0e5 | Ripple and Vessel | 265 shared marketing, 124 Ripple, 6 Vessel | Static scan only |
+| First push | b78b81c79 | Both flags off by default | PR #153 head and merge parents verified against origin/main. 16 implementation commits and two plan commits pushed. | PR body update pending |
+| Marketing baseline | b78b81c79 | Both flags off, synthetic Lab session | 10 local captures at 390 and 1440 px for Ripple campaigns, creation and content plus Vessel client campaigns and content | Local files under /tmp/kt-marketing-base-*.png. Other workflows still need coverage. |
