@@ -129,7 +129,7 @@ export function AgencyClientShell() {
         product={product}
         brand={<ClientMenu client={client} />}
         contextLabel={client.name}
-        workspaceId={`${client.workspaceId}:client:${client.id}`}
+        workspaceId={`${client.workspaceId ?? store.activeOrg.id}:client:${client.id}`}
         sidebarLeading={
           <Link to="/agency/clients" className="lab-back-link">
             <ClientsIcon className="size-4 shrink-0" />

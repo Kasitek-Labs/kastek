@@ -181,7 +181,10 @@ test("mobile drawer and whole-sidebar collapse keep group controls and focus saf
   await page.setViewportSize({ width: 1280, height: 800 });
   await sidebarLocator.locator(".kt-sidebar-toggle").click();
   await expect(sidebarLocator).toHaveAttribute("data-collapsed", "true");
-  await expect(sidebarLocator.locator(".kt-nav-group-toggle")).toHaveCount(0);
+  const groupToggles = sidebarLocator.locator(".kt-nav-group-toggle");
+  expect(await groupToggles.count()).toBeGreaterThan(0);
+  await expect(sidebarLocator.locator(".kt-nav-group-toggle:visible")).toHaveCount(0);
+  expect(await canReceiveFocus(groupToggles.first())).toBe(false);
   const activeLink = sidebarLocator.locator('a[href="/growth/campaigns"]');
   await expect(activeLink).toBeVisible();
   await expect(activeLink).toHaveAttribute("aria-current", "page");
@@ -189,4 +192,14 @@ test("mobile drawer and whole-sidebar collapse keep group controls and focus saf
   await sidebarLocator.locator(".kt-sidebar-toggle").click();
   await expect(sidebarLocator).toHaveAttribute("data-collapsed", "false");
   await expect(groupToggle(page, "Marketing")).toHaveAttribute("aria-expanded", "true");
+
+  // A desktop collapse must not remove group toggles from the narrow drawer:
+  // the library ignores the collapsed prop while narrow.
+  await sidebarLocator.locator(".kt-sidebar-toggle").click();
+  await expect(sidebarLocator).toHaveAttribute("data-collapsed", "true");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trigger.click();
+  await expect(sidebarLocator).toBeInViewport();
+  await expect(sidebarLocator).toHaveAttribute("data-collapsed", "false");
+  await expect(groupToggle(page, "Marketing")).toBeVisible();
 });

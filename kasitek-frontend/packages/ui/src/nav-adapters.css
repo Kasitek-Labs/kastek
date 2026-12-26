@@ -164,6 +164,28 @@
     display: none;
   }
 
+  /* The adapter renders grouped sections through the design Sidebar's
+     children slot in its own labelled nav. Hide the library's empty nav so
+     there is one workspace navigation landmark. */
+  .kt-design .kt-sidebar > .kt-sidebar-nav:empty {
+    display: none;
+  }
+
+  /* Whole-sidebar collapse is driven by the library's data attribute (which
+     stays false in narrow/mobile mode). Hide toggles from pointer, focus and
+     assistive tech only for an actually collapsed rail, while keeping all
+     group items visible there. */
+  .kt-design .kt-sidebar[data-collapsed="true"] .kt-nav-group-toggle {
+    display: none;
+  }
+
+  .kt-design
+    .kt-sidebar[data-collapsed="true"]
+    .kt-nav-section[data-collapsed="true"]
+    .kt-nav-list[hidden] {
+    display: flex;
+  }
+
   /* Tabs */
   .kt-design .kt-nav-tabs {
     display: flex;

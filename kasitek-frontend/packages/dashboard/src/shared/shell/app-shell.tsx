@@ -62,18 +62,45 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const restoreMobileFocusRef = React.useRef(false);
+
+  const handleMobileNavOpenChange = React.useCallback((open: boolean) => {
+    if (!open) restoreMobileFocusRef.current = true;
+    setMobileNavOpen(open);
+  }, []);
+
   React.useEffect(() => {
+    if (mobileNavOpen) restoreMobileFocusRef.current = true;
     setMobileNavOpen(false);
   }, [pathname]);
 
-  const closeMobileNav = React.useCallback(() => {
+  React.useEffect(() => {
     if (mobileNavOpen) {
-      document
-        .querySelector<HTMLButtonElement>(".kt-app-menu, .lab-mobile-menu")
-        ?.focus({ preventScroll: true });
+      restoreMobileFocusRef.current = false;
+      return;
     }
-    setMobileNavOpen(false);
+    if (!restoreMobileFocusRef.current) return;
+    restoreMobileFocusRef.current = false;
+    document
+      .querySelector<HTMLButtonElement>(".kt-app-menu, .lab-mobile-menu")
+      ?.focus({ preventScroll: true });
   }, [mobileNavOpen]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const desktop = window.matchMedia("(min-width: 861px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setMobileNavOpen(false);
+    };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
+
+  const closeMobileNav = React.useCallback(() => {
+    if (!mobileNavOpen) return;
+    handleMobileNavOpenChange(false);
+  }, [handleMobileNavOpenChange, mobileNavOpen]);
 
   const commands = React.useMemo<LabCommand[]>(() => {
     const navCommands: LabCommand[] = product.navGroups.flatMap((group) =>
@@ -251,7 +278,7 @@ export function AppShell({
             />
           }
           mobileOpen={mobileNavOpen}
-          onMobileOpenChange={setMobileNavOpen}
+          onMobileOpenChange={handleMobileNavOpenChange}
           layout="auto"
           frame="flush"
           className="lab-pilot-app"
@@ -282,7 +309,7 @@ export function AppShell({
           />
         </div>
 
-        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <Sheet open={mobileNavOpen} onOpenChange={handleMobileNavOpenChange}>
           <SheetContent
             side="left"
             className="w-[290px] max-w-[86vw] gap-0 overflow-hidden border-0 bg-transparent p-0 [&>button]:hidden"

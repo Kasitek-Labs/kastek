@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
 import * as design from "@kasitek/design";
+import * as shell from "@kasitek/design/shell";
 import { DesignPilotKitContext } from "../dist/pilot-kit.js";
+import { Sidebar } from "../dist/sidebar.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../dist/tabs.js";
 import {
   DropdownMenu,
@@ -338,4 +340,97 @@ test("nav-adapters.css stays scoped to .kt-design inside @layer components", () 
   assert.match(css, /data-motion="reduce"/);
   assert.match(css, /forced-colors:\s*active/);
   assert.doesNotMatch(css, /!important/);
+});
+
+test("sidebar adapter keeps sections in one nav and handles collapsed groups outside and inside pilot", () => {
+  const sections = [
+    {
+      id: "home",
+      label: "Home",
+      items: [{ id: "/one", label: "One", href: "/one", icon: h("span", null, "1") }],
+    },
+    {
+      id: "work",
+      label: "Work",
+      collapsible: true,
+      collapsed: true,
+      onToggle() {},
+      items: [{ id: "/two", label: "Two", href: "/two" }],
+    },
+  ];
+
+  const off = render(
+    h(Sidebar, {
+      header: h("span", null, "Brand"),
+      sections,
+      activeId: "/one",
+    }),
+  );
+  assert.doesNotMatch(off, /data-kt-pilot-nav|kt-nav-/);
+  assert.match(off, /data-slot="sidebar"/);
+  assert.match(off, /data-collapsed="false"/);
+  assert.match(off, /aria-label="Sidebar"/);
+  assert.match(off, /aria-label="Primary navigation"/);
+  assert.match(off, /aria-expanded="false"/);
+  assert.match(off, /aria-controls="[^"]+"/);
+  assert.match(off, /<ul[^>]*hidden=""/);
+  assert.match(off, /aria-current="page"/);
+
+  const kit = { ...design, ...shell };
+  const on = pilot(
+    h(Sidebar, {
+      header: h("span", null, "Brand"),
+      sections,
+      activeId: "/one",
+      label: "Sidebar",
+      navigationLabel: "Workspace",
+    }),
+    kit,
+  );
+  assert.match(on, /data-kt-pilot-nav=""/);
+  assert.match(on, /class="kt-sidebar[^"]*"/);
+  assert.match(on, /data-collapsed="false"/);
+  assert.match(
+    on,
+    /<nav class="kt-sidebar-nav" aria-label="Workspace"><div class="kt-nav-section"/,
+  );
+  assert.match(on, /class="kt-nav-label kt-nav-group-toggle"/);
+  assert.match(on, /aria-expanded="false"/);
+  assert.match(on, /aria-controls="[^"]+"/);
+  assert.match(on, /<ul[^>]*class="kt-nav-list"[^>]*hidden=""/);
+  assert.match(on, /aria-current="page"/);
+
+  // Whole-sidebar collapse must not drop group controls from the tree: the
+  // library only hides them through data-collapsed on wide layouts while narrow
+  // drawers ignore the collapsed prop.
+  const collapsedOn = pilot(
+    h(Sidebar, {
+      header: h("span", null, "Brand"),
+      sections,
+      activeId: "/one",
+      collapsed: true,
+    }),
+    kit,
+  );
+  assert.match(collapsedOn, /data-collapsed="true"/);
+  assert.match(collapsedOn, /class="kt-nav-label kt-nav-group-toggle"/);
+  assert.match(collapsedOn, /aria-expanded="false"/);
+});
+
+test("sidebar adapter avoids static design imports and scopes collapsed CSS", () => {
+  const src = source("sidebar.tsx");
+  assert.match(src, /import \{ useDesignPilotKit \} from "\.\/pilot-kit\.js"/);
+  assert.doesNotMatch(src, /from ["']@kasitek\/design/);
+  assert.match(src, /kit\.Sidebar/);
+
+  const css = source("nav-adapters.css");
+  assert.match(css, /\.kt-design \.kt-nav-list\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(
+    css,
+    /\.kt-design \.kt-sidebar\[data-collapsed="true"\] \.kt-nav-group-toggle\s*\{\s*display:\s*none;/,
+  );
+  assert.match(
+    css,
+    /\.kt-design[\s\S]*?\.kt-sidebar\[data-collapsed="true"\][\s\S]*?\.kt-nav-list\[hidden\]\s*\{\s*display:\s*flex;/,
+  );
 });

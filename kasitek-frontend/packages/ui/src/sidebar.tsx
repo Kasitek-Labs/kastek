@@ -97,8 +97,13 @@ export function Sidebar({
       const safeId = sanitizeId(groupId)
       const toggleId = `${baseId}-group-${index}-${safeId}-toggle`
       const listId = `${baseId}-group-${index}-${safeId}-list`
-      const groupCollapsed = !collapsed && Boolean(section.collapsed)
-      const collapsible = Boolean(section.collapsible || section.onToggle) && !collapsed
+      // The shared Sidebar collapses by data attribute and ignores `collapsed`
+      // while narrow. Keep pilot group controls in the tree and let scoped CSS
+      // hide them only for an actually collapsed rail; otherwise a stale
+      // desktop collapse removes toggles from the mobile drawer.
+      const forceExpanded = collapsed && !pilot
+      const groupCollapsed = !forceExpanded && Boolean(section.collapsed)
+      const collapsible = Boolean(section.collapsible || section.onToggle) && !forceExpanded
       const sectionClass = pilot ? "kt-nav-section" : undefined
       const labelClass = pilot ? "kt-nav-label" : undefined
       const toggleClass = pilot ? "kt-nav-label kt-nav-group-toggle" : undefined
@@ -204,7 +209,12 @@ export function Sidebar({
         className={className}
         data-kt-pilot-nav=""
       >
-        {renderSections(true)}
+        <nav
+          className="kt-sidebar-nav"
+          aria-label={navigationLabel ?? "Primary navigation"}
+        >
+          {renderSections(true)}
+        </nav>
         {children}
       </kit.Sidebar>
     )
@@ -215,6 +225,7 @@ export function Sidebar({
       {...rest}
       className={className}
       aria-label={label ?? "Sidebar"}
+      data-collapsed={collapsed ? "true" : "false"}
       data-slot="sidebar"
     >
       {header || onCollapsedChange ? (
@@ -243,8 +254,8 @@ export function Sidebar({
         data-slot="sidebar-nav"
       >
         {renderSections(false)}
-        {children}
       </nav>
+      {children}
       {footer ? <div data-slot="sidebar-footer">{footer}</div> : null}
     </aside>
   )
