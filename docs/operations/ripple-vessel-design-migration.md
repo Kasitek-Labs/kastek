@@ -155,3 +155,4 @@ Add one row per batch. For native exceptions include the file, control and reaso
 | Vessel controls | 19e83cdea | Vessel | Six controls migrated in five files. Static scan and whitespace checks passed. | Browser verification pending. |
 | Public route audit | Source review | Both | Auth and onboarding outside design boundary. Review found gaps in invite passwords, focus, pending states and return paths. | Fixes and verification pending. |
 | Ripple controls | aae08eecf | Ripple | Static review covered 32 files and 124 occurrences. Migrated 123 and retained the hidden inbox file input for attachment selection and reset. | Type and browser verification pending. |
+| Public forms | 4d20823fc | Both | Shared appearance, password reveal, focus and return path changes. Tests added, execution pending. | Vessel onboarding still redirects to overview after sign-in. No workspace creation API identified. Identity owns recovery and verification. Logout has no return target. |
