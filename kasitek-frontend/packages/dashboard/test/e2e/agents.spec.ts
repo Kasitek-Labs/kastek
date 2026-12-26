@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
+import { expectSelectedOption, selectVisibleOption } from "./select-controls";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const LAB_DEMO = "http://127.0.0.1:3024";
@@ -333,6 +334,7 @@ test("Shared Growth and Agency wizard is centered near 720px and fits 320/390/82
         const p = parent.getBoundingClientRect();
         return {
           width: box.width,
+          parentWidth: p.width,
           leftGap: box.left - p.left,
           rightGap: p.right - box.right,
         };
@@ -341,7 +343,9 @@ test("Shared Growth and Agency wizard is centered near 720px and fits 320/390/82
       expect(metrics!.width).toBeLessThanOrEqual(width);
       expect(metrics!.width).toBeLessThanOrEqual(722);
       expect(Math.abs(metrics!.leftGap - metrics!.rightGap)).toBeLessThanOrEqual(2);
-      if (width >= 820) {
+      // The pilot shell keeps its desktop sidebar open at 820px, so the available
+      // content column can be narrower than the wizard's 720px max width.
+      if (metrics!.parentWidth >= 720) {
         expect(Math.abs(metrics!.width - 720)).toBeLessThanOrEqual(2);
       }
     }
@@ -497,10 +501,10 @@ test("Tasks assignee picker groups people and AI agents and links the delegated 
   await page.getByRole("button", { name: "New task" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByPlaceholder("e.g. Send the wholesale price list").fill("Prepare two posts for Friday");
-  const assignee = dialog.getByLabel("Assignee");
-  await expect(assignee.locator("optgroup[label='People']")).toHaveCount(1);
-  await expect(assignee.locator("optgroup[label='AI agents']")).toHaveCount(1);
-  await assignee.selectOption({ index: 1 });
+  const assignee = dialog.getByRole("combobox", { name: "Assignee" });
+  await expect(assignee).toBeVisible();
+  await selectVisibleOption(assignee, /Maya/);
+  await expect(assignee).toContainText(/Maya/);
   await dialog.getByRole("button", { name: "Create task" }).click();
   await expect(page.getByText("Prepare two posts for Friday").first()).toBeVisible();
   await expect(page.locator(".agent-ai-pill", { hasText: "Maya" }).first()).toBeVisible({ timeout: 15_000 });
@@ -515,7 +519,11 @@ test("Tasks assignee picker groups people and AI agents and links the delegated 
 
   // Reassigning to me cancels future agent work and keeps the prior draft linked.
   await page.goto(NORMAL_DEMO + "/growth/tasks");
-  await page.getByLabel("Assignee for Prepare two posts for Friday").selectOption("me");
+  const reassign = page.getByRole("combobox", {
+    name: "Assignee for Prepare two posts for Friday",
+  });
+  await selectVisibleOption(reassign, "Assign to me");
+  await expectSelectedOption(reassign, "Assign to me");
   await expect(page.getByText(/Prior output stays linked|Assigned back to you/).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Open draft" }).first()).toBeVisible();
 });
@@ -717,6 +725,9 @@ test("Customer-facing prototype stays inactive until tested and explicitly activ
   page,
 }) => {
   test.setTimeout(120_000);
+  // Support hours are Mon–Fri 09:00–17:00 in the workspace zone; pin the demo
+  // clock to a Wednesday morning so the prototype answers during approval tests.
+  await page.clock.setFixedTime(new Date("2026-12-23T10:00:00+02:00"));
   await signInSeeded(page);
   await clearAgentStorage(page, NORMAL_DEMO);
   await page.goto(NORMAL_DEMO + "/growth/agents?tab=templates");

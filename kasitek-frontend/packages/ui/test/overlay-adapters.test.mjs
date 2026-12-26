@@ -365,7 +365,7 @@ test("sheet preserves compound API, all sides, close button and overrides", () =
   assert.match(source, /if \(target\?\.isConnected\) \{[\s\S]*?event\.preventDefault\(\)[\s\S]*?target\.focus\(\{ preventScroll: true \}\)/);
 });
 
-test("confirmation-provider uses design ConfirmationDialog in pilot and preserves fallback", () => {
+test("confirmation-provider keeps the Radix alert dialog in both pilot modes", () => {
   function Consumer() {
     const ctx = useConfirmationDialog();
     assert.equal(typeof ctx.confirm, "function");
@@ -377,31 +377,17 @@ test("confirmation-provider uses design ConfirmationDialog in pilot and preserve
   assert.ok(flagOff.includes("ready"));
   assert.doesNotMatch(flagOff, /kt-confirm/);
 
+  // Native design dialogs sit outside Radix portals and cannot be layered with them.
   const flagOn = pilot(h(ConfirmationProvider, null, h(Consumer)), design);
   assert.ok(flagOn.includes("ready"));
-  assert.match(
-    flagOn,
-    /<dialog[^>]*class="kt-confirm"[^>]*role="alertdialog"[^>]*aria-modal="true"/,
-  );
-
-  // A narrower kit without ConfirmationDialog must keep the Radix fallback.
-  const { ConfirmationDialog: _omit, ...narrowKit } = design;
-  const fallback = pilot(h(ConfirmationProvider, null, h(Consumer)), narrowKit);
-  assert.ok(fallback.includes("ready"));
-  assert.doesNotMatch(fallback, /kt-confirm/);
+  assert.doesNotMatch(flagOn, /kt-confirm/);
 
   const source = src("confirmation-provider.tsx");
-  assert.match(source, /import \{ useDesignPilotKit \} from "\.\/pilot-kit\.js"/);
-  assert.doesNotMatch(source, /from "@kasitek\/design"/);
-  assert.match(source, /const PilotConfirmationDialog = kit\?\.ConfirmationDialog/);
-  assert.match(source, /<PilotConfirmationDialog[\s\S]*?open=\{confirmOptions !== null\}/);
-  assert.match(source, /onClose=\{\(\) => settleConfirm\(false\)\}/);
-  assert.match(source, /onConfirm=\{\(\) => settleConfirm\(true\)\}/);
-  assert.match(source, /closeOnConfirm=\{false\}/);
-  assert.match(source, /confirmLabel=\{confirmOptions\?\.confirmLabel \?\? "Confirm"\}/);
-  assert.match(source, /cancelLabel="Cancel"/);
-  assert.match(source, /tone=\{confirmOptions\?\.variant === "destructive" \? "danger" : "default"\}/);
+  assert.doesNotMatch(source, /useDesignPilotKit|PilotConfirmationDialog|@kasitek\/design/);
   assert.match(source, /<AlertDialog open=\{confirmOptions !== null\}/);
+  assert.match(source, /onClick=\{\(\) => settleConfirm\(true\)\}/);
+  assert.match(source, /\{confirmOptions\?\.confirmLabel \?\? "Confirm"\}/);
+  assert.match(source, /<AlertDialogCancel>Cancel<\/AlertDialogCancel>/);
   assert.match(source, /<Dialog open=\{promptOptions !== null\}/);
   assert.match(source, /<DialogContent showCloseButton=\{false\}>/);
   assert.match(source, /event\.preventDefault\(\); settlePrompt\(promptValue\)/);
@@ -439,16 +425,17 @@ test("overlay adapters share design tokens only through the scoped CSS layer", (
   assert.doesNotMatch(css, /!important/);
   assert.doesNotMatch(css, /^\s*(?:body|html|:root|\*)\b/m);
 
-  for (const file of [
-    "dialog.tsx",
-    "alert-dialog.tsx",
-    "sheet.tsx",
-    "confirmation-provider.tsx",
-  ]) {
+  for (const file of ["dialog.tsx", "alert-dialog.tsx", "sheet.tsx"]) {
     const source = src(file);
     assert.match(source, /useDesignPilotKit/, file);
     assert.doesNotMatch(source, /import \* as \w+ from "@kasitek\/design"/, file);
     assert.doesNotMatch(source, /from "@kasitek\/design"/, file);
     assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/, file);
   }
+
+  // ConfirmationProvider composes the shared Radix adapters directly so it can
+  // stack above drawers and dialogs without native-modal inert conflicts.
+  const confirmation = src("confirmation-provider.tsx");
+  assert.doesNotMatch(confirmation, /@kasitek\/design|useDesignPilotKit/);
+  assert.doesNotMatch(confirmation, /#[0-9a-fA-F]{3,8}\b/);
 });

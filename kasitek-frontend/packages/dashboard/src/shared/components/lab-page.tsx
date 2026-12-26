@@ -10,7 +10,6 @@ import {
   SheetTitle,
 } from "@kasitek-labs/ui/sheet";
 import { cn } from "@kasitek-labs/ui/utils";
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 
 export function LabPageLayout({ children }: { children: React.ReactNode }) {
   return <div className="lab-section-stack">{children}</div>;
@@ -204,20 +203,6 @@ export function LabDetailSheet({
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <kit.Drawer
-        open={open}
-        onClose={() => onOpenChange(false)}
-        title={title}
-        description={description}
-        footer={footer}
-      >
-        {children}
-      </kit.Drawer>
-    );
-  }
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
