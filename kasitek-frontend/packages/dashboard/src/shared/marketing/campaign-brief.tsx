@@ -1120,7 +1120,7 @@ export function CampaignBriefDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="flex max-h-[88vh] w-[94vw] sm:max-w-[720px] flex-col gap-0 overflow-hidden p-0"
+        className="kasitek-campaign-dialog flex max-h-[88vh] w-[94vw] sm:max-w-[720px] flex-col gap-0 overflow-hidden p-0"
         onCloseAutoFocus={(event) => {
           const trigger = document.getElementById("new-campaign-trigger");
           if (!trigger) return;
@@ -1129,9 +1129,9 @@ export function CampaignBriefDialog({
         }}
       >
         {/* Top Header + Adaptive Stepper */}
-        <div className="border-b bg-muted/20 px-6 pt-5 pb-4">
+        <div className="kasitek-campaign-dialog-header border-b bg-muted/20 px-6 pt-5 pb-4">
           <DialogHeader className="space-y-1">
-            <div className="flex items-center justify-between gap-3 pr-8">
+            <div className="kasitek-campaign-dialog-title-row flex items-center justify-between gap-3 pr-8">
               <DialogTitle className="text-lg font-semibold tracking-tight">
                 {campaign ? "Edit campaign brief" : "New campaign"}
               </DialogTitle>
@@ -1141,7 +1141,7 @@ export function CampaignBriefDialog({
                 </span>
               )}
             </div>
-            <DialogDescription className="text-xs text-muted-foreground">
+            <DialogDescription className="kasitek-campaign-dialog-description text-xs text-muted-foreground">
               {currentStep.key === "type" &&
                 "Choose the campaign shape — each step adapts to what you pick."}
               {currentStep.key === "goal" &&
@@ -1214,7 +1214,7 @@ export function CampaignBriefDialog({
         </div>
 
         {/* Scrollable Step Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="kasitek-campaign-dialog-body min-h-0 flex-1 overflow-y-auto px-6 py-5">
           {error && (
             <div
               role="alert"
@@ -2274,7 +2274,7 @@ export function CampaignBriefDialog({
         </div>
 
         {/* Sticky Footer */}
-        <DialogFooter className="flex flex-row items-center justify-between sm:justify-between gap-2 border-t bg-muted/20 px-6 py-3.5">
+        <DialogFooter className="kasitek-campaign-dialog-footer flex flex-row items-center justify-between sm:justify-between gap-2 border-t bg-muted/20 px-6 py-3.5">
           <div>
             {!isFirst ? (
               <Button

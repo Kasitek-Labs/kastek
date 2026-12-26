@@ -837,7 +837,7 @@ test.describe("composer accounts, overrides, previews and scheduling", () => {
     await advanceClock(page, "+1 hour");
     await page.getByRole("tab", { name: "Publishing" }).click();
     await expect(page.locator(".cs-view")).toContainText("Cold brew launch");
-    await expect(page.locator(".cs-view")).toContainText("Published");
+    await expect(page.locator(".cs-view")).toContainText("Confirmed");
     await expect(page.locator(".cs-view")).toContainText("simulated receipt, not provider-confirmed");
     expect(await countAttempts()).toBe(2);
     expect(external).toEqual([]);
