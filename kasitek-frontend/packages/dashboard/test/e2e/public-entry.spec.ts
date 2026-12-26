@@ -118,7 +118,7 @@ test("Growth public entry, aliases, pricing and guarded deep links stay local", 
   await page.getByRole("button", { name: "Try Ripple demo" }).click();
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
   await expect(page.locator(".lab-content h1")).toContainText("Campaigns");
-  await expect(page.locator(".lab-shell")).toBeVisible();
+  await expect(page.locator(".lab-shell, .lab-pilot-app")).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), SESSION_KEY)).toBe(
     "user_enoch",
   );
