@@ -2,9 +2,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/../../../../.." && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 API_DIR="$ROOT/products/growth/api"
-FRONT_DIR="$ROOT/kasitek-frontend"
+FRONT_DIR="$ROOT"
 LOG_DIR="${PHASE5_STACK_LOG_DIR:-/tmp/opencode}"
 MEDIA_DIR="${PHASE5_MEDIA_PATH:-/tmp/opencode/phase5-media}"
 DB_URL="${PHASE5_DATABASE_URL:-postgresql://postgres@127.0.0.1:55432/phase5_accept}"

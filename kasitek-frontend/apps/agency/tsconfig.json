@@ -15,8 +15,8 @@
     "types": ["vite/client"],
     "baseUrl": ".",
     "paths": {
-      "@kasitek/product-lab/mount": ["../../packages/dashboard/src/mount.tsx"],
-      "@/*": ["../../packages/dashboard/src/*"]
+      "@kasitek/product-lab/mount": ["../../../packages/dashboard/src/mount.tsx"],
+      "@/*": ["../../../packages/dashboard/src/*"]
     }
   },
   "include": ["src", "vite.config.ts"]

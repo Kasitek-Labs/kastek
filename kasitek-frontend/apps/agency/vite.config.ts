@@ -28,13 +28,13 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         "@kasitek/product-lab/mount": fileURLToPath(
-          new URL("../../packages/dashboard/src/mount.tsx", import.meta.url),
+          new URL("../../../packages/dashboard/src/mount.tsx", import.meta.url),
         ),
-        "@": fileURLToPath(new URL("../../packages/dashboard/src", import.meta.url)),
+        "@": fileURLToPath(new URL("../../../packages/dashboard/src", import.meta.url)),
       },
     },
     define: { __KASITEK_DEMO_LAB__: "false" },
-    publicDir: fileURLToPath(new URL("../../packages/dashboard/public", import.meta.url)),
+    publicDir: fileURLToPath(new URL("../../../packages/dashboard/public", import.meta.url)),
     server: { host: "127.0.0.1", port: 3031, strictPort: true, proxy },
     preview: { host: "127.0.0.1", port: 3031, strictPort: true, proxy },
     build: { sourcemap: false },
