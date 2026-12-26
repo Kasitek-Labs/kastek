@@ -18,6 +18,10 @@ for (const [accent, route, flag] of [
     }
     await expect(shell).toBeVisible();
     await expect(page.locator("body")).toHaveAttribute("data-accent", accent);
+    const topbar = shell.locator(".kasitek-pilot-topbar");
+    await expect(topbar).toBeVisible();
+    expect(await topbar.evaluate(el => el.clientWidth === el.parentElement!.clientWidth)).toBe(true);
+    expect(await topbar.locator(".kasitek-pilot-search-trigger").evaluate(el => el.clientWidth >= el.scrollWidth)).toBe(true);
     const sidebar = shell.locator(".kt-sidebar");
     await expect(sidebar).toBeVisible();
     for (const name of [/^Account$/, /^Workspace account$/, /^Switch organisation$/, /^Switch product, current/]) {

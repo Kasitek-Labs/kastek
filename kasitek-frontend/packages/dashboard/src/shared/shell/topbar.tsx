@@ -148,7 +148,7 @@ function PilotTopbar({
   ];
 
   return (
-    <div className="lab-topbar kasitek-pilot-topbar">
+    <div className="kasitek-pilot-topbar">
       <kit.Breadcrumbs
         className="kasitek-pilot-breadcrumb"
         label="Breadcrumb"
