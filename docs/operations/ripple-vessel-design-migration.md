@@ -118,8 +118,8 @@ File checkboxes track committed implementation and documented native exceptions.
 ## 6. Restore collapsible sidebar groups
 
 - [x] Compare legacy group behavior in `shared/shell/sidebar.tsx` with the design Sidebar API. Add optional group controls in the shared library and expose via UI. If an upstream release is required, record the package version and update the lockfile.
-- [ ] Use stable group IDs, keyboard-operable toggles and aria-expanded. Keep the active route discoverable. Scope saved preferences by product and workspace, with safe defaults when storage is unavailable.
-- [ ] Extend design-shell tests for Enter, Space, reload, route changes, whole-sidebar collapse, mobile drawer focus and switching workspaces. Verify hidden links cannot receive focus.
+- [x] Use stable group IDs, keyboard-operable toggles and aria-expanded. Keep the active route discoverable. Scope saved preferences by product and workspace, with safe defaults when storage is unavailable.
+- [x] Extend design-shell tests for Enter, Space, reload, route changes, whole-sidebar collapse, mobile drawer focus and switching workspaces. Verify hidden links cannot receive focus.
 
 ## 7. Full visual and interaction regression testing
 
@@ -178,3 +178,5 @@ All 64 inventoried file items are implemented and committed. Workflow acceptance
 The retained marketing native control locations are reviewed exceptions, not evidence that the surrounding workflow has passed all acceptance checks.
 
 | Sidebar source review and style inventory | See latest review commit | Both | Fixed navigation landmarks, mobile toggle visibility, close focus and workspace fallback. Inventory in design-style-inventory.md. | Added tests await latest serial run. |
+
+| Sidebar integration | 74431efe1 source plus focused test fixes | Both flags off and on | UI build, 60 UI tests and dashboard TypeScript passed. Browser checks off 7 passed/1 pilot-only skipped, on 8 passed including mobile drawer and group focus. | All ran sequentially within 3 GB memory cap. Other regression coverage remains open. |
