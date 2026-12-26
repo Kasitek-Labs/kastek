@@ -19,8 +19,8 @@ export function RequireSession({ host }: { host: "growth" | "agency" | "demo" })
           minHeight: "100vh",
           display: "grid",
           placeItems: "center",
-          background: "#f4f2ea",
-          color: "#617168",
+          background: "var(--kt-bg, #f4f2ea)",
+          color: "var(--kt-muted, #617168)",
           fontSize: 13,
         }}
       >

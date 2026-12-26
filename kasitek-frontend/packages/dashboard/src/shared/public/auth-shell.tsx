@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { useRealAuth } from "@/shared/auth/real-auth";
 import type { ProductId } from "@/shared/data/types";
+import { DesignPilotBoundary } from "@/shared/design/pilot-boundary";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { PUBLIC_SITE_URL } from "./public-routes";
 import styles from "./auth-shell.module.css";
@@ -26,46 +27,48 @@ export function AuthShell({
   usePageTitle(`${title} | ${copy.label}`);
 
   return (
-    <div className={styles.page}>
-      <div className={styles.shell}>
-        <header className={styles.topbar}>
-          <Link
-            to={`/${product}`}
-            className={styles.brand}
-            aria-label={`${copy.label} home`}
-          >
-            <img
-              src={`/${copy.brand}/svg/${copy.brand}-horizontal-on-light.svg`}
-              alt={copy.label}
-            />
-          </Link>
-          <Link to={`/${product}`} className={styles.home}>
-            Back to {copy.label}
-          </Link>
-        </header>
-        <main className={styles.main}>
-          <div className={styles.card}>
-            <div className={styles.cardHead}>
+    <DesignPilotBoundary product={product} variant="public">
+      <div className={styles.page}>
+        <div className={styles.shell}>
+          <header className={styles.topbar}>
+            <Link
+              to={`/${product}`}
+              className={styles.brand}
+              aria-label={`${copy.label} home`}
+            >
               <img
-                src={`/${copy.brand}/svg/${copy.brand}-mark-on-light.svg`}
+                src={`/${copy.brand}/svg/${copy.brand}-horizontal-on-light.svg`}
                 alt={copy.label}
-                width={36}
-                height={36}
-                className={styles.logo}
               />
-              {mode === "simulation" ? (
-                <span className={styles.cue}>Demo only. Use a sample password.</span>
-              ) : null}
+            </Link>
+            <Link to={`/${product}`} className={styles.home}>
+              Back to {copy.label}
+            </Link>
+          </header>
+          <main className={styles.main}>
+            <div className={styles.card}>
+              <div className={styles.cardHead}>
+                <img
+                  src={`/${copy.brand}/svg/${copy.brand}-mark-on-light.svg`}
+                  alt={copy.label}
+                  width={36}
+                  height={36}
+                  className={styles.logo}
+                />
+                {mode === "simulation" ? (
+                  <span className={styles.cue}>Demo only. Use a sample password.</span>
+                ) : null}
+              </div>
+              {children}
             </div>
-            {children}
-          </div>
-          <p className={styles.legal}>
-            By continuing you agree to the{" "}
-            <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a> and{" "}
-            <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy Policy</a>.
-          </p>
-        </main>
+            <p className={styles.legal}>
+              By continuing you agree to the{" "}
+              <a href={`${PUBLIC_SITE_URL}/terms`}>Terms</a> and{" "}
+              <a href={`${PUBLIC_SITE_URL}/privacy-policy`}>Privacy Policy</a>.
+            </p>
+          </main>
+        </div>
       </div>
-    </div>
+    </DesignPilotBoundary>
   );
 }

@@ -19,6 +19,12 @@ import { isValidEmail, maskEmail, normalizeEmail, passwordProblem } from "@/shar
 import { hasBillingCadence } from "@/shared/simulation/pricing";
 import { postAuthDestination } from "@/shared/simulation/actions";
 import { useDemoStore } from "@/shared/store/demo-store";
+import {
+  productLoginPath,
+  productPathWithReturnTo,
+  productReturnTo,
+} from "@/shared/auth/return-to";
+import { PasswordField, TextField } from "./auth-fields";
 import { AuthShell } from "./auth-shell";
 import styles from "./auth-pages.module.css";
 
@@ -26,117 +32,6 @@ const PRODUCT_LABEL: Record<ProductId, string> = {
   growth: "Ripple",
   agency: "Vessel",
 };
-
-function PasswordField({
-  id,
-  label,
-  value,
-  onChange,
-  autoComplete,
-  error,
-  hint,
-  disabled,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  autoComplete?: string;
-  error?: string;
-  hint?: string;
-  disabled?: boolean;
-}) {
-  const [visible, setVisible] = React.useState(false);
-  return (
-    <div className={styles.field}>
-      <div className={styles.labelRow}>
-        <label className={styles.label} htmlFor={id}>
-          {label}
-        </label>
-        <button
-          type="button"
-          className={styles.passwordToggle}
-          onClick={() => setVisible((current) => !current)}
-          aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-        >
-          {visible ? "Hide" : "Show"}
-        </button>
-      </div>
-      <div className={styles.passwordWrap}>
-        <input
-          id={id}
-          className={styles.input}
-          type={visible ? "text" : "password"}
-          value={value}
-          autoComplete={autoComplete}
-          disabled={disabled}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </div>
-      {error ? (
-        <p id={`${id}-error`} className={styles.fieldError} role="alert">
-          {error}
-        </p>
-      ) : hint ? (
-        <p id={`${id}-hint`} className={styles.hint}>
-          {hint}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function TextField({
-  id,
-  label,
-  value,
-  onChange,
-  type = "text",
-  autoComplete,
-  placeholder,
-  error,
-  hint,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  type?: string;
-  autoComplete?: string;
-  placeholder?: string;
-  error?: string;
-  hint?: string;
-}) {
-  return (
-    <div className={styles.field}>
-      <label className={styles.label} htmlFor={id}>
-        {label}
-      </label>
-      <input
-        id={id}
-        className={styles.input}
-        type={type}
-        value={value}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {error ? (
-        <p id={`${id}-error`} className={styles.fieldError} role="alert">
-          {error}
-        </p>
-      ) : hint ? (
-        <p id={`${id}-hint`} className={styles.hint}>
-          {hint}
-        </p>
-      ) : null}
-    </div>
-  );
-}
 
 function GrowthRealSignIn({
   product,
@@ -154,16 +49,17 @@ function GrowthRealSignIn({
   const realAuth = useRealAuth();
   const store = useDemoStore();
   const navigate = useNavigate();
+  const safeReturn = productReturnTo(returnTo, product);
 
   React.useEffect(() => {
     if (realAuth.loading || !store.account || store.session.status !== "signed-in") return;
-    navigate(postAuthDestination(store.sim, store.account.id, product, returnTo), {
+    navigate(postAuthDestination(store.sim, store.account.id, product, safeReturn), {
       replace: true,
     });
-  }, [navigate, product, realAuth.loading, returnTo, store.account, store.session.status, store.sim]);
+  }, [navigate, product, realAuth.loading, safeReturn, store.account, store.session.status, store.sim]);
 
-  const loginHref = realAuth.growthLoginUrl({ returnTo });
-  const signupQuery = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
+  const loginHref = realAuth.growthLoginUrl({ returnTo: safeReturn });
+  const signupQuery = safeReturn ? `?returnTo=${encodeURIComponent(safeReturn)}` : "";
 
   if (realAuth.loading) {
     return (
@@ -230,14 +126,10 @@ function GrowthRealSignUp({
 }) {
   const realAuth = useRealAuth();
   const safeReturn =
-    returnTo && returnTo.startsWith(`/${product}/`) && !returnTo.includes("/login") &&
-    !returnTo.includes("/signup")
-      ? returnTo
-      : selectedPlanName
-        ? `/${product}/onboarding`
-        : null;
+    productReturnTo(returnTo, product) ??
+    (selectedPlanName ? `/${product}/onboarding` : null);
   const signupHref = realAuth.growthLoginUrl({ signup: true, returnTo: safeReturn });
-  const loginQuery = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
+  const loginHref = productLoginPath(product, safeReturn);
 
   return (
     <AuthShell product={product} title="Create account">
@@ -257,7 +149,7 @@ function GrowthRealSignUp({
       </div>
       <p className={styles.linkRow}>
         Already have an account?{" "}
-        <Link className={styles.link} to={`/${product}/login${loginQuery}`}>
+        <Link className={styles.link} to={loginHref}>
           Sign in
         </Link>
       </p>
@@ -268,21 +160,37 @@ function GrowthRealSignUp({
 function AgencyRealPartnerSignIn({
   intent,
   error,
+  returnTo,
 }: {
   intent: "login" | "register";
   error?: string | null;
+  returnTo: string | null;
 }) {
   const realAuth = useRealAuth();
   const register = intent === "register";
+  const safeReturn = productReturnTo(returnTo, "agency");
+  const errorRef = React.useRef<HTMLParagraphElement>(null);
+
+  React.useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
   function start(google = false) {
     window.location.assign(
       realAuth.agencyPartnerStartUrl({
         intent: register ? "register" : "login",
         provider: google ? "google" : undefined,
+        returnTo: safeReturn,
       }),
     );
   }
+
+  const loginParams = new URLSearchParams({ audience: "partner" });
+  if (safeReturn) loginParams.set("returnTo", safeReturn);
+  const loginHref = `/agency/login?${loginParams.toString()}`;
+  const signupHref = safeReturn
+    ? `/agency/signup?returnTo=${encodeURIComponent(safeReturn)}`
+    : "/agency/signup";
 
   return (
     <AuthShell product="agency" title={register ? "Create account" : "Sign in"}>
@@ -295,7 +203,13 @@ function AgencyRealPartnerSignIn({
           : "Sign in to manage your businesses, your team and your client portals."}
       </p>
       {error ? (
-        <p className={`${styles.alert} ${styles.alertError}`} role="alert" style={{ marginTop: 18 }}>
+        <p
+          ref={errorRef}
+          tabIndex={-1}
+          className={`${styles.alert} ${styles.alertError}`}
+          role="alert"
+          style={{ marginTop: 18 }}
+        >
           {error}
         </p>
       ) : null}
@@ -317,7 +231,7 @@ function AgencyRealPartnerSignIn({
         {register ? "Already have an account? " : "New here? "}
         <Link
           className={styles.link}
-          to={register ? "/agency/login?audience=partner" : "/agency/signup"}
+          to={register ? loginHref : signupHref}
         >
           {register ? "Sign in" : "Create an account"}
         </Link>
@@ -360,6 +274,12 @@ function AgencyRealSignIn({
   const [rootError, setRootError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [choosingAudience, setChoosingAudience] = React.useState(false);
+  const headingRef = React.useRef<HTMLHeadingElement>(null);
+  const emailInputRef = React.useRef<HTMLInputElement>(null);
+  const passwordInputRef = React.useRef<HTMLInputElement>(null);
+  const formErrorRef = React.useRef<HTMLParagraphElement>(null);
+  const previousStage = React.useRef(stage);
+  const safeReturn = productReturnTo(returnTo, "agency");
 
   const portalMissing =
     !realAuth.loading &&
@@ -367,10 +287,22 @@ function AgencyRealSignIn({
     !realAuth.tenantContext.workspace &&
     !realAuth.tenantContext.branding;
 
+  React.useEffect(() => {
+    if (previousStage.current === stage) return;
+    previousStage.current = stage;
+    if (stage === "password") passwordInputRef.current?.focus();
+    else if (stage === "email") emailInputRef.current?.focus();
+    else headingRef.current?.focus();
+  }, [stage]);
+
+  React.useEffect(() => {
+    if (rootError) formErrorRef.current?.focus();
+  }, [rootError]);
+
   if (!realAuth.loading && store.session.status === "signed-in" && store.account) {
     return (
       <Navigate
-        to={postAuthDestination(store.sim, store.account.id, "agency", returnTo)}
+        to={postAuthDestination(store.sim, store.account.id, "agency", safeReturn)}
         replace
       />
     );
@@ -417,6 +349,7 @@ function AgencyRealSignIn({
     const normalized = normalizeEmail(email);
     if (!isValidEmail(normalized)) {
       setEmailError("Enter a valid email address.");
+      emailInputRef.current?.focus();
       return;
     }
     setEmailError("");
@@ -464,6 +397,7 @@ function AgencyRealSignIn({
     setPasswordError("");
     if (!password) {
       setPasswordError("Enter your password.");
+      passwordInputRef.current?.focus();
       return;
     }
     setSubmitting(true);
@@ -536,7 +470,7 @@ function AgencyRealSignIn({
 
   return (
     <AuthShell product="agency" title="Sign in">
-      <h1 className={styles.heading}>{title}</h1>
+      <h1 ref={headingRef} tabIndex={-1} className={styles.heading}>{title}</h1>
       <p className={styles.description}>{description}</p>
       {resetNotice ? (
         <p className={`${styles.alert} ${styles.alertSuccess}`} role="status" style={{ marginTop: 18 }}>
@@ -550,13 +484,20 @@ function AgencyRealSignIn({
       ) : null}
 
       {stage === "email" ? (
-        <form className={styles.form} onSubmit={(event) => void onContinue(event)} noValidate>
+        <form
+          className={styles.form}
+          onSubmit={(event) => void onContinue(event)}
+          aria-busy={submitting || undefined}
+          noValidate
+        >
           <TextField
+            ref={emailInputRef}
             id="agency-login-email"
             label="Email"
             type="email"
             autoComplete="username"
             value={email}
+            disabled={submitting}
             onChange={(value) => {
               setEmail(value);
               setEmailError("");
@@ -565,7 +506,12 @@ function AgencyRealSignIn({
             error={emailError}
           />
           {rootError ? (
-            <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+            <p
+              ref={formErrorRef}
+              tabIndex={-1}
+              className={`${styles.alert} ${styles.alertError}`}
+              role="alert"
+            >
               {rootError}
             </p>
           ) : null}
@@ -577,9 +523,14 @@ function AgencyRealSignIn({
       ) : null}
 
       {stage === "password" ? (
-        <form className={styles.form} onSubmit={(event) => void onPasswordSubmit(event)} noValidate>
+        <form
+          className={styles.form}
+          onSubmit={(event) => void onPasswordSubmit(event)}
+          aria-busy={submitting || undefined}
+          noValidate
+        >
           <div className={styles.box} style={{ marginTop: 0 }}>
-            <p className={styles.boxText} style={{ fontWeight: 500, color: "#182b25" }}>
+            <p className={styles.boxText} style={{ fontWeight: 500 }}>
               {email}
             </p>
             <p className={styles.boxText}>
@@ -587,9 +538,11 @@ function AgencyRealSignIn({
             </p>
           </div>
           <PasswordField
+            ref={passwordInputRef}
             id="agency-login-password"
             label="Password"
             value={password}
+            disabled={submitting}
             onChange={(value) => {
               setPassword(value);
               setPasswordError("");
@@ -599,7 +552,12 @@ function AgencyRealSignIn({
             error={passwordError}
           />
           {rootError ? (
-            <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+            <p
+              ref={formErrorRef}
+              tabIndex={-1}
+              className={`${styles.alert} ${styles.alertError}`}
+              role="alert"
+            >
               {rootError}
             </p>
           ) : null}
@@ -608,6 +566,7 @@ function AgencyRealSignIn({
               type="button"
               className={styles.secondary}
               style={{ marginTop: 0, flex: 1 }}
+              disabled={submitting}
               onClick={resetToEmail}
             >
               Back
@@ -628,8 +587,7 @@ function AgencyRealSignIn({
         <div className={styles.form}>
           <div className={styles.box} style={{ marginTop: 0 }}>
             <p className={styles.boxText}>
-              We have sent a secure setup link to{" "}
-              <strong style={{ color: "#182b25" }}>{email}</strong>.
+              We have sent a secure setup link to <strong>{email}</strong>.
             </p>
           </div>
           <button type="button" className={styles.secondary} style={{ marginTop: 0 }} onClick={resetToEmail}>
@@ -642,16 +600,17 @@ function AgencyRealSignIn({
         <div className={styles.form}>
           <div className={styles.box} style={{ marginTop: 0 }}>
             <p className={styles.boxText}>
-              <strong style={{ color: "#182b25" }}>{email}</strong> signs in through KasiTek Login,
-              not a separate portal password.
+              <strong>{email}</strong> signs in through KasiTek Login, not a separate portal password.
             </p>
           </div>
           <a
             className={styles.primary}
             href={realAuth.agencyPartnerStartUrl({
-              returnTo: realAuth.tenantContext.workspace?.slug
-                ? `/portal/${realAuth.tenantContext.workspace.slug}`
-                : "/app/businesses",
+              returnTo:
+                safeReturn ??
+                (realAuth.tenantContext.workspace?.slug
+                  ? `/portal/${realAuth.tenantContext.workspace.slug}`
+                  : "/app/businesses"),
             })}
           >
             Continue with KasiTek Login
@@ -666,7 +625,12 @@ function AgencyRealSignIn({
       {stage === "choose_audience" ? (
         <div className={styles.form}>
           {rootError ? (
-            <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+            <p
+              ref={formErrorRef}
+              tabIndex={-1}
+              className={`${styles.alert} ${styles.alertError}`}
+              role="alert"
+            >
               {rootError}
             </p>
           ) : null}
@@ -716,7 +680,7 @@ export function SignInPage({ product }: { product: ProductId }) {
     const verifyNotice = searchParams.get("verify") === "1";
     if (product === "agency") {
       if (searchParams.get("audience") === "partner") {
-        return <AgencyRealPartnerSignIn intent="login" />;
+        return <AgencyRealPartnerSignIn intent="login" returnTo={returnTo} />;
       }
       return (
         <AgencyRealSignIn
@@ -745,7 +709,13 @@ export function SignUpPage({ product }: { product: ProductId }) {
   const store = useDemoStore();
   if (realAuth.mode === "real") {
     if (product === "agency") {
-      return <AgencyRealPartnerSignIn intent="register" error={searchParams.get("error")} />;
+      return (
+        <AgencyRealPartnerSignIn
+          intent="register"
+          error={searchParams.get("error")}
+          returnTo={searchParams.get("returnTo")}
+        />
+      );
     }
     const planId = searchParams.get("plan");
     const cadenceParam = searchParams.get("cadence");
@@ -768,7 +738,8 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const store = useDemoStore();
-  const returnTo = searchParams.get("returnTo") ?? searchParams.get("callbackUrl");
+  const rawReturnTo = searchParams.get("returnTo") ?? searchParams.get("callbackUrl");
+  const safeReturn = productReturnTo(rawReturnTo, product);
   const resetNotice = searchParams.get("reset") === "1";
   const expiredNotice = searchParams.get("expired") === "1" || store.session.status === "expired";
 
@@ -778,15 +749,23 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
   const [passwordError, setPasswordError] = React.useState("");
   const [formError, setFormError] = React.useState("");
   const [needsVerification, setNeedsVerification] = React.useState("");
+  const emailRef = React.useRef<HTMLInputElement>(null);
+  const passwordRef = React.useRef<HTMLInputElement>(null);
+  const formErrorRef = React.useRef<HTMLParagraphElement>(null);
 
   const demoAccounts = store.sim.accounts.filter((account) => account.isFixture);
+
+  React.useEffect(() => {
+    if (formError) formErrorRef.current?.focus();
+  }, [formError]);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError("");
     setNeedsVerification("");
     let valid = true;
-    if (!isValidEmail(email)) {
+    const emailValid = isValidEmail(email);
+    if (!emailValid) {
       setEmailError("Enter a valid email address.");
       valid = false;
     } else {
@@ -798,7 +777,11 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
     } else {
       setPasswordError("");
     }
-    if (!valid) return;
+    if (!valid) {
+      if (!emailValid) emailRef.current?.focus();
+      else passwordRef.current?.focus();
+      return;
+    }
 
     const result = store.signIn(email, password);
     if (result.error === "verification_required") {
@@ -809,7 +792,7 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
       setFormError("Email or password is incorrect.");
       return;
     }
-    const destination = postAuthDestination(result.state, result.userId, product, returnTo);
+    const destination = postAuthDestination(result.state, result.userId, product, safeReturn);
     navigate(destination, { replace: true });
   }
 
@@ -828,6 +811,7 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
       ) : null}
       <form className={styles.form} onSubmit={submit} noValidate>
         <TextField
+          ref={emailRef}
           id="sign-in-email"
           label="Email"
           type="email"
@@ -841,6 +825,7 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
           error={emailError}
         />
         <PasswordField
+          ref={passwordRef}
           id="sign-in-password"
           label="Password"
           value={password}
@@ -853,7 +838,12 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
           error={passwordError}
         />
         {formError ? (
-          <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+          <p
+            ref={formErrorRef}
+            tabIndex={-1}
+            className={`${styles.alert} ${styles.alertError}`}
+            role="alert"
+          >
             {formError}
           </p>
         ) : null}
@@ -862,7 +852,11 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
             Verify your email before signing in.{" "}
             <Link
               className={styles.link}
-              to={`/${product}/verify?email=${encodeURIComponent(needsVerification)}`}
+              to={productPathWithReturnTo(
+                `/${product}/verify?email=${encodeURIComponent(needsVerification)}`,
+                product,
+                safeReturn,
+              )}
             >
               Open verification
             </Link>
@@ -876,13 +870,13 @@ function SimulationSignInPage({ product }: { product: ProductId }) {
       <div className={styles.inlineActions}>
         <Link
           className={styles.link}
-          to={`/${product}/forgot-password${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`}
+          to={productPathWithReturnTo(`/${product}/forgot-password`, product, safeReturn)}
         >
           Forgot password
         </Link>
         <Link
           className={styles.link}
-          to={`/${product}/signup${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`}
+          to={productPathWithReturnTo(`/${product}/signup`, product, safeReturn)}
         >
           Create account
         </Link>
@@ -924,10 +918,11 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
   const cadenceParam = searchParams.get("cadence");
   const inviteParam = searchParams.get("invite");
   const returnTo = searchParams.get("returnTo");
+  const safeReturn = productReturnTo(returnTo, product);
   const selectedPlan = planId ? store.planFor(planId, product) : undefined;
   const cadence =
     cadenceParam === "annual" || cadenceParam === "monthly" ? cadenceParam : undefined;
-  const inviteFromReturn = returnTo?.match(/\/invite\/([^/?#]+)/)?.[1];
+  const inviteFromReturn = safeReturn?.match(/\/invite\/([^/?#]+)/)?.[1];
   const inviteId = inviteParam ?? inviteFromReturn;
 
   const [name, setName] = React.useState("");
@@ -936,6 +931,15 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [formError, setFormError] = React.useState("");
+  const nameRef = React.useRef<HTMLInputElement>(null);
+  const emailRef = React.useRef<HTMLInputElement>(null);
+  const passwordRef = React.useRef<HTMLInputElement>(null);
+  const confirmRef = React.useRef<HTMLInputElement>(null);
+  const formErrorRef = React.useRef<HTMLParagraphElement>(null);
+
+  React.useEffect(() => {
+    if (formError) formErrorRef.current?.focus();
+  }, [formError]);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -950,6 +954,19 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
       nextErrors.confirmPassword = "Passwords do not match.";
     }
     setErrors(nextErrors);
+    const firstInvalid = nextErrors.name
+      ? nameRef.current
+      : nextErrors.email
+        ? emailRef.current
+        : nextErrors.password
+          ? passwordRef.current
+          : nextErrors.confirmPassword
+            ? confirmRef.current
+            : null;
+    if (firstInvalid) {
+      firstInvalid.focus();
+      return;
+    }
     if (Object.keys(nextErrors).length > 0) return;
 
     const result = store.signUp({
@@ -961,28 +978,37 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
       cadence:
         selectedPlan && hasBillingCadence(selectedPlan) && cadence ? cadence : undefined,
       inviteId,
-      returnTo: returnTo?.startsWith("/") ? returnTo : undefined,
+      returnTo: safeReturn ?? undefined,
     });
     if (result.error) {
       if (result.error === "email_in_use") {
         setFormError("An account with this email already exists. Sign in instead.");
       } else if (result.error === "weak_password") {
         setErrors((current) => ({ ...current, password: "Use at least 8 characters." }));
+        passwordRef.current?.focus();
       } else if (result.error === "invalid_email") {
         setErrors((current) => ({ ...current, email: "Enter a valid email address." }));
+        emailRef.current?.focus();
       } else if (result.error === "name_required") {
         setErrors((current) => ({ ...current, name: "Enter your name." }));
+        nameRef.current?.focus();
       } else {
         setFormError("Could not create the account. Try again.");
       }
       return;
     }
-    navigate(`/${product}/verify?email=${encodeURIComponent(normalized)}`);
+    navigate(
+      productPathWithReturnTo(
+        `/${product}/verify?email=${encodeURIComponent(normalized)}`,
+        product,
+        safeReturn,
+      ),
+    );
   }
 
   const loginQuery = new URLSearchParams();
-  if (returnTo) loginQuery.set("returnTo", returnTo);
-  if (inviteId) loginQuery.set("returnTo", returnTo ?? `/${product}/invite/${inviteId}`);
+  const loginReturnTo = safeReturn ?? (inviteId ? `/${product}/invite/${inviteId}` : null);
+  if (loginReturnTo) loginQuery.set("returnTo", loginReturnTo);
   const loginTo = `/${product}/login${loginQuery.size ? `?${loginQuery.toString()}` : ""}`;
 
   return (
@@ -998,6 +1024,7 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
       ) : null}
       <form className={styles.form} onSubmit={submit} noValidate>
         <TextField
+          ref={nameRef}
           id="sign-up-name"
           label="Display name"
           autoComplete="name"
@@ -1009,6 +1036,7 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
           error={errors.name}
         />
         <TextField
+          ref={emailRef}
           id="sign-up-email"
           label="Email"
           type="email"
@@ -1022,6 +1050,7 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
           error={errors.email}
         />
         <PasswordField
+          ref={passwordRef}
           id="sign-up-password"
           label="Password"
           value={password}
@@ -1034,6 +1063,7 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
           hint="At least 8 characters."
         />
         <PasswordField
+          ref={confirmRef}
           id="sign-up-confirm-password"
           label="Confirm password"
           value={confirmPassword}
@@ -1045,7 +1075,12 @@ function SimulationSignUpPage({ product }: { product: ProductId }) {
           error={errors.confirmPassword}
         />
         {formError ? (
-          <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+          <p
+            ref={formErrorRef}
+            tabIndex={-1}
+            className={`${styles.alert} ${styles.alertError}`}
+            role="alert"
+          >
             {formError}
           </p>
         ) : null}
@@ -1070,6 +1105,10 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
   const store = useDemoStore();
   const token = searchParams.get("token");
   const emailParam = searchParams.get("email") ?? store.pendingSignup?.email ?? "";
+  const safeReturn = productReturnTo(
+    searchParams.get("returnTo") ?? store.pendingSignup?.returnTo,
+    product,
+  );
 
   const [outcome, setOutcome] = React.useState<{
     status: "idle" | "verifying" | "success" | "error";
@@ -1077,6 +1116,7 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
     error?: string;
   }>({ status: token ? "verifying" : "idle" });
   const attemptedToken = React.useRef<string | null>(null);
+  const errorHeadingRef = React.useRef<HTMLHeadingElement>(null);
 
   React.useEffect(() => {
     if (!token) {
@@ -1098,15 +1138,21 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
           : null;
       let destination = `/${product}/onboarding`;
       if (pending?.inviteId) {
-        destination = pending.returnTo ?? `/${product}/invite/${pending.inviteId}`;
+        destination =
+          productReturnTo(pending.returnTo, product) ??
+          `/${product}/invite/${pending.inviteId}`;
       } else if (pending?.returnTo?.includes("/invite")) {
-        destination = pending.returnTo;
+        destination = productReturnTo(pending.returnTo, product) ?? destination;
       } else if (!pending) {
         destination = postAuthDestination(result.state, result.userId, product);
       }
       setOutcome({ status: "success", destination });
     }
   }, [product, store, token]);
+
+  React.useEffect(() => {
+    if (outcome.status === "error") errorHeadingRef.current?.focus();
+  }, [outcome]);
 
   React.useEffect(() => {
     if (outcome.status !== "success" || !outcome.destination) return;
@@ -1210,14 +1256,22 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
             <span className={`${styles.statusIcon} ${styles.statusIconError}`}>
               <AlertTriangle size={20} aria-hidden="true" />
             </span>
-            <h1 className={`${styles.heading} ${styles.successHeading}`}>{errorText}</h1>
+            <h1
+              ref={errorHeadingRef}
+              tabIndex={-1}
+              className={`${styles.heading} ${styles.successHeading}`}
+            >
+              {errorText}
+            </h1>
             <p className={styles.description} role="alert">
               {errorDescription}
             </p>
             <div className={styles.inlineActions}>
               <Link
                 className={styles.smallButton}
-                to={`/${product}/login?email=${encodeURIComponent(normalizedEmail)}`}
+                to={productLoginPath(product, safeReturn, {
+                  email: normalizedEmail || undefined,
+                })}
               >
                 <ArrowLeft size={14} aria-hidden="true" />
                 Back to sign in
@@ -1226,12 +1280,19 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
                 normalizedEmail ? (
                   <Link
                     className={styles.smallButton}
-                    to={`/${product}/verify?email=${encodeURIComponent(normalizedEmail)}`}
+                    to={productPathWithReturnTo(
+                      `/${product}/verify?email=${encodeURIComponent(normalizedEmail)}`,
+                      product,
+                      safeReturn,
+                    )}
                   >
                     Request new link
                   </Link>
                 ) : (
-                  <Link className={styles.smallButton} to={`/${product}/signup`}>
+                  <Link
+                    className={styles.smallButton}
+                    to={productPathWithReturnTo(`/${product}/signup`, product, safeReturn)}
+                  >
                     Create an account
                   </Link>
                 )
@@ -1253,7 +1314,12 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
         <p className={styles.description}>
           <strong>{normalizedEmail}</strong> is ready to sign in.
         </p>
-        <Link className={styles.primary} to={`/${product}/login?email=${encodeURIComponent(normalizedEmail)}`}>
+        <Link
+          className={styles.primary}
+          to={productLoginPath(product, safeReturn, {
+            email: normalizedEmail || undefined,
+          })}
+        >
           Sign in
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
@@ -1277,7 +1343,11 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
             </p>
             <Link
               className={styles.primary}
-              to={`/${product}/verify?token=${encodeURIComponent(latestChallenge.token)}`}
+              to={productPathWithReturnTo(
+                `/${product}/verify?token=${encodeURIComponent(latestChallenge.token)}`,
+                product,
+                safeReturn,
+              )}
             >
               Open verification link
               <ArrowRight size={17} aria-hidden="true" />
@@ -1307,10 +1377,18 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
         {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend verification email"}
       </button>
       <div className={styles.inlineActions}>
-        <Link className={styles.link} to={`/${product}/signup`}>
+        <Link
+          className={styles.link}
+          to={productPathWithReturnTo(`/${product}/signup`, product, safeReturn)}
+        >
           Change email
         </Link>
-        <Link className={styles.link} to={`/${product}/login?email=${encodeURIComponent(normalizedEmail)}`}>
+        <Link
+          className={styles.link}
+          to={productLoginPath(product, safeReturn, {
+            email: normalizedEmail || undefined,
+          })}
+        >
           Back to sign in
         </Link>
       </div>
@@ -1321,16 +1399,18 @@ function SimulationVerifyPage({ product }: { product: ProductId }) {
 function SimulationForgotPasswordPage({ product }: { product: ProductId }) {
   const [searchParams] = useSearchParams();
   const store = useDemoStore();
-  const returnTo = searchParams.get("returnTo");
+  const safeReturn = productReturnTo(searchParams.get("returnTo"), product);
   const [email, setEmail] = React.useState("");
   const [emailError, setEmailError] = React.useState("");
   const [submitted, setSubmitted] = React.useState(false);
   const [challengeToken, setChallengeToken] = React.useState<string | null>(null);
+  const emailRef = React.useRef<HTMLInputElement>(null);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!isValidEmail(email)) {
       setEmailError("Enter a valid email address.");
+      emailRef.current?.focus();
       return;
     }
     setEmailError("");
@@ -1339,7 +1419,7 @@ function SimulationForgotPasswordPage({ product }: { product: ProductId }) {
     setSubmitted(true);
   }
 
-  const loginTo = `/${product}/login${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`;
+  const loginTo = productLoginPath(product, safeReturn);
 
   return (
     <AuthShell product={product} title="Forgot password">
@@ -1364,7 +1444,11 @@ function SimulationForgotPasswordPage({ product }: { product: ProductId }) {
                 </p>
                 <Link
                   className={styles.primary}
-                  to={`/${product}/reset-password?token=${encodeURIComponent(challengeToken)}`}
+                  to={productPathWithReturnTo(
+                    `/${product}/reset-password?token=${encodeURIComponent(challengeToken)}`,
+                    product,
+                    safeReturn,
+                  )}
                 >
                   Open reset link
                   <ArrowRight size={17} aria-hidden="true" />
@@ -1381,6 +1465,7 @@ function SimulationForgotPasswordPage({ product }: { product: ProductId }) {
       ) : (
         <form className={styles.form} onSubmit={submit} noValidate>
           <TextField
+            ref={emailRef}
             id="forgot-email"
             label="Email"
             type="email"
@@ -1424,11 +1509,19 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
         ? "expired"
         : null;
 
+  const safeReturn = productReturnTo(searchParams.get("returnTo"), product);
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [formError, setFormError] = React.useState("");
   const [done, setDone] = React.useState(false);
+  const passwordRef = React.useRef<HTMLInputElement>(null);
+  const confirmRef = React.useRef<HTMLInputElement>(null);
+  const formErrorRef = React.useRef<HTMLParagraphElement>(null);
+
+  React.useEffect(() => {
+    if (formError) formErrorRef.current?.focus();
+  }, [formError]);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1440,10 +1533,19 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
       nextErrors.confirmPassword = "Passwords do not match.";
     }
     setErrors(nextErrors);
+    if (nextErrors.password) {
+      passwordRef.current?.focus();
+      return;
+    }
+    if (nextErrors.confirmPassword) {
+      confirmRef.current?.focus();
+      return;
+    }
     if (Object.keys(nextErrors).length > 0) return;
     const result = store.resetPassword(token, password);
     if (result.error === "weak_password") {
       setErrors({ password: "Use at least 8 characters." });
+      passwordRef.current?.focus();
       return;
     }
     if (result.error) {
@@ -1467,7 +1569,7 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
         </span>
         <h1 className={`${styles.heading} ${styles.successHeading}`}>Password updated.</h1>
         <p className={styles.description}>Sign in with your new password.</p>
-        <Link className={styles.primary} to={`/${product}/login?reset=1`}>
+        <Link className={styles.primary} to={productLoginPath(product, safeReturn, { reset: "1" })}>
           Sign in
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
@@ -1489,11 +1591,14 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
         </span>
         <h1 className={`${styles.heading} ${styles.successHeading}`}>{title}</h1>
         <p className={styles.description}>Request a new demo reset link to continue.</p>
-        <Link className={styles.primary} to={`/${product}/forgot-password`}>
+        <Link
+          className={styles.primary}
+          to={productPathWithReturnTo(`/${product}/forgot-password`, product, safeReturn)}
+        >
           Request new link
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
-        <Link className={styles.secondary} to={`/${product}/login`}>
+        <Link className={styles.secondary} to={productLoginPath(product, safeReturn)}>
           Back to sign in
         </Link>
       </AuthShell>
@@ -1508,6 +1613,7 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
       </p>
       <form className={styles.form} onSubmit={submit} noValidate>
         <PasswordField
+          ref={passwordRef}
           id="reset-password"
           label="New password"
           value={password}
@@ -1519,6 +1625,7 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
           error={errors.password}
         />
         <PasswordField
+          ref={confirmRef}
           id="reset-confirm-password"
           label="Confirm password"
           value={confirmPassword}
@@ -1530,7 +1637,12 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
           error={errors.confirmPassword}
         />
         {formError ? (
-          <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+          <p
+            ref={formErrorRef}
+            tabIndex={-1}
+            className={`${styles.alert} ${styles.alertError}`}
+            role="alert"
+          >
             {formError}
           </p>
         ) : null}
@@ -1540,7 +1652,7 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
         </button>
       </form>
       <p className={styles.linkRow}>
-        <Link className={styles.link} to={`/${product}/login`}>
+        <Link className={styles.link} to={productLoginPath(product, safeReturn)}>
           Back to sign in
         </Link>
       </p>
@@ -1550,24 +1662,45 @@ function SimulationResetPasswordPage({ product }: { product: ProductId }) {
 
 export function VerifyPage({ product }: { product: ProductId }) {
   const realAuth = useRealAuth();
+  const [searchParams] = useSearchParams();
   if (realAuth.mode === "real") {
-    return <Navigate to={`/${product}/login`} replace />;
+    const params = new URLSearchParams();
+    const returnTo = productReturnTo(searchParams.get("returnTo"), product);
+    if (returnTo) params.set("returnTo", returnTo);
+    const email = searchParams.get("email");
+    if (email) params.set("email", email);
+    const search = params.toString();
+    return <Navigate to={`/${product}/login${search ? `?${search}` : ""}`} replace />;
   }
   return <SimulationVerifyPage product={product} />;
 }
 
 export function ForgotPasswordPage({ product }: { product: ProductId }) {
   const realAuth = useRealAuth();
+  const [searchParams] = useSearchParams();
   if (realAuth.mode === "real") {
-    return <Navigate to={`/${product}/login`} replace />;
+    const returnTo = productReturnTo(searchParams.get("returnTo"), product);
+    return (
+      <Navigate
+        to={productLoginPath(product, returnTo)}
+        replace
+      />
+    );
   }
   return <SimulationForgotPasswordPage product={product} />;
 }
 
 export function ResetPasswordPage({ product }: { product: ProductId }) {
   const realAuth = useRealAuth();
+  const [searchParams] = useSearchParams();
   if (realAuth.mode === "real") {
-    return <Navigate to={`/${product}/login`} replace />;
+    const returnTo = productReturnTo(searchParams.get("returnTo"), product);
+    return (
+      <Navigate
+        to={productLoginPath(product, returnTo)}
+        replace
+      />
+    );
   }
   return <SimulationResetPasswordPage product={product} />;
 }
@@ -1585,8 +1718,16 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
 export function AuthErrorPage({ product }: { product: ProductId }) {
   const [searchParams] = useSearchParams();
   const code = searchParams.get("code") ?? searchParams.get("error") ?? "";
+  const rawReturnTo =
+    searchParams.get("returnTo") ?? searchParams.get("callbackUrl");
+  const safeReturn = productReturnTo(rawReturnTo, product);
   const message =
     AUTH_ERROR_MESSAGES[code] ?? "We could not sign you in. Please try again.";
+  const errorRef = React.useRef<HTMLParagraphElement>(null);
+
+  React.useEffect(() => {
+    errorRef.current?.focus();
+  }, []);
 
   return (
     <AuthShell product={product} title="Sign-in error">
@@ -1594,10 +1735,10 @@ export function AuthErrorPage({ product }: { product: ProductId }) {
         <AlertTriangle size={20} aria-hidden="true" />
       </span>
       <h1 className={`${styles.heading} ${styles.successHeading}`}>Unable to sign in.</h1>
-      <p className={styles.description} role="alert">
+      <p ref={errorRef} tabIndex={-1} className={styles.description} role="alert">
         {message}
       </p>
-      <Link className={styles.primary} to={`/${product}/login`}>
+      <Link className={styles.primary} to={productLoginPath(product, safeReturn)}>
         <ArrowLeft size={17} aria-hidden="true" />
         Try again
       </Link>

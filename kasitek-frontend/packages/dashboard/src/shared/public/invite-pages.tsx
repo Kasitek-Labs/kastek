@@ -15,9 +15,11 @@ import {
   type GrowthInvitationPreview,
 } from "@/shared/auth/real-auth";
 import type { ProductId } from "@/shared/data/types";
+import { productReturnTo } from "@/shared/auth/return-to";
 import { normalizeEmail } from "@/shared/simulation/auth";
 import { effectiveInvitationStatus } from "@/shared/simulation/actions";
 import { useDemoStore } from "@/shared/store/demo-store";
+import { PasswordField, TextField } from "./auth-fields";
 import { AuthShell } from "./auth-shell";
 import authStyles from "./auth-pages.module.css";
 import styles from "./invite-pages.module.css";
@@ -48,18 +50,21 @@ function SimulationInviteLookupPage({ product }: { product: ProductId }) {
   const navigate = useNavigate();
   const [value, setValue] = React.useState("");
   const [error, setError] = React.useState("");
+  const inputRef = React.useRef<HTMLInputElement>(null);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = value.trim();
     if (!trimmed) {
       setError("Paste an invitation link or code.");
+      inputRef.current?.focus();
       return;
     }
     const match = trimmed.match(/\/invite\/([^/?#\s]+)/);
     const id = match?.[1] ?? trimmed.replace(/^\/+|\/+$/g, "");
     if (!id || id.includes("/") || id.includes(" ")) {
       setError("That invitation link or code isn't valid.");
+      inputRef.current?.focus();
       return;
     }
     navigate(`/${product}/invite/${encodeURIComponent(id)}`);
@@ -69,28 +74,18 @@ function SimulationInviteLookupPage({ product }: { product: ProductId }) {
     <AuthShell product={product} title="Join with invitation">
       <h1 className={authStyles.heading}>Join a workspace.</h1>
       <form className={authStyles.form} onSubmit={submit} noValidate>
-        <div className={authStyles.field}>
-          <label className={authStyles.label} htmlFor="invite-lookup">
-            Invitation link or code
-          </label>
-          <input
-            id="invite-lookup"
-            className={authStyles.input}
-            value={value}
-            autoComplete="off"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? "invite-lookup-error" : undefined}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setError("");
-            }}
-          />
-          {error ? (
-            <p id="invite-lookup-error" className={authStyles.fieldError} role="alert">
-              {error}
-            </p>
-          ) : null}
-        </div>
+        <TextField
+          ref={inputRef}
+          id="invite-lookup"
+          label="Invitation link or code"
+          value={value}
+          autoComplete="off"
+          error={error}
+          onChange={(next) => {
+            setValue(next);
+            setError("");
+          }}
+        />
         <button type="submit" className={authStyles.primary}>
           Continue
           <ArrowRight size={17} aria-hidden="true" />
@@ -136,9 +131,8 @@ function SimulationInviteAcceptPage({ product }: { product: ProductId }) {
   function destination() {
     if (!invitation || !workspace) return `/${product}`;
     if (invitation.clientId) return `/agency/clients/${invitation.clientId}/overview`;
-    if (searchParams.get("returnTo")?.startsWith(`/${product}/`)) {
-      return searchParams.get("returnTo")!;
-    }
+    const safeReturn = productReturnTo(searchParams.get("returnTo"), product);
+    if (safeReturn) return safeReturn;
     return workspace.product === "growth" ? "/growth/campaigns" : "/agency/overview";
   }
 
@@ -635,27 +629,42 @@ function RealAgencyInviteForm({
   const [confirmError, setConfirmError] = React.useState("");
   const [rootError, setRootError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const passwordRef = React.useRef<HTMLInputElement>(null);
+  const confirmRef = React.useRef<HTMLInputElement>(null);
+  const rootErrorRef = React.useRef<HTMLParagraphElement>(null);
+
+  React.useEffect(() => {
+    if (rootError) rootErrorRef.current?.focus();
+  }, [rootError]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setRootError("");
     let valid = true;
+    let firstInvalid: HTMLInputElement | null = null;
     if (password.length < 8) {
       setPasswordError("Use at least 8 characters.");
       valid = false;
+      firstInvalid = passwordRef.current;
     } else {
       setPasswordError("");
     }
     if (!confirm) {
       setConfirmError("Confirm your password.");
       valid = false;
+      firstInvalid ??= confirmRef.current;
     } else if (password !== confirm) {
       setConfirmError("Passwords do not match.");
       valid = false;
+      firstInvalid ??= confirmRef.current;
     } else {
       setConfirmError("");
     }
-    if (!valid) return;
+    if (!valid) {
+      firstInvalid?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       await onSubmit({ password, name: name.trim() || undefined });
@@ -667,75 +676,65 @@ function RealAgencyInviteForm({
   }
 
   return (
-    <form className={authStyles.form} onSubmit={(event) => void submit(event)} noValidate>
+    <form
+      className={authStyles.form}
+      onSubmit={(event) => void submit(event)}
+      aria-busy={submitting || undefined}
+      noValidate
+    >
       <div className={authStyles.box} style={{ marginTop: 0 }}>
-        <p className={authStyles.boxText} style={{ fontWeight: 500, color: "#182b25" }}>
+        <p className={authStyles.boxText} style={{ fontWeight: 500 }}>
           {email}
         </p>
         <p className={authStyles.boxText}>This email will be used for workspace sign-in.</p>
       </div>
-      <div className={authStyles.field}>
-        <label className={authStyles.label} htmlFor="invite-name">
-          Name
-        </label>
-        <input
-          id="invite-name"
-          className={authStyles.input}
-          value={name}
-          autoComplete="name"
-          onChange={(event) => setName(event.target.value)}
-        />
-      </div>
-      <div className={authStyles.field}>
-        <label className={authStyles.label} htmlFor="invite-password">
-          Password
-        </label>
-        <input
-          id="invite-password"
-          className={authStyles.input}
-          type="password"
-          value={password}
-          autoComplete="new-password"
-          aria-invalid={passwordError ? true : undefined}
-          aria-describedby={passwordError ? "invite-password-error" : undefined}
-          onChange={(event) => {
-            setPassword(event.target.value);
-            setPasswordError("");
-            setRootError("");
-          }}
-        />
-        {passwordError ? (
-          <p id="invite-password-error" className={authStyles.fieldError} role="alert">
-            {passwordError}
-          </p>
-        ) : null}
-      </div>
-      <div className={authStyles.field}>
-        <label className={authStyles.label} htmlFor="invite-confirm">
-          Confirm password
-        </label>
-        <input
-          id="invite-confirm"
-          className={authStyles.input}
-          type="password"
-          value={confirm}
-          autoComplete="new-password"
-          aria-invalid={confirmError ? true : undefined}
-          aria-describedby={confirmError ? "invite-confirm-error" : undefined}
-          onChange={(event) => {
-            setConfirm(event.target.value);
-            setConfirmError("");
-            setRootError("");
-          }}
-        />
-        {confirmError ? (
-          <p id="invite-confirm-error" className={authStyles.fieldError} role="alert">
-            {confirmError}
-          </p>
-        ) : null}
-      </div>
+      <TextField
+        id="invite-name"
+        label="Name"
+        value={name}
+        autoComplete="name"
+        disabled={submitting}
+        onChange={(value) => {
+          setName(value);
+          setRootError("");
+        }}
+      />
+      <PasswordField
+        ref={passwordRef}
+        id="invite-password"
+        label="Password"
+        value={password}
+        autoComplete="new-password"
+        disabled={submitting}
+        error={passwordError}
+        hint="At least 8 characters."
+        onChange={(value) => {
+          setPassword(value);
+          setPasswordError("");
+          setRootError("");
+        }}
+      />
+      <PasswordField
+        ref={confirmRef}
+        id="invite-confirm"
+        label="Confirm password"
+        value={confirm}
+        autoComplete="new-password"
+        disabled={submitting}
+        error={confirmError}
+        onChange={(value) => {
+          setConfirm(value);
+          setConfirmError("");
+          setRootError("");
+        }}
+      />
       {rootError ? (
-        <p className={`${authStyles.alert} ${authStyles.alertError}`} role="alert">
+        <p
+          ref={rootErrorRef}
+          tabIndex={-1}
+          className={`${authStyles.alert} ${authStyles.alertError}`}
+          role="alert"
+        >
           {rootError}
         </p>
       ) : null}
@@ -1012,12 +1011,14 @@ function RealAgencyInviteLookupPage() {
   const navigate = useNavigate();
   const [value, setValue] = React.useState("");
   const [error, setError] = React.useState("");
+  const inputRef = React.useRef<HTMLInputElement>(null);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = value.trim();
     if (!trimmed) {
       setError("Paste an invitation link or code.");
+      inputRef.current?.focus();
       return;
     }
     try {
@@ -1040,6 +1041,7 @@ function RealAgencyInviteLookupPage() {
     const id = match?.[1] ?? trimmed.replace(/^\/+|\/+$/g, "");
     if (!id || id.includes("/") || id.includes(" ")) {
       setError("That invitation link or code isn't valid.");
+      inputRef.current?.focus();
       return;
     }
     navigate(`/agency/invite/${encodeURIComponent(id)}`);
@@ -1049,28 +1051,18 @@ function RealAgencyInviteLookupPage() {
     <AuthShell product="agency" title="Join with invitation">
       <h1 className={authStyles.heading}>Join a workspace.</h1>
       <form className={authStyles.form} onSubmit={submit} noValidate>
-        <div className={authStyles.field}>
-          <label className={authStyles.label} htmlFor="invite-lookup">
-            Invitation link or code
-          </label>
-          <input
-            id="invite-lookup"
-            className={authStyles.input}
-            value={value}
-            autoComplete="off"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? "invite-lookup-error" : undefined}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setError("");
-            }}
-          />
-          {error ? (
-            <p id="invite-lookup-error" className={authStyles.fieldError} role="alert">
-              {error}
-            </p>
-          ) : null}
-        </div>
+        <TextField
+          ref={inputRef}
+          id="invite-lookup"
+          label="Invitation link or code"
+          value={value}
+          autoComplete="off"
+          error={error}
+          onChange={(next) => {
+            setValue(next);
+            setError("");
+          }}
+        />
         <button type="submit" className={authStyles.primary}>
           Continue
           <ArrowRight size={17} aria-hidden="true" />

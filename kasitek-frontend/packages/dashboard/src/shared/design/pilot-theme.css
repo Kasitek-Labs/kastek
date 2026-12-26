@@ -98,6 +98,13 @@ body.kt-design.kasitek-design-pilot-portal-root {
   color: var(--kt-ink);
 }
 
+/* Public auth and onboarding routes keep the shared boundary without app chrome. */
+.kt-design.kasitek-design-pilot.kasitek-design-public {
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+}
+
 body.kt-design.kasitek-design-pilot-portal-root {
   background: var(--kt-bg);
 }
