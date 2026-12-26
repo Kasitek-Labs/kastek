@@ -6,6 +6,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "./button.js"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./dialog.js"
 import { Input } from "./input.js"
+import { useDesignPilotKit } from "./pilot-kit.js"
 import { Textarea } from "./textarea.js"
 
 type ConfirmOptions = {
@@ -32,7 +33,18 @@ type ConfirmationContextValue = {
 
 const ConfirmationContext = React.createContext<ConfirmationContextValue | null>(null)
 
+function restoreFocus(target: HTMLElement | null) {
+  if (!target) return
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (target.isConnected) target.focus()
+    })
+  })
+}
+
 export function ConfirmationProvider({ children }: { children: React.ReactNode }) {
+  const kit = useDesignPilotKit()
+  const PilotConfirmationDialog = kit?.ConfirmationDialog
   const [confirmOptions, setConfirmOptions] = React.useState<ConfirmOptions | null>(null)
   const [promptOptions, setPromptOptions] = React.useState<PromptOptions | null>(null)
   const [promptValue, setPromptValue] = React.useState("")
@@ -40,15 +52,6 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
   const promptResolve = React.useRef<((value: string | null) => void) | null>(null)
   const confirmTrigger = React.useRef<HTMLElement | null>(null)
   const promptTrigger = React.useRef<HTMLElement | null>(null)
-
-  function restoreFocus(target: HTMLElement | null) {
-    if (!target) return
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (target.isConnected) target.focus()
-      })
-    })
-  }
 
   const settleConfirm = React.useCallback((value: boolean) => {
     confirmResolve.current?.(value)
@@ -85,20 +88,34 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
   return (
     <ConfirmationContext.Provider value={value}>
       {children}
-      <AlertDialog open={confirmOptions !== null} onOpenChange={(open) => { if (!open) settleConfirm(false) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{confirmOptions?.title}</AlertDialogTitle>
-            {confirmOptions?.description ? <AlertDialogDescription>{confirmOptions.description}</AlertDialogDescription> : null}
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className={confirmOptions?.variant === "destructive" ? "bg-destructive text-white hover:bg-destructive/90" : undefined} onClick={() => settleConfirm(true)}>
-              {confirmOptions?.confirmLabel ?? "Confirm"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {PilotConfirmationDialog ? (
+        <PilotConfirmationDialog
+          open={confirmOptions !== null}
+          onClose={() => settleConfirm(false)}
+          onConfirm={() => settleConfirm(true)}
+          closeOnConfirm={false}
+          title={confirmOptions?.title ?? ""}
+          description={confirmOptions?.description}
+          confirmLabel={confirmOptions?.confirmLabel ?? "Confirm"}
+          cancelLabel="Cancel"
+          tone={confirmOptions?.variant === "destructive" ? "danger" : "default"}
+        />
+      ) : (
+        <AlertDialog open={confirmOptions !== null} onOpenChange={(open) => { if (!open) settleConfirm(false) }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{confirmOptions?.title}</AlertDialogTitle>
+              {confirmOptions?.description ? <AlertDialogDescription>{confirmOptions.description}</AlertDialogDescription> : null}
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction className={confirmOptions?.variant === "destructive" ? "bg-destructive text-white hover:bg-destructive/90" : undefined} onClick={() => settleConfirm(true)}>
+                {confirmOptions?.confirmLabel ?? "Confirm"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       <Dialog open={promptOptions !== null} onOpenChange={(open) => { if (!open) settlePrompt(null) }}>
         <DialogContent showCloseButton={false}>
           <form onSubmit={(event) => { event.preventDefault(); settlePrompt(promptValue) }}>
