@@ -80,8 +80,18 @@ export function ChannelFormatIcon({
 }
 
 const ALL_FORMATS: ChannelFormat[] = ["social", "ad", "email", "whatsapp", "blog", "landing_page"];
+const EMPTY_SELECT_VALUE = "__empty__";
 
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import {
@@ -627,9 +637,11 @@ export function SharedComposer(props: Props) {
         <ChannelGuide />
         <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))]">
           {ALL_FORMATS.map((f) => (
-            <button
+            <Button
               key={f}
-              className="space-y-3 rounded-xl border bg-background/40 p-4 text-left hover:border-primary"
+              type="button"
+              variant="outline"
+              className="flex h-auto w-full flex-col items-stretch justify-start space-y-3 whitespace-normal rounded-xl border bg-background/40 p-4 text-left font-normal shadow-none hover:bg-background/40 hover:text-inherit"
               onClick={() => setFormat(f)}
             >
               <span className={"grid size-9 place-items-center rounded-xl " + CHANNEL_TONE[f]}>
@@ -639,7 +651,7 @@ export function SharedComposer(props: Props) {
               <span className="block text-xs text-muted-foreground">
                 {CHANNEL_META[f].description}
               </span>
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -901,14 +913,23 @@ function Editor({
     change: (v: string) => void,
     type = "text",
   ) {
+    const fieldId = "composer-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     return (
-      <label>
-        {label}
-        <Input type={type} value={value ?? ""} onChange={(ev) => change(ev.target.value)} />
-      </label>
+      <div className="grid gap-1.5">
+        <Label htmlFor={fieldId} className="leading-snug">
+          {label}
+        </Label>
+        <Input
+          id={fieldId}
+          type={type}
+          value={value ?? ""}
+          onChange={(ev) => change(ev.target.value)}
+        />
+      </div>
     );
   }
   const direct = format === "whatsapp" || format === "email";
+  const channelValue = item.channelLabel || CHANNEL_META[format].defaultChannel;
   const compareGroup = variantsForIdea(item, deliverables);
   const canCompare =
     compareGroup.length > 1 || compareGroup.some((deliverable) => deliverable.id !== item.id);
@@ -973,19 +994,23 @@ function Editor({
         )}
         <div className="editorial-fields">
           {field("Internal title", item.title, (title) => patch({ title }))}
-          <label>
-            Channel
-            <select
-              value={item.channelLabel}
-              onChange={(ev) => patch({ channelLabel: ev.target.value })}
-            >
-              {Array.from(new Set([item.channelLabel, ...CHANNEL_META[format].channels])).map(
-                (o) => (
-                  <option key={o}>{o}</option>
-                ),
-              )}
-            </select>
-          </label>
+          <div className="grid gap-1.5">
+            <Label htmlFor="composer-channel" className="leading-snug">
+              Channel
+            </Label>
+            <Select value={channelValue} onValueChange={(value) => patch({ channelLabel: value })}>
+              <SelectTrigger id="composer-channel" className="cs-select" aria-label="Channel">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Array.from(new Set([channelValue, ...CHANNEL_META[format].channels])).map((o) => (
+                  <SelectItem key={o} value={o}>
+                    {o}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div>
             <CampaignLinkSelect
               label="Campaign"
@@ -1004,36 +1029,61 @@ function Editor({
               onCopy={original ? copyToCampaign : undefined}
             />
           </div>
-          <label>
-            Editorial series
-            <select
-              aria-label="Editorial series"
-              value={item.seriesId ?? ""}
-              onChange={(ev) => patch({ seriesId: ev.target.value || undefined })}
+          <div className="grid gap-1.5">
+            <Label htmlFor="composer-series" className="leading-snug">
+              Editorial series
+            </Label>
+            <Select
+              value={item.seriesId ?? EMPTY_SELECT_VALUE}
+              onValueChange={(value) =>
+                patch({ seriesId: value === EMPTY_SELECT_VALUE ? undefined : value })
+              }
             >
-              <option value="">None (standalone or campaign only)</option>
-              {series.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                  {!s.active ? " (Paused)" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          {active && (
-            <label>
-              Campaign phase
-              <select
-                value={item.phaseKey ?? ""}
-                onChange={(ev) => patch({ phaseKey: ev.target.value as CampaignPhaseKey })}
+              <SelectTrigger
+                id="composer-series"
+                className="cs-select"
+                aria-label="Editorial series"
               >
-                {active.phases.map((p) => (
-                  <option key={p.id} value={p.key}>
-                    {p.title}
-                  </option>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_SELECT_VALUE}>
+                  None (standalone or campaign only)
+                </SelectItem>
+                {series.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                    {!s.active ? " (Paused)" : ""}
+                  </SelectItem>
                 ))}
-              </select>
-            </label>
+              </SelectContent>
+            </Select>
+          </div>
+          {active && (
+            <div className="grid gap-1.5">
+              <Label htmlFor="composer-phase" className="leading-snug">
+                Campaign phase
+              </Label>
+              <Select
+                value={item.phaseKey ?? ""}
+                onValueChange={(value) => patch({ phaseKey: value as CampaignPhaseKey })}
+              >
+                <SelectTrigger
+                  id="composer-phase"
+                  className="cs-select"
+                  aria-label="Campaign phase"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {active.phases.map((p) => (
+                    <SelectItem key={p.id} value={p.key}>
+                      {p.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           )}
           {field(
             "Target day",
@@ -1049,14 +1099,26 @@ function Editor({
           )}
           {field("Account", e.account ?? brandName, (account) => fields({ account }))}
           {format === "social" && (
-            <label>
-              Format
-              <select value={e.placement} onChange={(ev) => fields({ placement: ev.target.value })}>
-                {["Feed", "Carousel", "Story", "Reel"].map((p) => (
-                  <option key={p}>{p}</option>
-                ))}
-              </select>
-            </label>
+            <div className="grid gap-1.5">
+              <Label htmlFor="composer-format" className="leading-snug">
+                Format
+              </Label>
+              <Select
+                value={e.placement ?? "Feed"}
+                onValueChange={(value) => fields({ placement: value })}
+              >
+                <SelectTrigger id="composer-format" className="cs-select" aria-label="Format">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {["Feed", "Carousel", "Story", "Reel"].map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {p}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           )}
           {format === "social" && (
             <div className="col-span-full space-y-2 rounded-lg border bg-secondary/15 p-3">
@@ -1098,11 +1160,10 @@ function Editor({
                         key={conn.id}
                         className="flex items-start gap-2 rounded-md border bg-background/70 p-2 text-xs font-normal"
                       >
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           className="mt-0.5"
                           checked={checked}
-                          onChange={toggleDest}
+                          onCheckedChange={() => toggleDest()}
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block font-medium text-foreground">{conn.name}</span>
@@ -1121,12 +1182,15 @@ function Editor({
           )}
           {format === "whatsapp" && (
             <>
-              <label>
-                Approved WhatsApp template
-                <select
-                  value={item.templateName ?? ""}
-                  onChange={(ev) => {
-                    const nextName = ev.target.value;
+              <div className="grid gap-1.5">
+                <Label htmlFor="composer-whatsapp-template" className="leading-snug">
+                  Approved WhatsApp template
+                </Label>
+                <Select
+                  value={item.templateName || EMPTY_SELECT_VALUE}
+                  onValueChange={(selectedTemplate) => {
+                    const nextName =
+                      selectedTemplate === EMPTY_SELECT_VALUE ? "" : selectedTemplate;
                     const approvedMatches = templates.filter(
                       (t) => t.name === nextName && t.status === "APPROVED",
                     );
@@ -1151,35 +1215,44 @@ function Editor({
                     });
                   }}
                 >
-                  <option value="">Choose template</option>
-                  {Array.from(
-                    new Set([
-                      ...templates.filter((t) => t.status === "APPROVED").map((t) => t.name),
-                      ...whatsappTemplates,
-                    ]),
-                  ).map((name) => {
-                    const langs = Array.from(
-                      new Set(
-                        templates
-                          .filter((t) => t.name === name && t.status === "APPROVED")
-                          .map((t) => t.language),
-                      ),
-                    );
-                    return (
-                      <option key={name} value={name}>
-                        {langs.length ? `${name} · ${langs.join(", ")}` : name}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
-              <label>
-                Template language
-                <select
-                  aria-label="Template language"
+                  <SelectTrigger
+                    id="composer-whatsapp-template"
+                    className="cs-select"
+                    aria-label="Approved WhatsApp template"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={EMPTY_SELECT_VALUE}>Choose template</SelectItem>
+                    {Array.from(
+                      new Set([
+                        ...templates.filter((t) => t.status === "APPROVED").map((t) => t.name),
+                        ...whatsappTemplates,
+                      ]),
+                    ).map((name) => {
+                      const langs = Array.from(
+                        new Set(
+                          templates
+                            .filter((t) => t.name === name && t.status === "APPROVED")
+                            .map((t) => t.language),
+                        ),
+                      );
+                      return (
+                        <SelectItem key={name} value={name}>
+                          {langs.length ? `${name} · ${langs.join(", ")}` : name}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="composer-template-language" className="leading-snug">
+                  Template language
+                </Label>
+                <Select
                   value={config.language}
-                  onChange={(ev) => {
-                    const nextLang = ev.target.value;
+                  onValueChange={(nextLang) => {
                     const variantTpl = templates.find(
                       (t) =>
                         t.name === item.templateName &&
@@ -1197,13 +1270,22 @@ function Editor({
                     });
                   }}
                 >
-                  {templateLanguagesFor(item.templateName, templates).map((lang) => (
-                    <option key={lang} value={lang}>
-                      {lang}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <SelectTrigger
+                    id="composer-template-language"
+                    className="cs-select"
+                    aria-label="Template language"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {templateLanguagesFor(item.templateName, templates).map((lang) => (
+                      <SelectItem key={lang} value={lang}>
+                        {lang}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </>
           )}
           {direct &&
@@ -1223,19 +1305,35 @@ function Editor({
           )}
           {format === "ad" && (
             <>
-              <label className="grid gap-2 text-sm">
-                Placement
-                <select
-                  className="rounded-md border bg-background p-2"
-                  value={e.placement ?? ""}
-                  onChange={(event) => fields({ placement: event.target.value })}
+              <div className="grid gap-1.5">
+                <Label htmlFor="composer-ad-placement" className="leading-snug">
+                  Placement
+                </Label>
+                <Select
+                  value={e.placement || EMPTY_SELECT_VALUE}
+                  onValueChange={(value) =>
+                    fields({ placement: value === EMPTY_SELECT_VALUE ? "" : value })
+                  }
                 >
-                  <option value="">Choose placement</option>
-                  {Array.from(new Set(["Feed", "Story", "Reel", e.placement])).map(
-                    (value) => value && <option key={value}>{value}</option>,
-                  )}
-                </select>
-              </label>
+                  <SelectTrigger
+                    id="composer-ad-placement"
+                    className="cs-select"
+                    aria-label="Placement"
+                  >
+                    <SelectValue placeholder="Choose placement" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={EMPTY_SELECT_VALUE}>Choose placement</SelectItem>
+                    {Array.from(new Set(["Feed", "Story", "Reel", e.placement])).map((value) =>
+                      value ? (
+                        <SelectItem key={value} value={value}>
+                          {value}
+                        </SelectItem>
+                      ) : null,
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
               {field("Targeting", e.targeting, (targeting) => fields({ targeting }))}
             </>
           )}
@@ -1274,15 +1372,18 @@ function Editor({
         ) : format === "email" ? (
           <EmailSections body={item.body} change={(body) => patch({ body })} />
         ) : (
-          <label className="grid gap-2 text-sm">
-            {format === "social" ? "Caption" : "Body"}
+          <div className="grid gap-2">
+            <Label htmlFor="composer-body" className="leading-snug">
+              {format === "social" ? "Caption" : "Body"}
+            </Label>
             <Textarea
+              id="composer-body"
               rows={6}
               className="min-h-32"
               value={item.body}
               onChange={(ev) => patch({ body: ev.target.value })}
             />
-          </label>
+          </div>
         )}
         {preview && (
           <RecipientFields
@@ -1305,21 +1406,25 @@ function Editor({
         )}
         {format !== "whatsapp" && (
           <div className="space-y-2">
-            <label className="editorial-select">
-              Media
-              <select value="" onChange={(ev) => fields({ mediaIds: [...files, ev.target.value] })}>
-                <option value="" disabled>
-                  Attach from library
-                </option>
-                {media
-                  .filter((m) => !library.archived.includes(m.id) && !files.includes(m.id))
-                  .map((m) => (
-                    <option value={m.id} key={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <div className="editorial-select">
+              <Label htmlFor="composer-media" className="leading-snug">
+                Media
+              </Label>
+              <Select value="" onValueChange={(value) => fields({ mediaIds: [...files, value] })}>
+                <SelectTrigger id="composer-media" className="cs-select" aria-label="Media">
+                  <SelectValue placeholder="Attach from library" />
+                </SelectTrigger>
+                <SelectContent>
+                  {media
+                    .filter((m) => !library.archived.includes(m.id) && !files.includes(m.id))
+                    .map((m) => (
+                      <SelectItem value={m.id} key={m.id}>
+                        {m.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
             {files.map((id, i) => (
               <div key={id} className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="flex-1">

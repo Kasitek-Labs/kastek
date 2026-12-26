@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { Button } from "@kasitek-labs/ui/button";
+
 import { Facebook, Instagram, LinkedinBrand } from "@/shared/icons";
 import type {
   MarketingDeliverable as Item,
@@ -270,10 +272,15 @@ export function PreviewCard({
           <p className="cs-preview-caption">
             {clipped ? caption.slice(0, 140).join("") + "…" : resolved.caption || <em>No caption yet</em>}
             {caption.length > 140 && (
-              <button type="button" className="cs-btn cs-btn-ghost" aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}>
+              <Button
+                type="button"
+                variant="ghost"
+                className="cs-btn cs-btn-ghost h-auto whitespace-normal"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
                 {expanded ? "Less" : "More"}
-              </button>
+              </Button>
             )}
           </p>
           {resolved.link ? (
@@ -332,12 +339,16 @@ export function PreviewPanel({
           const id = entry.target.accountId;
           const active = selected?.target.accountId === id;
           return (
-            <button
+            <Button
               key={id}
               type="button"
               role="tab"
+              variant="ghost"
               aria-selected={active}
-              className={"cs-preview-tab" + (active ? " is-active" : "")}
+              className={
+                "cs-preview-tab h-auto min-h-0 justify-start whitespace-normal" +
+                (active ? " is-active" : "")
+              }
               onClick={() => onSelectAccount?.(id)}
             >
               <AccountAvatar
@@ -355,7 +366,7 @@ export function PreviewPanel({
                   </span>
                 </span>
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>
