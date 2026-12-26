@@ -66,3 +66,14 @@ and `KASITEK_ENVIRONMENT` centralize environment labels only. Service keys, data
 client secrets and release identities remain independently configured. The Collector endpoint
 continues to use its direct service reference. See
 `docs/operations/production-email-and-references.md` for rollout and rollback evidence.
+
+## Oracle staging frontends
+
+`infra/staging-web/compose.yml` packages the nine main UIs for the Oracle staging
+network `kasitek_stage_mesh`. Growth, Agency, Agents, Console, Cloud, Spectra and
+Docs use the static Nginx image. Admin and Labs use separate Next.js server images
+and receive requests through the same edge. Admin must receive its own API routes
+rather than the former operations placeholder ingress. See
+`infra/staging-web/README.md` for hosts, build inputs, health checks, external API
+and identity dependencies, and rollback steps. Packaging and successful frontend
+builds alone do not establish working hosted authentication or product APIs.

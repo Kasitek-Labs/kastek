@@ -1,0 +1,59 @@
+services:
+  static-web:
+    image: kasitek-staging-ui:${STAGING_UI_RELEASE:-local}
+    build:
+      context: ../..
+      dockerfile: infra/staging-web/Dockerfile
+      args:
+        VITE_OIDC_AUTHORITY: https://staging-auth.kasitek.co.za
+        VITE_CONSOLE_API_URL: ${STAGING_CONSOLE_API_URL:-https://staging-console.kasitek.co.za}
+        VITE_CLOUD_API_BASE: ${STAGING_CLOUD_API_BASE:-}
+        VITE_SPECTRA_API_BASE: ${STAGING_SPECTRA_API_BASE:-}
+    restart: unless-stopped
+    networks:
+      staging:
+        aliases:
+          - static-web
+          - staging-web
+    depends_on:
+      admin-web:
+        condition: service_healthy
+      labs-web:
+        condition: service_healthy
+  admin-web:
+    image: kasitek-staging-admin:${STAGING_UI_RELEASE:-local}
+    build:
+      context: ../..
+      dockerfile: infra/staging-web/Dockerfile.next
+      target: admin
+      args:
+        CORE_BACKEND_URL: ${STAGING_CORE_BACKEND_URL:-http://growth:4000}
+        TENANTS_BACKEND_URL: ${STAGING_TENANTS_BACKEND_URL:-http://agency:8090}
+    env_file: ${STAGING_ADMIN_ENV_FILE:-/opt/kasi-staging/env/admin-web.env}
+    restart: unless-stopped
+    networks: [staging]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+  labs-web:
+    image: kasitek-staging-labs:${STAGING_UI_RELEASE:-local}
+    build:
+      context: ../..
+      dockerfile: infra/staging-web/Dockerfile.next
+      target: labs
+    env_file: ${STAGING_LABS_ENV_FILE:-/opt/kasi-staging/env/labs-web.env}
+    restart: unless-stopped
+    networks: [staging]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3007/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+networks:
+  staging:
+    external: true
+    name: kasitek_stage_mesh
