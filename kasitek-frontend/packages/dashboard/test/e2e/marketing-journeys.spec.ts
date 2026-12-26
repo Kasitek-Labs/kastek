@@ -704,7 +704,10 @@ test("Scenario 5: Agency cross-client overview, retainer commitments, 390px revi
   await page.goto("/agency/clients/harbor/settings");
   await expect(page.locator(".lab-content")).toContainText("Local demo accounts");
   await page.locator("button.lab-connection-row", { hasText: "Instagram" }).first().click();
-  await page.getByRole("button", { name: "Disconnect" }).first().click();
+  await page
+    .getByRole("dialog", { name: "Instagram" })
+    .getByRole("button", { name: "Disconnect", exact: true })
+    .click();
   await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Disconnect" }).click();
   await expect(page.locator("button.lab-connection-row", { hasText: "Instagram" }).first()).toContainText("Not connected");
 
