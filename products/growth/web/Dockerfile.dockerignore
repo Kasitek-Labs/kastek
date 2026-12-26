@@ -19,6 +19,8 @@
 !kasitek-frontend/**/
 !kasitek-frontend/**/package.json
 !packages/contracts/**
+!packages/dashboard/**
+!packages/docs-help/**
 !packages/ui/**
 !products/growth/web/**
 **/.git

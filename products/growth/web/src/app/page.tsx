@@ -2,7 +2,7 @@ import { Link, useNavigate } from "react-router";
 import { useEffect } from "react";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import styles from "./growth-landing.module.css";
-import { getCoreSession } from "@/lib/core-auth";
+import { getCoreSession } from "../lib/core-auth";
 
 export const meta = () => [
   { name: "robots", content: "index, follow" },
@@ -20,7 +20,7 @@ export default function GrowthLandingPage() {
   const navigate = useNavigate();
   useEffect(() => {
     let active = true;
-    void getCoreSession().then((session) => { if (active && session?.user) navigate("/workspace", { replace: true }); }).catch(() => {});
+    void getCoreSession().then((session) => { if (active && session?.user) navigate("/growth/campaigns", { replace: true }); }).catch(() => {});
     return () => { active = false; };
   }, [navigate]);
 

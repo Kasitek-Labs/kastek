@@ -1,7 +1,7 @@
 import { redirect } from "react-router";
-import { ApiError, fetchCoreJson } from "@/lib/core-server-api";
-import { clearPrivateQueries, requestScope } from "@/lib/query-client";
-import type { Org } from "@/lib/orgs";
+import { ApiError, fetchCoreJson } from "./core-server-api";
+import { clearPrivateQueries, requestScope } from "./query-client";
+import type { Org } from "./orgs";
 
 export type CoreSessionUser = { id: string; name: string; email: string; image: string; emailVerified: string | null };
 export type CoreSession = { user: CoreSessionUser };

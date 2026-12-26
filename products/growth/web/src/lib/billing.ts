@@ -1,4 +1,4 @@
-import { fetchCoreJson } from "@/lib/core-server-api";
+import { fetchCoreJson } from "./core-server-api";
 
 export type ProductAccess = {
   key: string;

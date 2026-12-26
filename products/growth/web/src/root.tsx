@@ -1,19 +1,32 @@
 import { Links, Meta, Outlet, Scripts, ScrollRestoration, useRouteError, isRouteErrorResponse, Link, useNavigation } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { queryClient } from "@/lib/query-client";
-import PwaRegister from "@/components/pwa-register";
-import ThemeScript from "@/components/theme-script";
-import { ConfirmationProvider } from "@/components/ui/confirmation-provider";
-import { Toaster } from "@/components/ui/sonner";
+import { ConfirmationProvider } from "@kasitek-labs/ui/confirmation-provider";
+import { Toaster } from "@kasitek-labs/ui/sonner";
+import { queryClient } from "./lib/query-client";
+import PwaRegister from "./components/pwa-register";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./app/globals.css";
+
+const themeInitScript = `
+(() => {
+  const root = document.documentElement;
+  let stored = null;
+  try { stored = localStorage.getItem("kasitek-lab-theme"); } catch {}
+  const mode = stored === "dark" || stored === "system" ? stored : "light";
+  const resolved = mode === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;
+  root.dataset.theme = resolved;
+  root.classList.toggle("dark", resolved === "dark");
+  root.style.colorScheme = resolved;
+})();
+`;
+
 export const meta = () => [{ name: "robots", content: "noindex, nofollow" }];
 export function Layout({ children }: { children: React.ReactNode }) {
   return <html lang="en" suppressHydrationWarning><head>
     <meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#111316" /><link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="/ripple/icons/favicon.svg" /><link rel="icon" type="image/png" sizes="192x192" href="/ripple/icons/icon-192.png" /><link rel="icon" type="image/png" sizes="512x512" href="/ripple/icons/icon-512.png" /><link rel="apple-touch-icon" href="/ripple/icons/apple-touch-icon.png" /><Meta /><Links /><ThemeScript />
+    <link rel="icon" type="image/svg+xml" href="/ripple/icons/favicon.svg" /><link rel="icon" type="image/png" sizes="192x192" href="/ripple/icons/icon-192.png" /><link rel="icon" type="image/png" sizes="512x512" href="/ripple/icons/icon-512.png" /><link rel="apple-touch-icon" href="/ripple/icons/apple-touch-icon.png" /><Meta /><Links /><script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
   </head><body className="font-sans antialiased">{children}<ScrollRestoration /><Scripts /></body></html>;
 }
 function NavigationProgress() {

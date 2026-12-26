@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useRevalidator } from "react-router";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { apiUrl } from "@/lib/server-api";
-import { loginUrl } from "@/lib/shared-login";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { apiUrl } from "../../../lib/server-api";
+import { loginUrl } from "../../../lib/shared-login";
 
 type Workspace = { id: string; name: string };
 
@@ -86,7 +86,7 @@ export function EarlyAccessActivation({ token, invitation, isLoggedIn }: Props) 
         return;
       }
 
-      navigateTo("/workspace", { replace: true });
+      navigateTo("/growth/workspace", { replace: true });
       revalidator.revalidate();
     } catch {
       setError("We could not reach Ripple. Check your connection and try again.");

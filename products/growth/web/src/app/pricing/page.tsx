@@ -1,7 +1,7 @@
 import { useLoaderData } from "react-router";
 
-import { PublicPricingPage } from "@/components/pricing/public-pricing-page";
-import type { AvailablePlan } from "@/lib/billing";
+import { PublicPricingPage } from "../../components/pricing/public-pricing-page";
+import type { AvailablePlan } from "../../lib/billing";
 
 export function meta() {
   return [

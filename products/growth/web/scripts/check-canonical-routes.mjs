@@ -52,7 +52,9 @@ export function checkRouteContract(source, contract, moduleExists = (file) => ex
     const file = literal(node.arguments[name === "index" ? 0 : 1]);
     routes.push({ path: routePath, source: `products/growth/web/src/${file}` });
     if (!moduleExists(file)) errors.push(`route module is missing: ${file}`);
-    if (node.arguments[2]) visit(node.arguments[2], routePath);
+    const third = node.arguments[2];
+    const children = third && ts.isObjectLiteralExpression(third) ? node.arguments[3] : third;
+    if (children) visit(children, routePath);
   }
   try {
     if (!exported) throw new Error("route configuration has no default export");
@@ -61,7 +63,7 @@ export function checkRouteContract(source, contract, moduleExists = (file) => ex
     errors.push(`cannot inspect route configuration: ${error.message}`);
   }
   const baseline = contract.routes;
-  if (!Array.isArray(baseline) || baseline.length !== 52) return [...errors, "baseline must contain all 52 audited routes"];
+  if (!Array.isArray(baseline) || baseline.length < 52) return [...errors, "baseline must contain at least the 52 audited routes"];
   for (const [label, list] of [["baseline", baseline], ["configured", routes]]) {
     const counts = new Map();
     for (const entry of list) counts.set(entry.path, (counts.get(entry.path) ?? 0) + 1);

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, redirect, useLoaderData, type ClientLoaderFunctionArgs } from "react-router";
-import { getWorkspaceSession } from "@/lib/core-auth";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@/components/ui/page-header";
+import { getWorkspaceSession } from "../../../../../lib/core-auth";
+import { Button } from "@kasitek-labs/ui/button";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { PageHeader, PageHeaderContent, PageHeaderTitle } from "@kasitek-labs/ui/page-header";
 import { toast } from "sonner";
 
 type ReviewPreview = {

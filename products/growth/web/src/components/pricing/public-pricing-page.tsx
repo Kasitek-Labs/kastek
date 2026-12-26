@@ -3,9 +3,9 @@ import { Link } from "react-router";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { ArrowRight, ArrowUpRight, Check, Minus, Sparkles } from "lucide-react";
 
-import landing from "@/app/landing.module.css";
+import landing from "../../app/landing.module.css";
 import styles from "./public-pricing.module.css";
-import type { AvailablePlan, PlanEntitlement } from "@/lib/billing";
+import type { AvailablePlan, PlanEntitlement } from "../../lib/billing";
 
 const PRODUCT_LABELS: Record<string, string> = {
   platform: "Platform",
