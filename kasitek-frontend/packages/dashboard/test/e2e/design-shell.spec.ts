@@ -20,6 +20,13 @@ for (const [accent, route, flag] of [
     await expect(page.locator("body")).toHaveAttribute("data-accent", accent);
     const sidebar = shell.locator(".kt-sidebar");
     await expect(sidebar).toBeVisible();
+    for (const name of [/^Account$/, /^Workspace account$/, /^Switch organisation$/, /^Switch product, current/]) {
+      const button = shell.getByRole("button", { name });
+      await button.click();
+      await expect(page.getByRole("menuitem").first()).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(button).toBeFocused();
+    }
     await page.keyboard.press("Control+k");
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -39,3 +46,13 @@ for (const [accent, route, flag] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+test("Vessel client workspace uses the Vessel shell and retains its client route", async ({ page }) => {
+  await signInSeeded(page);
+  await page.goto("http://127.0.0.1:3024/agency/clients/labs/overview");
+  const enabled = process.env.VITE_VESSEL_DESIGN_PILOT === "1";
+  const sidebar = page.locator(enabled ? ".kt-sidebar" : ".lab-sidebar").first();
+  await expect(sidebar.locator('a[href="/agency/clients"]')).toBeVisible();
+  await expect(page).toHaveURL(/clients\/labs\/overview$/);
+  if (enabled) await expect(page.locator("body")).toHaveAttribute("data-accent", "vessel");
+});
