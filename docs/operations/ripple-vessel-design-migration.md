@@ -141,7 +141,7 @@ File checkboxes track committed implementation and documented native exceptions.
 
 - [x] First checkpoint, before further migration batches, fetch origin and verify branch, clean status, PR head/base and the 16 original commits from `eca96c6ae` through `2d9baa0e5`. The plan and later changes increase the ahead count.
 - [x] Review the outgoing diff for secrets, local fixtures and unrelated files. Run `git diff --check @{u}..HEAD`, then push the reviewed branch without force. Verify remote head matches local HEAD.
-- [ ] Update PR #153 with scope, flags, screenshots, test results, remaining gaps and rollback instructions. Keep later batches separately reviewable and refresh the PR after each push.
+- [x] Update PR #153 with scope, flags, test results, remaining gaps and rollback instructions at the `d37660517` push (2026-12-26). Keep later batches separately reviewable and refresh the PR after each push.
 - [ ] Verify final CI results and address review findings. Track merge and production deployment separately.
 
 ## Evidence log
@@ -181,3 +181,5 @@ The retained marketing native control locations are reviewed exceptions, not evi
 
 | Sidebar integration | 74431efe1 source plus focused test fixes | Both flags off and on | UI build, 60 UI tests and dashboard TypeScript passed. Browser checks off 7 passed/1 pilot-only skipped, on 8 passed including mobile drawer and group focus. | All ran sequentially within 3 GB memory cap. Other regression coverage remains open. |
 | Palette consolidation | Public theme, social/agent and overlay token batch | Both | Shared public palette bridge and semantic aliases implemented; static checks passed. | Visual contrast, generated Tailwind utilities and latest source integration still require verification. Section 5 validation stays open. |
+| Regression spec alignment | d37660517 | Both flags off and on | Older selectors aligned with migrated connection dialog, `.kt-sidebar` and SocialComposer `Target date`. Outgoing diff for the 9 commits since `b78b81c79` passed `git diff --check`; no secret/fixture paths found. | Spec reruns and full regression verification still pending. |
+| PR checkpoint refresh | d37660517 | Both | Pushed 9 commits since `b78b81c79`; remote head matches local HEAD. PR #153 body refreshed with expanded scope, flags, verification, gaps and rollback. | Final CI results and review findings still pending. |
