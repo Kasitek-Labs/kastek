@@ -171,7 +171,12 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
     }
   }
   async function saveView() {
-    const current = new URLSearchParams(params);
+    // Read the committed URL so a tab/filter navigation that has not rendered
+    // yet still saves the view the user is looking at.
+    const current =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search)
+        : new URLSearchParams(params);
     for (const key of ["new", "duplicate", "template", "resume"]) current.delete(key);
     const query = current.toString();
     const name = await prompt({
