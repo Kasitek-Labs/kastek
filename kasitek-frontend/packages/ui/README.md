@@ -18,12 +18,16 @@ Import `@kasitek-labs/ui/design.css` in that lazy entry so utilities can overrid
 Pass the resolved theme, accent and motion preference to `SharedDesignProvider`.
 Keep one active product theme per document because legacy portals use the body.
 
+The dashboard enables Ripple with `VITE_RIPPLE_DESIGN_PILOT=1` and Vessel with
+`VITE_VESSEL_DESIGN_PILOT=1`. Both flags default to off and work independently.
+
 Keep importing controls from their existing UI entry points. Inside the provider,
 the adapters choose a design primitive when it can preserve the public API.
 Outside the provider, existing applications keep their legacy controls.
 
 | Area | Integration |
 | --- | --- |
+| Application shell | The pilot kit exposes AppShell, Sidebar, WorkspaceSwitcher, ProductSwitcher and AccountMenu. Dashboard adapters supply routes, permissions and branding. |
 | Buttons and fields | Button, Input, Textarea and Badge use design primitives. Slot composition, link buttons, explicit aria-busy buttons and outline badges keep their existing markup. |
 | Selection and navigation | Compound controls keep Radix keyboard and ref contracts with scoped design styles. Checkbox keeps the button ref and mixed state. |
 | Surfaces | Card, Heading and Divider use design primitives where compatible. Compound tables, empty states and avatars retain their slots. |

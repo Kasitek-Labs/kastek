@@ -4,3 +4,5 @@
  */
 export const designPilotEnabled =
   import.meta.env.VITE_RIPPLE_DESIGN_PILOT === "1";
+export const vesselDesignPilotEnabled =
+  import.meta.env.VITE_VESSEL_DESIGN_PILOT === "1";
