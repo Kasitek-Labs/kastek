@@ -23,6 +23,7 @@ This is the canonical home for private Kasitek documentation.
 - [KasiTek Console release record](./operations/console-release.md)
 - [Release Process](./operations/release-process.md)
 - [Platform Versioning](./operations/platform-versioning.md)
+- [Platform Release Notes](./operations/platform-release-notes.md)
 - [Environments](./operations/environments.md)
 - [Railway Deployment Topology](./operations/deployment-topology.md)
 - [Observability](./operations/observability.md)

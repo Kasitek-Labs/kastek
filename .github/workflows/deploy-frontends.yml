@@ -16,8 +16,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-release:
+    name: Validate platform release identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Validate VERSION, tag, and release notes entry
+        run: node scripts/release-version.mjs check
+
   select:
     name: Select frontend apps
+    needs: validate-release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
