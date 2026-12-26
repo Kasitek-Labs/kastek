@@ -137,6 +137,39 @@ File checkboxes track committed implementation and documented native exceptions.
 - [ ] Once both defaults pass, remove obsolete branches, flags, CSS and outdated tests only after checking all consumers. Preserve shared compatibility APIs still in use. Update UI README, environment examples and CI.
 - [ ] Rerun builds, visual comparisons and interaction tests with no flags. Verify no stale flag references or unintended legacy routes remain. Roll back by reverting the retirement and affected default commits if needed.
 
+### Source-ready rollout state
+
+- `93b049fff` makes Ripple default-on with explicit opt-out. It adds the pure `parseDesignPilotFlag` helper in `packages/dashboard/src/shared/design/pilot-flag.ts`, focused unit coverage in `test/design-flags.test.ts`, and default-on-aware flag checks in `test/e2e/design-shell.spec.ts` and `test/e2e/campaign-upgrades.spec.ts`.
+- `d47f918a3` makes Vessel default-on with the same parser, updates the e2e shell helper, and records the tenant accent precedence contract in `src/shared/auth/tenant-theme.ts`.
+- Transition semantics for both independent flags: unset or empty enables the product; explicit `0`, `false` or `off` (trimmed, case-insensitive) disables it; explicit `1`, `true` or `on` enables it; unrecognized non-opt-out values also stay enabled because only those three opt-out values disable. Flags stay in place until transition verification and retirement are assigned.
+- Heavy transition verification is still pending and the checkboxes above stay open: run dashboard unit tests (`pnpm --filter @kasitek/product-lab test`), typecheck, standalone `pnpm build` for growth/agency/demo with flags unset, `1`/`true`/`on` and `0`/`false`/`off`, then the e2e shell/mixed-flag checks. Section 7's phase5-real-stack item also remains unavailable.
+
+### Rollout pitfalls and guardrails
+
+- **LabPanel stays outside the design boundary.** `src/app.tsx` renders `LabPanel` beside the routes; `src/mount.tsx` keeps the outer `ConfirmationProvider` that LabPanel consumes. `DashboardDesignProvider` supplies an inner `ConfirmationProvider` for design dialogs. Do not move LabPanel inside the provider, remove the outer provider, or wrap the whole root in a second design theme.
+- **Public routes use `variant="public"`.** `AuthShell` and `OnboardingPage` mount `DesignPilotBoundary` with `variant="public"`, adding `kasitek-design-public` so public pages keep natural height and scrolling while sharing the same provider and token bridge. Internal shells use the default app variant; new public-theme routes should use the public variant rather than introducing another provider.
+- **Styling priority and tenant branding.** `src/lab.css` is unlayered and wins over `@layer components` rules regardless of selector specificity; keep pilot overrides unlayered in `pilot-theme.css` / `pilot-*.css` and map tokens instead of adding competing literals. Tenant branding writes inline variables on `<html>`; while a pilot provider is mounted, direct declarations on `.kt-design.kasitek-design-pilot` and `body.kasitek-design-pilot-portal-root` remap `--primary`, `--ring`, `--sidebar-*` and `--chart-1` to `--kt-accent`. Vessel's `--kt-accent` therefore intentionally overrides tenant `branding.primaryColor` while the pilot is active; opting out mounts neither provider nor portal-root class, restoring tenant branding.
+- **No duplicate themes.** Keep one `DashboardDesignProvider` per mounted boundary; the lazy provider in `pilot-boundary.tsx` is shared by app and public routes. Body portal classes, datasets and type-size variables are reference-counted and restored on teardown. Do not nest boundaries or mount a second theme root on the same document.
+- **Flags are build-time values.** Vite inlines `import.meta.env.VITE_*` when the dev server starts or a production build runs; restart servers between flag combinations. Because unset now means enabled, legacy-mode checks must opt out explicitly with `0`, `false` or `off`.
+- `pilot-theme.css` still says "Ripple design-pilot theme bridge" in its header though it is shared by Ripple and Vessel; harmless during transition, rename when retiring product-specific copy.
+
+### Known-good rollback point and local rehearsal
+
+Known-good pre-rollout SHA: `f6d2e6ecd`. Rollback rehearsal run on 2026-12-26 in a temporary detached worktree from the rollout HEAD:
+
+```sh
+git worktree add --detach /tmp/kastek-section8-rollback HEAD
+git -C /tmp/kastek-section8-rollback revert --no-edit d47f918a3 93b049fff
+git -C /tmp/kastek-section8-rollback diff --exit-code f6d2e6ecd HEAD
+git worktree remove /tmp/kastek-section8-rollback
+```
+
+Both reverts applied cleanly (Vessel first, then Ripple) and `git diff --exit-code f6d2e6ecd HEAD` exited 0. If rollback is needed on the branch, revert newest first, including any later commits first, e.g. `git revert --no-edit <later-commits> d47f918a3 93b049fff`, or restore a private unshared branch to `f6d2e6ecd`; do not force-push the shared branch.
+
+### Remaining retirement inventory (do not remove yet)
+
+Once transition verification passes and removal is assigned, audit and remove: the two flag constants and parser in `src/shared/design/pilot.ts` and `pilot-flag.ts`; focused parser tests in `test/design-flags.test.ts`; flag conditionals and legacy assertions in `test/e2e/design-shell.spec.ts` and `test/e2e/campaign-upgrades.spec.ts`; flag docs and notes in `kasitek-frontend/README.md`, `packages/ui/README.md`, this section and any CI/env examples added later (none added yet); then the obsolete legacy branches, CSS and tests under the legacy shell and adapters while preserving shared compatibility APIs used by other apps. Recheck `phase5*`/real-stack harness ownership before touching it.
+
 ## 9. Push outstanding commits and update the PR
 
 - [x] First checkpoint, before further migration batches, fetch origin and verify branch, clean status, PR head/base and the 16 original commits from `eca96c6ae` through `2d9baa0e5`. The plan and later changes increase the ahead count.
@@ -189,3 +222,6 @@ The retained marketing native control locations are reviewed exceptions, not evi
 | Full E2E both-ON & crash fix | 902065abc | Both flags on | Full 163-test suite (`CI=1`): 160 passed, 3 failed. Fixed `content-workspace.tsx` empty `SelectItem` crash on 0-target drafts (`channelLabel`/`owner` `.filter(Boolean)`), `billing-lifecycle.spec.ts` A11 copy drift (`lines 823/836/867` from `75b3b53f2`), and `timezone.spec.ts` Quick push caption. Re-ran all 3 specs: 22/22 passed (163/163 verified green). | None. |
 | Full E2E both-OFF | 902065abc | Both flags off | Full 163-test suite (`CI=1 --workers=2`): 162 passed, 1 skipped (pilot-only mobile drawer test), 0 failed (23.1m). | `phase5-real-stack` pending: local Postgres `127.0.0.1:55432` was down. |
 | Visual/responsive/a11y sweep & polish | 79e2a3552 | Both flags on | `/tmp/kt-section7-visual.mjs` passed with 0 overflow issues across 320/500/768/800/1024/1440 px (light & dark), 0 search clipping, 0 console errors, reduced-motion active, high-contrast active, 200% zoom dialog unclipped. 18 screenshots captured under `.playwright/design-pilot/section7/`. Visual review caught and fixed: dark auth wordmark (`auth-shell.tsx` + `auth-shell.module.css` light/dark SVG swap), 200% zoom sidebar footer overlap (`pilot-shell.css` scrollable `.kt-sidebar-nav` + opaque `--kt-bg` footer), and hardcoded "Ripple" copy on Agency Settings (`settings-page.tsx:785`). Post-polish `pnpm typecheck` OK and `auth-lifecycle` (7/7) + `public-entry` (4/4) + `sidebar-groups` (5/5) passed 16/16. | Minor non-blocking follow-ups: `Save view` wraps to row 2 at 1440px in `.kasitek-pilot-toolbar`; `New campaign` stepper clips `"Channel"` label slightly at 200% zoom. Section 8 rollout remains pending. |
+| Ripple default-on rollout prep | 93b049fff | Ripple default-on; Vessel still opt-in at this commit | Added pure flag parser, three focused unit tests (written; execution deferred under source-only slot), and default-on-aware e2e flag helpers; updated README env semantics. `git diff --check` clean. | Transition test/build matrix pending. |
+| Vessel default-on rollout prep | d47f918a3 | Ripple and Vessel default-on with explicit opt-outs | Reused parser; documented tenant accent precedence in `tenant-theme.ts`; updated e2e shell helper and README semantics. Rollback rehearsal in detached worktree reverting `d47f918a3` then `93b049fff` matched `f6d2e6ecd` (`diff --exit-code` exited 0). | Standalone builds, unit/typecheck/e2e matrix pending; flags retained. |
+| Section 8 rollout handoff | 93b049fff, d47f918a3 + this docs commit | Both default-on, explicit opt-out | Documented flag semantics, LabPanel/outer ConfirmationProvider, public boundary, styling priority and tenant accent override, single-theme guardrails, rollback procedure and retirement inventory. | Heavy transition verification and retirement intentionally deferred. |
