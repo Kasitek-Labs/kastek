@@ -1,5 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { parseDesignPilotFlag } from "../../src/shared/design/pilot-flag";
 import { signInSeeded } from "./helpers";
+
+function pilotEnabled(flag: string) {
+  return flag === "VITE_RIPPLE_DESIGN_PILOT"
+    ? parseDesignPilotFlag(process.env[flag])
+    : process.env[flag] === "1";
+}
 
 for (const [accent, route, flag] of [
   ["ripple", "/growth/campaigns", "VITE_RIPPLE_DESIGN_PILOT"],
@@ -10,7 +17,7 @@ for (const [accent, route, flag] of [
     await page.goto("http://127.0.0.1:3024" + route);
     await expect(page.locator(".lab-content")).toBeVisible();
     const shell = page.locator(".kt-app");
-    if (process.env[flag] !== "1") {
+    if (!pilotEnabled(flag)) {
       await expect(page.locator(".lab-shell")).toBeVisible();
       await expect(shell).toHaveCount(0);
       await expect(page.locator("body")).not.toHaveClass(/kt-design/);
@@ -54,7 +61,7 @@ for (const [accent, route, flag] of [
 test("Vessel client workspace uses the Vessel shell and retains its client route", async ({ page }) => {
   await signInSeeded(page);
   await page.goto("http://127.0.0.1:3024/agency/clients/labs/overview");
-  const enabled = process.env.VITE_VESSEL_DESIGN_PILOT === "1";
+  const enabled = pilotEnabled("VITE_VESSEL_DESIGN_PILOT");
   const sidebar = page.locator(enabled ? ".kt-sidebar" : ".lab-sidebar").first();
   await expect(sidebar.locator('a[href="/agency/clients"]')).toBeVisible();
   await expect(page).toHaveURL(/clients\/labs\/overview$/);

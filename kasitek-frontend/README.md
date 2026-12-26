@@ -25,6 +25,15 @@ Direct links for the wrong product return to the host's home screen.
 The product switcher opens the other local host in standalone mode.
 Demo switches products on the same origin.
 
+## Design pilot flags
+
+Ripple currently defaults to the shared design pilot at build time. Vessel is still opt-in until its separate default-on change.
+
+- `VITE_RIPPLE_DESIGN_PILOT` defaults on when unset or empty. An explicit `0`, `false` or `off` (trimmed, case-insensitive) disables it during the transition.
+- `VITE_VESSEL_DESIGN_PILOT` is enabled with `1`.
+
+Flags are independent. `1`, `true` and `on` explicitly enable; only `0`, `false` and `off` opt out.
+
 ## Public entry
 
 Fresh origins open signed out:

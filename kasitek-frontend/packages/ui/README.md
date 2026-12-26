@@ -18,8 +18,9 @@ Import `@kasitek-labs/ui/design.css` in that lazy entry so utilities can overrid
 Pass the resolved theme, accent and motion preference to `SharedDesignProvider`.
 Keep one active product theme per document because legacy portals use the body.
 
-The dashboard enables Ripple with `VITE_RIPPLE_DESIGN_PILOT=1` and Vessel with
-`VITE_VESSEL_DESIGN_PILOT=1`. Both flags default to off and work independently.
+Ripple defaults on with `VITE_RIPPLE_DESIGN_PILOT`; set `0`, `false` or `off` to
+disable it during the transition. Vessel remains opt-in with
+`VITE_VESSEL_DESIGN_PILOT=1`. Both flags work independently.
 
 Keep importing controls from their existing UI entry points. Inside the provider,
 the adapters choose a design primitive when it can preserve the public API.

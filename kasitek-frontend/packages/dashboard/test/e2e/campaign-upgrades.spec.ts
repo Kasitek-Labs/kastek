@@ -1,8 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
+import { parseDesignPilotFlag } from "../../src/shared/design/pilot-flag";
 import { signInSeeded } from "./helpers";
 import { expectSelectedOption, selectVisibleOption } from "./select-controls";
 
-const PILOT_ENABLED = process.env.VITE_RIPPLE_DESIGN_PILOT === "1";
+const PILOT_ENABLED = parseDesignPilotFlag(process.env.VITE_RIPPLE_DESIGN_PILOT);
 
 function portfolioTab(page: Page, name: RegExp | string) {
   return PILOT_ENABLED ? page.getByRole("tab", { name }) : page.getByRole("button", { name });
