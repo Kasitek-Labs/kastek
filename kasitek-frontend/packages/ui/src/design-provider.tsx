@@ -1,50 +1,6 @@
-import { type ReactNode } from "react";
-import {
-  Badge,
-  Button,
-  Input,
-  Textarea,
-  Callout,
-  Card,
-  Checkbox,
-  DateRangePicker,
-  DesignProvider,
-  Drawer,
-  EmptyState,
-  Grid,
-  SearchField,
-  SegmentedControl,
-  Select,
-  Tabs,
-  Text,
-
-  parseDateInput,
-  toISODate,
-} from "@kasitek/design";
-import { DesignPilotKitContext, type DesignPilotKit } from "./pilot-kit.js";
-
-// Stable kit instance so pilot screens can read components from context without
-// importing @kasitek/design into the main bundle.
-const designPilotKit: DesignPilotKit = {
-  Badge,
-  Button,
-  Input,
-  Textarea,
-  Callout,
-  Card,
-  Checkbox,
-  DateRangePicker,
-  Drawer,
-  EmptyState,
-  Grid,
-  SearchField,
-  SegmentedControl,
-  Select,
-  Tabs,
-  Text,
-  parseDateInput,
-  toISODate,
-};
+import type { ReactNode } from "react";
+import * as design from "@kasitek/design";
+import { DesignPilotKitContext } from "./pilot-kit.js";
 
 export { defaults } from "@kasitek/design";
 
@@ -58,15 +14,15 @@ export function SharedDesignProvider({
   className?: string;
 }) {
   return (
-    <DesignProvider
+    <design.DesignProvider
       mode={theme}
       accent={accent}
       motion={reduceMotion ? "reduce" : "system"}
       className={className}
     >
-      <DesignPilotKitContext.Provider value={designPilotKit}>
+      <DesignPilotKitContext.Provider value={design}>
         {children}
       </DesignPilotKitContext.Provider>
-    </DesignProvider>
+    </design.DesignProvider>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { SharedDesignProvider, defaults } from "@kasitek-labs/ui/design-provider";
+import { ConfirmationProvider } from "@kasitek-labs/ui/confirmation-provider";
 import { useTheme } from "@/shared/theme";
 import "@kasitek-labs/ui/design.css";
 import "./pilot-theme.css";
@@ -80,7 +81,7 @@ export function DashboardDesignProvider({ product, children, className }: {
 
   return (
     <SharedDesignProvider accent={accent} theme={theme} reduceMotion={reduceMotion} className={className}>
-      {children}
+      <ConfirmationProvider>{children}</ConfirmationProvider>
     </SharedDesignProvider>
   );
 }

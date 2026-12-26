@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
-import * as design from "@kasitek/design";
-import { DesignPilotKitContext } from "@kasitek-labs/ui/pilot-kit";
+import { SharedDesignProvider } from "@kasitek-labs/ui/design-provider";
 import { Button } from "@kasitek-labs/ui/button";
 import { Badge } from "@kasitek-labs/ui/badge";
 import { Input } from "@kasitek-labs/ui/input";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 
 function pilot(child) {
-  return render(h(DesignPilotKitContext.Provider, { value: design }, child));
+  return render(h(SharedDesignProvider, { accent: "ripple", theme: "light" }, child));
 }
 
 test("the same UI imports switch only inside an opted-in tree", () => {
@@ -27,7 +26,8 @@ test("the same UI imports switch only inside an opted-in tree", () => {
 
 test("shared buttons retain composition, explicit type and loading behaviour", () => {
   const link = pilot(h(Button, {asChild:true}, h("a", {href:"/help"}, "Help")));
-  assert.match(link, /^<a /);
+  assert.match(link, /<a href="\/help"/);
+  assert.doesNotMatch(link, /<button/);
   const button = pilot(h(Button, {type:"button", loading:true, loadingLabel:"Saving", variant:"destructive"}, "Delete"));
   for (const part of ['type="button"', 'disabled=""', 'aria-busy="true"', 'kt-danger', 'Saving'])
     assert.ok(button.includes(part), part);

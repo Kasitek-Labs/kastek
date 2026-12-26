@@ -103,7 +103,14 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
   );
   await page.getByRole("button", { name: "Save view" }).click();
   const prompt = page.getByRole("dialog");
-  await prompt.getByLabel("View name").fill("Paused wholesale");
+  const viewName = prompt.getByLabel("View name");
+  if (PILOT_ENABLED) {
+    await expect(viewName).toHaveClass(/\bkt-input\b/);
+    await expect(prompt.getByRole("button", { name: "Save view" })).toHaveClass(/\bkt-btn\b/);
+  } else {
+    await expect(viewName).not.toHaveClass(/\bkt-input\b/);
+  }
+  await viewName.fill("Paused wholesale");
   await prompt.getByRole("button", { name: "Save view" }).click();
   if (PILOT_ENABLED) {
     const savedViewsTrigger = page.getByRole("combobox", { name: "Saved campaign views" });
