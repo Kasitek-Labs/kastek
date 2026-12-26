@@ -92,16 +92,12 @@ test("Skeleton keeps legacy markup off and adapts to design block skeleton insid
 test("Toaster preserves its public props and scopes pilot styling through the body portal", () => {
   const source = fs.readFileSync(path.join(__dirname, "../src/sonner.tsx"), "utf8");
   assert.match(source, /useDocumentTheme/);
-  assert.match(source, /useBodyDesignPilotScope/);
-  assert.match(source, /classList\.contains\("kt-design"\)/);
-  assert.match(source, /kasitek-design-pilot-portal-root/);
-  assert.match(source, /--normal-bg/);
-  assert.match(source, /--normal-text/);
-  assert.match(source, /--normal-border/);
-  assert.match(source, /--border-radius/);
-  assert.match(source, /var\(--kt-surface\)/);
-  assert.match(source, /var\(--kt-ink\)/);
-  assert.match(source, /var\(--kt-line\)/);
+  assert.doesNotMatch(source, /useBodyDesignPilotScope/);
+  const css = fs.readFileSync(path.join(__dirname, "../src/feedback-adapters.css"), "utf8");
+  assert.ok(css.includes(".kt-design [data-sonner-toast]"));
+  assert.ok(css.includes("--normal-bg: var(--kt-surface)"));
+  assert.ok(css.includes("--normal-text: var(--kt-ink)"));
+  assert.ok(css.includes("--normal-border: var(--kt-line)"));
   assert.doesNotMatch(source, /useDesignPilotKit/);
 
   const html = render(h(Toaster, { position: "bottom-center" }));

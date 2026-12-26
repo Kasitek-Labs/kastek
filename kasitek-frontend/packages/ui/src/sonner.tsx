@@ -21,26 +21,7 @@ function useDocumentTheme() {
   return theme
 }
 
-// The dashboard mounts Toaster above SharedDesignProvider, so the design scope
-// is carried by the body portal root (`body.kt-design.kasitek-design-pilot-portal-root`)
-// that DashboardDesignProvider manages.
-function useBodyDesignPilotScope() {
-  const [pilot, setPilot] = React.useState(false)
-
-  React.useEffect(() => {
-    const body = document.body
-    const update = () => {
-      setPilot(body.classList.contains("kt-design"))
-    }
-    update()
-    const observer = new MutationObserver(update)
-    observer.observe(body, { attributes: true, attributeFilter: ["class"] })
-    return () => observer.disconnect()
-  }, [])
-
-  return pilot
-}
-
+// The lazy feedback stylesheet scopes toast colours to the active portal root.
 function Toaster({
   className,
   style,
@@ -48,21 +29,13 @@ function Toaster({
   ...props
 }: ToasterProps & { ref?: React.Ref<HTMLElement> }) {
   const theme = useDocumentTheme()
-  const pilot = useBodyDesignPilotScope()
 
-  const palette = (pilot
-    ? {
-        "--normal-bg": "var(--kt-surface)",
-        "--normal-text": "var(--kt-ink)",
-        "--normal-border": "var(--kt-line)",
-        "--border-radius": "10px",
-      }
-    : {
-        "--normal-bg": "var(--popover)",
-        "--normal-text": "var(--popover-foreground)",
-        "--normal-border": "var(--border)",
-        "--border-radius": "var(--radius)",
-      }) as React.CSSProperties
+  const palette = {
+    "--normal-bg": "var(--popover)",
+    "--normal-text": "var(--popover-foreground)",
+    "--normal-border": "var(--border)",
+    "--border-radius": "var(--radius)",
+  } as React.CSSProperties
 
   return (
     <Sonner
@@ -70,7 +43,6 @@ function Toaster({
       theme={theme}
       className={cn(
         "toaster group z-[var(--z-toast)]",
-        pilot && "kt-feedback-toaster",
         className,
       )}
       icons={{
