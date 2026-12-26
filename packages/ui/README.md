@@ -96,3 +96,7 @@ responses. The component never accepts a suggestion
 autonomously, installs a capability, chooses a memory namespace or claims provider unlearning.
 
 `@kasitek-labs/ui/agent-model-picker` supplies the shared responsive model-selection trigger and dialog. Product adapters own authorized catalogue loading, saved selection, request identity, revisions and scope changes. The renderer accepts disabled options/reasons and a footer slot for product-specific configuration links or notices.
+
+## Shared design system
+
+`@kasitek-labs/ui/design-provider`, `@kasitek-labs/ui/design.css`, and `@kasitek-labs/ui/pilot-kit` provide the lazy `@kasitek/design` adapter boundary used by Ripple and Vessel alongside `./label`, `./empty`, `./separator`, `./page-header`, `./motion-reveal`, `./sidebar`, `./studio`, and `./content`. Consumers mounted outside `SharedDesignProvider` keep their existing Radix controls and fallbacks. Keep design runtime imports out of the root UI barrel.

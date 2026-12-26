@@ -307,14 +307,14 @@ test("app switcher preserves link navigation and adopts pilot icon and badge pri
   });
   const switcherOff = render(switcher);
   assert.doesNotMatch(switcherOff, /kt-btn|kt-icon/);
-  assert.match(switcherOff, /aria-label="Switch apps, current app Agency"/);
-  assert.match(switcherOff, /title="Switch apps, current app Agency"/);
+  assert.match(switcherOff, /aria-label="Switch apps, current app Vessel"/);
+  assert.match(switcherOff, /title="Switch apps, current app Vessel"/);
   assert.match(switcherOff, /custom-trigger/);
 
   const switcherOn = pilot(switcher);
   assert.match(switcherOn, /kt-btn kt-ghost kt-icon custom-trigger/);
-  assert.match(switcherOn, /aria-label="Switch apps, current app Agency"/);
-  assert.match(switcherOn, /title="Switch apps, current app Agency"/);
+  assert.match(switcherOn, /aria-label="Switch apps, current app Vessel"/);
+  assert.match(switcherOn, /title="Switch apps, current app Vessel"/);
   assert.match(switcherOn, /data-kt-pilot-nav=""/);
   assert.equal(switcherOn.match(/<button/g)?.length, 1);
 
