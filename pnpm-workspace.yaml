@@ -30,8 +30,6 @@ packages:
   - services/product-telemetry
   - packages/dashboard
   - apps/demo
-  - kasitek-frontend/apps/growth
-  - kasitek-frontend/apps/agency
 
 onlyBuiltDependencies:
   - '@prisma/client'

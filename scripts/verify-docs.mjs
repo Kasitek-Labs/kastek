@@ -231,8 +231,8 @@ check(
 // 9. Apps integrate the shared help map (no local docs URLs).
 const appSources = [
   ['products/cloud/web/src/app/nav.tsx', 'nexus'],
-  ['products/growth/web/src/components/dashboard/layout-shell.tsx', 'ripple'],
-  ['products/agency/web/src/components/agency-shell.tsx', 'vessel'],
+  ['products/growth/web/src/app/page.tsx', 'ripple'],
+  ['products/agency/web/src/screens/agency-landing.tsx', 'vessel'],
 ];
 for (const [file, product] of appSources) {
   const full = join(repository, file);

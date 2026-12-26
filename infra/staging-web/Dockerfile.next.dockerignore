@@ -15,9 +15,6 @@
 !packages/
 !packages/**/
 !packages/**/package.json
-!kasitek-frontend/
-!kasitek-frontend/**/
-!kasitek-frontend/**/package.json
 !packages/contracts/**
 !packages/ui/**
 !packages/server-support/**

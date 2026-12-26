@@ -4,18 +4,24 @@ Shared Ripple (Growth), Vessel (Agency) and Demo dashboard. Ripple and Vessel sh
 
 ## Run and verify
 
-Use Node 24 and pnpm 10.30.1 from `kasitek-frontend/`:
+Use Node 24 and pnpm 10.30.1 from the repository root:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm dev:all
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm test:e2e
-pnpm test:e2e:real-stack
+pnpm dev:demo          # Demo (3032)
+pnpm dev:lab           # Demo Lab (3033)
+pnpm dev:growth        # Ripple (products/growth/web)
+pnpm dev:agency        # Vessel (products/agency/web, 3010)
+pnpm --filter @kasitek/product-lab typecheck
+pnpm --filter @kasitek/product-lab test
+pnpm --filter @kasitek/product-lab build
+pnpm --filter @kasitek/demo build
+pnpm --filter @kasitek/product-lab test:e2e
+pnpm --filter @kasitek/product-lab test:e2e:real-stack
 pnpm verify:boundaries
 ```
+
+Design system notes: Ripple and Vessel use the shared design system (`@kasitek-labs/ui`) at all times; Vessel's `--kt-accent` intentionally overrides tenant `branding.primaryColor` through the theme bridge. Standalone hosts switch products using `VITE_GROWTH_APP_URL` / `VITE_AGENCY_APP_URL` when configured, falling back to local preview ports only on loopback.
 
 `test:e2e:real-stack` starts its own local Growth API (`4010`), Vite (`3032`) and disposable PostgreSQL database (`phase5_accept`), applies Growth migrations, and runs the gated Phase 5 browser → API → PostgreSQL suite with only the deterministic local fake provider boundary. It stops its own stack on exit. See `test/e2e/phase5-stack.sh` and `test/e2e/phase5-real-stack.spec.ts`.
 

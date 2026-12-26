@@ -55,7 +55,7 @@ start_vite() {
     env \
       CORE_API_BASE_URL="http://127.0.0.1:$API_PORT" \
       VITE_DEMO_APP_URL="http://127.0.0.1:3021" \
-      nohup pnpm --filter @kasitek/growth exec vite --port "$WEB_PORT" --strictPort > "$LOG_DIR/phase5-vite.log" 2>&1 &
+      nohup pnpm --filter client exec react-router dev --port "$WEB_PORT" --host 127.0.0.1 > "$LOG_DIR/phase5-vite.log" 2>&1 &
     echo $! > "$LOG_DIR/phase5-vite.pid"
   )
   for _ in $(seq 1 120); do
