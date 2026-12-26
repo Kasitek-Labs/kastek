@@ -1,3 +1,4 @@
+import { useDesignPilotKit } from './pilot-kit.js'
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
@@ -25,13 +26,22 @@ const badgeVariants = cva(
   },
 )
 
+export interface BadgeProps
+  extends React.ComponentProps<'span'>,
+    VariantProps<typeof badgeVariants> {
+  asChild?: boolean
+}
+
 function Badge({
   className,
   variant,
   asChild = false,
   ...props
-}: React.ComponentProps<'span'> &
-  VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
+}: BadgeProps) {
+  const kit = useDesignPilotKit()
+  if (kit && !asChild && variant !== 'outline') {
+    return <kit.Badge data-slot="badge" className={cn('gap-1 [&>svg]:size-3 [&>svg]:pointer-events-none', className)} tone={variant === 'destructive' ? 'danger' : 'neutral'} {...props} />
+  }
   const Comp = asChild ? Slot : 'span'
 
   return (
