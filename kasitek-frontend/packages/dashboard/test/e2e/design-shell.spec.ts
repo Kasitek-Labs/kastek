@@ -1,0 +1,41 @@
+import { test, expect } from "@playwright/test";
+import { signInSeeded } from "./helpers";
+
+for (const [accent, route, flag] of [
+  ["ripple", "/growth/campaigns", "VITE_RIPPLE_DESIGN_PILOT"],
+  ["vessel", "/agency/overview", "VITE_VESSEL_DESIGN_PILOT"],
+] as const) {
+  test(`${accent} shell respects its own flag and supports keyboard navigation`, async ({ page }) => {
+    await signInSeeded(page);
+    await page.goto("http://127.0.0.1:3024" + route);
+    await expect(page.locator(".lab-content")).toBeVisible();
+    const shell = page.locator(".kt-app");
+    if (process.env[flag] !== "1") {
+      await expect(page.locator(".lab-shell")).toBeVisible();
+      await expect(shell).toHaveCount(0);
+      await expect(page.locator("body")).not.toHaveClass(/kt-design/);
+      return;
+    }
+    await expect(shell).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute("data-accent", accent);
+    const sidebar = shell.locator(".kt-sidebar");
+    await expect(sidebar).toBeVisible();
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const notifications = shell.getByRole("button", { name: /^Notifications/ });
+    await notifications.click();
+    await expect(page.getByRole("button", { name: "Close notifications" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(notifications).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const trigger = shell.locator(".kt-app-menu");
+    await trigger.click();
+    await expect(sidebar).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect(sidebar).not.toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}

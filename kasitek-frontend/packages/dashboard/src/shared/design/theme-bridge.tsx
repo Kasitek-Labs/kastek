@@ -4,6 +4,8 @@ import { ConfirmationProvider } from "@kasitek-labs/ui/confirmation-provider";
 import { useTheme } from "@/shared/theme";
 import "@kasitek-labs/ui/design.css";
 import "./pilot-theme.css";
+import "../shell/pilot-shell.css";
+import "../shell/pilot-topbar.css";
 
 type SavedBodyState = {
   mode: string | undefined;

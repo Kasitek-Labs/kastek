@@ -4,6 +4,7 @@ import { BarChart3, Moon, Plus } from "@/shared/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@kasitek-labs/ui/sheet";
 
 import { CampaignsIcon, ContactsIcon, ContentIcon, CreditCard, InboxIcon, OverviewIcon } from "@/shared/icons";
@@ -29,6 +30,7 @@ export function AppShell({
   sidebarLeading?: React.ReactNode;
   contextLabel?: string;
 }) {
+  const kit = useDesignPilotKit();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { toggleTheme } = useTheme();
@@ -197,6 +199,63 @@ export function AppShell({
     ];
   }, [marketingState.campaigns, marketingState.deliverables, marketingState.delivery.contacts, marketingState.orders, navigate, product, toggleTheme]);
 
+  const routeContent = (
+    <div key={pathname} className="lab-route-enter">
+      {storageProblem ? (
+        <div
+          role="alert"
+          className="lab-section mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-xs"
+        >
+          <span>{storageProblem}</span>
+          <Button size="sm" variant="outline" onClick={recoverStorage}>
+            Reset local demo data
+          </Button>
+        </div>
+      ) : null}
+      {isDemoLabMode("demo") ? <MarketingTools /> : null}
+      <Outlet />
+    </div>
+  );
+
+  if (kit) {
+    return (
+      <>
+        <kit.AppShell
+          sidebar={
+            <SidebarContent
+              product={product}
+              brand={brand}
+              sidebarLeading={sidebarLeading}
+              onNavigate={() => setMobileNavOpen(false)}
+            />
+          }
+          header={
+            <Topbar
+              product={product}
+              sectionLabel={sectionLabel}
+              contextLabel={contextLabel}
+              onOpenCommand={() => setCommandOpen(true)}
+              onOpenMobileNav={() => setMobileNavOpen(true)}
+            />
+          }
+          mobileOpen={mobileNavOpen}
+          onMobileOpenChange={setMobileNavOpen}
+          layout="auto"
+          frame="flush"
+          className="lab-pilot-app"
+          contentClassName="lab-pilot-main"
+        >
+          <div className="lab-content" ref={contentRef}>
+            {routeContent}
+          </div>
+        </kit.AppShell>
+
+        <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
+        <ContextualAssistant />
+      </>
+    );
+  }
+
   return (
     <>
       <img src="/lab-bg.jpg" alt="" aria-hidden="true" className="lab-bg" />
@@ -234,21 +293,7 @@ export function AppShell({
             onOpenMobileNav={() => setMobileNavOpen(true)}
           />
           <div className="lab-content" ref={contentRef}>
-            <div key={pathname} className="lab-route-enter">
-              {storageProblem ? (
-                <div
-                  role="alert"
-                  className="lab-section mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-xs"
-                >
-                  <span>{storageProblem}</span>
-                  <Button size="sm" variant="outline" onClick={recoverStorage}>
-                    Reset local demo data
-                  </Button>
-                </div>
-              ) : null}
-              {isDemoLabMode("demo") ? <MarketingTools /> : null}
-              <Outlet />
-            </div>
+            {routeContent}
           </div>
         </main>
 
