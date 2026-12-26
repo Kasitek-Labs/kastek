@@ -823,11 +823,13 @@ function AllContent({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All</SelectItem>
-                  {[...new Set(scopedItems.map((item) => item.channelLabel))].map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
+                  {[...new Set(scopedItems.map((item) => item.channelLabel).filter(Boolean))].map(
+                    (value) => (
+                      <SelectItem key={value} value={value}>
+                        {value}
+                      </SelectItem>
+                    ),
+                  )}
                 </SelectContent>
               </Select>
             </label>
@@ -847,11 +849,13 @@ function AllContent({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All</SelectItem>
-                  {[...new Set(scopedItems.map((item) => item.owner))].map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
+                  {[...new Set(scopedItems.map((item) => item.owner).filter(Boolean))].map(
+                    (value) => (
+                      <SelectItem key={value} value={value}>
+                        {value}
+                      </SelectItem>
+                    ),
+                  )}
                 </SelectContent>
               </Select>
             </label>

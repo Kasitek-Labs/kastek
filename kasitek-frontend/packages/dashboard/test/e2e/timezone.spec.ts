@@ -233,6 +233,7 @@ test("Campaign scheduling defaults to the saved workspace zone, allows adjustmen
   );
 
   await expect(page.getByLabel(/Time · Asia\/Tokyo/)).toBeVisible();
+  await page.locator("#cs-shared-caption").fill("Scheduled timezone test post");
   await page.getByLabel("Target date").fill("2026-12-20");
   await page.getByLabel(/Time · Asia\/Tokyo/).fill("09:00");
   await page.getByRole("button", { name: "Save draft" }).click();
