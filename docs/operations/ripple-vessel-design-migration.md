@@ -103,7 +103,7 @@ Finish the shared React migration in `kasitek-frontend` on `feat/kasitek-fronten
 
 ## 4. Authentication and onboarding audit
 
-- [ ] Trace public entry, sign-in, registration, verification, recovery, onboarding and workspace selection from `packages/dashboard/src/app.tsx`. Record which routes sit outside the signed-in design provider.
+- [x] Trace public entry, sign-in, registration, verification, recovery, onboarding and workspace selection from `packages/dashboard/src/app.tsx`. Record which routes sit outside the signed-in design provider.
 - [ ] Review `shared/public/{auth-shell,auth-pages,onboarding-page}.tsx` and `shared/auth/real-auth.tsx`. Apply a shared public boundary where needed without mounting dashboard navigation. Keep a single heading and concise actions.
 - [ ] Verify password reveal, autofill, error focus, pending states, expired sessions, redirects and return URLs in both products. Run public-entry, auth-lifecycle and workspace-selection specs.
 
@@ -152,3 +152,5 @@ Add one row per batch. For native exceptions include the file, control and reaso
 | First push | b78b81c79 | Both flags off by default | PR #153 head and merge parents verified against origin/main. 16 implementation commits and two plan commits pushed. | PR body update pending |
 | Marketing baseline | b78b81c79 | Both flags off, synthetic Lab session | 10 local captures at 390 and 1440 px for Ripple campaigns, creation and content plus Vessel client campaigns and content | Local files under /tmp/kt-marketing-base-*.png. Other workflows still need coverage. |
 | Editorial and content controls | fdab39c9b | Ripple and Vessel, both on and off | Four filter persistence and keyboard reset checks passed. No remaining native tags in these six files. | Broader composer test expects summary on unscheduled draft. Workflow review pending. |
+| Vessel controls | 19e83cdea | Vessel | Six controls migrated in five files. Static scan and whitespace checks passed. | Browser verification pending. |
+| Public route audit | Source review | Both | Auth and onboarding outside design boundary. Review found gaps in invite passwords, focus, pending states and return paths. | Fixes and verification pending. |
