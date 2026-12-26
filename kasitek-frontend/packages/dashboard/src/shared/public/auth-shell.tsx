@@ -39,6 +39,12 @@ export function AuthShell({
               <img
                 src={`/${copy.brand}/svg/${copy.brand}-horizontal-on-light.svg`}
                 alt={copy.label}
+                className={`${copy.brand}-mark-light`}
+              />
+              <img
+                src={`/${copy.brand}/svg/${copy.brand}-horizontal-on-dark.svg`}
+                alt={copy.label}
+                className={`${copy.brand}-mark-dark`}
               />
             </Link>
             <Link to={`/${product}`} className={styles.home}>
@@ -53,7 +59,14 @@ export function AuthShell({
                   alt={copy.label}
                   width={36}
                   height={36}
-                  className={styles.logo}
+                  className={`${styles.logo} ${copy.brand}-mark-light`}
+                />
+                <img
+                  src={`/${copy.brand}/svg/${copy.brand}-mark-on-dark.svg`}
+                  alt={copy.label}
+                  width={36}
+                  height={36}
+                  className={`${styles.logo} ${copy.brand}-mark-dark`}
                 />
                 {mode === "simulation" ? (
                   <span className={styles.cue}>Demo only. Use a sample password.</span>

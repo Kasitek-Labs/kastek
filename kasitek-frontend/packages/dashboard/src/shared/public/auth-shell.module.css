@@ -41,7 +41,6 @@
 }
 
 .brand img {
-  display: block;
   width: auto;
   height: 32px;
 }
@@ -83,7 +82,7 @@
 }
 
 .logo {
-  display: block;
+  flex: none;
 }
 
 .cue {

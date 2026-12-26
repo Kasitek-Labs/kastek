@@ -782,7 +782,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
         <TabsContent value="appearance">
           {kit ? (
             <kit.Callout tone="info" className="mb-3">
-              Design pilot active — surface finish and the Ripple product accent are controlled by{" "}
+              Design pilot active — surface finish and the {product === "agency" ? "Vessel" : "Ripple"} product accent are controlled by{" "}
               <code>@kasitek/design</code>. Color scheme and Reduce motion still apply.
             </kit.Callout>
           ) : null}
