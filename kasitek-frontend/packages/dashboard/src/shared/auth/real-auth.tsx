@@ -6,6 +6,7 @@ import {
   authApi,
   buildAgencyTenantUrl,
 } from "../api";
+import { productReturnTo } from "./return-to";
 import { buildTenantThemeStyle, TENANT_THEME_KEYS } from "./tenant-theme";
 
 export type AuthMode = "simulation" | "real";
@@ -290,18 +291,7 @@ export function growthLoginUrl(opts?: {
   signup?: boolean;
   returnTo?: string | null;
 }): string {
-  const raw = opts?.returnTo;
-  const safe =
-    raw &&
-    raw.startsWith("/") &&
-    !raw.startsWith("//") &&
-    !raw.includes("\\") &&
-    !/[\x00-\x1f\x7f]/.test(raw) &&
-    !/^\/(growth|agency)?\/?(login|signup|register|verify|forgot-password|reset-password|auth-error)(\/|$|\?)/.test(
-      raw,
-    )
-      ? raw
-      : "/growth/campaigns";
+  const safe = productReturnTo(opts?.returnTo, "growth") ?? "/growth/campaigns";
   return authApi.growth.loginUrl({ signup: opts?.signup, safeReturnTo: safe });
 }
 

@@ -8,7 +8,7 @@
 
 .description {
   margin: 14px 0 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 14px;
   line-height: 1.65;
 }
@@ -39,21 +39,21 @@
 .input {
   width: 100%;
   height: 42px;
-  border: 1px solid #182b2529;
+  border: 1px solid var(--auth-line);
   border-radius: 8px;
   padding: 0 12px;
-  background: #fffdf8;
-  color: #182b25;
+  background: var(--auth-surface);
+  color: var(--auth-ink);
   font-family: inherit;
   font-size: 14px;
 }
 
 .input::placeholder {
-  color: #8a968f;
+  color: var(--auth-placeholder);
 }
 
 .input[aria-invalid="true"] {
-  border-color: #a83c34;
+  border-color: var(--auth-danger);
 }
 
 .passwordWrap {
@@ -73,27 +73,27 @@
   border-radius: 5px;
   padding: 5px 8px;
   background: transparent;
-  color: #617168;
+  color: var(--auth-muted);
   font-family: inherit;
   font-size: 11px;
   font-weight: 500;
 }
 
 .passwordToggle:hover {
-  background: #182b250d;
-  color: #182b25;
+  background: var(--auth-hover);
+  color: var(--auth-ink);
 }
 
 .hint {
   margin: 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 11px;
   line-height: 1.5;
 }
 
 .fieldError {
   margin: 0;
-  color: #a83c34;
+  color: var(--auth-danger);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -107,21 +107,21 @@
 }
 
 .alertError {
-  border: 1px solid #a83c3433;
-  background: #a83c340f;
-  color: #8c2f28;
+  border: 1px solid color-mix(in srgb, var(--auth-danger) 20%, transparent);
+  background: color-mix(in srgb, var(--auth-danger) 6%, transparent);
+  color: var(--auth-danger);
 }
 
 .alertSuccess {
-  border: 1px solid #69923633;
-  background: #eef2e2;
-  color: #405a17;
+  border: 1px solid color-mix(in srgb, var(--auth-accent) 20%, transparent);
+  background: var(--auth-success-soft);
+  color: var(--auth-success);
 }
 
 .alertNotice {
-  border: 1px solid #182b2524;
-  background: #f4f2ea;
-  color: #3d4c44;
+  border: 1px solid var(--auth-line-soft);
+  background: var(--auth-bg);
+  color: var(--auth-body-text);
 }
 
 .primary {
@@ -135,8 +135,8 @@
   border: 0;
   border-radius: 7px;
   padding: 11px 16px;
-  background: #182b25;
-  color: #f4f2ea;
+  background: var(--auth-ink);
+  color: var(--auth-bg);
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
@@ -144,11 +144,11 @@
 }
 
 .primary:any-link {
-  color: #f4f2ea;
+  color: var(--auth-bg);
 }
 
 .primary:hover {
-  background: #2b453a;
+  background: var(--auth-primary-hover);
 }
 
 .primary:disabled {
@@ -160,11 +160,11 @@
   display: block;
   width: 100%;
   margin-top: 10px;
-  border: 1px solid #182b2529;
+  border: 1px solid var(--auth-line);
   border-radius: 7px;
   padding: 11px 16px;
   background: transparent;
-  color: #182b25;
+  color: var(--auth-ink);
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
@@ -172,7 +172,7 @@
 }
 
 .secondary:hover {
-  background: #f4f2ea;
+  background: var(--auth-bg);
 }
 
 .secondary:disabled {
@@ -183,19 +183,19 @@
 .linkRow {
   margin: 20px 0 0;
   text-align: center;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 13px;
   line-height: 1.5;
 }
 
 .link {
-  color: #182b25;
+  color: var(--auth-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 .link:hover {
-  color: #405a17;
+  color: var(--auth-success);
 }
 
 .inlineActions {
@@ -211,18 +211,18 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 1px solid #182b2529;
+  border: 1px solid var(--auth-line);
   border-radius: 6px;
   padding: 8px 12px;
   background: transparent;
-  color: #182b25;
+  color: var(--auth-ink);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
 }
 
 .smallButton:hover {
-  background: #f4f2ea;
+  background: var(--auth-bg);
 }
 
 .smallButton:disabled {
@@ -232,10 +232,10 @@
 
 .offer {
   margin: 16px 0 0;
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 8px;
   padding: 10px 12px;
-  background: #f8f6ef;
+  background: var(--auth-subtle);
   font-size: 13px;
 }
 
@@ -245,22 +245,22 @@
 
 .box {
   margin-top: 20px;
-  border: 1px dashed #182b2533;
+  border: 1px dashed var(--auth-line-dashed);
   border-radius: 9px;
   padding: 14px;
-  background: #f8f6ef;
+  background: var(--auth-subtle);
 }
 
 .boxTitle {
   margin: 0 0 4px;
   font-size: 12px;
   font-weight: 600;
-  color: #617168;
+  color: var(--auth-muted);
 }
 
 .boxText {
   margin: 0;
-  color: #3d4c44;
+  color: var(--auth-body-text);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -271,16 +271,16 @@
 
 .demoBox {
   margin-top: 22px;
-  border-top: 1px solid #182b251a;
+  border-top: 1px solid var(--auth-line-soft);
   padding-top: 16px;
   font-size: 12px;
-  color: #617168;
+  color: var(--auth-muted);
 }
 
 .demoBox summary {
   cursor: pointer;
   font-weight: 600;
-  color: #182b25;
+  color: var(--auth-ink);
 }
 
 .demoBox p {
@@ -292,10 +292,10 @@
 .mono {
   border-radius: 4px;
   padding: 2px 5px;
-  background: #182b250d;
-  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  background: var(--auth-hover);
+  font-family: var(--auth-mono);
   font-size: 11px;
-  color: #182b25;
+  color: var(--auth-ink);
 }
 
 .demoAccounts {
@@ -306,17 +306,17 @@
 }
 
 .demoButton {
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 5px;
   padding: 5px 8px;
-  background: #fffdf8;
-  color: #182b25;
+  background: var(--auth-surface);
+  color: var(--auth-ink);
   font-family: inherit;
   font-size: 11px;
 }
 
 .demoButton:hover {
-  background: #f4f2ea;
+  background: var(--auth-bg);
 }
 
 .statusIcon {
@@ -326,21 +326,21 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  border: 1px solid #182b2524;
-  background: #f4f2ea;
-  color: #182b25;
+  border: 1px solid var(--auth-line-soft);
+  background: var(--auth-bg);
+  color: var(--auth-ink);
 }
 
 .statusIconError {
-  border-color: #a83c3433;
-  background: #a83c340f;
-  color: #a83c34;
+  border-color: color-mix(in srgb, var(--auth-danger) 20%, transparent);
+  background: color-mix(in srgb, var(--auth-danger) 6%, transparent);
+  color: var(--auth-danger);
 }
 
 .statusIconSuccess {
-  border-color: #69923633;
-  background: #eef2e2;
-  color: #405a17;
+  border-color: color-mix(in srgb, var(--auth-accent) 20%, transparent);
+  background: var(--auth-success-soft);
+  color: var(--auth-success);
 }
 
 .successHeading {
@@ -352,11 +352,11 @@
   align-items: center;
   gap: 10px;
   margin-top: 22px;
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 8px;
   padding: 12px;
   font-size: 13px;
-  color: #3d4c44;
+  color: var(--auth-body-text);
 }
 
 .spinner {

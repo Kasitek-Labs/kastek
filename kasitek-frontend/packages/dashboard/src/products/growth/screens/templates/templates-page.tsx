@@ -163,16 +163,17 @@ export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaig
           <>
             <nav className="lab-tabs" aria-label="Template views">
               {filters.map((item) => (
-                <button
+                <Button
                   key={item.value}
                   type="button"
-                  className={`lab-tab${filter === item.value ? " is-active" : ""}`}
+                  variant="ghost"
+                  className={`lab-tab h-auto justify-start rounded-none font-normal hover:bg-transparent${filter === item.value ? " is-active" : ""}`}
                   aria-current={filter === item.value ? "page" : undefined}
                   onClick={() => setFilter(item.value)}
                 >
                   {item.label}
                   <span className="lab-tab-count">{countFor(item.value)}</span>
-                </button>
+                </Button>
               ))}
             </nav>
             <div className="lab-toolbar">
@@ -192,10 +193,11 @@ export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaig
         {filtered.length ? (
           <div className="lab-card-grid">
             {filtered.map((template) => (
-              <button
+              <Button
                 key={template.id}
                 type="button"
-                className="lab-card text-left"
+                variant="ghost"
+                className="lab-card block h-auto min-h-0 w-full whitespace-normal text-left font-normal text-foreground"
                 onClick={() => setSelected(template)}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -218,7 +220,7 @@ export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaig
                   </span>
                   <span>{formatDate(template.updatedAt)}</span>
                 </div>
-              </button>
+              </Button>
             ))}
           </div>
         ) : (

@@ -1,3 +1,4 @@
+import { DesignPilotBoundary } from "@/shared/design/pilot-boundary";
 import { useEffect, useMemo } from "react";
 import { useNavigationType, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 
@@ -405,7 +406,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
         {/* Agency client workspace — mirrors Marketing (Campaigns 2-level, Content, Templates, Analytics) */}
         <Route path="/agency/clients/:clientId">
           <Route element={<RequireSession host={product} />}>
-            <Route element={<AgencyClientShell />}>
+            <Route element={<DesignPilotBoundary product="agency"><AgencyClientShell /></DesignPilotBoundary>}>
               <Route index element={<Navigate to="overview" replace />} />
               <Route path="overview" element={<AgencyClientOverviewPage />} />
               <Route path="agents" element={<AgentsHubPage />} />

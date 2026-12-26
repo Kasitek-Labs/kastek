@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@kasitek-labs/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -547,9 +556,10 @@ export function EditorialCalendar({
         draggable={itemCanEdit}
         onDragStart={(e) => e.dataTransfer.setData("text/plain", item.id)}
       >
-        <button
+        <Button
           type="button"
-          className="!m-0 !block !w-full !border-0 !bg-transparent !p-0 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          variant="ghost"
+          className="!m-0 !block !h-auto !w-full !border-0 !bg-transparent !p-0 text-left font-normal whitespace-normal focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           title={`${item.title} · ${item.channelLabel} · ${item.scheduledTime || "Unscheduled"} ${shortZone(zone(item))} · ${st.label} · ${scopeTag(item)}`}
           onKeyDown={(e) => {
             if (!itemCanEdit) return;
@@ -592,19 +602,21 @@ export function EditorialCalendar({
               </span>
             ) : null}
           </span>
-        </button>
+        </Button>
         {itemCanEdit && (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             aria-label={`Move date for ${item.title}`}
-            className="!mt-1 !inline-block !w-auto !rounded !border !border-border/70 !bg-background/85 !px-1.5 !py-0.5 !text-[10px] font-medium text-foreground hover:!bg-background"
+            className="!mt-1 !inline-block !h-auto !w-auto !rounded !border !border-border/70 !bg-background/85 !px-1.5 !py-0.5 !text-[10px] font-medium text-foreground hover:!bg-background"
             onClick={(e) => {
               e.stopPropagation();
               openMovePicker(item);
             }}
           >
             Move date
-          </button>
+          </Button>
         )}
       </div>
     );
@@ -682,84 +694,124 @@ export function EditorialCalendar({
 
       {/* Calendar filters */}
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-secondary/15 p-2.5 text-xs">
-        <select
-          aria-label="Filter by scope"
-          className="h-8 rounded-md border bg-background px-2 text-xs"
+        <Select
           value={scopeFilter}
-          onChange={(e) =>
-            setScopeFilter(e.target.value as "all" | "standalone" | "series" | "campaign")
+          onValueChange={(value) =>
+            setScopeFilter(value as "all" | "standalone" | "series" | "campaign")
           }
         >
-          <option value="all">All scopes</option>
-          <option value="standalone">Standalone only</option>
-          <option value="series">Series editions</option>
-          <option value="campaign">Campaign linked</option>
-        </select>
-        <select
-          aria-label="Filter by series"
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-          value={seriesFilter}
-          onChange={(e) => setSeriesFilter(e.target.value)}
+          <SelectTrigger
+            className="h-8 rounded-md border bg-background px-2 text-xs"
+            aria-label="Filter by scope"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All scopes</SelectItem>
+            <SelectItem value="standalone">Standalone only</SelectItem>
+            <SelectItem value="series">Series editions</SelectItem>
+            <SelectItem value="campaign">Campaign linked</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={seriesFilter || "all"}
+          onValueChange={(value) => setSeriesFilter(value === "all" ? "" : value)}
         >
-          <option value="">All series</option>
-          {series.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter by campaign"
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-          value={campaignFilter}
-          onChange={(e) => setCampaignFilter(e.target.value)}
+          <SelectTrigger
+            className="h-8 rounded-md border bg-background px-2 text-xs"
+            aria-label="Filter by series"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All series</SelectItem>
+            {series.map((s) => (
+              <SelectItem key={s.id} value={s.id}>
+                {s.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={campaignFilter || "all"}
+          onValueChange={(value) => setCampaignFilter(value === "all" ? "" : value)}
         >
-          <option value="">All campaigns</option>
-          {campaigns.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter by channel"
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-          value={channelFilter}
-          onChange={(e) => setChannelFilter(e.target.value as ChannelFormat | "")}
+          <SelectTrigger
+            className="h-8 rounded-md border bg-background px-2 text-xs"
+            aria-label="Filter by campaign"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All campaigns</SelectItem>
+            {campaigns.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={channelFilter || "all"}
+          onValueChange={(value) =>
+            setChannelFilter(value === "all" ? "" : (value as ChannelFormat))
+          }
         >
-          <option value="">All channels</option>
-          {(Object.keys(CHANNEL_META) as ChannelFormat[]).map((f) => (
-            <option key={f} value={f}>
-              {CHANNEL_META[f].shortLabel}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter by review state"
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as DeliverableStatus | "")}
+          <SelectTrigger
+            className="h-8 rounded-md border bg-background px-2 text-xs"
+            aria-label="Filter by channel"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All channels</SelectItem>
+            {(Object.keys(CHANNEL_META) as ChannelFormat[]).map((f) => (
+              <SelectItem key={f} value={f}>
+                {CHANNEL_META[f].shortLabel}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={statusFilter || "all"}
+          onValueChange={(value) =>
+            setStatusFilter(value === "all" ? "" : (value as DeliverableStatus))
+          }
         >
-          <option value="">All states</option>
-          {(Object.keys(STATUS_META) as DeliverableStatus[]).map((st) => (
-            <option key={st} value={st}>
-              {STATUS_META[st].label}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter by owner"
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-          value={ownerFilter}
-          onChange={(e) => setOwnerFilter(e.target.value)}
+          <SelectTrigger
+            className="h-8 rounded-md border bg-background px-2 text-xs"
+            aria-label="Filter by review state"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All states</SelectItem>
+            {(Object.keys(STATUS_META) as DeliverableStatus[]).map((st) => (
+              <SelectItem key={st} value={st}>
+                {STATUS_META[st].label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={ownerFilter || "all"}
+          onValueChange={(value) => setOwnerFilter(value === "all" ? "" : value)}
         >
-          <option value="">All owners</option>
-          {ownerOptions.map((owner) => (
-            <option key={owner} value={owner}>
-              {owner}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            className="h-8 rounded-md border bg-background px-2 text-xs"
+            aria-label="Filter by owner"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All owners</SelectItem>
+            {ownerOptions.map((owner) => (
+              <SelectItem key={owner} value={owner}>
+                {owner}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {(scopeFilter !== "all" ||
           seriesFilter ||
           campaignFilter ||
@@ -885,13 +937,15 @@ export function EditorialCalendar({
                           {s.scheduledTime} {shortZone(s.timezone)} · {s.channelLabel}
                         </div>
                         {editable && draftSeries && (
-                          <button
+                          <Button
                             type="button"
-                            className="editorial-add-btn mt-1 text-[10.5px]"
+                            variant="ghost"
+                            size="sm"
+                            className="editorial-add-btn mt-1 h-auto text-[10.5px]"
                             onClick={() => draftSeries(s.id, day)}
                           >
                             Draft edition
-                          </button>
+                          </Button>
                         )}
                       </div>
                     ))}
@@ -908,14 +962,16 @@ export function EditorialCalendar({
                     </p>
                   ))}
                 {editable && (
-                  <button
+                  <Button
                     type="button"
-                    className="editorial-add-btn"
+                    variant="ghost"
+                    size="sm"
+                    className="editorial-add-btn h-auto"
                     aria-label={"Add content on " + day}
                     onClick={() => create(day)}
                   >
                     +
-                  </button>
+                  </Button>
                 )}
               </div>
             ))}
@@ -928,28 +984,32 @@ export function EditorialCalendar({
         {agenda.map((item) => (
           <div className="editorial-row text-sm" key={item.id}>
             {editable && canEdit(item) && (
-              <input
-                type="checkbox"
+              <Checkbox
                 className="size-4"
                 checked={selected.includes(item.id)}
                 aria-label={"Move " + item.title}
-                onChange={(e) =>
+                onCheckedChange={(checked) =>
                   setSelected(
-                    e.target.checked
+                    checked === true
                       ? [...selected, item.id]
                       : selected.filter((id) => id !== item.id),
                   )
                 }
               />
             )}
-            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => open(item)}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-auto min-w-0 flex-1 justify-start whitespace-normal p-0 text-left font-normal"
+              onClick={() => open(item)}
+            >
               <span className="font-medium text-foreground">{item.title}</span>
               <span className="block text-xs text-muted-foreground">
                 {item.channelLabel} · {dayLabel(item.scheduledDate)}{" "}
                 {item.scheduledDate && item.scheduledTime} · {shortZone(zone(item))} ·{" "}
                 {scopeTag(item)}
               </span>
-            </button>
+            </Button>
             <LabPill tone={STATUS_META[item.status].tone}>
               {STATUS_META[item.status].label}
             </LabPill>
@@ -1025,13 +1085,21 @@ export function EditorialCalendar({
               </div>
 
               {moveIsSeries && (
-                <div className="grid gap-2">
+                <RadioGroup
+                  name="series-move-scope"
+                  className="grid gap-2"
+                  value={pendingMove.scope}
+                  onValueChange={(value) =>
+                    setPendingMove({
+                      ...pendingMove,
+                      scope: value as "single" | "future",
+                    })
+                  }
+                >
                   <label className="flex items-start gap-2 rounded-lg border p-3">
-                    <input
-                      type="radio"
-                      name="series-move-scope"
-                      checked={pendingMove.scope === "single"}
-                      onChange={() => setPendingMove({ ...pendingMove, scope: "single" })}
+                    <RadioGroupItem
+                      value="single"
+                      aria-label="Move this edition only"
                       className="mt-0.5"
                     />
                     <span>
@@ -1042,11 +1110,9 @@ export function EditorialCalendar({
                     </span>
                   </label>
                   <label className="flex items-start gap-2 rounded-lg border p-3">
-                    <input
-                      type="radio"
-                      name="series-move-scope"
-                      checked={pendingMove.scope === "future"}
-                      onChange={() => setPendingMove({ ...pendingMove, scope: "future" })}
+                    <RadioGroupItem
+                      value="future"
+                      aria-label={`Move this and future editions (${movePreview.deltaDays >= 0 ? "+" : ""}${movePreview.deltaDays}d)`}
                       className="mt-0.5"
                     />
                     <span>
@@ -1060,7 +1126,7 @@ export function EditorialCalendar({
                       </span>
                     </span>
                   </label>
-                </div>
+                </RadioGroup>
               )}
 
               {shiftPreview && (

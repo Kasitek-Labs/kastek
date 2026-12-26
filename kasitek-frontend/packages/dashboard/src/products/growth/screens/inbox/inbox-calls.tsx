@@ -20,6 +20,8 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 
 import { LabPill } from "@/shared/components/lab-page";
 import { BrandIcon } from "@/shared/components/brand-icon";
@@ -326,7 +328,8 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
             </div>
             <div className="lab-inbox-search">
               <Search className="size-4 shrink-0" />
-              <input
+              <Input
+                className="h-auto min-h-0 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search calls…"
@@ -344,16 +347,17 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
                         ? aiCount
                         : calls.length;
                 return (
-                  <button
+                  <Button
                     key={item.id}
                     type="button"
                     role="tab"
+                    variant="ghost"
                     aria-selected={filter === item.id}
-                    className={`lab-inbox-filter${filter === item.id ? " is-active" : ""}`}
+                    className={`lab-inbox-filter h-auto min-h-0 justify-start rounded-none font-normal hover:bg-transparent${filter === item.id ? " is-active" : ""}`}
                     onClick={() => setFilter(item.id)}
                   >
                     {item.label} <span className="lab-inbox-count">{count}</span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -363,11 +367,12 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
             {visible.map((call) => {
               const active = call.id === selected?.id;
               return (
-                <button
+                <Button
                   key={call.id}
                   type="button"
+                  variant="ghost"
                   onClick={() => setSelectedId(call.id)}
-                  className={`lab-conversation${active ? " is-active" : ""}`}
+                  className={`lab-conversation h-auto w-full justify-start whitespace-normal rounded-none bg-transparent p-0 text-left font-normal hover:bg-transparent${active ? " is-active" : ""}`}
                   aria-current={active ? "true" : undefined}
                 >
                   <CallAvatar call={call} />
@@ -401,7 +406,7 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
                       <ArrowDownLeft className="size-3.5 text-muted-foreground" />
                     )}
                   </span>
-                </button>
+                </Button>
               );
             })}
             {visible.length === 0 ? (
@@ -432,14 +437,16 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
         {selected ? (
           <>
             <div className="lab-thread-head">
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 className="lab-icon-button lab-thread-back"
                 aria-label="Back to calls"
                 onClick={() => setSelectedId(null)}
               >
                 <ArrowLeft className="size-4" />
-              </button>
+              </Button>
               <CallAvatar call={selected} size={38} />
               <div className="lab-thread-identity">
                 <div className="lab-thread-name-row">
@@ -496,14 +503,15 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
                   <span className="text-xs text-muted-foreground">{selected.duration}</span>
                 </div>
                 <div className="mt-3 flex items-center gap-3">
-                  <button
+                  <Button
                     type="button"
+                    size="icon"
                     onClick={() => setRecording((value) => !value)}
-                    className="grid size-9 place-items-center rounded-full bg-primary text-primary-foreground"
+                    className="size-9 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
                     aria-label={recording ? "Pause recording" : "Play recording"}
                   >
                     {recording ? <Pause className="size-4" /> : <Play className="size-4" />}
-                  </button>
+                  </Button>
                   <Waveform playing={recording} />
                 </div>
               </div>
@@ -617,7 +625,7 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
             <Sparkles className="size-3.5" />
             Agent listening · live transcript on
           </div>
-          <textarea
+          <Textarea
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
             placeholder="Call notes…"
@@ -651,9 +659,10 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
           </p>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {(Object.keys(OUTCOME_META) as CallOutcome[]).map((key) => (
-              <button
+              <Button
                 key={key}
                 type="button"
+                variant="ghost"
                 onClick={() => {
                   setOutcome(key);
                   if (lastCallId) {
@@ -664,12 +673,12 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
                     );
                   }
                 }}
-                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-                  outcome === key ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"
+                className={`h-auto min-h-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-transparent ${
+                  outcome === key ? "border-primary bg-primary/10 text-primary hover:bg-primary/10" : "text-muted-foreground"
                 }`}
               >
                 {OUTCOME_META[key].label}
-              </button>
+              </Button>
             ))}
           </div>
           <Button className="mt-3 w-full" size="sm" onClick={() => setPhase("idle")}>

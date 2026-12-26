@@ -2,8 +2,17 @@ import * as React from "react";
 import { Link, useLocation } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Input } from "@kasitek-labs/ui/input";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { LabPill, LabStatStrip } from "@/shared/components/lab-page";
 import { awaitChange, useMarketingStore } from "./marketing-store";
 import { dayLabel, reviewKey } from "./editorial";
@@ -41,7 +50,7 @@ import {
 import { availableTimeZones, resolveTimeZone } from "../lib/timezone";
 
 type Scope = { campaignId?: string; deliverableId?: string };
-const field = "h-9 rounded-md border bg-background px-2 text-sm max-w-full min-w-0";
+const EMPTY_VALUE = "__empty__";
 const row = "flex flex-wrap items-center justify-between gap-3";
 const card = "lab-glass-card space-y-4 text-sm [overflow-wrap:anywhere]";
 const quiet = "text-xs text-muted-foreground";
@@ -186,18 +195,21 @@ export function Audience({ campaignId }: Scope) {
       <section className={card}>
         <div className={row}>
           <h2 className="font-semibold">Direct recipients</h2>
-          <select
-            aria-label="Audience channel"
-            className={field}
+          <Select
             value={channel}
-            onChange={(e) => setChannel(e.target.value as DirectChannel)}
+            onValueChange={(value) => setChannel(value as DirectChannel)}
           >
-            {availableChannels.map((value) => (
-              <option key={value} value={value}>
-                {value === "whatsapp" ? "WhatsApp" : "Email"}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="h-9 max-w-full min-w-0" aria-label="Audience channel">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {availableChannels.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {value === "whatsapp" ? "WhatsApp" : "Email"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <p className={quiet}>
           Organic posts use account followers. Paid audiences use ad targeting.
@@ -211,28 +223,31 @@ export function Audience({ campaignId }: Scope) {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Saved segment"
-            value=""
-            className={field}
-            onChange={(e) => {
-              const id = e.target.value;
+          <Select
+            value={EMPTY_VALUE}
+            onValueChange={(value) => {
+              const id = value === EMPTY_VALUE ? "" : value;
               if (!id) return;
               const current = rules.segmentIds ?? [];
               if (!current.includes(id)) change({ ids: undefined, segmentIds: [...current, id] });
             }}
           >
-            <option value="" disabled>
-              Filter by saved segment · All contacts by default
-            </option>
-            {s.segments
-              .filter((segment) => !segment.archived && !(rules.segmentIds ?? []).includes(segment.id))
-              .map((segment) => (
-                <option key={segment.id} value={segment.id}>
-                  {segment.name} · {segment.mode === "fixed" ? "Fixed" : "Dynamic"}
-                </option>
-              ))}
-          </select>
+            <SelectTrigger className="h-9 max-w-full min-w-0" aria-label="Saved segment">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EMPTY_VALUE} disabled>
+                Filter by saved segment · All contacts by default
+              </SelectItem>
+              {s.segments
+                .filter((segment) => !segment.archived && !(rules.segmentIds ?? []).includes(segment.id))
+                .map((segment) => (
+                  <SelectItem key={segment.id} value={segment.id}>
+                    {segment.name} · {segment.mode === "fixed" ? "Fixed" : "Dynamic"}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
           {(rules.segmentIds ?? []).map((segmentId) => {
             const segment = s.segments.find((item) => item.id === segmentId);
             return (
@@ -258,21 +273,29 @@ export function Audience({ campaignId }: Scope) {
         </div>
         {(["include", "exclude"] as const).map((name) => (
           <div key={name} className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label={name}
-              value=""
-              className={field}
-              onChange={(e) => toggle(name, e.target.value)}
+            <Select
+              value={EMPTY_VALUE}
+              onValueChange={(value) => {
+                if (value === EMPTY_VALUE) return;
+                toggle(name, value);
+              }}
             >
-              <option value="" disabled>
-                {name === "include" ? "Include any · All by default" : "Exclude any"}
-              </option>
-              {labels
-                .filter((label) => !rules[name].includes(label))
-                .map((label) => (
-                  <option key={label}>{label}</option>
-                ))}
-            </select>
+              <SelectTrigger className="h-9 max-w-full min-w-0" aria-label={name}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_VALUE} disabled>
+                  {name === "include" ? "Include any · All by default" : "Exclude any"}
+                </SelectItem>
+                {labels
+                  .filter((label) => !rules[name].includes(label))
+                  .map((label) => (
+                    <SelectItem key={label} value={label}>
+                      {label}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
             {rules[name].map((value) => (
               <Button key={value} size="sm" variant="secondary" onClick={() => toggle(name, value)}>
                 {value} ×
@@ -464,13 +487,12 @@ export function Audience({ campaignId }: Scope) {
             .join(" · ")}
         </p>
         <label className="flex items-start gap-2 rounded-lg border p-3 text-xs">
-          <input
-            type="checkbox"
+          <Checkbox
             aria-label="Allow dynamic growth after review"
             checked={rules.dynamicGrowth === true}
             disabled={!owner}
-            onChange={async (event) => {
-              const next = event.target.checked;
+            onCheckedChange={async (checked) => {
+              const next = checked === true;
               if (next) {
                 const agreed = await confirm({
                   title: "Allow dynamic growth after review?",
@@ -504,18 +526,23 @@ export function Audience({ campaignId }: Scope) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select
-            className={field}
-            aria-label="Eligibility"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+          <Select
+            value={filter || EMPTY_VALUE}
+            onValueChange={(value) => setFilter(value === EMPTY_VALUE ? "" : value)}
           >
-            <option value="">All recipients</option>
-            <option value="eligible">Eligible</option>
-            {[...counts.keys()].map((label) => (
-              <option key={label}>{label}</option>
-            ))}
-          </select>
+            <SelectTrigger className="h-9 max-w-full min-w-0" aria-label="Eligibility">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EMPTY_VALUE}>All recipients</SelectItem>
+              <SelectItem value="eligible">Eligible</SelectItem>
+              {[...counts.keys()].map((label) => (
+                <SelectItem key={label} value={label}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="max-h-96 divide-y overflow-auto">
           {rows
@@ -622,8 +649,8 @@ export function Audience({ campaignId }: Scope) {
           <p className={quiet + " my-2"}>
             CSV · Name and phone or email required. Consent defaults to no.
           </p>
-          <textarea
-            className={field + " h-28 w-full p-2"}
+          <Textarea
+            className="h-28 max-w-full min-w-0 p-2"
             value={csv}
             onChange={(e) => setCsv(e.target.value)}
             aria-label="CSV contacts"
@@ -672,24 +699,27 @@ function MessageSetup({ item }: { item: Item }) {
       <div className="mt-3 space-y-3">
         {item.format === "whatsapp" ? (
           <div className="flex flex-wrap gap-2">
-            <select
-              className={field}
-              aria-label="WhatsApp sender"
-              value={config.sender}
-              onChange={(e) => patch({ sender: e.target.value })}
-            >
-              <option>Business +27 00 000 0000</option>
-              <option>Bookings +27 00 000 0001</option>
-            </select>
-            <select
-              className={field}
-              aria-label="Template language"
+            <Select value={config.sender} onValueChange={(value) => patch({ sender: value })}>
+              <SelectTrigger className="h-9 max-w-full min-w-0" aria-label="WhatsApp sender">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Business +27 00 000 0000">Business +27 00 000 0000</SelectItem>
+                <SelectItem value="Bookings +27 00 000 0001">Bookings +27 00 000 0001</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
               value={config.language}
-              onChange={(e) => patch({ language: e.target.value })}
+              onValueChange={(value) => patch({ language: value })}
             >
-              <option>English (ZA)</option>
-              <option>English (UK)</option>
-            </select>
+              <SelectTrigger className="h-9 max-w-full min-w-0" aria-label="Template language">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="English (ZA)">English (ZA)</SelectItem>
+                <SelectItem value="English (UK)">English (UK)</SelectItem>
+              </SelectContent>
+            </Select>
             <span className={quiet}>{item.templateName}</span>
           </div>
         ) : (
@@ -704,16 +734,24 @@ function MessageSetup({ item }: { item: Item }) {
           return (
             <div key={key} className="flex flex-wrap items-center gap-2">
               <b>{key}</b>
-              <select
-                aria-label={key + " source"}
-                className={field}
+              <Select
                 value={value.field}
-                onChange={(e) => set({ field: e.target.value as typeof value.field })}
+                onValueChange={(next) => set({ field: next as typeof value.field })}
               >
-                {["name", "phone", "email", "city", "literal"].map((field) => (
-                  <option key={field}>{field}</option>
-                ))}
-              </select>
+                <SelectTrigger
+                  className="h-9 max-w-full min-w-0"
+                  aria-label={key + " source"}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {["name", "phone", "email", "city", "literal"].map((field) => (
+                    <SelectItem key={field} value={field}>
+                      {field}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Input
                 className="max-w-48"
                 aria-label={key + " fallback"}
@@ -724,18 +762,18 @@ function MessageSetup({ item }: { item: Item }) {
             </div>
           );
         })}
-        <select
-          className={field}
-          aria-label="Preview contact"
-          value={preview?.contact.id ?? ""}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          {recipients.map((r) => (
-            <option key={r.contact.id} value={r.contact.id}>
-              {r.contact.name} · {r.destination}
-            </option>
-          ))}
-        </select>
+        <Select value={preview?.contact.id ?? ""} onValueChange={setSelected}>
+          <SelectTrigger className="h-9 max-w-full min-w-0" aria-label="Preview contact">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {recipients.map((r) => (
+              <SelectItem key={r.contact.id} value={r.contact.id}>
+                {r.contact.name} · {r.destination}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <p className="whitespace-pre-wrap break-words rounded-md bg-muted p-3">
           {message || "No eligible preview"}
         </p>
@@ -1013,12 +1051,11 @@ export function Activity({
       <div className={row}>
         <div className="flex min-w-0 items-start gap-2 break-words">
           {selectable && (
-            <input
-              type="checkbox"
-              className="mt-1 size-4 shrink-0"
+            <Checkbox
+              className="mt-1 shrink-0"
               aria-label={"Select " + item.title}
               checked={selected}
-              onChange={(e) => onSelect?.(e.target.checked)}
+              onCheckedChange={(checked) => onSelect?.(checked === true)}
             />
           )}
           <div className="min-w-0">
@@ -1163,12 +1200,13 @@ export function Activity({
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {lab && owner && !destAttempt && (
-                      <select
-                        aria-label={`Simulate outcome for ${dest.label}`}
-                        className="h-7 rounded border bg-background px-1.5 text-[11px]"
-                        value={simMode}
-                        onChange={(e) => {
-                          const val = e.target.value as "" | "fail" | "unknown";
+                      <Select
+                        value={simMode || EMPTY_VALUE}
+                        onValueChange={(value) => {
+                          const val = (value === EMPTY_VALUE ? "" : value) as
+                            | ""
+                            | "fail"
+                            | "unknown";
                           simulate(`Simulation for ${dest.label}: ${val || "normal"}`, (d) => {
                             d.delivery.destinationFailures ??= {};
                             if (!val) delete d.delivery.destinationFailures[dest.id];
@@ -1176,10 +1214,18 @@ export function Activity({
                           });
                         }}
                       >
-                        <option value="">Normal publish</option>
-                        <option value="fail">Simulate failure</option>
-                        <option value="unknown">Simulate unknown</option>
-                      </select>
+                        <SelectTrigger
+                          className="h-7 px-1.5 text-[11px]"
+                          aria-label={`Simulate outcome for ${dest.label}`}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={EMPTY_VALUE}>Normal publish</SelectItem>
+                          <SelectItem value="fail">Simulate failure</SelectItem>
+                          <SelectItem value="unknown">Simulate unknown</SelectItem>
+                        </SelectContent>
+                      </Select>
                     )}
                     {owner && destAttempt?.status === "failed" && (
                       <Button
@@ -1236,23 +1282,28 @@ export function Activity({
             </label>
             <label className="grid gap-1 text-xs">
               Timezone
-              <select
-                aria-label="Schedule timezone"
-                className={field}
+              <Select
                 value={zone}
-                onChange={(e) => {
-                  const nextZone = e.target.value;
+                onValueChange={(nextZone) => {
                   const instant = localInstant(time, zone);
                   setZone(nextZone);
                   if (Number.isFinite(instant)) setTime(wallTime(instant, nextZone));
                 }}
               >
-                {availableTimeZones(workspaceTimeZone, defaultZone, zone).map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  className="h-9 max-w-full min-w-0"
+                  aria-label="Schedule timezone"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableTimeZones(workspaceTimeZone, defaultZone, zone).map((z) => (
+                    <SelectItem key={z} value={z}>
+                      {z}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             {isDirect(item.format) && (
               <label className="grid gap-1 text-xs">
@@ -1416,17 +1467,25 @@ export function Activity({
           </div>
           <details open={attempts.some((a) => a.status === "manual" || a.status === "unknown")}>
             <summary className="cursor-pointer">Delivery history · {attempts.length}</summary>
-            <select
-              aria-label="Delivery status"
-              value={filter}
-              className={field + " my-2"}
-              onChange={(e) => setFilter(e.target.value)}
+            <Select
+              value={filter || EMPTY_VALUE}
+              onValueChange={(value) => setFilter(value === EMPTY_VALUE ? "" : value)}
             >
-              <option value="">All statuses</option>
-              {counts.map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </select>
+              <SelectTrigger
+                className="my-2 h-9 max-w-full min-w-0"
+                aria-label="Delivery status"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_VALUE}>All statuses</SelectItem>
+                {counts.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {k}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <div className="max-h-96 divide-y overflow-auto">
               {attempts
                 .filter((a) => !filter || a.status === filter)
@@ -1683,31 +1742,39 @@ export function Launch({ campaignId, deliverableId }: Scope) {
         </div>
         <div className="flex flex-wrap gap-2">
           {campaign && (
-            <select
-              className={field}
-              value={phase}
-              aria-label="Launch phase"
-              onChange={(e) => setPhase(e.target.value)}
+            <Select
+              value={phase || EMPTY_VALUE}
+              onValueChange={(value) => setPhase(value === EMPTY_VALUE ? "" : value)}
             >
-              <option value="">All phases</option>
-              {campaign.phases.map((p) => (
-                <option key={p.id} value={p.key}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className="h-9 max-w-full min-w-0" aria-label="Launch phase">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_VALUE}>All phases</SelectItem>
+                {campaign.phases.map((p) => (
+                  <SelectItem key={p.id} value={p.key}>
+                    {p.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
-          <select
-            className={field}
-            aria-label="Launch channel"
-            value={channel}
-            onChange={(e) => setChannel(e.target.value)}
+          <Select
+            value={channel || EMPTY_VALUE}
+            onValueChange={(value) => setChannel(value === EMPTY_VALUE ? "" : value)}
           >
-            <option value="">All channels</option>
-            {[...new Set(items.map((i) => i.format))].map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
+            <SelectTrigger className="h-9 max-w-full min-w-0" aria-label="Launch channel">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EMPTY_VALUE}>All channels</SelectItem>
+              {[...new Set(items.map((i) => i.format))].map((k) => (
+                <SelectItem key={k} value={k}>
+                  {k}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className={row}>
           <span>

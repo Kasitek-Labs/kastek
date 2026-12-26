@@ -3,6 +3,15 @@ import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
 import { Textarea } from "@kasitek-labs/ui/textarea";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@kasitek-labs/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill } from "@/shared/components/lab-page";
 import { useMarketingStore } from "./marketing-store";
@@ -93,7 +102,13 @@ function VariantCard({
         (active ? "border-primary bg-primary/[0.04] ring-1 ring-primary/25" : "bg-background/40")
       }
     >
-      <button type="button" className="w-full text-left" onClick={onSelect} aria-pressed={active}>
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-auto w-full justify-start whitespace-normal p-0 text-left font-normal"
+        onClick={onSelect}
+        aria-pressed={active}
+      >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <strong className="block text-foreground">{item.title}</strong>
@@ -108,7 +123,7 @@ function VariantCard({
             </LabPill>
           </div>
         </div>
-      </button>
+      </Button>
       {staleApproval && (
         <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
           Approval expired · resubmit this version
@@ -390,14 +405,17 @@ function LinkedVariantEditor({
           Choose whether changes apply across the linked idea or just one independent copy.
         </p>
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <RadioGroup
+        name="variant-edit-mode"
+        className="grid gap-2 sm:grid-cols-2"
+        value={mode}
+        onValueChange={(value) => setMode(value as "linked" | "independent")}
+      >
         <label className="flex items-start gap-2 rounded-lg border p-3 text-xs">
-          <input
-            type="radio"
-            name="variant-edit-mode"
+          <RadioGroupItem
+            value="linked"
             className="mt-0.5"
-            checked={mode === "linked"}
-            onChange={() => setMode("linked")}
+            aria-label="Linked edits"
           />
           <span>
             <strong className="block text-foreground">Linked edits</strong>
@@ -408,12 +426,10 @@ function LinkedVariantEditor({
           </span>
         </label>
         <label className="flex items-start gap-2 rounded-lg border p-3 text-xs">
-          <input
-            type="radio"
-            name="variant-edit-mode"
+          <RadioGroupItem
+            value="independent"
             className="mt-0.5"
-            checked={mode === "independent"}
-            onChange={() => setMode("independent")}
+            aria-label="Independent copy"
           />
           <span>
             <strong className="block text-foreground">Independent copy</strong>
@@ -422,21 +438,22 @@ function LinkedVariantEditor({
             </span>
           </span>
         </label>
-      </div>
+      </RadioGroup>
       {mode === "independent" && independentItem && (
         <label className="editorial-select max-w-md">
           Copy to edit
-          <select
-            value={independentId}
-            onChange={(e) => setIndependentId(e.target.value)}
-            aria-label="Independent copy to edit"
-          >
-            {group.map((variant) => (
-              <option key={variant.id} value={variant.id}>
-                {variant.title} · {variant.channelLabel}
-              </option>
-            ))}
-          </select>
+          <Select value={independentId} onValueChange={setIndependentId}>
+            <SelectTrigger className="w-full" aria-label="Independent copy to edit">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {group.map((variant) => (
+                <SelectItem key={variant.id} value={variant.id}>
+                  {variant.title} · {variant.channelLabel}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
       )}
       <div className="space-y-2">
@@ -444,10 +461,10 @@ function LinkedVariantEditor({
         <div className="flex flex-wrap gap-3">
           {FIELDS.map((field) => (
             <label key={field.key} className="flex items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
+                aria-label={field.label}
                 checked={selectedFields.includes(field.key)}
-                onChange={(e) => toggleField(field.key, e.target.checked)}
+                onCheckedChange={(checked) => toggleField(field.key, checked === true)}
               />
               {field.label}
             </label>
@@ -557,15 +574,14 @@ function LinkedVariantEditor({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <strong>{fieldLabel}</strong>
                             <label className="flex items-center gap-1.5">
-                              <input
-                                type="checkbox"
+                              <Checkbox
                                 disabled={locked}
                                 checked={included}
                                 aria-label={`Apply ${fieldLabel} to ${variant.title}`}
-                                onChange={(e) =>
+                                onCheckedChange={(checked) =>
                                   setIncludeOverrides((currentOverrides) => ({
                                     ...currentOverrides,
-                                    [variant.id + ":" + field]: e.target.checked,
+                                    [variant.id + ":" + field]: checked === true,
                                   }))
                                 }
                               />
@@ -715,18 +731,19 @@ export function VariantComparison({
         </div>
         <label className="editorial-select max-w-md">
           Destination switcher
-          <select
-            aria-label="Destination switcher"
-            value={active?.id ?? ""}
-            onChange={(e) => setSelectedId(e.target.value)}
-          >
-            {group.map((variant) => (
-              <option key={variant.id} value={variant.id}>
-                {variant.channelLabel} · {variant.editorial?.account ?? variant.owner} · v
-                {variant.version}
-              </option>
-            ))}
-          </select>
+          <Select value={active?.id ?? ""} onValueChange={setSelectedId}>
+            <SelectTrigger className="w-full" aria-label="Destination switcher">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {group.map((variant) => (
+                <SelectItem key={variant.id} value={variant.id}>
+                  {variant.channelLabel} · {variant.editorial?.account ?? variant.owner} · v
+                  {variant.version}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         <div className="flex flex-wrap gap-1.5">
           {group.map((variant) => (

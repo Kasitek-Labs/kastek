@@ -15,6 +15,13 @@ import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 
 import { BrandIcon, type BrandKey } from "@/shared/components/brand-icon";
 import {
@@ -330,24 +337,30 @@ export function MarketingConnectionsList({
               >
                 {selected.kind === "Social" ? "Selected social account / page" : "Selected sender"}
               </label>
-              <select
-                id="mock-account-select"
-                aria-label="Selected account or page"
+              <Select
                 disabled={readOnly}
                 value={selected.selectedAccount}
-                onChange={(e) => {
-                  if (updateConnection(selected.id, { selectedAccount: e.target.value })) {
-                    toast.success(`Switched ${selected.name} to ${e.target.value}.`);
+                onValueChange={(next) => {
+                  if (updateConnection(selected.id, { selectedAccount: next })) {
+                    toast.success(`Switched ${selected.name} to ${next}.`);
                   }
                 }}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
               >
-                {selected.availableAccounts.map((acc) => (
-                  <option key={acc} value={acc}>
-                    {acc}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="mock-account-select"
+                  aria-label="Selected account or page"
+                  className="w-full"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {selected.availableAccounts.map((acc) => (
+                    <SelectItem key={acc} value={acc}>
+                      {acc}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <p className="text-xs text-muted-foreground">
                 Switching the account updates future and draft publication destinations in{" "}
                 {workspaceLabel}.

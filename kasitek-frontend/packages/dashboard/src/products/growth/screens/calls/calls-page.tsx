@@ -28,6 +28,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import {
   LabDetailSheet,
@@ -146,10 +154,11 @@ export function CallsPage() {
           <>
             <nav className="lab-tabs" aria-label="Call views">
               {filters.map((item) => (
-                <button
+                <Button
                   key={item.value}
                   type="button"
-                  className={`lab-tab${filter === item.value ? " is-active" : ""}`}
+                  variant="ghost"
+                  className={`lab-tab h-auto justify-start rounded-none font-normal hover:bg-transparent${filter === item.value ? " is-active" : ""}`}
                   aria-current={filter === item.value ? "page" : undefined}
                   onClick={() => setFilter(item.value)}
                 >
@@ -163,7 +172,7 @@ export function CallsPage() {
                           ? missed
                           : calls.filter((call) => call.status === "COMPLETED").length}
                   </span>
-                </button>
+                </Button>
               ))}
             </nav>
             <div className="lab-toolbar">
@@ -203,50 +212,51 @@ export function CallsPage() {
       <LabTableSurface footer={`${filtered.length} ${filtered.length === 1 ? "call" : "calls"}`}>
         {filtered.length ? (
           <div className="lab-data-table-wrap">
-            <table className="lab-data-table">
-              <thead>
-                <tr>
-                  <th>Contact</th>
-                  <th>Direction</th>
-                  <th>Status</th>
-                  <th>Connection</th>
-                  <th>Duration</th>
-                  <th>Started</th>
-                  <th aria-label="Open" />
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="lab-data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>Direction</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Connection</TableHead>
+                  <TableHead>Duration</TableHead>
+                  <TableHead>Started</TableHead>
+                  <TableHead aria-label="Open" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {filtered.map((call) => (
-                  <tr key={call.id} className="is-clickable" onClick={() => setSelected(call)}>
-                    <td>
-                      <button
+                  <TableRow key={call.id} className="is-clickable" onClick={() => setSelected(call)}>
+                    <TableCell className="whitespace-normal">
+                      <Button
                         type="button"
-                        className="lab-cell-title text-left hover:text-[var(--brand)]"
+                        variant="ghost"
+                        className="lab-cell-title h-auto justify-start whitespace-normal rounded-none bg-transparent p-0 text-left text-[13px] leading-[20px] font-medium hover:bg-transparent hover:text-[var(--brand)]"
                         onClick={(event) => {
                           event.stopPropagation();
                           setSelected(call);
                         }}
                       >
                         {call.customerName}
-                      </button>
+                      </Button>
                       <div className="lab-secondary">{call.phone}</div>
-                    </td>
-                    <td className="text-xs text-muted-foreground">
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-xs text-muted-foreground">
                       {call.direction === "INBOUND" ? "Inbound" : "Outbound"}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <LabPill tone={statusTone(call.status)}>{statusLabel(call.status)}</LabPill>
-                    </td>
-                    <td>{call.connection}</td>
-                    <td className="lab-cell-num">{formatDuration(call.durationSeconds)}</td>
-                    <td className="text-xs text-muted-foreground">
+                    </TableCell>
+                    <TableCell className="whitespace-normal">{call.connection}</TableCell>
+                    <TableCell className="lab-cell-num">{formatDuration(call.durationSeconds)}</TableCell>
+                    <TableCell className="whitespace-normal text-xs text-muted-foreground">
                       {formatConversationTime(call.startedAt)}
-                    </td>
-                    <td className="lab-cell-actions text-muted-foreground">→</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="lab-cell-actions text-muted-foreground">→</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         ) : (
           <LabEmptyState

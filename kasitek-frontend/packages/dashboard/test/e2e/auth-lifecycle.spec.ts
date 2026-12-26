@@ -369,7 +369,7 @@ test("A03: sign out clears the session and browser Back cannot reopen the dashbo
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/growth/campaigns");
   await expect(page.locator(".lab-content h1")).toContainText("Campaigns");
-  await expect(page.locator(".lab-shell")).toBeVisible();
+  await expect(page.locator(".lab-pilot-app")).toBeVisible();
 
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -385,14 +385,14 @@ test("A03: sign out clears the session and browser Back cannot reopen the dashbo
 
   await page.goBack();
   await expect(page).toHaveURL(NORMAL_DEMO + "/");
-  await expect(page.locator(".lab-shell")).toHaveCount(0);
+  await expect(page.locator(".lab-pilot-app")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { level: 1, name: "Choose a workspace." }),
   ).toBeVisible();
 
   await page.goto(NORMAL_DEMO + "/growth/campaigns");
   await expect(page).toHaveURL(NORMAL_DEMO + "/");
-  await expect(page.locator(".lab-shell")).toHaveCount(0);
+  await expect(page.locator(".lab-pilot-app")).toHaveCount(0);
 });
 
 test("A03: session expiry mid-onboarding redirects to sign in and restores the draft and return route", async ({

@@ -34,10 +34,11 @@ export function ContentMediaPage() {
       >
         <div className="lab-media-grid">
           {contentMedia.map((asset) => (
-            <button
+            <Button
               key={asset.id}
               type="button"
-              className="lab-media-card"
+              variant="ghost"
+              className="lab-media-card block h-auto min-h-0 w-full whitespace-normal font-normal text-foreground"
               onClick={() => setSelected(asset)}
             >
               <span className="lab-media-preview" style={{ background: asset.tone }}>
@@ -54,7 +55,7 @@ export function ContentMediaPage() {
                 </span>
                 <span>{asset.dimensions}</span>
               </span>
-            </button>
+            </Button>
           ))}
         </div>
       </LabPage>

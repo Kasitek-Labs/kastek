@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
+import { selectVisibleOption } from "./select-controls";
 
 // Simulation/Assistant controls are Lab-only; these journeys run in Demo Lab.
 test.use({ baseURL: "http://127.0.0.1:3024" });
@@ -91,9 +92,10 @@ test("Quick WhatsApp campaign schedules, delivers and reports results", async ({
 
   await page.getByRole("button", { name: "Confirm audience" }).click();
   await main(page, /Next · Message/).click();
-  await page
-    .getByLabel("Approved WhatsApp template")
-    .selectOption({ label: "Spring renewal · en" });
+  await selectVisibleOption(
+    page.getByRole("combobox", { name: "Approved WhatsApp template" }),
+    "Spring renewal · en",
+  );
   const day = await localDay(page, 1);
   await page.getByLabel("Target day").fill(day);
   await page.getByLabel(/Time ·/).fill("09:00");
@@ -241,11 +243,10 @@ test("Content variants keep identity through calendar moves and review", async (
   await expect(page.locator(".lab-content")).toContainText("Approved");
   await stage(page, "Content");
   await row("Summer menu blog").getByRole("button", { name: "Edit" }).click();
-  await page
-    .locator("select", {
-      has: page.getByRole("option", { name: "VIP Monthly Loyalty & Refill Club" }),
-    })
-    .selectOption({ label: "VIP Monthly Loyalty & Refill Club" });
+  await selectVisibleOption(
+    page.locator(".editorial-columns").getByRole("combobox", { name: "Campaign", exact: true }),
+    "VIP Monthly Loyalty & Refill Club",
+  );
   await page.getByRole("dialog").getByRole("button", { name: "Link to campaign", exact: true }).click();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(row("Summer menu blog")).toContainText("VIP Monthly Loyalty & Refill Club");
@@ -281,11 +282,21 @@ test("Standalone email publish failure is retryable without duplicates", async (
     .locator("summary")
     .first()
     .click();
-  await page.getByLabel("Audience channel").selectOption("email");
+  await selectVisibleOption(
+    page.getByRole("combobox", { name: "Audience channel" }),
+    "Email",
+  );
   await page.getByRole("button", { name: "Confirm audience" }).click();
   await page.getByRole("button", { name: "Simulation · owner" }).click();
-  await page.locator(".marketing-sheet select").nth(1).selectOption("email");
-  await page.locator(".marketing-sheet select").nth(2).selectOption("fail");
+  const simulationSheet = page.locator(".marketing-sheet");
+  await selectVisibleOption(
+    simulationSheet.getByRole("combobox", { name: "Channel" }),
+    "Email",
+  );
+  await selectVisibleOption(
+    simulationSheet.getByRole("combobox", { name: "Connection" }),
+    "Delivery failure",
+  );
   await page.keyboard.press("Escape");
   const activity = page
     .locator("section.lab-glass-card", {
@@ -304,8 +315,14 @@ test("Standalone email publish failure is retryable without duplicates", async (
   await expect.poll(deliveryStates, { timeout: 20000 }).toEqual(Array(17).fill("failed"));
 
   await page.getByRole("button", { name: "Simulation · owner" }).click();
-  await page.locator(".marketing-sheet select").nth(1).selectOption("email");
-  await page.locator(".marketing-sheet select").nth(2).selectOption("connected");
+  await selectVisibleOption(
+    simulationSheet.getByRole("combobox", { name: "Channel" }),
+    "Email",
+  );
+  await selectVisibleOption(
+    simulationSheet.getByRole("combobox", { name: "Connection" }),
+    "Connected",
+  );
   await page.keyboard.press("Escape");
   await activity.getByRole("button", { name: "Retry failed" }).click();
   await page.locator('[role="alertdialog"]').getByRole("button", { name: "Retry failed" }).click();
@@ -350,10 +367,10 @@ test("Agency client scopes stay isolated and client sign-off is versioned", asyn
     .fill("Internal note for the team");
   await page.getByLabel("Internal only").check();
   await page.getByRole("button", { name: "Add comment" }).click();
-  await page
-    .locator(".lab-content select")
-    .filter({ has: page.locator('option[value="client"]') })
-    .selectOption("client");
+  await selectVisibleOption(
+    page.locator(".lab-content").getByRole("combobox", { name: "Workspace review" }),
+    "Client",
+  );
   await page.locator('[role="alertdialog"]').getByRole("button", { name: "Change policy" }).click();
   // New defaults leave the submitted internal → client workflow intact.
   await expect(page.locator(".lab-content")).toContainText("awaiting internal review");
@@ -361,7 +378,10 @@ test("Agency client scopes stay isolated and client sign-off is versioned", asyn
   await page.getByRole("alertdialog").getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.locator(".lab-content")).toContainText("awaiting client review");
   await page.getByRole("button", { name: "Simulation · owner" }).click();
-  await page.locator(".marketing-sheet select").first().selectOption("client");
+  await selectVisibleOption(
+    page.locator(".marketing-sheet").getByRole("combobox", { name: "Act as" }),
+    "client",
+  );
   await page.keyboard.press("Escape");
   await expect(page.locator(".lab-content")).not.toContainText("Internal note for the team");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
@@ -428,7 +448,10 @@ test("Assistant proposals apply, go stale and can be rejected", async ({ page })
   await page.waitForTimeout(300);
 
   await page.getByRole("button", { name: "Simulation · owner" }).click();
-  await page.locator(".marketing-sheet select").first().selectOption("editor");
+  await selectVisibleOption(
+    page.locator(".marketing-sheet").getByRole("combobox", { name: "Act as" }),
+    "editor",
+  );
   await page.keyboard.press("Escape");
   await stage(page, "Launch");
   await expect(page.getByRole("button", { name: "Send now" }).first()).toBeDisabled();
@@ -586,8 +609,8 @@ test("Scenario 2: Public-only social promotion skips audience and recovers singl
   await expect(page.locator(".cs-alert-success")).toContainText("Approved");
 
   await stage(page, "Launch");
-  const fbSelect = page.getByLabel("Simulate outcome for Facebook");
-  await fbSelect.selectOption("fail");
+  const fbSelect = page.getByRole("combobox", { name: "Simulate outcome for Facebook" });
+  await selectVisibleOption(fbSelect, "Simulate failure");
   await page.getByRole("button", { name: "Launch now" }).first().click();
   await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Launch" }).click();
   await page.waitForTimeout(7000);
@@ -681,7 +704,10 @@ test("Scenario 5: Agency cross-client overview, retainer commitments, 390px revi
   await page.goto("/agency/clients/harbor/settings");
   await expect(page.locator(".lab-content")).toContainText("Local demo accounts");
   await page.locator("button.lab-connection-row", { hasText: "Instagram" }).first().click();
-  await page.getByRole("button", { name: "Disconnect" }).first().click();
+  await page
+    .getByRole("dialog", { name: "Instagram" })
+    .getByRole("button", { name: "Disconnect", exact: true })
+    .click();
   await page.locator("[role=\"alertdialog\"]").getByRole("button", { name: "Disconnect" }).click();
   await expect(page.locator("button.lab-connection-row", { hasText: "Instagram" }).first()).toContainText("Not connected");
 

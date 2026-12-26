@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link, useNavigate } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 
 import {
   LabPage,
@@ -187,19 +188,17 @@ export function MyWorkPage() {
           <div className="divide-y">
             {campaignGates.map((gate) => (
               <div key={`gate:${gate.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => toggleCampaignGate(gate.id)}
+                <Checkbox
+                  checked={gate.done}
+                  onCheckedChange={() => toggleCampaignGate(gate.id)}
                   disabled={!canEditCampaignGates}
                   aria-label={gate.done ? `Reopen ${gate.title}` : `Complete ${gate.title}`}
-                  className={`grid size-5 shrink-0 place-items-center rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`size-5 shrink-0 rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     gate.done
                       ? "border-[var(--brand)] bg-[var(--brand)] text-white"
                       : "text-transparent hover:border-[var(--brand)] hover:text-[var(--brand)]"
                   }`}
-                >
-                  <Check className="size-3.5" />
-                </button>
+                />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2">
                     <span
@@ -268,18 +267,16 @@ export function MyWorkPage() {
               const agent = agents.agents.find((item) => item.id === task.agentId);
               return (
                 <div key={task.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <button
-                    type="button"
-                    onClick={() => completeTask(task.id)}
+                  <Checkbox
+                    checked={task.done}
+                    onCheckedChange={() => completeTask(task.id)}
                     aria-label={`Complete ${task.title}`}
-                    className={`grid size-5 shrink-0 place-items-center rounded border transition-colors ${
+                    className={`size-5 shrink-0 rounded border transition-colors ${
                       task.done
                         ? "border-[var(--brand)] bg-[var(--brand)] text-white"
                         : "text-transparent hover:border-[var(--brand)] hover:text-[var(--brand)]"
                     }`}
-                  >
-                    <Check className="size-3.5" />
-                  </button>
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className={`text-sm font-medium ${task.done ? "text-muted-foreground line-through" : ""}`}>
@@ -394,14 +391,12 @@ export function MyWorkPage() {
           <div className="divide-y">
             {dueToday.map((task) => (
               <div key={task.id} className="flex items-center gap-3 px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => completeTask(task.id)}
+                <Checkbox
+                  checked={task.done}
+                  onCheckedChange={() => completeTask(task.id)}
                   aria-label={`Complete ${task.title}`}
-                  className="grid size-5 shrink-0 place-items-center rounded border text-transparent transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
-                >
-                  <Check className="size-3.5" />
-                </button>
+                  className="size-5 shrink-0 rounded border text-transparent transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{task.title}</span>
                   <span className="mt-0.5 block text-xs text-muted-foreground">

@@ -50,6 +50,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@kasitek-labs/ui/dropdown-menu";
+import { Input } from "@kasitek-labs/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -253,9 +254,10 @@ function MessageAttachmentView({
 
   if (attachment.kind === "image") {
     return (
-      <button
+      <Button
         type="button"
-        className="lab-message-image"
+        variant="ghost"
+        className="lab-message-image grid h-auto justify-items-center rounded-lg p-0 font-normal text-inherit hover:bg-transparent"
         style={{ background: attachment.tone ?? imageTones[0] }}
         onClick={() => onOpen(attachment)}
       >
@@ -273,14 +275,15 @@ function MessageAttachmentView({
           <span className="truncate">{attachment.fileName}</span>
           <span>{attachment.sizeLabel}</span>
         </span>
-      </button>
+      </Button>
     );
   }
 
   return (
-    <button
+    <Button
       type="button"
-      className="lab-message-file"
+      variant="ghost"
+      className="lab-message-file flex h-auto items-center justify-start gap-2 rounded-lg p-0 text-left font-normal text-inherit hover:bg-transparent"
       onClick={() => onOpen(attachment)}
     >
       <span className="lab-message-file-icon">
@@ -300,7 +303,7 @@ function MessageAttachmentView({
         </span>
       </span>
       <Download className="size-3.5 shrink-0 text-muted-foreground" />
-    </button>
+    </Button>
   );
 }
 
@@ -1370,10 +1373,11 @@ export function InboxPage() {
             {tabs.map((tab) => {
               const active = !callsOpen && channel === tab.id;
               return (
-                <button
+                <Button
                   key={tab.id}
                   type="button"
                   role="tab"
+                  variant="ghost"
                   aria-selected={active}
                   aria-disabled={tab.disabled}
                   disabled={tab.disabled}
@@ -1384,7 +1388,7 @@ export function InboxPage() {
                     selectChannel(tab.id);
                   }}
                   className={cn(
-                    "lab-inbox-channel-tab",
+                    "lab-inbox-channel-tab h-auto min-h-0 justify-start rounded-none font-normal hover:bg-transparent",
                     active && "is-active",
                     tab.disabled && "is-disabled",
                   )}
@@ -1398,21 +1402,22 @@ export function InboxPage() {
                   {tab.count > 0 ? (
                     <span className="lab-inbox-tab-count">{tab.count}</span>
                   ) : null}
-                </button>
+                </Button>
               );
             })}
-            <button
+            <Button
               type="button"
               role="tab"
+              variant="ghost"
               aria-selected={callsOpen}
               tabIndex={callsOpen ? 0 : -1}
-              className={`lab-inbox-channel-tab${callsOpen ? " is-active" : ""}`}
+              className={`lab-inbox-channel-tab h-auto min-h-0 justify-start rounded-none font-normal hover:bg-transparent${callsOpen ? " is-active" : ""}`}
               onClick={() => setCallsOpen(true)}
             >
               <Phone className="size-4" />
               <span>Calls</span>
               <span className="lab-inbox-tab-count">{callsCount}</span>
-            </button>
+            </Button>
           </div>
         }
       >
@@ -1439,26 +1444,28 @@ export function InboxPage() {
                     ["starred", "Starred", emailCounts.starred],
                   ] as const
                 ).map(([id, label, count]) => (
-                  <button
+                  <Button
                     key={id}
                     type="button"
+                    variant="ghost"
                     className={cn(
-                      "lab-mailbox-folder",
+                      "lab-mailbox-folder h-auto min-h-0 w-full justify-between rounded-none bg-transparent p-0 font-normal hover:bg-transparent",
                       filter === id && "is-active",
                     )}
                     onClick={() => selectFilter(id)}
                   >
                     <span>{label}</span>
                     {count > 0 ? <span>{count}</span> : null}
-                  </button>
+                  </Button>
                 ))}
                 <p className="lab-mailbox-label lab-mailbox-label-spaced">
                   Mailboxes
                 </p>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   className={cn(
-                    "lab-mailbox-folder",
+                    "lab-mailbox-folder h-auto min-h-0 w-full justify-between rounded-none bg-transparent p-0 font-normal hover:bg-transparent",
                     connectionId === "all" && "is-active",
                   )}
                   onClick={() => selectConnection("all")}
@@ -1477,13 +1484,14 @@ export function InboxPage() {
                     />
                     <span className="truncate">All mailboxes</span>
                   </span>
-                </button>
+                </Button>
                 {emailConnections.map((connection) => (
-                  <button
+                  <Button
                     key={connection.id}
                     type="button"
+                    variant="ghost"
                     className={cn(
-                      "lab-mailbox-folder",
+                      "lab-mailbox-folder h-auto min-h-0 w-full justify-between rounded-none bg-transparent p-0 font-normal hover:bg-transparent",
                       connectionId === connection.id && "is-active",
                     )}
                     onClick={() => selectConnection(connection.id)}
@@ -1491,7 +1499,7 @@ export function InboxPage() {
                     <span className="truncate" title={connection.label}>
                       {connection.label}
                     </span>
-                  </button>
+                  </Button>
                 ))}
               </aside>
             ) : null}
@@ -1553,7 +1561,8 @@ export function InboxPage() {
 
                 <div className="lab-inbox-search">
                   <Search className="size-4 shrink-0" />
-                  <input
+                  <Input
+                    className="h-auto min-h-0 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder={
@@ -1575,13 +1584,14 @@ export function InboxPage() {
                         ? "Inbox"
                         : item.label;
                     return (
-                      <button
+                      <Button
                         key={item.id}
                         type="button"
+                        variant="ghost"
                         aria-pressed={filter === item.id}
                         onClick={() => selectFilter(item.id)}
                         className={cn(
-                          "lab-inbox-filter",
+                          "lab-inbox-filter h-auto min-h-0 justify-start rounded-none font-normal hover:bg-transparent",
                           filter === item.id && "is-active",
                         )}
                       >
@@ -1589,7 +1599,7 @@ export function InboxPage() {
                         <span className="lab-inbox-count">
                           {filterCounts[item.id]}
                         </span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -1627,9 +1637,11 @@ export function InboxPage() {
                         )}
                         data-unread={conversation.unreadCount > 0}
                       >
-                        <button
+                        <Button
                           type="button"
-                          className="lab-mail-star"
+                          variant="ghost"
+                          size="icon"
+                          className="lab-mail-star grid size-6 place-items-center rounded p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
                           aria-label={
                             conversation.starred
                               ? "Unstar conversation"
@@ -1644,10 +1656,11 @@ export function InboxPage() {
                                 "fill-[var(--warning)] text-[var(--warning)]",
                             )}
                           />
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
-                          className="lab-mail-main"
+                          variant="ghost"
+                          className="lab-mail-main flex h-auto min-h-0 flex-1 items-center justify-start gap-[7px] whitespace-normal rounded-none bg-transparent p-0 text-left font-normal hover:bg-transparent"
                           onClick={() => selectConversation(conversation)}
                         >
                           <span className="lab-mail-sender">
@@ -1678,7 +1691,7 @@ export function InboxPage() {
                           {conversation.unreadCount > 0 ? (
                             <span className="lab-mail-unread-dot" />
                           ) : null}
-                        </button>
+                        </Button>
                       </div>
                     ) : (
                       <div
@@ -1692,9 +1705,10 @@ export function InboxPage() {
                       >
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <button
+                            <Button
                               type="button"
-                              className="lab-conversation-avatar-button"
+                              variant="ghost"
+                              className="lab-conversation-avatar-button h-auto min-h-0 rounded-full bg-transparent p-0 hover:bg-transparent"
                               aria-label={`Quick contact info for ${conversation.customerName}`}
                             >
                               <ConversationAvatar
@@ -1704,7 +1718,7 @@ export function InboxPage() {
                                 provider={conversation.connectionProvider}
                                 online={conversation.online}
                               />
-                            </button>
+                            </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent
                             align="start"
@@ -1757,14 +1771,15 @@ export function InboxPage() {
                                   <span className="min-w-0 flex-1 truncate text-xs">
                                     {conversation.handle}
                                   </span>
-                                  <button
+                                  <Button
                                     type="button"
-                                    className="inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+                                    variant="ghost"
+                                    className="inline-flex h-auto min-h-0 items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
                                     onClick={() => copyHandle(conversation)}
                                   >
                                     <Copy className="size-3" />
                                     Copy
-                                  </button>
+                                  </Button>
                                 </div>
                               </div>
                               <div>
@@ -1797,9 +1812,10 @@ export function InboxPage() {
                           </DropdownMenuContent>
                         </DropdownMenu>
 
-                        <button
+                        <Button
                           type="button"
-                          className="lab-conversation-main"
+                          variant="ghost"
+                          className="lab-conversation-main block h-auto min-h-0 w-full justify-start whitespace-normal rounded-none bg-transparent p-0 text-left font-normal hover:bg-transparent"
                           onClick={() => selectConversation(conversation)}
                         >
                           <span className="lab-conversation-top">
@@ -1835,7 +1851,7 @@ export function InboxPage() {
                               </span>
                             ) : null}
                           </span>
-                        </button>
+                        </Button>
                       </div>
                     ),
                   )
@@ -1869,14 +1885,16 @@ export function InboxPage() {
             {selectedConversation ? (
               <>
                 <header className="lab-thread-head">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     className="lab-icon-button lab-thread-back"
                     onClick={clearConversation}
                     aria-label="Back to conversations"
                   >
                     <ArrowLeft className="size-4" />
-                  </button>
+                  </Button>
                   <div className="lab-thread-identity">
                     <ConversationAvatar
                       name={selectedConversation.customerName}
@@ -2217,15 +2235,21 @@ export function InboxPage() {
                               </div>
 
                               <div className="lab-message-actions">
-                                <button
+                                <Button
                                   type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-5 rounded-[3px] p-0"
                                   aria-label="Reply to message"
                                   onClick={() => startReply(message)}
                                 >
                                   <Reply className="size-3" />
-                                </button>
-                                <button
+                                </Button>
+                                <Button
                                   type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-5 rounded-[3px] p-0"
                                   aria-label="React to message"
                                   aria-expanded={reactionFor === message.id}
                                   onClick={() =>
@@ -2235,15 +2259,18 @@ export function InboxPage() {
                                   }
                                 >
                                   <Smile className="size-3" />
-                                </button>
+                                </Button>
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <button
+                                    <Button
                                       type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="size-5 rounded-[3px] p-0"
                                       aria-label="Message actions"
                                     >
                                       <MoreVertical className="size-3" />
-                                    </button>
+                                    </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="w-44">
                                     <DropdownMenuItem
@@ -2273,16 +2300,19 @@ export function InboxPage() {
                               {reactionFor === message.id ? (
                                 <div className="lab-reaction-picker">
                                   {emojis.slice(0, 6).map((emoji) => (
-                                    <button
+                                    <Button
                                       key={emoji}
                                       type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="grid size-6 place-items-center rounded-full p-0 text-sm font-normal leading-none hover:bg-transparent"
                                       onClick={() =>
                                         toggleReaction(message, emoji)
                                       }
                                       aria-label={`React with ${emoji}`}
                                     >
                                       {emoji}
-                                    </button>
+                                    </Button>
                                   ))}
                                 </div>
                               ) : null}
@@ -2297,10 +2327,12 @@ export function InboxPage() {
                               {message.reactions?.length ? (
                                 <div className="lab-message-reactions">
                                   {message.reactions.map((reaction) => (
-                                    <button
+                                    <Button
                                       key={reaction.emoji}
                                       type="button"
+                                      variant="ghost"
                                       aria-pressed={Boolean(reaction.mine)}
+                                      className="h-auto min-h-0 gap-0 rounded-full px-[5px] py-0 text-[9px] leading-[15px] font-normal hover:bg-transparent"
                                       onClick={() =>
                                         toggleReaction(message, reaction.emoji)
                                       }
@@ -2309,7 +2341,7 @@ export function InboxPage() {
                                       {reaction.count > 1 ? (
                                         <span>{reaction.count}</span>
                                       ) : null}
-                                    </button>
+                                    </Button>
                                   ))}
                                 </div>
                               ) : null}
@@ -2319,14 +2351,15 @@ export function InboxPage() {
                                   <Receipt status={message.status} />
                                 ) : null}
                                 {isAgent && message.status === "failed" ? (
-                                  <button
+                                  <Button
                                     type="button"
-                                    className="lab-message-retry"
+                                    variant="ghost"
+                                    className="lab-message-retry h-auto min-h-0 justify-start rounded-none bg-transparent p-0 font-normal hover:bg-transparent"
                                     onClick={() => retryMessage(message)}
                                   >
                                     <RotateCcw className="size-3" />
                                     Retry
-                                  </button>
+                                  </Button>
                                 ) : null}
                               </span>
                             </div>
@@ -2360,13 +2393,14 @@ export function InboxPage() {
                             {agentDraft.evidence.length ? agentDraft.evidence.join(", ") : "none"}.
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <button
+                            <Button
                               type="button"
-                              className="rounded border border-[var(--lab-line)] px-2 py-1 text-[11px] font-medium hover:border-[var(--brand)]"
+                              variant="ghost"
+                              className="h-auto min-h-0 rounded border border-[var(--lab-line)] bg-transparent px-2 py-1 text-[11px] font-medium hover:border-[var(--brand)] hover:bg-transparent"
                               onClick={takeOverConversation}
                             >
                               Take over conversation
-                            </button>
+                            </Button>
                             <Link
                               to={`${agentDetailPath(agentsStore.scope, agentDraft.agentId)}?tab=activity&run=${encodeURIComponent(agentDraft.runId)}`}
                               className="text-[11px] font-medium text-primary hover:underline"
@@ -2375,13 +2409,16 @@ export function InboxPage() {
                             </Link>
                           </div>
                         </div>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           aria-label="Dismiss agent draft status"
+                          className="size-[18px] rounded-[3px] p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
                           onClick={() => setAgentDraft(null)}
                         >
                           <X className="size-3.5" />
-                        </button>
+                        </Button>
                       </div>
                     ) : null}
                     {replyDraft ? (
@@ -2390,13 +2427,16 @@ export function InboxPage() {
                           <span>Replying to</span>
                           <p>{replyDraft.preview}</p>
                         </div>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           aria-label="Cancel reply"
+                          className="size-[18px] rounded-[3px] p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
                           onClick={() => setReplyDraft(null)}
                         >
                           <X className="size-3.5" />
-                        </button>
+                        </Button>
                       </div>
                     ) : null}
 
@@ -2412,9 +2452,12 @@ export function InboxPage() {
                             <p className="truncate">{attachment.fileName}</p>
                           </div>
                         </div>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           aria-label="Remove attachment"
+                          className="size-[18px] rounded-[3px] p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
                           onClick={() => {
                             setAttachment(null);
                             setSelectedFile(null);
@@ -2422,7 +2465,7 @@ export function InboxPage() {
                           }}
                         >
                           <X className="size-3.5" />
-                        </button>
+                        </Button>
                       </div>
                     ) : null}
 
@@ -2552,14 +2595,17 @@ export function InboxPage() {
                     {emojiOpen ? (
                       <div className="lab-emoji-popover">
                         {emojis.map((emoji) => (
-                          <button
+                          <Button
                             key={emoji}
                             type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="grid size-[26px] place-items-center rounded-[5px] p-0 text-[15px] leading-none font-normal hover:bg-transparent"
                             onClick={() => insertEmoji(emoji)}
                             aria-label={`Insert ${emoji}`}
                           >
                             {emoji}
-                          </button>
+                          </Button>
                         ))}
                       </div>
                     ) : null}

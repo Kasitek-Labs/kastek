@@ -1,6 +1,8 @@
 import { ArrowRight, ArrowUpRight, Building2, Palette, Users } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router";
 
+import { Button } from "@kasitek-labs/ui/button";
+
 import { useRealAuth } from "@/shared/auth/real-auth";
 import { usePageTitle } from "@/shared/lib/use-page-title";
 import { DOCS_URL, PUBLIC_SITE_URL, demoAppUrl } from "@/shared/public/public-routes";
@@ -14,7 +16,7 @@ function AgencyLandingPage() {
   usePageTitle("Vessel by KasiTek — Client workspaces");
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <nav className={styles.nav}>
         <Link to="/agency" className={styles.brand} aria-label="Vessel home">
           <img src="/vessel/svg/vessel-horizontal-on-light.svg" alt="Vessel" />
@@ -52,16 +54,17 @@ function AgencyLandingPage() {
                 Try demo
               </a>
             ) : (
-              <button
+              <Button
                 type="button"
-                className={styles.secondaryButton}
+                variant="ghost"
+                className={`${styles.secondaryButton} inline-block h-auto rounded-none p-0 align-baseline font-normal hover:bg-transparent`}
                 onClick={() => {
                   enterDemo();
                   navigate("/agency/overview");
                 }}
               >
                 Try demo
-              </button>
+              </Button>
             )}
           </div>
         </section>

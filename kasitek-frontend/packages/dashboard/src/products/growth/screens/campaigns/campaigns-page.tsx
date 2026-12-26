@@ -3,6 +3,7 @@ import { ArrowRight, Megaphone, Plus, Search, SearchX } from "@/shared/icons";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
 import {
   Select,
   SelectContent,
@@ -10,6 +11,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import type { Campaign, CampaignStatus } from "@/shared/data/types";
 import { CampaignStatusBadge } from "@/shared/components/campaign-status-badge";
@@ -130,23 +139,25 @@ export function CampaignsPage() {
 
           <nav className="lab-tabs" aria-label="Campaign views">
             {tabs.map((item) => (
-              <button
+              <Button
                 key={item.value}
                 type="button"
+                variant="ghost"
                 aria-current={tab === item.value ? "page" : undefined}
-                className={`lab-tab${tab === item.value ? " is-active" : ""}`}
+                className={`lab-tab h-auto justify-start rounded-none font-normal hover:bg-transparent${tab === item.value ? " is-active" : ""}`}
                 onClick={() => updateParams({ tab: item.value, status: null })}
               >
                 {item.label}
                 <span className="lab-tab-count">{countForTab(item.value)}</span>
-              </button>
+              </Button>
             ))}
           </nav>
 
           <div className="lab-toolbar">
             <div className="lab-search">
               <Search className="size-4 shrink-0" />
-              <input
+              <Input
+                className="h-auto min-h-0 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
                 value={query}
                 onChange={(event) => updateParams({ q: event.target.value })}
                 placeholder="Search campaigns…"
@@ -215,62 +226,64 @@ export function CampaignsPage() {
           ) : (
             <>
               <div className="lab-table-wrap">
-                <table className="lab-campaigns-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Campaign</th>
-                      <th scope="col">Connection</th>
-                      <th scope="col">Audience</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Recipients</th>
-                      <th scope="col">Delivered</th>
-                      <th scope="col">Scheduled</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table className="lab-campaigns-table">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead scope="col">Campaign</TableHead>
+                      <TableHead scope="col">Connection</TableHead>
+                      <TableHead scope="col">Audience</TableHead>
+                      <TableHead scope="col">Status</TableHead>
+                      <TableHead scope="col">Recipients</TableHead>
+                      <TableHead scope="col">Delivered</TableHead>
+                      <TableHead scope="col">Scheduled</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {filtered.map((campaign) => (
-                      <tr key={campaign.id} onClick={() => openCampaign(campaign)}>
-                        <td>
-                          <button
+                      <TableRow key={campaign.id} onClick={() => openCampaign(campaign)}>
+                        <TableCell>
+                          <Button
                             type="button"
-                            className="lab-campaign-name"
+                            variant="ghost"
+                            className="lab-campaign-name h-auto justify-start rounded-none bg-transparent p-0 text-[13px] leading-[20px] font-medium hover:bg-transparent"
                             onClick={(event) => {
                               event.stopPropagation();
                               openCampaign(campaign);
                             }}
                           >
                             {campaign.name}
-                          </button>
+                          </Button>
                           <div className="lab-secondary">{campaign.templateName}</div>
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <span>{campaign.connectionLabel ?? "—"}</span>
                           <div className="lab-secondary">WhatsApp</div>
-                        </td>
-                        <td>{campaign.audience}</td>
-                        <td>
+                        </TableCell>
+                        <TableCell>{campaign.audience}</TableCell>
+                        <TableCell>
                           <CampaignStatusBadge status={campaign.status} />
-                        </td>
-                        <td className="lab-num">{formatNumber(campaign.totalRecipients)}</td>
-                        <td className="lab-num">
+                        </TableCell>
+                        <TableCell className="lab-num">{formatNumber(campaign.totalRecipients)}</TableCell>
+                        <TableCell className="lab-num">
                           {formatNumber(campaign.deliveredCount)}
                           <div className="lab-secondary">
                             {formatNumber(campaign.sentCount)} sent
                           </div>
-                        </td>
-                        <td className="lab-date">{formatDate(campaign.scheduledAt)}</td>
-                      </tr>
+                        </TableCell>
+                        <TableCell className="lab-date">{formatDate(campaign.scheduledAt)}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
 
               <div className="lab-mobile-campaign-list">
                 {filtered.map((campaign) => (
-                  <button
+                  <Button
                     key={campaign.id}
                     type="button"
-                    className="lab-mobile-campaign-row w-full text-left"
+                    variant="ghost"
+                    className="lab-mobile-campaign-row h-auto w-full justify-start whitespace-normal rounded-none bg-transparent p-0 text-left font-normal hover:bg-transparent"
                     onClick={() => openCampaign(campaign)}
                   >
                     <div className="lab-mobile-campaign-head">
@@ -297,7 +310,7 @@ export function CampaignsPage() {
                     {campaign.scheduledAt ? (
                       <p className="lab-date">{formatDate(campaign.scheduledAt)}</p>
                     ) : null}
-                  </button>
+                  </Button>
                 ))}
               </div>
 

@@ -36,6 +36,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import {
   LabDetailSheet,
@@ -295,20 +303,22 @@ export function ContactsPage() {
         }
       >
       <nav className="lab-content-nav" aria-label="Contacts views">
-        <button
+        <Button
           type="button"
-          className={view === "contacts" ? "is-active" : ""}
+          variant="ghost"
+          className={`h-auto justify-start rounded-none font-normal hover:bg-transparent${view === "contacts" ? " is-active" : ""}`}
           onClick={() => setView("contacts")}
         >
           Contacts
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={view === "segments" ? "is-active" : ""}
+          variant="ghost"
+          className={`h-auto justify-start rounded-none font-normal hover:bg-transparent${view === "segments" ? " is-active" : ""}`}
           onClick={() => setView("segments")}
         >
           Segments
-        </button>
+        </Button>
       </nav>
       {view === "segments" ? (
         <SegmentsPanel />
@@ -318,39 +328,40 @@ export function ContactsPage() {
       >
         {filtered.length ? (
           <div className="lab-data-table-wrap">
-            <table className="lab-data-table">
-              <thead>
-                <tr>
-                  <th>Contact</th>
-                  <th>List</th>
-                  <th>Tags</th>
-                  <th>Status</th>
-                  <th>Last activity</th>
-                  <th aria-label="Open" />
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="lab-data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>List</TableHead>
+                  <TableHead>Tags</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Last activity</TableHead>
+                  <TableHead aria-label="Open" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {filtered.map((contact) => (
-                  <tr
+                  <TableRow
                     key={contact.id}
                     className="is-clickable"
                     onClick={() => setSelected(contact)}
                   >
-                    <td>
-                      <button
+                    <TableCell className="whitespace-normal">
+                      <Button
                         type="button"
-                        className="lab-cell-title text-left hover:text-[var(--brand)]"
+                        variant="ghost"
+                        className="lab-cell-title h-auto justify-start whitespace-normal rounded-none bg-transparent p-0 text-left text-[13px] leading-[20px] font-medium hover:bg-transparent hover:text-[var(--brand)]"
                         onClick={(event) => {
                           event.stopPropagation();
                           setSelected(contact);
                         }}
                       >
                         {contact.name}
-                      </button>
+                      </Button>
                       <div className="lab-secondary">{contact.phone}</div>
-                    </td>
-                    <td>{contact.list}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell className="whitespace-normal">{contact.list}</TableCell>
+                    <TableCell className="whitespace-normal">
                       <div className="flex flex-wrap gap-1">
                         {contact.tags.length ? (
                           contact.tags.map((tag) => (
@@ -362,8 +373,8 @@ export function ContactsPage() {
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <LabPill
                         tone={
                           contact.excluded
@@ -375,15 +386,15 @@ export function ContactsPage() {
                       >
                         {contact.excluded ? "Excluded" : contact.optIn ? "Opted in" : "Opted out"}
                       </LabPill>
-                    </td>
-                    <td className="text-xs text-muted-foreground">{contact.lastActivity}</td>
-                    <td className="lab-cell-actions">
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-xs text-muted-foreground">{contact.lastActivity}</TableCell>
+                    <TableCell className="lab-cell-actions">
                       <span className="text-muted-foreground">→</span>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         ) : (
           <LabEmptyState

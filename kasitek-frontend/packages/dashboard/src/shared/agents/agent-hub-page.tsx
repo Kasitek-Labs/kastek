@@ -760,7 +760,7 @@ export function AgentsHubPage() {
                         )}
                       </div>
                       {agentPending > 0 ? (
-                        <p className="flex items-center gap-1.5 text-xs text-[color:var(--status-warning,#b27a1e)]">
+                        <p className="flex items-center gap-1.5 text-xs text-status-attention">
                           <ShieldCheck className="size-3.5" />
                           {agentPending} pending approval{agentPending === 1 ? "" : "s"}
                         </p>

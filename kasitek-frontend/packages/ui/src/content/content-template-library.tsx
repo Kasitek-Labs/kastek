@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { PiMagnifyingGlass, PiPlus } from "react-icons/pi";
+import { PiPlus } from "react-icons/pi";
 import {
   CHANNEL_PLATFORMS,
   getChannelLabel,
@@ -19,7 +19,14 @@ import {
 } from "../dialog.js";
 import { Input } from "../input.js";
 import { Textarea } from "../textarea.js";
+import { useDesignPilotKit } from "../pilot-kit.js";
 import { cn } from "../utils.js";
+import {
+  ContentButton,
+  ContentCheckbox,
+  ContentLabel,
+  ContentSearchField,
+} from "./content-controls.js";
 import type { ContentStudioTemplatesAdapter } from "./content-types.js";
 
 export type ContentTemplateLibraryProps = {
@@ -42,6 +49,7 @@ export function ContentTemplateLibrary({
   onInstantiated,
   className,
 }: ContentTemplateLibraryProps) {
+  const kit = useDesignPilotKit();
   const [templates, setTemplates] = React.useState<ContentTemplateSummary[]>([]);
   const [selected, setSelected] = React.useState<ContentTemplateSummary | null>(null);
   const [search, setSearch] = React.useState("");
@@ -204,16 +212,13 @@ export function ContentTemplateLibrary({
     <div className={cn("grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]", className)}>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-48 flex-1">
-            <PiMagnifyingGlass className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <Input
-              aria-label="Search templates"
-              placeholder="Search templates..."
-              className="pl-9"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
+          <ContentSearchField
+            ariaLabel="Search templates"
+            placeholder="Search templates..."
+            wrapperClassName="relative min-w-48 flex-1"
+            value={search}
+            onChange={setSearch}
+          />
           <Input
             aria-label="Filter category"
             placeholder="Category"
@@ -221,14 +226,12 @@ export function ContentTemplateLibrary({
             value={category}
             onChange={(event) => setCategory(event.target.value)}
           />
-          <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={archived}
-              onChange={(event) => setArchived(event.target.checked)}
-            />
-            Archived
-          </label>
+          <ContentCheckbox
+            label="Archived"
+            labelClassName="flex items-center gap-1.5 text-sm text-muted-foreground"
+            checked={archived}
+            onChange={setArchived}
+          />
           {templatesAdapter.create ? (
             <Button type="button" onClick={() => setCreatingOpen(true)}>
               <PiPlus className="size-4" />
@@ -245,11 +248,17 @@ export function ContentTemplateLibrary({
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {templates.map((template) => (
-            <button
+            <ContentButton
               key={template.id}
               type="button"
+              variant="ghost"
               onClick={() => handleSelect(template)}
               className={cn(
+                "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-xl border p-4 text-left font-normal transition-colors hover:border-primary/60",
+                selected?.id === template.id ? "border-primary bg-primary/5" : "border-border bg-card",
+                kit && "bg-transparent",
+              )}
+              legacyClassName={cn(
                 "rounded-xl border p-4 text-left transition-colors hover:border-primary/60",
                 selected?.id === template.id ? "border-primary bg-primary/5" : "border-border bg-card",
               )}
@@ -264,7 +273,7 @@ export function ContentTemplateLibrary({
               <p className="mt-2 truncate text-[11px] text-muted-foreground">
                 {template.channels.map(getChannelLabel).join(" · ")}
               </p>
-            </button>
+            </ContentButton>
           ))}
         </div>
 
@@ -284,7 +293,7 @@ export function ContentTemplateLibrary({
             ) : null}
           </div>
           {selected.fields.map((field) => (
-            <label key={field.key} className="block space-y-1 text-xs font-medium">
+            <ContentLabel key={field.key} className="block space-y-1 text-xs font-medium">
               <span>
                 {field.label}
                 {field.required ? " *" : ""}
@@ -296,7 +305,7 @@ export function ContentTemplateLibrary({
                   setRenderedText(null);
                 }}
               />
-            </label>
+            </ContentLabel>
           ))}
           <div className="whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs leading-relaxed text-foreground">
             {renderedText ?? selected.content}
@@ -346,23 +355,23 @@ export function ContentTemplateLibrary({
             <DialogDescription>Save a reusable content structure.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateTemplate} className="space-y-4">
-            <label className="block space-y-1 text-sm">
+            <ContentLabel className="block space-y-1 text-sm">
               <span>Name</span>
               <Input
                 value={draftName}
                 onChange={(event) => setDraftName(event.target.value)}
                 required
               />
-            </label>
-            <label className="block space-y-1 text-sm">
+            </ContentLabel>
+            <ContentLabel className="block space-y-1 text-sm">
               <span>Category</span>
               <Input
                 value={draftCategory}
                 onChange={(event) => setDraftCategory(event.target.value)}
                 placeholder="Product launch"
               />
-            </label>
-            <label className="block space-y-1 text-sm">
+            </ContentLabel>
+            <ContentLabel className="block space-y-1 text-sm">
               <span>Template copy</span>
               <Textarea
                 rows={4}
@@ -370,27 +379,26 @@ export function ContentTemplateLibrary({
                 onChange={(event) => setDraftContent(event.target.value)}
                 placeholder="Use {{offer}} for variables"
               />
-            </label>
+            </ContentLabel>
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Platforms</legend>
               <div className="flex flex-wrap gap-2">
                 {CHANNEL_PLATFORMS.map((platform) => {
                   const checked = draftChannels.includes(platform);
                   return (
-                    <label key={platform} className="flex items-center gap-1.5 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(event) =>
-                          setDraftChannels((current) =>
-                            event.target.checked
-                              ? [...current, platform]
-                              : current.filter((item) => item !== platform),
-                          )
-                        }
-                      />
-                      {getChannelLabel(platform)}
-                    </label>
+                    <ContentCheckbox
+                      key={platform}
+                      label={getChannelLabel(platform)}
+                      labelClassName="flex items-center gap-1.5 text-xs"
+                      checked={checked}
+                      onChange={(next) =>
+                        setDraftChannels((current) =>
+                          next
+                            ? [...current, platform]
+                            : current.filter((item) => item !== platform),
+                        )
+                      }
+                    />
                   );
                 })}
               </div>

@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { selectVisibleOption } from "./select-controls";
 
 const BASE = `http://127.0.0.1:${process.env.PHASE5_WEB_PORT ?? "3032"}`;
 const API_BASE = `http://127.0.0.1:${process.env.PHASE5_API_PORT ?? "4010"}`;
@@ -382,7 +383,10 @@ test.describe("Phase 5 local real stack", () => {
     const composer = page.locator(".cs-composer");
     await expect(composer).toBeVisible();
     await composer.locator("summary", { hasText: "Campaign" }).click();
-    await composer.getByLabel("Campaign", { exact: true }).selectOption(copyTargetId);
+    await selectVisibleOption(
+      composer.getByLabel("Campaign", { exact: true }),
+      "Phase 5 copy target",
+    );
     const moveDialog = page.getByRole("dialog", { name: "Move content to another campaign?" });
     await expect(moveDialog).toBeVisible();
     const copyResponsePromise = page.waitForResponse(
@@ -417,7 +421,10 @@ test.describe("Phase 5 local real stack", () => {
     const unlinkComposer = page.locator(".cs-composer");
     await expect(unlinkComposer).toBeVisible();
     await unlinkComposer.locator("summary", { hasText: "Campaign" }).click();
-    await unlinkComposer.getByLabel("Campaign", { exact: true }).selectOption("");
+    await selectVisibleOption(
+      unlinkComposer.getByLabel("Campaign", { exact: true }),
+      "Standalone",
+    );
     const unlinkDialog = page.getByRole("dialog", { name: "Unlink content from campaign?" });
     const unlinkResponsePromise = page.waitForResponse(
       (response) =>
@@ -556,7 +563,7 @@ test.describe("Phase 5 local real stack", () => {
     ).toBe(409);
 
     // Select the VIP list and manually exclude Dina without changing her global consent.
-    await page.getByLabel("include").selectOption({ label: "List · vip" });
+    await selectVisibleOption(page.getByLabel("include"), /^List · vip$/);
     const dinaRow = page.locator("div.py-3").filter({ hasText: "Dina Manual" });
     await expect(dinaRow).toBeVisible();
     await dinaRow.getByRole("button", { name: "Exclude" }).click();

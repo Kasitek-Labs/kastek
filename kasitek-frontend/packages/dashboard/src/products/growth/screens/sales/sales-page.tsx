@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import {
   Dialog,
@@ -12,6 +13,21 @@ import {
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import {
   LabDetailSheet,
@@ -193,15 +209,16 @@ export function SalesPage() {
                 ["promo-codes", "Promo codes"],
               ] as const
             ).map(([value, label]) => (
-              <button
+              <Button
                 key={value}
                 type="button"
-                className={tab === value ? "is-active" : ""}
+                variant="ghost"
+                className={`h-auto justify-start rounded-none font-normal hover:bg-transparent${tab === value ? " is-active" : ""}`}
                 aria-pressed={tab === value}
                 onClick={() => setTab(value)}
               >
                 {label}
-              </button>
+              </Button>
             ))}
           </nav>
         }
@@ -223,43 +240,49 @@ export function SalesPage() {
                 placeholder="Search orders…"
                 ariaLabel="Search orders"
               />
-              <select
-                aria-label="Order status"
-                className="h-9 rounded-md border bg-background px-2 text-xs"
+              <Select
                 value={orderFilter}
-                onChange={(event) => setOrderFilter(event.target.value as typeof orderFilter)}
+                onValueChange={(value) => setOrderFilter(value as typeof orderFilter)}
               >
-                <option value="all">All orders</option>
-                <option value="paid">Paid</option>
-                <option value="refunded">Refunded</option>
-              </select>
+                <SelectTrigger
+                  aria-label="Order status"
+                  className="h-9 rounded-md border bg-background px-2 text-xs"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All orders</SelectItem>
+                  <SelectItem value="paid">Paid</SelectItem>
+                  <SelectItem value="refunded">Refunded</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <LabTableSurface
               footer={`${filteredOrders.length} ${filteredOrders.length === 1 ? "order" : "orders"}`}
             >
               {filteredOrders.length ? (
                 <div className="lab-data-table-wrap">
-                  <table className="lab-data-table">
-                    <thead>
-                      <tr>
-                        <th>Order</th>
-                        <th>Product</th>
-                        <th>Contact</th>
-                        <th>Promo</th>
-                        <th>Amount</th>
-                        <th>Source</th>
-                        <th>Status</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
+                  <Table className="lab-data-table">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Order</TableHead>
+                        <TableHead>Product</TableHead>
+                        <TableHead>Contact</TableHead>
+                        <TableHead>Promo</TableHead>
+                        <TableHead>Amount</TableHead>
+                        <TableHead>Source</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {filteredOrders.map((order) => {
                         const product = state.products.find((item) => item.id === order.productId);
                         const contact = state.delivery.contacts.find((item) => item.id === order.contactId);
                         const deliverable = state.deliverables.find((item) => item.id === order.deliverableId);
                         const campaign = state.campaigns.find((item) => item.id === order.campaignId);
                         return (
-                          <tr
+                          <TableRow
                             key={order.id}
                             className="is-clickable"
                             onClick={() => {
@@ -268,10 +291,11 @@ export function SalesPage() {
                               setParams(next, { replace: true });
                             }}
                           >
-                            <td>
-                              <button
+                            <TableCell>
+                              <Button
                                 type="button"
-                                className="lab-cell-title text-left hover:text-[var(--brand)]"
+                                variant="ghost"
+                                className="lab-cell-title h-auto justify-start rounded-none bg-transparent p-0 text-[13px] leading-[20px] font-medium hover:bg-transparent"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   const next = new URLSearchParams(params);
@@ -280,22 +304,22 @@ export function SalesPage() {
                                 }}
                               >
                                 {order.reference}
-                              </button>
+                              </Button>
                               <div className="lab-secondary">{new Date(order.createdAt).toLocaleDateString()}</div>
-                            </td>
-                            <td>{product?.name ?? "Unassigned product"}</td>
-                            <td>{contact?.name ?? "Removed contact"}</td>
-                            <td>{order.promoCode || "—"}</td>
-                            <td className="lab-cell-num">{formatRand(order.amountMinor)}</td>
-                            <td className="text-xs text-muted-foreground">
+                            </TableCell>
+                            <TableCell>{product?.name ?? "Unassigned product"}</TableCell>
+                            <TableCell>{contact?.name ?? "Removed contact"}</TableCell>
+                            <TableCell>{order.promoCode || "—"}</TableCell>
+                            <TableCell className="lab-cell-num">{formatRand(order.amountMinor)}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
                               {campaign?.name ?? deliverable?.title ?? "Direct"}
-                            </td>
-                            <td>
+                            </TableCell>
+                            <TableCell>
                               <LabPill tone={order.status === "refunded" ? "warning" : "success"}>
                                 {order.status === "refunded" ? "Refunded" : "Paid"}
                               </LabPill>
-                            </td>
-                            <td className="lab-cell-actions">
+                            </TableCell>
+                            <TableCell className="lab-cell-actions">
                               {order.status === "paid" && (
                                 <Button
                                   size="sm"
@@ -308,12 +332,12 @@ export function SalesPage() {
                                   Refund
                                 </Button>
                               )}
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         );
                       })}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               ) : (
                 <LabEmptyState
@@ -385,51 +409,51 @@ export function SalesPage() {
               </div>
             )}
             <div className="lab-data-table-wrap">
-              <table className="lab-data-table">
-                <thead>
-                  <tr>
-                    <th>Code</th>
-                    <th>Offer</th>
-                    <th>Minimum</th>
-                    <th>Usage</th>
-                    <th>Expires</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="lab-data-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Code</TableHead>
+                    <TableHead>Offer</TableHead>
+                    <TableHead>Minimum</TableHead>
+                    <TableHead>Usage</TableHead>
+                    <TableHead>Expires</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {state.promoCodes.map((promo) => {
                     const status = promoStatus(state, promo);
                     return (
-                      <tr key={promo.code}>
-                        <td>
+                      <TableRow key={promo.code}>
+                        <TableCell>
                           <strong>{promo.code}</strong>
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           {promo.description} ·{" "}
                           {promo.kind === "percent"
                             ? `${promo.value}% off`
                             : `${formatRand(promo.value)} off`}
-                        </td>
-                        <td>{promo.minSpendMinor ? formatRand(promo.minSpendMinor) : "None"}</td>
-                        <td>
+                        </TableCell>
+                        <TableCell>{promo.minSpendMinor ? formatRand(promo.minSpendMinor) : "None"}</TableCell>
+                        <TableCell>
                           {promo.used}
                           {promo.usageLimit != null ? ` / ${promo.usageLimit}` : " used"}
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           {promo.expiresAt
                             ? new Date(promo.expiresAt).toLocaleDateString()
                             : "No expiry"}
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <LabPill tone={status === "Active" ? "success" : "warning"}>
                             {status}
                           </LabPill>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </LabTableSurface>
         )}
@@ -492,11 +516,10 @@ export function SalesPage() {
               />
             </label>
             <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={productDraft.active}
-                onChange={(event) =>
-                  setProductDraft({ ...productDraft, active: event.target.checked })
+                onCheckedChange={(checked) =>
+                  setProductDraft({ ...productDraft, active: checked === true })
                 }
               />
               Active in catalog

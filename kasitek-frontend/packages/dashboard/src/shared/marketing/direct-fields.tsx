@@ -2,9 +2,18 @@ import { useState } from "react";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { mapping, variables, type SendConfig } from "./delivery-engine";
 import type { MarketingDeliverable } from "./marketing-types";
 import type { directPreview } from "./direct-preview";
+
+const EMPTY_VALUE = "__empty__";
 
 export function RecipientFields({ item, config, change, preview, selected, select }: {
   item: MarketingDeliverable;
@@ -22,11 +31,16 @@ export function RecipientFields({ item, config, change, preview, selected, selec
           change({ ...config, fields: { ...config.fields, [key]: { ...value, ...partial } } });
         return <div className="grid min-w-0 gap-2 sm:grid-cols-2" key={key}>
           <label className="grid gap-1 break-all">{'{{' + key + '}}'}
-            <select aria-label={key + " source"} value={value.field}
-              onChange={ev => update({ field: ev.target.value as typeof value.field })}>
-              {["name", "email", "phone", "city", "literal"].map(field =>
-                <option key={field} value={field}>{field === "literal" ? "Fixed text" : field}</option>)}
-            </select>
+            <Select value={value.field}
+              onValueChange={(next) => update({ field: next as typeof value.field })}>
+              <SelectTrigger className="w-full" aria-label={key + " source"}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {["name", "email", "phone", "city", "literal"].map(field =>
+                  <SelectItem key={field} value={field}>{field === "literal" ? "Fixed text" : field}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </label>
           <label className="grid gap-1">{value.field === "literal" ? "Fixed text" : "Fallback"}
             <Input aria-label={key + " fallback"} value={value.fallback}
@@ -35,10 +49,23 @@ export function RecipientFields({ item, config, change, preview, selected, selec
         </div>;
       })}
       <label className="grid gap-1">Preview recipient
-        <select value={selected} disabled={!preview.samples.length} onChange={ev => select(ev.target.value)}>
-          {!preview.samples.length && <option value="">No eligible recipients</option>}
-          {preview.samples.map(sample => <option value={sample.id} key={sample.id}>{sample.name}</option>)}
-        </select>
+        <Select
+          value={selected || EMPTY_VALUE}
+          disabled={!preview.samples.length}
+          onValueChange={(next) => select(next === EMPTY_VALUE ? "" : next)}
+        >
+          <SelectTrigger className="w-full" aria-label="Preview recipient">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {!preview.samples.length && (
+              <SelectItem value={EMPTY_VALUE}>No eligible recipients</SelectItem>
+            )}
+            {preview.samples.map(sample => (
+              <SelectItem value={sample.id} key={sample.id}>{sample.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </label>
       <details>
         <summary className="cursor-pointer">{preview.samples.length} eligible · {preview.total - preview.samples.length} excluded · {preview.reviewed ? "Reviewed audience" : "Audience estimate"}</summary>

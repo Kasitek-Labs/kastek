@@ -10,6 +10,13 @@ import {
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { LabPill } from "@/shared/components/lab-page";
 import {
   advanceReviewDate,
@@ -369,23 +376,27 @@ export function CampaignReviewSection({
       <div className="flex flex-wrap items-end gap-2 text-xs">
         <label className="grid gap-1">
           <span className="font-medium text-muted-foreground">Review cadence</span>
-          <select
-            aria-label="Review cadence"
-            className={fieldClass + " w-40"}
+          <Select
             value={cadence}
             disabled={locked}
-            onChange={(event) =>
-              setPendingCadence(
-                event.target.value as ReturnType<typeof normalizeReviewCadence>,
-              )
+            onValueChange={(value) =>
+              setPendingCadence(value as ReturnType<typeof normalizeReviewCadence>)
             }
           >
-            {REVIEW_CADENCE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              aria-label="Review cadence"
+              className={fieldClass + " w-40"}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {REVIEW_CADENCE_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         {openEnded && (
           <>
@@ -452,15 +463,13 @@ export function CampaignReviewSection({
             </label>
             <label className="grid gap-1">
               <span className="font-medium text-muted-foreground">Unused budget</span>
-              <select
-                aria-label="Carry-over policy"
-                className={fieldClass + " w-40"}
+              <Select
                 value={campaign.carryOverPolicy ?? "reset"}
                 disabled={locked}
-                onChange={async (event) => {
+                onValueChange={async (value) => {
                   const result = await awaitChange(
                     updateCampaign(campaign.id, {
-                      carryOverPolicy: event.target.value as "reset" | "carry_over",
+                      carryOverPolicy: value as "reset" | "carry_over",
                     }),
                   );
                   if (!result.ok) {
@@ -468,9 +477,17 @@ export function CampaignReviewSection({
                   }
                 }}
               >
-                <option value="reset">Resets monthly</option>
-                <option value="carry_over">Carries over</option>
-              </select>
+                <SelectTrigger
+                  aria-label="Carry-over policy"
+                  className={fieldClass + " w-40"}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="reset">Resets monthly</SelectItem>
+                  <SelectItem value="carry_over">Carries over</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
           </>
         )}

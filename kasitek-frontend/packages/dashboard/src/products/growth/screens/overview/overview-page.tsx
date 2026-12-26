@@ -17,6 +17,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import { CampaignStatusBadge } from "@/shared/components/campaign-status-badge";
 import {
@@ -294,30 +302,30 @@ export function OverviewPage() {
               </Link>
             </header>
             <div className="lab-data-table-wrap mt-2">
-              <table className="lab-data-table min-w-[520px]">
-                <thead>
-                  <tr>
-                    <th>Campaign</th>
-                    <th>Template</th>
-                    <th>Delivered</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="lab-data-table min-w-[520px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Campaign</TableHead>
+                    <TableHead>Template</TableHead>
+                    <TableHead>Delivered</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {recentCampaigns.map((campaign) => (
-                    <tr key={campaign.id}>
-                      <td>
+                    <TableRow key={campaign.id}>
+                      <TableCell>
                         <Link to={`/growth/campaigns/${campaign.id}`} className="lab-cell-title hover:text-[var(--brand)]">
                           {campaign.name}
                         </Link>
-                      </td>
-                      <td className="text-xs text-muted-foreground">{campaign.templateName}</td>
-                      <td className="lab-cell-num">{formatNumber(campaign.deliveredCount)} / {formatNumber(campaign.totalRecipients)}</td>
-                      <td><CampaignStatusBadge status={campaign.status} /></td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{campaign.templateName}</TableCell>
+                      <TableCell className="lab-cell-num">{formatNumber(campaign.deliveredCount)} / {formatNumber(campaign.totalRecipients)}</TableCell>
+                      <TableCell><CampaignStatusBadge status={campaign.status} /></TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </section>
         </div>

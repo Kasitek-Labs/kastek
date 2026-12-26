@@ -819,7 +819,7 @@ test("A11: over-limit downgrade blocks, resolves usage, undoes, reschedules and 
   await expect(summary).toContainText(`At period end · ${periodEndLabel}`);
   await expect(summary.getByText("None", { exact: true })).toBeVisible();
   await expect(
-    page.getByText("Due today R0. Free capacity is rechecked when the change takes effect."),
+    page.getByText("Free capacity is rechecked when the change takes effect."),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Schedule Starter" }).click();
@@ -833,7 +833,7 @@ test("A11: over-limit downgrade blocks, resolves usage, undoes, reschedules and 
   await expect(scheduledResult).toContainText(
     `LABS ORG keeps Growth until ${periodEndLabel}, then switches to Starter.`,
   );
-  await scheduledResult.getByRole("button", { name: "Return to task" }).click();
+  await scheduledResult.getByRole("button", { name: "Back to billing" }).click();
 
   await expect(page).toHaveURL(LAB_DEMO + "/growth/workspace/settings?section=billing");
   await expect(page.locator(".lab-content h1")).toHaveText("Settings");
@@ -864,7 +864,7 @@ test("A11: over-limit downgrade blocks, resolves usage, undoes, reschedules and 
   await expect(page.getByTestId("checkout-result")).toContainText(
     `Downgrade scheduled for ${periodEndLabel}.`,
   );
-  await page.getByTestId("checkout-result").getByRole("button", { name: "Return to task" }).click();
+  await page.getByTestId("checkout-result").getByRole("button", { name: "Back to billing" }).click();
   await expect(page).toHaveURL(LAB_DEMO + "/growth/workspace/settings?section=billing");
   await expect(
     page.getByText(`Scheduled change to Starter on ${periodEndLabel}.`),

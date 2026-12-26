@@ -1,8 +1,11 @@
+import { useDesignPilotKit } from "./pilot-kit.js"
 import * as React from "react"
 
 import { cn } from "./utils.js"
 
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
+  const kit = useDesignPilotKit()
+  if (kit) return <kit.Textarea data-slot="textarea" className={cn("field-sizing-content min-h-16", className)} {...props} />
   return (
     <textarea
       data-slot="textarea"

@@ -29,6 +29,7 @@ export type LabNavItem = {
 };
 
 export type LabNavGroup = {
+  id: string;
   label: string;
   items: LabNavItem[];
 };
@@ -56,6 +57,7 @@ export const growthProduct: ProductConfig = {
   catalogHref: "/growth/catalog",
   navGroups: [
     {
+      id: "home",
       label: "Home",
       items: [
         { name: "Overview", href: "/growth/workspace", icon: OverviewIcon },
@@ -65,6 +67,7 @@ export const growthProduct: ProductConfig = {
       ],
     },
     {
+      id: "customer",
       label: "Customer",
       items: [
         { name: "Inbox", href: "/growth/inbox", icon: InboxIcon, badgeKey: "inbox" },
@@ -72,10 +75,12 @@ export const growthProduct: ProductConfig = {
       ],
     },
     {
+      id: "schedule",
       label: "Schedule",
       items: [{ name: "Calendar", href: "/growth/calendar", icon: CalendarDays }],
     },
     {
+      id: "marketing",
       label: "Marketing",
       items: [
         { name: "Overview", href: "/growth/marketing-overview", icon: OverviewIcon },
@@ -86,6 +91,7 @@ export const growthProduct: ProductConfig = {
       ],
     },
     {
+      id: "manage",
       label: "Manage",
       items: [
         { name: "Developers", href: "/growth/developers", icon: DevelopersIcon },
@@ -106,6 +112,7 @@ export const agencyProduct: ProductConfig = {
   catalogHref: "/agency/catalog",
   navGroups: [
     {
+      id: "vessel",
       label: "Vessel",
       items: [
         { name: "Overview", href: "/agency/overview", icon: OverviewIcon },

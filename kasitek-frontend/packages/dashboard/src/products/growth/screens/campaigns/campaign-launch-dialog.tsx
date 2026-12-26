@@ -13,6 +13,13 @@ import {
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 
 import type { Campaign } from "@/shared/data/types";
 import { formatNumber, remainingCampaign } from "@/shared/lib/format";
@@ -119,18 +126,24 @@ export function CampaignLaunchDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="campaign-launch-timing">Send time</Label>
-            <select
-              id="campaign-launch-timing"
-              className="lab-native-select w-full"
+            <Select
               value={timing}
-              onChange={(event) => {
-                setTiming(event.target.value as LaunchTiming);
+              onValueChange={(value) => {
+                setTiming(value as LaunchTiming);
                 setError("");
               }}
             >
-              <option value="now">Send now</option>
-              <option value="later">Schedule for later</option>
-            </select>
+              <SelectTrigger
+                id="campaign-launch-timing"
+                className="lab-native-select min-h-0 w-full shadow-none"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="now">Send now</SelectItem>
+                <SelectItem value="later">Schedule for later</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           {timing === "later" ? (

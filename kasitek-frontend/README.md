@@ -25,6 +25,10 @@ Direct links for the wrong product return to the host's home screen.
 The product switcher opens the other local host in standalone mode.
 Demo switches products on the same origin.
 
+## Design system
+
+Ripple and Vessel use the shared design system at all times. The design provider wraps the app and public routes without a build-time flag or opt-out environment variable. Vessel's `--kt-accent` intentionally overrides tenant `branding.primaryColor` through the theme bridge; tenant values remain available to consumers outside the provider.
+
 ## Public entry
 
 Fresh origins open signed out:

@@ -2,7 +2,15 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { LabPill } from "@/shared/components/lab-page";
 import { awaitChange, useMarketingStore } from "./marketing-store";
@@ -555,19 +563,25 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
     return (
       <label className="grid min-w-0 gap-1 text-xs">
         {label}
-        <select
-          className={field}
-          aria-label={"Filter by " + label.toLowerCase()}
-          value={filters[key as keyof typeof filters] ?? ""}
-          onChange={(e) => updateParam(key, e.target.value)}
+        <Select
+          value={filters[key as keyof typeof filters] || "all"}
+          onValueChange={(value) => updateParam(key, value === "all" ? "" : value)}
         >
-          <option value="">All</option>
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            className={field}
+            aria-label={"Filter by " + label.toLowerCase()}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All</SelectItem>
+            {options.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </label>
     );
   }
@@ -626,14 +640,13 @@ export function ContentPublishQueue({ context }: { context: MarketingWorkspaceCo
               onChange={(e) => updateParam("q", e.target.value)}
             />
             <label className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
                 className="size-4"
                 aria-label="Select all visible activities"
                 checked={allVisibleSelected}
-                onChange={(e) =>
+                onCheckedChange={(checked) =>
                   setSelected((current) => {
-                    if (e.target.checked)
+                    if (checked === true)
                       return [...new Set([...current, ...visibleIds])];
                     return current.filter((id) => !visibleIds.includes(id));
                   })

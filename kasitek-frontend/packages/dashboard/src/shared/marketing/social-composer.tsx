@@ -1,6 +1,8 @@
 import * as React from "react";
 import { toast } from "sonner";
 
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +11,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 
 import { Facebook, Instagram, LinkedinBrand } from "@/shared/icons";
 import {
@@ -56,6 +68,8 @@ import { CampaignLinkDialog, CampaignLinkSelect } from "./campaign-linking";
 import type { LabState } from "./lab-state";
 import { PreviewPanel } from "./social-preview";
 import "./social.css";
+
+const EMPTY_SELECT_VALUE = "__empty__";
 
 type Props = {
   itemId?: string;
@@ -231,6 +245,8 @@ export function SocialComposer({
   const [mediaSearch, setMediaSearch] = React.useState("");
   const [mediaPickerOpen, setMediaPickerOpen] = React.useState(false);
   const browseMediaRef = React.useRef<HTMLButtonElement | null>(null);
+  const mainUploadInputRef = React.useRef<HTMLInputElement | null>(null);
+  const mediaDialogUploadRef = React.useRef<HTMLInputElement | null>(null);
   const [linkOpen, setLinkOpen] = React.useState(false);
   const [openTargets, setOpenTargets] = React.useState<Record<string, boolean>>({});
   const [mediaTab, setMediaTab] = React.useState<"all" | "photo" | "video" | "brand" | "archived">(
@@ -270,9 +286,9 @@ export function SocialComposer({
         <div className="cs-alert cs-alert-error" role="alert">
           Content not found. It may have been removed or reset.
         </div>
-        <button type="button" className="cs-btn" onClick={onClose}>
+        <Button type="button" variant="outline" className="cs-btn h-auto whitespace-normal" onClick={onClose}>
           Back to Content
-        </button>
+        </Button>
       </section>
     );
   }
@@ -883,16 +899,17 @@ export function SocialComposer({
         {upload.status === "failed" ? (
           <>
             Upload failed
-            <button
+            <Button
               type="button"
-              className="cs-link-btn"
+              variant="link"
+              className="cs-link-btn h-auto whitespace-normal"
               onClick={() => {
                 const file = uploadFile.current;
                 if (file) beginUpload(file, true);
               }}
             >
               Retry
-            </button>
+            </Button>
           </>
         ) : null}
         {upload.status === "done" ? "Uploaded" : null}
@@ -903,14 +920,19 @@ export function SocialComposer({
   return (
     <section className="cs-composer" aria-label="Content composer">
       <header className="cs-composer-top">
-        <button type="button" className="cs-btn cs-btn-ghost" onClick={onClose}>
+        <Button
+          type="button"
+          variant="ghost"
+          className="cs-btn cs-btn-ghost h-auto whitespace-normal"
+          onClick={onClose}
+        >
           ← Back
-        </button>
+        </Button>
         <div className="cs-composer-title">
           {readOnly ? (
             <h2>{item.title || (itemId ? "Untitled draft" : "New post")}</h2>
           ) : (
-            <input
+            <Input
               id="cs-internal-title"
               type="text"
               className="cs-title-input"
@@ -934,42 +956,59 @@ export function SocialComposer({
           {store.saveStatus === "failed" ? (
             <span className="cs-save-failed">
               Save failed · {store.saveError}
-              <button type="button" className="cs-link-btn" onClick={store.retrySave}>
+              <Button
+                type="button"
+                variant="link"
+                className="cs-link-btn h-auto whitespace-normal"
+                onClick={store.retrySave}
+              >
                 Retry
-              </button>
+              </Button>
             </span>
           ) : null}
           {store.saveStatus === "conflict" ? (
             <span className="cs-save-failed">
               Conflict · not saved
-              <button type="button" className="cs-link-btn" onClick={store.overwriteConflict}>
+              <Button
+                type="button"
+                variant="link"
+                className="cs-link-btn h-auto whitespace-normal"
+                onClick={store.overwriteConflict}
+              >
                 Save anyway
-              </button>
-              <button type="button" className="cs-link-btn" onClick={store.reloadLatest}>
+              </Button>
+              <Button
+                type="button"
+                variant="link"
+                className="cs-link-btn h-auto whitespace-normal"
+                onClick={store.reloadLatest}
+              >
                 Reload latest
-              </button>
+              </Button>
             </span>
           ) : null}
         </div>
         <div className="cs-mobile-switch" role="tablist" aria-label="Composer view">
-          <button
+          <Button
             type="button"
             role="tab"
+            variant="ghost"
             aria-selected={mobilePane === "edit"}
-            className={mobilePane === "edit" ? "is-active" : ""}
+            className={"h-auto min-h-0 whitespace-normal" + (mobilePane === "edit" ? " is-active" : "")}
             onClick={() => setMobilePane("edit")}
           >
             Edit
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             role="tab"
+            variant="ghost"
             aria-selected={mobilePane === "preview"}
-            className={mobilePane === "preview" ? "is-active" : ""}
+            className={"h-auto min-h-0 whitespace-normal" + (mobilePane === "preview" ? " is-active" : "")}
             onClick={() => setMobilePane("preview")}
           >
             Preview
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -994,9 +1033,14 @@ export function SocialComposer({
           role={notice.tone === "error" ? "alert" : "status"}
         >
           {notice.text}
-          <button type="button" className="cs-link-btn" onClick={() => setNotice(null)}>
+          <Button
+            type="button"
+            variant="link"
+            className="cs-link-btn h-auto whitespace-normal"
+            onClick={() => setNotice(null)}
+          >
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -1006,13 +1050,16 @@ export function SocialComposer({
             <span className="cs-context-chip">
               Campaign · {campaign.name}
               {!readOnly ? (
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto min-h-0 whitespace-normal"
                   aria-label="Remove campaign context"
                   onClick={() => setCampaignDialogOpen(true)}
                 >
                   ×
-                </button>
+                </Button>
               ) : null}
             </span>
           ) : null}
@@ -1020,8 +1067,11 @@ export function SocialComposer({
             <span className="cs-context-chip">
               Series · {series.name}
               {!readOnly ? (
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto min-h-0 whitespace-normal"
                   aria-label="Remove series context"
                   onClick={() =>
                     update((draft) => {
@@ -1030,7 +1080,7 @@ export function SocialComposer({
                   }
                 >
                   ×
-                </button>
+                </Button>
               ) : null}
             </span>
           ) : null}
@@ -1038,13 +1088,16 @@ export function SocialComposer({
             <span className="cs-context-chip">
               Date · {dayLabel(item.scheduledDate)} {item.scheduledTime}
               {!readOnly ? (
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto min-h-0 whitespace-normal"
                   aria-label="Remove date context"
                   onClick={clearSchedule}
                 >
                   ×
-                </button>
+                </Button>
               ) : null}
             </span>
           ) : null}
@@ -1072,12 +1125,12 @@ export function SocialComposer({
                     }
                   >
                     <label className="cs-account-check">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={selected}
                         disabled={readOnly}
                         aria-label={`${account.providerLabel} ${account.handle}`}
-                        onChange={() => toggleAccount(account.id)}
+                        onCheckedChange={() => toggleAccount(account.id)}
+                        className="size-4 shrink-0"
                       />
                       <AccountAvatar account={account} small />
                       <span className="cs-account-copy">
@@ -1104,18 +1157,20 @@ export function SocialComposer({
                     {selected && resolvedTarget ? (
                       <div className="cs-account-actions">
                         {account.status === "expired" || account.status === "disconnected" ? (
-                          <button
+                          <Button
                             type="button"
-                            className="cs-link-btn"
+                            variant="link"
+                            className="cs-link-btn h-auto whitespace-normal"
                             onClick={() => store.reconnectAccount(account.id)}
                           >
                             Reconnect {account.handle}
-                          </button>
+                          </Button>
                         ) : null}
                         {resolvedTarget.identityChanged ? (
-                          <button
+                          <Button
                             type="button"
-                            className="cs-link-btn"
+                            variant="link"
+                            className="cs-link-btn h-auto whitespace-normal"
                             onClick={() => {
                               const result = store.confirmAccountIdentity(item.id, account.id);
                               if (!result.ok)
@@ -1123,7 +1178,7 @@ export function SocialComposer({
                             }}
                           >
                             Confirm changed external account
-                          </button>
+                          </Button>
                         ) : null}
                       </div>
                     ) : null}
@@ -1140,9 +1195,14 @@ export function SocialComposer({
             <div className="cs-panel-head">
               <h3>Media</h3>
               {singleTarget && singleTarget.overrides.mediaIds !== undefined && !readOnly ? (
-                <button type="button" className="cs-link-btn" onClick={resetMainMedia}>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="cs-link-btn h-auto whitespace-normal"
+                  onClick={resetMainMedia}
+                >
                   Reset media
-                </button>
+                </Button>
               ) : null}
             </div>
             <div className="cs-quick-media" aria-label="Selected media">
@@ -1173,33 +1233,43 @@ export function SocialComposer({
             </div>
             <div className="cs-media-actions">
               {mediaPickerOpen ? null : (
-                <label
-                  className={
-                    "cs-btn cs-btn-sm cs-upload-btn" + (readOnly ? " is-disabled" : "")
-                  }
-                >
-                  Upload media
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="cs-btn cs-btn-sm h-auto whitespace-normal"
+                    disabled={readOnly}
+                    onClick={() => mainUploadInputRef.current?.click()}
+                  >
+                    Upload media
+                  </Button>
                   <input
+                    ref={mainUploadInputRef}
                     type="file"
                     accept="image/*,video/*"
                     aria-label="Upload media"
                     disabled={readOnly}
+                    className="sr-only"
+                    tabIndex={-1}
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       event.target.value = "";
                       if (file) beginUpload(file);
                     }}
                   />
-                </label>
+                </>
               )}
-              <button
+              <Button
                 ref={browseMediaRef}
                 type="button"
-                className="cs-btn cs-btn-sm"
+                variant="outline"
+                size="sm"
+                className="cs-btn cs-btn-sm h-auto whitespace-normal"
                 onClick={() => setMediaPickerOpen(true)}
               >
                 Browse media
-              </button>
+              </Button>
             </div>
             {mediaPickerOpen ? null : uploadRow}
           </section>
@@ -1207,22 +1277,24 @@ export function SocialComposer({
           <section className="cs-panel" aria-label="Caption and link">
             <div className="cs-field">
               <div className="cs-field-head">
-                <label htmlFor="cs-shared-caption">Caption</label>
+                <Label htmlFor="cs-shared-caption">Caption</Label>
                 <div className="cs-caption-actions">
                   {!readOnly ? (
                     <>
-                      <button
+                      <Button
                         type="button"
-                        className="cs-link-btn cs-ai-trigger"
+                        variant="link"
+                        className="cs-link-btn cs-ai-trigger h-auto whitespace-normal"
                         aria-expanded={captionAssistant?.mode === "base"}
                         onClick={() => openCaptionAssistant("base")}
                       >
                         ✦ AI assist
-                      </button>
+                      </Button>
                       {resolved.length > 1 ? (
-                        <button
+                        <Button
                           type="button"
-                          className="cs-link-btn"
+                          variant="link"
+                          className="cs-link-btn h-auto whitespace-normal"
                           aria-expanded={captionAssistant?.mode === "tailor"}
                           onClick={() => openCaptionAssistant("tailor")}
                         >
@@ -1230,18 +1302,23 @@ export function SocialComposer({
                           {tailoredFromCaption && captionValue !== tailoredFromCaption
                             ? "Re-tailor per platform"
                             : "Tailor per platform"}
-                        </button>
+                        </Button>
                       ) : null}
                     </>
                   ) : null}
                   {singleTarget && singleTarget.overrides.caption !== undefined && !readOnly ? (
-                    <button type="button" className="cs-link-btn" onClick={resetMainCaption}>
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="cs-link-btn h-auto whitespace-normal"
+                      onClick={resetMainCaption}
+                    >
                       Reset caption
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               </div>
-              <textarea
+              <Textarea
                 id="cs-shared-caption"
                 className="cs-textarea"
                 rows={4}
@@ -1270,24 +1347,30 @@ export function SocialComposer({
             {showLinkField ? (
               <div className="cs-field">
                 <div className="cs-field-head">
-                  <label htmlFor="cs-shared-link">Link</label>
+                  <Label htmlFor="cs-shared-link">Link</Label>
                   <div className="cs-row">
                     {singleTarget && singleTarget.overrides.link !== undefined && !readOnly ? (
-                      <button type="button" className="cs-link-btn" onClick={resetMainLink}>
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="cs-link-btn h-auto whitespace-normal"
+                        onClick={resetMainLink}
+                      >
                         Reset link
-                      </button>
+                      </Button>
                     ) : null}
-                    <button
+                    <Button
                       type="button"
-                      className="cs-link-btn"
+                      variant="link"
+                      className="cs-link-btn h-auto whitespace-normal"
                       disabled={readOnly}
                       onClick={clearMainLink}
                     >
                       Remove link
-                    </button>
+                    </Button>
                   </div>
                 </div>
-                <input
+                <Input
                   id="cs-shared-link"
                   className="cs-input"
                   value={mainLink}
@@ -1297,14 +1380,15 @@ export function SocialComposer({
                 />
               </div>
             ) : (
-              <button
+              <Button
                 type="button"
-                className="cs-link-btn cs-add-link"
+                variant="link"
+                className="cs-link-btn cs-add-link h-auto whitespace-normal"
                 disabled={readOnly}
                 onClick={() => setLinkOpen(true)}
               >
                 Add link
-              </button>
+              </Button>
             )}
           </section>
 
@@ -1317,11 +1401,12 @@ export function SocialComposer({
               <div className="cs-single-grid">
                 <div className="cs-field">
                   <div className="cs-field-head">
-                    <label htmlFor="cs-format">Format</label>
+                    <Label htmlFor="cs-format">Format</Label>
                     {singleTarget.overrides.format !== undefined && !readOnly ? (
-                      <button
+                      <Button
                         type="button"
-                        className="cs-link-btn"
+                        variant="link"
+                        className="cs-link-btn h-auto whitespace-normal"
                         onClick={() =>
                           updateTarget(singleTarget.accountId, (draft) =>
                             switchTargetFormat(draft, undefined, item.editorial?.placement),
@@ -1329,57 +1414,68 @@ export function SocialComposer({
                         }
                       >
                         Reset format
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
-                  <select
-                    id="cs-format"
-                    className="cs-select"
-                    aria-label={`Format for ${singleHandle}`}
+                  <Select
                     value={singleResolved.format}
                     disabled={readOnly}
-                    onChange={(event) =>
+                    onValueChange={(value) =>
                       updateTarget(singleTarget.accountId, (draft) =>
-                        switchTargetFormat(draft, event.target.value, item.editorial?.placement),
+                        switchTargetFormat(draft, value, item.editorial?.placement),
                       )
                     }
                   >
-                    {providerFormatsFor(singleTarget.provider).map((format) => (
-                      <option key={format} value={format}>
-                        {format}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      id="cs-format"
+                      className="cs-select"
+                      aria-label={`Format for ${singleHandle}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {providerFormatsFor(singleTarget.provider).map((format) => (
+                        <SelectItem key={format} value={format}>
+                          {format}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="cs-field">
                   <div className="cs-field-head">
-                    <label htmlFor="cs-crop">Crop</label>
+                    <Label htmlFor="cs-crop">Crop</Label>
                     {singleTarget.overrides.crop !== undefined && !readOnly ? (
-                      <button
+                      <Button
                         type="button"
-                        className="cs-link-btn"
+                        variant="link"
+                        className="cs-link-btn h-auto whitespace-normal"
                         onClick={() => resetOverride(singleTarget.accountId, "crop")}
                       >
                         Reset crop
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
-                  <select
-                    id="cs-crop"
-                    className="cs-select"
-                    aria-label={`Crop for ${singleHandle}`}
+                  <Select
                     value={singleResolved.crop}
                     disabled={readOnly}
-                    onChange={(event) =>
-                      setOverride(singleTarget.accountId, "crop", event.target.value)
-                    }
+                    onValueChange={(value) => setOverride(singleTarget.accountId, "crop", value)}
                   >
-                    {TARGET_CROPS.map((crop) => (
-                      <option key={crop} value={crop}>
-                        {crop}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      id="cs-crop"
+                      className="cs-select"
+                      aria-label={`Crop for ${singleHandle}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TARGET_CROPS.map((crop) => (
+                        <SelectItem key={crop} value={crop}>
+                          {crop}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
               {(showWarnings ||
@@ -1445,14 +1541,15 @@ export function SocialComposer({
                         <div className="cs-target-head">
                           <div className="cs-row">
                             {!readOnly ? (
-                              <button
+                              <Button
                                 type="button"
-                                className="cs-link-btn"
+                                variant="link"
+                                className="cs-link-btn h-auto whitespace-normal"
                                 aria-label={`Remove ${handle} from this content`}
                                 onClick={() => toggleAccount(target.accountId)}
                               >
                                 Remove account
-                              </button>
+                              </Button>
                             ) : null}
                           </div>
                         </div>
@@ -1473,11 +1570,12 @@ export function SocialComposer({
                         <div className="cs-override-grid">
                           <div className="cs-field">
                             <div className="cs-field-head">
-                              <label htmlFor={`cs-format-${target.accountId}`}>Format</label>
+                              <Label htmlFor={`cs-format-${target.accountId}`}>Format</Label>
                               {target.overrides.format !== undefined && !readOnly ? (
-                                <button
+                                <Button
                                   type="button"
-                                  className="cs-link-btn"
+                                  variant="link"
+                                  className="cs-link-btn h-auto whitespace-normal"
                                   onClick={() =>
                                     updateTarget(target.accountId, (draft) =>
                                       switchTargetFormat(
@@ -1489,91 +1587,106 @@ export function SocialComposer({
                                   }
                                 >
                                   Reset format
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
-                            <select
-                              id={`cs-format-${target.accountId}`}
-                              className="cs-select"
-                              aria-label={`Format for ${handle}`}
+                            <Select
                               value={entry.format}
                               disabled={readOnly}
-                              onChange={(event) =>
+                              onValueChange={(value) =>
                                 updateTarget(target.accountId, (draft) =>
                                   switchTargetFormat(
                                     draft,
-                                    event.target.value,
+                                    value,
                                     item.editorial?.placement,
                                   ),
                                 )
                               }
                             >
-                              {providerFormats.map((format) => (
-                                <option key={format} value={format}>
-                                  {format}
-                                </option>
-                              ))}
-                            </select>
+                              <SelectTrigger
+                                id={`cs-format-${target.accountId}`}
+                                className="cs-select"
+                                aria-label={`Format for ${handle}`}
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {providerFormats.map((format) => (
+                                  <SelectItem key={format} value={format}>
+                                    {format}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </div>
 
                           <div className="cs-field">
                             <div className="cs-field-head">
-                              <label htmlFor={`cs-crop-${target.accountId}`}>Crop</label>
+                              <Label htmlFor={`cs-crop-${target.accountId}`}>Crop</Label>
                               {target.overrides.crop !== undefined && !readOnly ? (
-                                <button
+                                <Button
                                   type="button"
-                                  className="cs-link-btn"
+                                  variant="link"
+                                  className="cs-link-btn h-auto whitespace-normal"
                                   onClick={() => resetOverride(target.accountId, "crop")}
                                 >
                                   Reset crop
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
-                            <select
-                              id={`cs-crop-${target.accountId}`}
-                              className="cs-select"
-                              aria-label={`Crop for ${handle}`}
+                            <Select
                               value={entry.crop}
                               disabled={readOnly}
-                              onChange={(event) =>
-                                setOverride(target.accountId, "crop", event.target.value)
+                              onValueChange={(value) =>
+                                setOverride(target.accountId, "crop", value)
                               }
                             >
-                              {TARGET_CROPS.map((crop) => (
-                                <option key={crop} value={crop}>
-                                  {crop}
-                                </option>
-                              ))}
-                            </select>
+                              <SelectTrigger
+                                id={`cs-crop-${target.accountId}`}
+                                className="cs-select"
+                                aria-label={`Crop for ${handle}`}
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {TARGET_CROPS.map((crop) => (
+                                  <SelectItem key={crop} value={crop}>
+                                    {crop}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </div>
 
                           <div className="cs-field cs-field-wide">
                             <div className="cs-field-head">
-                              <label htmlFor={`cs-caption-${target.accountId}`}>Caption</label>
+                              <Label htmlFor={`cs-caption-${target.accountId}`}>Caption</Label>
                               <div className="cs-row">
                                 {!readOnly ? (
-                                  <button
+                                  <Button
                                     type="button"
-                                    className="cs-link-btn"
+                                    variant="link"
+                                    className="cs-link-btn h-auto whitespace-normal"
                                     onClick={() =>
                                       openCaptionAssistant("tailor", target.accountId)
                                     }
                                   >
                                     ✦ Tailor for {platformLabel(target.provider, account)}
-                                  </button>
+                                  </Button>
                                 ) : null}
                                 {target.overrides.caption !== undefined && !readOnly ? (
-                                  <button
+                                  <Button
                                     type="button"
-                                    className="cs-link-btn"
+                                    variant="link"
+                                    className="cs-link-btn h-auto whitespace-normal"
                                     onClick={() => resetOverride(target.accountId, "caption")}
                                   >
                                     Reset caption
-                                  </button>
+                                  </Button>
                                 ) : null}
                               </div>
                             </div>
-                            <textarea
+                            <Textarea
                               id={`cs-caption-${target.accountId}`}
                               className="cs-textarea"
                               rows={3}
@@ -1589,18 +1702,19 @@ export function SocialComposer({
 
                           <div className="cs-field">
                             <div className="cs-field-head">
-                              <label htmlFor={`cs-link-${target.accountId}`}>Link</label>
+                              <Label htmlFor={`cs-link-${target.accountId}`}>Link</Label>
                               {target.overrides.link !== undefined && !readOnly ? (
-                                <button
+                                <Button
                                   type="button"
-                                  className="cs-link-btn"
+                                  variant="link"
+                                  className="cs-link-btn h-auto whitespace-normal"
                                   onClick={() => resetOverride(target.accountId, "link")}
                                 >
                                   Reset link
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
-                            <input
+                            <Input
                               id={`cs-link-${target.accountId}`}
                               className="cs-input"
                               aria-label={`Link for ${handle}`}
@@ -1615,18 +1729,19 @@ export function SocialComposer({
 
                           <div className="cs-field">
                             <div className="cs-field-head">
-                              <label htmlFor={`cs-time-${target.accountId}`}>Time</label>
+                              <Label htmlFor={`cs-time-${target.accountId}`}>Time</Label>
                               {target.overrides.time !== undefined && !readOnly ? (
-                                <button
+                                <Button
                                   type="button"
-                                  className="cs-link-btn"
+                                  variant="link"
+                                  className="cs-link-btn h-auto whitespace-normal"
                                   onClick={() => resetOverride(target.accountId, "time")}
                                 >
                                   Reset time
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
-                            <input
+                            <Input
                               id={`cs-time-${target.accountId}`}
                               type="time"
                               className="cs-input"
@@ -1641,25 +1756,27 @@ export function SocialComposer({
 
                           <div className="cs-field cs-field-wide">
                             <div className="cs-field-head">
-                              <label>Media</label>
+                              <Label>Media</Label>
                               {target.overrides.mediaIds !== undefined && !readOnly ? (
-                                <button
+                                <Button
                                   type="button"
-                                  className="cs-link-btn"
+                                  variant="link"
+                                  className="cs-link-btn h-auto whitespace-normal"
                                   onClick={() => {
                                     resetOverride(target.accountId, "mediaIds");
                                     setMediaOverrideTarget(null);
                                   }}
                                 >
                                   Reset media
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
                             {target.overrides.mediaIds === undefined ? (
                               <div className="cs-field-row">
-                                <button
+                                <Button
                                   type="button"
-                                  className="cs-link-btn"
+                                  variant="link"
+                                  className="cs-link-btn h-auto whitespace-normal"
                                   disabled={readOnly}
                                   aria-label={`Change media for ${handle}`}
                                   onClick={() => {
@@ -1668,7 +1785,7 @@ export function SocialComposer({
                                   }}
                                 >
                                   Change media
-                                </button>
+                                </Button>
                               </div>
                             ) : null}
                             {mediaOpen ? (
@@ -1678,11 +1795,14 @@ export function SocialComposer({
                                   .map((asset) => {
                                     const active = mediaList.includes(asset.id);
                                     return (
-                                      <button
+                                      <Button
                                         key={asset.id}
                                         type="button"
+                                        variant="outline"
+                                        size="sm"
                                         className={
-                                          "cs-mini-media" + (active ? " is-selected" : "")
+                                          "cs-mini-media h-auto whitespace-normal" +
+                                          (active ? " is-selected" : "")
                                         }
                                         disabled={readOnly}
                                         aria-pressed={active}
@@ -1701,7 +1821,7 @@ export function SocialComposer({
                                           <img src={prototypeMediaUrl(state, asset.id)} alt="" />
                                         ) : null}
                                         <span>{asset.name}</span>
-                                      </button>
+                                      </Button>
                                     );
                                   })}
                               </div>
@@ -1721,17 +1841,22 @@ export function SocialComposer({
               <h3>Schedule</h3>
               <div className="cs-schedule-head-actions">
                 {hasSchedule && !readOnly ? (
-                  <button type="button" className="cs-link-btn" onClick={clearSchedule}>
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="cs-link-btn h-auto whitespace-normal"
+                    onClick={clearSchedule}
+                  >
                     Remove schedule
-                  </button>
+                  </Button>
                 ) : null}
                 <span className="cs-muted">{timezone}</span>
               </div>
             </div>
             <div className="cs-schedule-row">
               <div className="cs-field">
-                <label htmlFor="cs-date">Target date</label>
-                <input
+                <Label htmlFor="cs-date">Target date</Label>
+                <Input
                   id="cs-date"
                   type="date"
                   className="cs-input"
@@ -1747,14 +1872,19 @@ export function SocialComposer({
               </div>
               <div className="cs-field">
                 <div className="cs-field-head">
-                  <label htmlFor="cs-time">Time · {timezone}</label>
+                  <Label htmlFor="cs-time">Time · {timezone}</Label>
                   {singleTarget && singleTarget.overrides.time !== undefined && !readOnly ? (
-                    <button type="button" className="cs-link-btn" onClick={resetMainTime}>
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="cs-link-btn h-auto whitespace-normal"
+                      onClick={resetMainTime}
+                    >
                       Reset time
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
-                <input
+                <Input
                   id="cs-time"
                   type="time"
                   className="cs-input"
@@ -1788,25 +1918,28 @@ export function SocialComposer({
               </div>
               {state.series.length > 0 || item.seriesId ? (
                 <div className="cs-field">
-                  <label htmlFor="cs-series">Series</label>
-                  <select
-                    id="cs-series"
-                    className="cs-select"
-                    value={item.seriesId ?? ""}
+                  <Label htmlFor="cs-series">Series</Label>
+                  <Select
+                    value={item.seriesId ?? EMPTY_SELECT_VALUE}
                     disabled={readOnly}
-                    onChange={(event) =>
+                    onValueChange={(value) =>
                       update((draft) => {
-                        draft.seriesId = event.target.value || undefined;
+                        draft.seriesId = value === EMPTY_SELECT_VALUE ? undefined : value;
                       })
                     }
                   >
-                    <option value="">None</option>
-                    {state.series.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.name}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger id="cs-series" className="cs-select" aria-label="Series">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>None</SelectItem>
+                      {state.series.map((entry) => (
+                        <SelectItem key={entry.id} value={entry.id}>
+                          {entry.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               ) : null}
             </div>
@@ -1883,26 +2016,28 @@ export function SocialComposer({
           ) : null}
 
           <div className="cs-actions">
-            <button
+            <Button
               type="button"
-              className="cs-btn"
+              variant="outline"
+              className="cs-btn h-auto whitespace-normal"
               disabled={readOnly}
               onClick={saveDraft}
             >
               Save draft
-            </button>
+            </Button>
             {item.status === "needs_review" && reviewRole ? (
               <>
-                <button
+                <Button
                   type="button"
-                  className="cs-btn cs-btn-primary"
+                  variant="default"
+                  className="cs-btn cs-btn-primary h-auto whitespace-normal"
                   disabled={busy !== null}
                   onClick={approveContent}
                 >
                   Approve
-                </button>
+                </Button>
                 <div className="cs-review-note">
-                  <textarea
+                  <Textarea
                     className="cs-textarea"
                     rows={2}
                     aria-label="Reason for changes"
@@ -1910,20 +2045,22 @@ export function SocialComposer({
                     value={reviewNote}
                     onChange={(event) => setReviewNote(event.target.value)}
                   />
-                  <button
+                  <Button
                     type="button"
-                    className="cs-btn"
+                    variant="outline"
+                    className="cs-btn h-auto whitespace-normal"
                     disabled={busy !== null}
                     onClick={requestContentChanges}
                   >
                     Request changes
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : (
-              <button
+              <Button
                 type="button"
-                className="cs-btn cs-btn-primary"
+                variant="default"
+                className="cs-btn cs-btn-primary h-auto whitespace-normal"
                 disabled={!canRequestReview || busy !== null}
                 title={blockers.length ? blockers.join(" · ") : undefined}
                 onClick={submitForReview}
@@ -1937,11 +2074,12 @@ export function SocialComposer({
                     : item.status === "approved" && stale
                       ? "Resubmit for review"
                       : "Request review"}
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               type="button"
-              className="cs-btn cs-btn-primary"
+              variant="default"
+              className="cs-btn cs-btn-primary h-auto whitespace-normal"
               disabled={!canSchedule || busy !== null}
               title={scheduleIssues.length ? scheduleIssues.join(" · ") : undefined}
               onClick={scheduleContent}
@@ -1951,11 +2089,16 @@ export function SocialComposer({
                 : item.status === "published" || item.status === "live"
                   ? "Published"
                   : "Schedule"}
-            </button>
+            </Button>
             {item.status === "scheduled" ? (
-              <button type="button" className="cs-link-btn" onClick={onOpenPublish}>
+              <Button
+                type="button"
+                variant="link"
+                className="cs-link-btn h-auto whitespace-normal"
+                onClick={onOpenPublish}
+              >
                 View in Publish
-              </button>
+              </Button>
             ) : null}
           </div>
           {showWarnings && blockers.length ? (
@@ -2021,40 +2164,48 @@ export function SocialComposer({
           </DialogHeader>
           <div className="cs-media-library" id="cs-media-browser">
             <div className="cs-media-toolbar">
-              <input
+              <Input
                 className="cs-input"
                 value={mediaSearch}
                 onChange={(event) => setMediaSearch(event.target.value)}
                 placeholder="Search media"
                 aria-label="Search media"
               />
-              <label
-                className={
-                  "cs-btn cs-btn-ghost cs-upload-btn" + (readOnly ? " is-disabled" : "")
-                }
+              <Button
+                type="button"
+                variant="ghost"
+                className="cs-btn cs-btn-ghost h-auto whitespace-normal"
+                disabled={readOnly}
+                onClick={() => mediaDialogUploadRef.current?.click()}
               >
                 Upload media
-                <input
-                  type="file"
-                  accept="image/*,video/*"
-                  aria-label="Upload media"
-                  disabled={readOnly}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) beginUpload(file);
-                  }}
-                />
-              </label>
+              </Button>
+              <input
+                ref={mediaDialogUploadRef}
+                type="file"
+                accept="image/*,video/*"
+                aria-label="Upload media"
+                disabled={readOnly}
+                className="sr-only"
+                tabIndex={-1}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) beginUpload(file);
+                }}
+              />
             </div>
             <div className="cs-media-tabs" role="tablist" aria-label="Media type">
               {(["all", "photo", "video", "brand", "archived"] as const).map((tab) => (
-                <button
+                <Button
                   key={tab}
                   type="button"
                   role="tab"
+                  variant="ghost"
                   aria-selected={mediaTab === tab}
-                  className={mediaTab === tab ? "is-active" : ""}
+                  className={
+                    "h-auto min-h-0 whitespace-normal" + (mediaTab === tab ? " is-active" : "")
+                  }
                   onClick={() => setMediaTab(tab)}
                 >
                   {tab === "all"
@@ -2066,7 +2217,7 @@ export function SocialComposer({
                         : tab === "brand"
                           ? "Brand"
                           : "Archived"}
-                </button>
+                </Button>
               ))}
             </div>
 
@@ -2099,7 +2250,7 @@ export function SocialComposer({
                             <span className="cs-pill cs-pill-muted">Video</span>
                           ) : null}
                         </div>
-                        <input
+                        <Input
                           className="cs-input cs-input-sm"
                           value={meta?.alt ?? ""}
                           disabled={readOnly}
@@ -2111,38 +2262,42 @@ export function SocialComposer({
                         />
                       </div>
                       <div className="cs-selected-actions">
-                        <button
+                        <Button
                           type="button"
-                          className="cs-link-btn"
+                          variant="link"
+                          className="cs-link-btn h-auto whitespace-normal"
                           disabled={readOnly || index === 0}
                           onClick={() => moveMainMedia(index, -1)}
                         >
                           Move up
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
-                          className="cs-link-btn"
+                          variant="link"
+                          className="cs-link-btn h-auto whitespace-normal"
                           disabled={readOnly || index === selectedAssets.length - 1}
                           onClick={() => moveMainMedia(index, 1)}
                         >
                           Move down
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
-                          className="cs-link-btn"
+                          variant="link"
+                          className="cs-link-btn h-auto whitespace-normal"
                           disabled={readOnly || index === 0}
                           onClick={() => makeMainCover(asset.id)}
                         >
                           Make cover
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
-                          className="cs-link-btn"
+                          variant="link"
+                          className="cs-link-btn h-auto whitespace-normal"
                           disabled={readOnly}
                           onClick={() => toggleMainMedia(asset.id)}
                         >
                           Remove
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   );
@@ -2166,9 +2321,10 @@ export function SocialComposer({
                       (archived ? " is-archived" : "")
                     }
                   >
-                    <button
+                    <Button
                       type="button"
-                      className="cs-media-select"
+                      variant="ghost"
+                      className="cs-media-select h-auto min-h-0 items-stretch justify-normal whitespace-normal"
                       disabled={readOnly || archived}
                       aria-label={`${selectedIndex >= 0 ? "Remove" : "Select"} ${asset.name}`}
                       aria-pressed={selectedIndex >= 0}
@@ -2203,25 +2359,27 @@ export function SocialComposer({
                       <span className="cs-media-meta">
                         {asset.dimensions} · {archived ? "Archived" : asset.kind}
                       </span>
-                    </button>
+                    </Button>
                     {!archived ? (
-                      <button
+                      <Button
                         type="button"
-                        className="cs-link-btn cs-media-archive"
+                        variant="link"
+                        className="cs-link-btn cs-media-archive h-auto whitespace-normal"
                         disabled={readOnly}
                         onClick={() => setArchiveCandidate(asset.id)}
                       >
                         Archive
-                      </button>
+                      </Button>
                     ) : (
-                      <button
+                      <Button
                         type="button"
-                        className="cs-link-btn cs-media-archive"
+                        variant="link"
+                        className="cs-link-btn cs-media-archive h-auto whitespace-normal"
                         disabled={readOnly}
                         onClick={() => store.archiveMedia(asset.id, false)}
                       >
                         Restore
-                      </button>
+                      </Button>
                     )}
                     {archiveCandidate === asset.id ? (
                       <div className="cs-archive-confirm" role="dialog" aria-label="Archive media">
@@ -2232,23 +2390,27 @@ export function SocialComposer({
                           removed from new selections.
                         </p>
                         <div className="cs-row">
-                          <button
+                          <Button
                             type="button"
-                            className="cs-btn cs-btn-danger cs-btn-sm"
+                            variant="destructive"
+                            size="sm"
+                            className="cs-btn cs-btn-danger cs-btn-sm h-auto whitespace-normal"
                             onClick={() => {
                               store.archiveMedia(asset.id, true);
                               setArchiveCandidate(null);
                             }}
                           >
                             Archive
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
-                            className="cs-btn cs-btn-ghost cs-btn-sm"
+                            variant="ghost"
+                            size="sm"
+                            className="cs-btn cs-btn-ghost cs-btn-sm h-auto whitespace-normal"
                             onClick={() => setArchiveCandidate(null)}
                           >
                             Cancel
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     ) : null}
@@ -2270,24 +2432,31 @@ export function SocialComposer({
                 <div className="cs-subhead">Templates</div>
                 <div className="cs-template-row">
                   {state.library.templates.map((template) => (
-                    <button
+                    <Button
                       key={template.id}
                       type="button"
-                      className="cs-template-btn"
+                      variant="outline"
+                      size="sm"
+                      className="cs-template-btn h-auto whitespace-normal"
                       disabled={readOnly}
                       onClick={() => applyTemplate(template)}
                     >
                       {template.name}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
             ) : null}
           </div>
           <DialogFooter>
-            <button type="button" className="cs-btn" onClick={() => setMediaPickerOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="cs-btn h-auto whitespace-normal"
+              onClick={() => setMediaPickerOpen(false)}
+            >
               Done
-            </button>
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

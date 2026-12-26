@@ -170,10 +170,11 @@ function SimulationConnectionsPage() {
         toolbar={
           <nav className="lab-tabs" aria-label="Connection views">
             {filters.map((item) => (
-              <button
+              <Button
                 key={item.value}
                 type="button"
-                className={`lab-tab${filter === item.value ? " is-active" : ""}`}
+                variant="ghost"
+                className={`lab-tab h-auto justify-start rounded-none font-normal hover:bg-transparent${filter === item.value ? " is-active" : ""}`}
                 aria-current={filter === item.value ? "page" : undefined}
                 onClick={() => setFilter(item.value)}
               >
@@ -187,7 +188,7 @@ function SimulationConnectionsPage() {
                         ? expiredCount
                         : disconnectedCount}
                 </span>
-              </button>
+              </Button>
             ))}
           </nav>
         }
@@ -210,10 +211,11 @@ function SimulationConnectionsPage() {
                 const brand = connectionBrands[connection.id];
                 const calendarProvider = calendarProviders[connection.id];
                 return (
-                  <button
+                  <Button
                     key={connection.id}
                     type="button"
-                    className="lab-connection-row"
+                    variant="ghost"
+                    className="lab-connection-row h-auto justify-start whitespace-normal rounded-none bg-transparent p-0 text-left font-normal hover:bg-transparent"
                     onClick={() => setSelected(connection)}
                   >
                     {calendarProvider ? (
@@ -250,7 +252,7 @@ function SimulationConnectionsPage() {
                         <MoreHorizontal className="size-4" />
                       )}
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>

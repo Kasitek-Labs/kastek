@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Input } from "@kasitek-labs/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { toast } from "sonner";
 import { useMarketingStore } from "./marketing-store";
@@ -155,20 +162,26 @@ export function EditorialLibrary({
           <div className="editorial-fields">
             <label>
               Logo
-              <select
-                disabled={!writable}
-                value={brand.Logo ?? ""}
-                onChange={(e) => setBrand({ ...brand, Logo: e.target.value })}
+              <Select
+                value={brand.Logo || "none"}
+                onValueChange={(value) =>
+                  setBrand({ ...brand, Logo: value === "none" ? "" : value })
+                }
               >
-                <option value="">No logo</option>
-                {media
-                  .filter((m) => m.kind === "Image" && !library.archived.includes(m.id))
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-              </select>
+                <SelectTrigger className="w-full" aria-label="Logo" disabled={!writable}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No logo</SelectItem>
+                  {media
+                    .filter((m) => m.kind === "Image" && !library.archived.includes(m.id))
+                    .map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </label>
             {["Fonts", "Colours", "Voice", "Preferred terms", "Claims to verify"].map((k) => (
               <label key={k}>

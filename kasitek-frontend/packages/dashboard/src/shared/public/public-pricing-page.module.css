@@ -1,9 +1,9 @@
 .page {
   color-scheme: light;
   min-height: 100dvh;
-  background: #f4f2ea;
-  color: #182b25;
-  font-family: "Geist Variable", "Geist", sans-serif;
+  background: var(--auth-bg);
+  color: var(--auth-ink);
+  font-family: var(--auth-font);
 }
 
 .page a {
@@ -13,8 +13,8 @@
 
 .page a:focus-visible,
 .page button:focus-visible {
-  outline: 3px solid #699236;
-  outline-offset: 5px;
+  outline: var(--auth-focus-width) solid var(--auth-accent);
+  outline-offset: var(--auth-focus-offset);
 }
 
 .nav {
@@ -24,7 +24,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid #182b251c;
+  border-bottom: 1px solid var(--auth-line-soft);
 }
 
 .brand {
@@ -78,7 +78,7 @@
   max-width: 470px;
   font-size: 19px;
   line-height: 1.7;
-  color: #617168;
+  color: var(--auth-muted);
 }
 
 .actions {
@@ -96,14 +96,14 @@
   gap: 24px;
   padding: 15px 22px;
   border-radius: 6px;
-  background: #182b25;
-  color: #f4f2ea;
+  background: var(--auth-primary-bg);
+  color: var(--auth-primary-fg);
   font-size: 14px;
   font-weight: 500;
 }
 
 .cta:hover {
-  background: #2b453a;
+  background: var(--auth-primary-hover);
 }
 
 .page .tryDemo {
@@ -118,7 +118,7 @@
 }
 
 .tryDemo:hover {
-  color: #617168;
+  color: var(--auth-muted);
 }
 
 .plansSection {
@@ -139,7 +139,7 @@
 .cadence {
   display: inline-flex;
   padding: 2px;
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 6px;
 }
 
@@ -148,28 +148,28 @@
   border-radius: 4px;
   padding: 8px 14px;
   background: transparent;
-  color: #617168;
+  color: var(--auth-muted);
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
 }
 
 .cadence button:hover {
-  color: #182b25;
+  color: var(--auth-ink);
 }
 
 .cadence .cadenceActive {
-  background: #182b25;
-  color: #f4f2ea;
+  background: var(--auth-primary-bg);
+  color: var(--auth-primary-fg);
 }
 
 .cadence .cadenceActive:hover {
-  color: #f4f2ea;
+  color: var(--auth-primary-fg);
 }
 
 .cadenceNote {
   font-size: 12px;
-  color: #617168;
+  color: var(--auth-muted);
 }
 
 .planGrid {
@@ -183,10 +183,10 @@
   min-width: 0;
   flex-direction: column;
   padding: 24px;
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 10px;
-  background: #f8f6ef;
-  color: #182b25;
+  background: var(--auth-subtle);
+  color: var(--auth-ink);
 }
 
 .cardTop {
@@ -206,7 +206,7 @@
 .tagline {
   min-height: 42px;
   margin: 8px 0 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -228,12 +228,12 @@
   font-size: 13px;
   font-weight: 400;
   letter-spacing: 0;
-  color: #617168;
+  color: var(--auth-muted);
 }
 
 .priceNote {
   margin: 7px 0 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -241,7 +241,7 @@
 .features {
   margin: 18px 0 0;
   padding: 18px 0 0;
-  border-top: 1px solid #182b251f;
+  border-top: 1px solid var(--auth-line-strong);
   list-style: none;
 }
 
@@ -250,7 +250,7 @@
   align-items: flex-start;
   gap: 8px;
   margin-top: 8px;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -262,7 +262,7 @@
 .check {
   flex: 0 0 auto;
   margin-top: 2px;
-  color: #699236;
+  color: var(--auth-accent);
 }
 
 .cardAction {
@@ -279,19 +279,19 @@
   border: 0;
   padding: 13px 15px;
   border-radius: 6px;
-  background: #182b25;
-  color: #f4f2ea;
+  background: var(--auth-primary-bg);
+  color: var(--auth-primary-fg);
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
   text-align: left;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.18s ease;
+  transition: background-color var(--auth-motion) var(--auth-ease);
 }
 
 .cardCta:hover {
-  background: #2b453a;
+  background: var(--auth-primary-hover);
 }
 
 .compareSection {
@@ -309,16 +309,16 @@
 
 .sectionCopy {
   margin: 8px 0 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 14px;
 }
 
 .tableWrap {
   margin-top: 20px;
   overflow-x: auto;
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 10px;
-  background: #f8f6ef;
+  background: var(--auth-subtle);
 }
 
 .table {
@@ -332,12 +332,12 @@
 .table th,
 .table td {
   padding: 12px 18px;
-  border-bottom: 1px solid #182b251a;
+  border-bottom: 1px solid var(--auth-line-soft);
 }
 
 .table thead th {
-  background: #eeece3;
-  color: #617168;
+  background: var(--auth-band);
+  color: var(--auth-muted);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.1em;
@@ -350,11 +350,11 @@
   left: 0;
   z-index: 1;
   min-width: 180px;
-  background: #f8f6ef;
+  background: var(--auth-subtle);
 }
 
 .table thead th:first-child {
-  background: #eeece3;
+  background: var(--auth-band);
 }
 
 .table tbody tr:last-child th,
@@ -363,13 +363,13 @@
 }
 
 .cellLabel {
-  color: #617168;
+  color: var(--auth-muted);
   font-weight: 400;
 }
 
 .planHeading {
   display: block;
-  color: #182b25;
+  color: var(--auth-ink);
   font-size: 13px;
   font-weight: 600;
   text-transform: none;
@@ -379,7 +379,7 @@
 .planPrice {
   display: block;
   margin-top: 2px;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 11px;
   font-weight: 400;
   text-transform: none;
@@ -390,7 +390,7 @@
   max-width: 1240px;
   margin: 18px auto 0;
   padding: 0 40px;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 11px;
   line-height: 1.6;
 }
@@ -404,7 +404,7 @@
   align-items: center;
   gap: 24px;
   font-size: 12px;
-  color: #617168;
+  color: var(--auth-muted);
 }
 
 .footer nav {

@@ -3,7 +3,9 @@ import { ArrowLeft, ArrowRight, Building2, UserRound } from "lucide-react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 
 import { useRealAuth } from "@/shared/auth/real-auth";
+import { productLoginPath, productReturnTo } from "@/shared/auth/return-to";
 import type { ProductId } from "@/shared/data/types";
+import { DesignPilotBoundary } from "@/shared/design/pilot-boundary";
 import { isValidEmail, normalizeEmail } from "@/shared/simulation/auth";
 import { hasBillingCadence } from "@/shared/simulation/pricing";
 import { effectiveInvitationStatus } from "@/shared/simulation/actions";
@@ -65,37 +67,47 @@ function clearDraft(key: string) {
   }
 }
 
-function Field({
-  id,
-  label,
-  value,
-  onChange,
-  type = "text",
-  placeholder,
-  error,
-  hint,
-  disabled,
-}: {
+type FieldProps = {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
+  autoComplete?: string;
   placeholder?: string;
   error?: string;
   hint?: string;
   disabled?: boolean;
-}) {
+};
+
+const Field = React.forwardRef<HTMLInputElement, FieldProps>(function Field(
+  {
+    id,
+    label,
+    value,
+    onChange,
+    type = "text",
+    autoComplete,
+    placeholder,
+    error,
+    hint,
+    disabled,
+  },
+  ref,
+) {
   return (
     <div className={styles.field}>
       <label className={styles.label} htmlFor={id}>
         {label}
       </label>
       <input
+        ref={ref}
         id={id}
+        name={id}
         className={styles.input}
         type={type}
         value={value}
+        autoComplete={autoComplete}
         placeholder={placeholder}
         disabled={disabled}
         aria-invalid={error ? true : undefined}
@@ -113,6 +125,31 @@ function Field({
       ) : null}
     </div>
   );
+});
+
+function OnboardingLoading({ product }: { product: ProductId }) {
+  return (
+    <div className={`${styles.page} kt-public-theme`}>
+      <div className={styles.shell}>
+        <header className={styles.topbar}>
+          <Link to={`/${product}`} className={styles.brand} aria-label={`${PRODUCT_LABEL[product]} home`}>
+            <img
+              src={`/${product === "growth" ? "ripple" : "vessel"}/svg/${product === "growth" ? "ripple" : "vessel"}-horizontal-on-light.svg`}
+              alt={PRODUCT_LABEL[product]}
+            />
+          </Link>
+          <Link to={`/${product}`} className={styles.topLink}>
+            Back to {PRODUCT_LABEL[product]}
+          </Link>
+        </header>
+        <main className={styles.main}>
+          <section className={styles.card} role="status" aria-live="polite">
+            <h1 className={styles.heading}>Loading your workspace.</h1>
+          </section>
+        </main>
+      </div>
+    </div>
+  );
 }
 
 function RealGrowthOnboarding() {
@@ -125,26 +162,22 @@ function RealGrowthOnboarding() {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [notice, setNotice] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const organizationNameRef = React.useRef<HTMLInputElement>(null);
+  const noticeRef = React.useRef<HTMLParagraphElement>(null);
   usePageTitle("Set up Ripple | Ripple");
 
+  React.useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
+
   if (realAuth.loading) {
-    return (
-      <div className={styles.page}>
-        <div className={styles.shell}>
-          <main className={styles.main}>
-            <section className={styles.card}>
-              <h1 className={styles.heading}>Loading your workspace.</h1>
-            </section>
-          </main>
-        </div>
-      </div>
-    );
+    return <OnboardingLoading product="growth" />;
   }
 
   if (!realAuth.user) {
     return (
       <Navigate
-        to={`/growth/login?returnTo=${encodeURIComponent("/growth/onboarding")}`}
+        to={productLoginPath("growth", "/growth/onboarding")}
         replace
       />
     );
@@ -160,6 +193,7 @@ function RealGrowthOnboarding() {
     const name = organizationName.trim();
     if (!name) {
       setErrors({ organizationName: "Enter an organization name." });
+      organizationNameRef.current?.focus();
       return;
     }
     setErrors({});
@@ -178,7 +212,7 @@ function RealGrowthOnboarding() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
           <Link to="/growth" className={styles.brand} aria-label="Ripple home">
@@ -193,9 +227,12 @@ function RealGrowthOnboarding() {
             <h1 className={styles.heading}>Set up your organization.</h1>
             <form className={styles.form} onSubmit={submit} noValidate>
               <Field
+                ref={organizationNameRef}
                 id="org-name"
                 label="Organization name"
                 value={organizationName}
+                autoComplete="organization"
+                disabled={submitting}
                 error={errors.organizationName}
                 onChange={(value) => {
                   setOrganizationName(value);
@@ -207,11 +244,18 @@ function RealGrowthOnboarding() {
                 id="org-logo"
                 label="Logo URL (optional)"
                 value={logo}
+                autoComplete="url"
                 placeholder="https://…"
+                disabled={submitting}
                 onChange={(value) => setLogo(value)}
               />
               {notice ? (
-                <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+                <p
+                  ref={noticeRef}
+                  tabIndex={-1}
+                  className={`${styles.alert} ${styles.alertError}`}
+                  role="alert"
+                >
                   {notice}
                 </p>
               ) : null}
@@ -219,7 +263,12 @@ function RealGrowthOnboarding() {
                 <Link className={styles.secondary} to="/growth">
                   Cancel
                 </Link>
-                <button type="submit" className={styles.primary} disabled={submitting}>
+                <button
+                  type="submit"
+                  className={styles.primary}
+                  disabled={submitting}
+                  aria-busy={submitting || undefined}
+                >
                   {submitting ? "Creating organization..." : "Create organization"}
                   <ArrowRight size={16} aria-hidden="true" />
                 </button>
@@ -239,19 +288,29 @@ function RealGrowthOnboarding() {
 
 function AgencyRealOnboarding() {
   const realAuth = useRealAuth();
-  if (realAuth.loading) return null;
-  if (!realAuth.user) {
-    return <Navigate to="/agency/login" replace />;
+  usePageTitle("Set up Vessel | Vessel");
+  if (realAuth.loading) {
+    return <OnboardingLoading product="agency" />;
   }
+  if (!realAuth.user) {
+    return <Navigate to={productLoginPath("agency", "/agency/onboarding")} replace />;
+  }
+  // Agency workspace creation has no backend onboarding contract yet; keep the
+  // existing redirect instead of inventing a local onboarding flow.
   return <Navigate to="/agency/overview" replace />;
 }
 
 export function OnboardingPage({ product }: { product: ProductId }) {
   const realAuth = useRealAuth();
-  if (realAuth.mode === "real") {
-    return product === "growth" ? <RealGrowthOnboarding /> : <AgencyRealOnboarding />;
-  }
-  return <SimulationOnboardingPage product={product} />;
+  return (
+    <DesignPilotBoundary product={product} variant="public">
+      {realAuth.mode === "real" ? (
+        product === "growth" ? <RealGrowthOnboarding /> : <AgencyRealOnboarding />
+      ) : (
+        <SimulationOnboardingPage product={product} />
+      )}
+    </DesignPilotBoundary>
+  );
 }
 
 function SimulationOnboardingPage({ product }: { product: ProductId }) {
@@ -288,16 +347,25 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
   const [notice, setNotice] = React.useState("");
   const finishedRef = React.useRef(false);
   const submittingRef = React.useRef(false);
+  const displayNameRef = React.useRef<HTMLInputElement>(null);
+  const organizationNameRef = React.useRef<HTMLInputElement>(null);
+  const agencyNameRef = React.useRef<HTMLInputElement>(null);
+  const clientNameRef = React.useRef<HTMLInputElement>(null);
+  const clientContactEmailRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     if (!key || finishedRef.current) return;
     saveDraft(key, draft);
   }, [draft, key]);
 
+  React.useEffect(() => {
+    if (notice) document.getElementById("onboarding-notice")?.focus();
+  }, [notice]);
+
   if (store.session.status !== "signed-in" || !account) {
     return (
       <Navigate
-        to={`/${product}/login?returnTo=${encodeURIComponent(`/${product}/onboarding`)}`}
+        to={productLoginPath(product, `/${product}/onboarding`)}
         replace
       />
     );
@@ -329,13 +397,12 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
 
   function finishDestination(): string {
     const home = product === "growth" ? "/growth/campaigns" : "/agency/overview";
+    const candidate = productReturnTo(pendingSignup?.returnTo, product);
     const safeReturn =
-      pendingSignup?.returnTo?.startsWith(`/${product}/`) &&
-      !pendingSignup.returnTo.includes("/invite") &&
-      !pendingSignup.returnTo.includes("/onboarding") &&
-      !pendingSignup.returnTo.includes("/login") &&
-      !pendingSignup.returnTo.includes("/signup")
-        ? pendingSignup.returnTo
+      candidate &&
+      !candidate.includes("/invite") &&
+      !candidate.includes("/onboarding")
+        ? candidate
         : null;
     if (pendingPlan && hasBillingCadence(pendingPlan) && pendingSignup) {
       const cadence = pendingSignup.cadence ?? "monthly";
@@ -366,6 +433,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
     const name = draft.displayName.trim();
     if (!name) {
       setErrors({ displayName: "Enter your display name." });
+      displayNameRef.current?.focus();
       return;
     }
     submittingRef.current = true;
@@ -388,6 +456,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
     const name = draft.organizationName.trim();
     if (!name) {
       setErrors({ organizationName: "Enter an organization name." });
+      organizationNameRef.current?.focus();
       return;
     }
     const invites = draft.orgInvites
@@ -396,6 +465,12 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
     const invalid = invites.find((invite) => !isValidEmail(invite.email));
     if (invalid) {
       setErrors({ orgInvites: `Check the invitation email ${invalid.email}.` });
+      const invalidIndex = draft.orgInvites.findIndex(
+        (invite) => normalizeEmail(invite.email) === invalid.email,
+      );
+      if (invalidIndex >= 0) {
+        document.getElementById(`org-invite-email-${invalidIndex}`)?.focus();
+      }
       return;
     }
     submittingRef.current = true;
@@ -465,9 +540,11 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
           </p>
           <form className={styles.form} onSubmit={submitPersonal} noValidate>
             <Field
+              ref={displayNameRef}
               id="personal-display-name"
               label="Display name"
               value={draft.displayName}
+              autoComplete="name"
               error={errors.displayName}
               onChange={(value) => update({ displayName: value })}
             />
@@ -475,7 +552,12 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
               Workspace name: <strong>{draft.displayName.trim() || "Your workspace"}</strong>
             </p>
             {notice ? (
-              <p className={`${styles.alert} ${styles.alertError}`} role="alert">
+              <p
+                id="onboarding-notice"
+                tabIndex={-1}
+                className={`${styles.alert} ${styles.alertError}`}
+                role="alert"
+              >
                 {notice}
               </p>
             ) : null}
@@ -505,9 +587,11 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
           <form className={styles.form} onSubmit={submitOrganization} noValidate>
             <div className={styles.fieldsGrid}>
               <Field
+                ref={organizationNameRef}
                 id="org-name"
                 label="Organization name"
                 value={draft.organizationName}
+                autoComplete="organization"
                 error={errors.organizationName}
                 onChange={(value) => update({ organizationName: value })}
               />
@@ -522,6 +606,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
               id="org-logo"
               label="Logo URL (optional)"
               value={draft.logo}
+              autoComplete="url"
               placeholder="https://…"
               onChange={(value) => update({ logo: value })}
             />
@@ -533,8 +618,10 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
               {draft.orgInvites.map((invite, index) => (
                 <div className={styles.inviteRow} key={index}>
                   <input
+                    id={`org-invite-email-${index}`}
                     className={styles.input}
                     type="email"
+                    autoComplete="email"
                     aria-label={`Teammate ${index + 1} email`}
                     placeholder="colleague@example.com"
                     value={invite.email}
@@ -589,7 +676,12 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
               ) : null}
             </div>
             {notice ? (
-              <div className={`${styles.alert} ${styles.alertNotice}`} role="alert">
+              <div
+                id="onboarding-notice"
+                tabIndex={-1}
+                className={`${styles.alert} ${styles.alertNotice}`}
+                role="alert"
+              >
                 <p style={{ margin: 0 }}>{notice}</p>
                 <div className={styles.actionsEnd} style={{ marginTop: 10 }}>
                   <button
@@ -713,6 +805,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
     event.preventDefault();
     if (!draft.agencyName.trim()) {
       setErrors({ agencyName: "Enter your agency name." });
+      agencyNameRef.current?.focus();
       return;
     }
     update({ step: "team" });
@@ -738,10 +831,12 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
     const clientName = draft.clientName.trim();
     if (includeClient && !clientName) {
       setErrors({ clientName: "Enter a client name, or skip the first client." });
+      clientNameRef.current?.focus();
       return;
     }
     if (draft.clientContactEmail.trim() && !isValidEmail(draft.clientContactEmail)) {
       setErrors({ clientContactEmail: "Enter a valid client contact email." });
+      clientContactEmailRef.current?.focus();
       return;
     }
     submittingRef.current = true;
@@ -782,8 +877,10 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
               {draft.agencyInvites.map((invite, index) => (
                 <div className={styles.inviteRow} key={index}>
                   <input
+                    id={`agency-invite-email-${index}`}
                     className={styles.input}
                     type="email"
+                    autoComplete="email"
                     aria-label={`Teammate ${index + 1} email`}
                     placeholder="colleague@example.com"
                     value={invite.email}
@@ -877,9 +974,11 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
             noValidate
           >
             <Field
+              ref={clientNameRef}
               id="agency-client-name"
               label="Client name"
               value={draft.clientName}
+              autoComplete="organization"
               error={errors.clientName}
               onChange={(value) => update({ clientName: value })}
             />
@@ -888,13 +987,16 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
                 id="agency-client-contact"
                 label="Client contact (optional)"
                 value={draft.clientContactName}
+                autoComplete="name"
                 onChange={(value) => update({ clientContactName: value })}
               />
               <Field
+                ref={clientContactEmailRef}
                 id="agency-client-email"
                 label="Contact email (optional)"
                 type="email"
                 value={draft.clientContactEmail}
+                autoComplete="email"
                 error={errors.clientContactEmail}
                 onChange={(value) => update({ clientContactEmail: value })}
               />
@@ -976,9 +1078,11 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
         ) : null}
         <form className={styles.form} onSubmit={submitAgencyDetails} noValidate>
           <Field
+            ref={agencyNameRef}
             id="agency-name"
             label="Agency name"
             value={draft.agencyName}
+            autoComplete="organization"
             error={errors.agencyName}
             onChange={(value) => update({ agencyName: value })}
           />
@@ -992,6 +1096,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
             id="agency-logo"
             label="Logo URL (optional)"
             value={draft.agencyLogo}
+            autoComplete="url"
             placeholder="https://…"
             onChange={(value) => update({ agencyLogo: value })}
           />
@@ -1010,7 +1115,7 @@ function SimulationOnboardingPage({ product }: { product: ProductId }) {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} kt-public-theme`}>
       <div className={styles.shell}>
         <header className={styles.topbar}>
           <Link to={`/${product}`} className={styles.brand} aria-label={`${PRODUCT_LABEL[product]} home`}>

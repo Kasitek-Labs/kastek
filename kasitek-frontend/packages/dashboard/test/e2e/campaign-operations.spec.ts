@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
+import { selectVisibleOption } from "./select-controls";
 
 // Phase 2C operations and results run against the shared Demo Lab fixtures.
 test.use({ baseURL: "http://127.0.0.1:3024" });
@@ -113,14 +114,20 @@ test("Rule preview shows delays, entry/exit/skip reasons and holds an unavailabl
   // Record a click and simulate WhatsApp disconnected.
   await page.getByRole("button", { name: "Simulation · owner" }).click();
   const sheet = page.locator(".marketing-sheet");
-  await sheet.getByLabel("Outcome").selectOption("click");
+  await selectVisibleOption(sheet.getByRole("combobox", { name: "Outcome" }), "click");
   const outcomesBefore = (await readLab(page)).outcomes.length;
   await sheet.getByRole("button", { name: "Record outcome" }).click();
   await expect
     .poll(async () => (await readLab(page)).outcomes.length)
     .toBe(outcomesBefore + 1);
-  await sheet.getByLabel("Channel").selectOption("whatsapp");
-  await sheet.getByLabel("Connection").selectOption("offline");
+  await selectVisibleOption(
+    sheet.getByRole("combobox", { name: "Channel" }),
+    "WhatsApp broadcast",
+  );
+  await selectVisibleOption(
+    sheet.getByRole("combobox", { name: "Connection" }),
+    "Disconnected",
+  );
   await page.keyboard.press("Escape");
   await expect(page.locator(".lab-content")).toContainText(
     "no alternate channel is invented",

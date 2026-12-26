@@ -1,14 +1,18 @@
+import { useDesignPilotKit } from "./pilot-kit.js";
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "./utils.js";
 
 function Empty({ className, ...props }: React.ComponentProps<"div">) {
+  const kit = useDesignPilotKit();
   return (
     <div
       data-slot="empty"
       className={cn(
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-6 text-balance rounded-lg border-dashed p-6 text-center md:p-12",
+        kit
+          ? "kt-empty-state flex-1 justify-center text-balance rounded-lg border-dashed"
+          : "flex min-w-0 flex-1 flex-col items-center justify-center gap-6 text-balance rounded-lg border-dashed p-6 text-center md:p-12",
         className,
       )}
       {...props}
@@ -46,6 +50,17 @@ function EmptyMedia({
   variant = "default",
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof emptyMediaVariants>) {
+  const kit = useDesignPilotKit();
+  if (kit && variant === "icon") {
+    return (
+      <div
+        data-slot="empty-icon"
+        data-variant={variant}
+        className={cn("kt-empty-icon [&_svg]:pointer-events-none [&_svg]:shrink-0", className)}
+        {...props}
+      />
+    );
+  }
   return (
     <div
       data-slot="empty-icon"
@@ -57,21 +72,25 @@ function EmptyMedia({
 }
 
 function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
+  const kit = useDesignPilotKit();
   return (
     <div
       data-slot="empty-title"
-      className={cn("text-lg font-medium tracking-tight", className)}
+      className={cn(kit ? "kt-empty-title" : "text-lg font-medium tracking-tight", className)}
       {...props}
     />
   );
 }
 
 function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
+  const kit = useDesignPilotKit();
   return (
     <div
       data-slot="empty-description"
       className={cn(
-        "text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+        kit
+          ? "kt-empty-desc"
+          : "text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
         className,
       )}
       {...props}
@@ -80,11 +99,14 @@ function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
 }
 
 function EmptyContent({ className, ...props }: React.ComponentProps<"div">) {
+  const kit = useDesignPilotKit();
   return (
     <div
       data-slot="empty-content"
       className={cn(
-        "flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-balance text-sm",
+        kit
+          ? "kt-empty-actions"
+          : "flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-balance text-sm",
         className,
       )}
       {...props}

@@ -3,6 +3,14 @@ import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import {
   LabPage,
@@ -31,43 +39,47 @@ export function ContentHistoryPage() {
         toolbar={<ContentNav />}
       >
         <LabTableSurface footer={`${published.length} published ${published.length === 1 ? "post" : "posts"}`}>
-          <div className="lab-data-table-wrap">
-            <table className="lab-data-table">
-              <thead>
-                <tr>
-                  <th>Post</th>
-                  <th>Channels</th>
-                  <th>Published</th>
-                  <th>Likes</th>
-                  <th>Comments</th>
-                  <th>Reach</th>
-                </tr>
-              </thead>
-              <tbody>
-                {published.map((post) => (
-                  <tr
-                    key={post.id}
-                    className="is-clickable"
-                    onClick={() => navigate(`/growth/content?edit=${post.id}`)}
-                  >
-                    <td>
-                      <span className="lab-cell-title line-clamp-2">{post.content}</span>
-                      <div className="lab-secondary">{post.author}</div>
-                    </td>
-                    <td className="text-xs text-muted-foreground">{post.channels.join(", ")}</td>
-                    <td className="text-xs text-muted-foreground">
-                      {post.scheduledAt ? formatDate(post.scheduledAt) : "—"}
-                    </td>
-                    <td className="lab-cell-num">{post.engagement?.likes ?? 0}</td>
-                    <td className="lab-cell-num">{post.engagement?.comments ?? 0}</td>
-                    <td className="lab-cell-num">
-                      {post.engagement?.reach.toLocaleString("en-US") ?? "0"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table className="lab-data-table">
+            <TableHeader>
+              <TableRow className="border-0">
+                <TableHead className="whitespace-normal">Post</TableHead>
+                <TableHead className="whitespace-normal">Channels</TableHead>
+                <TableHead className="whitespace-normal">Published</TableHead>
+                <TableHead className="whitespace-normal">Likes</TableHead>
+                <TableHead className="whitespace-normal">Comments</TableHead>
+                <TableHead className="whitespace-normal">Reach</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {published.map((post) => (
+                <TableRow
+                  key={post.id}
+                  className="is-clickable border-0"
+                  onClick={() => navigate(`/growth/content?edit=${post.id}`)}
+                >
+                  <TableCell className="whitespace-normal">
+                    <span className="lab-cell-title line-clamp-2">{post.content}</span>
+                    <div className="lab-secondary">{post.author}</div>
+                  </TableCell>
+                  <TableCell className="whitespace-normal text-xs text-muted-foreground">
+                    {post.channels.join(", ")}
+                  </TableCell>
+                  <TableCell className="whitespace-normal text-xs text-muted-foreground">
+                    {post.scheduledAt ? formatDate(post.scheduledAt) : "—"}
+                  </TableCell>
+                  <TableCell className="lab-cell-num whitespace-normal">
+                    {post.engagement?.likes ?? 0}
+                  </TableCell>
+                  <TableCell className="lab-cell-num whitespace-normal">
+                    {post.engagement?.comments ?? 0}
+                  </TableCell>
+                  <TableCell className="lab-cell-num whitespace-normal">
+                    {post.engagement?.reach.toLocaleString("en-US") ?? "0"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </LabTableSurface>
       </LabPage>
     </LabPageLayout>

@@ -223,7 +223,7 @@ function ActionCard({
         </div>
       </div>
       {action.blockReason ? (
-        <p className="rounded border border-[color-mix(in_srgb,#c2902f_35%,var(--lab-line))] bg-[color-mix(in_srgb,#c2902f_8%,transparent)] px-2 py-1.5 text-[11px]">
+        <p className="rounded border border-[color-mix(in_srgb,var(--status-attention)_35%,var(--lab-line))] bg-[color-mix(in_srgb,var(--status-attention)_8%,transparent)] px-2 py-1.5 text-[11px]">
           {action.blockReason}
         </p>
       ) : null}
@@ -971,7 +971,7 @@ export function AgentDetailPage() {
         ) : null}
 
         {agentsUnavailable ? (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,#c2902f_40%,var(--lab-line))] bg-[color-mix(in_srgb,#c2902f_8%,transparent)] p-3 text-xs">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-attention)_40%,var(--lab-line))] bg-[color-mix(in_srgb,var(--status-attention)_8%,transparent)] p-3 text-xs">
             <span className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               Agent functionality is unavailable in this lab condition. Continue with normal tasks,

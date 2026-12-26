@@ -19,6 +19,7 @@ import {
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
+import { RadioGroup, RadioGroupItem } from "@kasitek-labs/ui/radio-group";
 
 import type { ProductId } from "@/shared/data/types";
 import { LabPage, LabPageLayout, LabPill } from "@/shared/components/lab-page";
@@ -635,17 +636,20 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
                   <span className="text-xs text-muted-foreground">Cadence</span>
                   <div className="flex rounded-md border p-0.5" role="group" aria-label="Checkout cadence">
                     {(["monthly", "annual"] as const).map((value) => (
-                      <button
+                      <Button
                         key={value}
                         type="button"
+                        variant="ghost"
                         aria-pressed={quote.toCadence === value}
                         onClick={() => changeCadence(value)}
-                        className={`rounded px-3 py-1.5 text-xs font-medium capitalize ${
-                          quote.toCadence === value ? "bg-secondary text-foreground" : "text-muted-foreground"
+                        className={`h-auto rounded px-3 py-1.5 text-xs font-medium capitalize ${
+                          quote.toCadence === value
+                            ? "bg-secondary text-foreground hover:bg-secondary"
+                            : "text-muted-foreground hover:bg-transparent hover:text-foreground"
                         }`}
                       >
                         {value}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </div>
@@ -779,18 +783,21 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
             <DialogTitle>Payment method</DialogTitle>
             <DialogDescription>Demo cards only. No real charges.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          <RadioGroup
+            name="checkout-payment-method"
+            value={selectedMethodId}
+            onValueChange={setSelectedMethodId}
+            className="grid gap-3"
+          >
             {paymentMethods.map((method) => (
               <label
                 key={method.id}
                 className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm"
               >
-                <input
-                  type="radio"
-                  name="checkout-payment-method"
+                <RadioGroupItem
                   value={method.id}
-                  checked={selectedMethodId === method.id}
-                  onChange={() => setSelectedMethodId(method.id)}
+                  aria-label={method.label}
+                  className="mt-0.5"
                 />
                 <span>
                   <span className="block font-medium">{method.label}</span>
@@ -801,14 +808,14 @@ export function CheckoutPage({ product = "growth" }: { product?: ProductId }) {
                 </span>
               </label>
             ))}
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => addDemoCard("visa")}>
-                Add demo Visa 4242
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => addDemoCard("declined")}>
-                Add demo Visa 0002
-              </Button>
-            </div>
+          </RadioGroup>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => addDemoCard("visa")}>
+              Add demo Visa 4242
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => addDemoCard("declined")}>
+              Add demo Visa 0002
+            </Button>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPaymentOpen(false)}>

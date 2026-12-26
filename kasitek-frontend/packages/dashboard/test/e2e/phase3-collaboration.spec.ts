@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInSeeded } from "./helpers";
+import { selectVisibleOption } from "./select-controls";
 
 const NORMAL_DEMO = "http://127.0.0.1:3021";
 const LAB_DEMO = "http://127.0.0.1:3024";
@@ -90,7 +91,7 @@ test("Vessel staged review snapshots stages, hides internal notes and accepts th
   expect(item.editorial.decisions.at(-1)?.stage).toBe("internal");
 
   // Changing the workspace default does not rewrite pending review stages.
-  await content.getByLabel("Workspace review").selectOption("internal");
+  await selectVisibleOption(content.getByLabel("Workspace review"), "Internal");
   const policyDialog = page.getByRole("alertdialog");
   await expect(policyDialog).toContainText("Pending reviews keep the stages captured");
   await policyDialog.getByRole("button", { name: "Change policy" }).click();
@@ -157,8 +158,7 @@ test("Mobile client reviewer requests changes and owner resubmission resets stag
     await page
       .locator(".editorial-row", { hasText: title })
       .first()
-      .locator("button")
-      .first()
+      .getByRole("button", { name: new RegExp(title) })
       .click();
   };
   await openReview(emailTitle);
@@ -203,7 +203,7 @@ test("Mobile client reviewer requests changes and owner resubmission resets stag
       `/agency/clients/harbor/content?edit=${encodeURIComponent(item.id)}`,
   );
   await expect(page.getByLabel("Internal title")).toHaveValue(emailTitle);
-  await page.getByLabel("first_name source").selectOption({ label: "name" });
+  await selectVisibleOption(page.getByLabel("first_name source"), "name");
   await page.getByLabel("first_name fallback").fill("there");
   await page.getByRole("button", { name: "Confirm batch review" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
@@ -255,7 +255,9 @@ test("Agency calendar restricts the reviewer to the assigned client and computes
   await page.goto(NORMAL_DEMO + "/agency/calendar");
   await expect(page.locator(".lab-content h1")).toHaveText("Calendar");
   const clientFilter = page.getByLabel("Client filter");
-  await expect(clientFilter.locator("option")).toHaveText(["All clients", "Harbor & Co"]);
+  await clientFilter.click();
+  await expect(page.getByRole("option")).toHaveText(["All clients", "Harbor & Co"]);
+  await page.keyboard.press("Escape");
   await expect(page.locator(".lab-content")).toContainText("Next item");
   await expect(page.locator(".lab-content")).toContainText("Confirmed");
   await expect(page.locator(".lab-content")).not.toContainText("Northwind Studio");
@@ -271,7 +273,9 @@ test("Publishing separates blocked and uncertain work and exposes next actions i
   const content = page.locator(".lab-content");
   await expect(content).toContainText("Publishing queue");
   const statusFilter = page.getByLabel("Filter by status");
-  await expect(statusFilter.locator("option")).toContainText([
+  await expect(statusFilter).toContainText("All");
+  await statusFilter.click();
+  await expect(page.getByRole("option")).toContainText([
     "All",
     "Draft",
     "Scheduled",
@@ -283,6 +287,7 @@ test("Publishing separates blocked and uncertain work and exposes next actions i
     "Held",
     "Cancelled",
   ]);
+  await page.keyboard.press("Escape");
   // A failed/uncertain synthetic attempt sorts ahead of normal scheduled work and shows next action.
   await page.evaluate(() => {
     const key = "kasitek-lab:marketing:growth:labs";
@@ -313,8 +318,8 @@ test("Publishing separates blocked and uncertain work and exposes next actions i
   });
   await page.reload();
   await expect(page.locator(".lab-content")).toContainText("Uncertain");
-  await expect(page.getByLabel("Filter by status")).toHaveValue("");
-  await page.getByLabel("Filter by status").selectOption("uncertain");
+  await expect(page.getByLabel("Filter by status")).toContainText("All");
+  await selectVisibleOption(page.getByLabel("Filter by status"), "Uncertain");
   await expect(page.locator(".lab-content")).toContainText("Uncertain");
   await page.locator("details", { hasText: "Delivery history" }).first().click().catch(() => {});
   await expect(page.locator(".lab-content")).toContainText(
@@ -335,9 +340,9 @@ test("RV06: Calendar keyboard and Move date reschedule shows DST shift preview a
   await expect(page.getByLabel("Bulk calendar actions")).toHaveCount(0);
 
   // Set filters and view, open an item, return, and verify exact restoration from sessionStorage.
-  await page.getByLabel("Filter by channel").selectOption("email");
+  await selectVisibleOption(page.getByLabel("Filter by channel"), "Email");
   await page.getByRole("button", { name: "Week", exact: true }).click();
-  await expect(page.getByLabel("Filter by channel")).toHaveValue("email");
+  await expect(page.getByLabel("Filter by channel")).toContainText("Email");
   const persisted = await page.evaluate(() =>
     sessionStorage.getItem("kasitek-lab:marketing:growth:labs:calendar-filters"),
   );
@@ -353,10 +358,10 @@ test("RV06: Calendar keyboard and Move date reschedule shows DST shift preview a
     await page.goto(LAB_DEMO + "/growth/content?view=content");
   }
   await page.goto(LAB_DEMO + "/growth/content?view=calendar");
-  await expect(page.getByLabel("Filter by channel")).toHaveValue("email");
+  await expect(page.getByLabel("Filter by channel")).toContainText("Email");
   await expect(page.getByRole("button", { name: "Week", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Reset filters" }).click();
-  await expect(page.getByLabel("Filter by channel")).toHaveValue("");
+  await expect(page.getByLabel("Filter by channel")).toContainText("All channels");
 
   // Seed an America/New_York campaign and item on DST spring-forward boundary (2027-03-13 -> 2027-03-14).
   await page.evaluate(() => {

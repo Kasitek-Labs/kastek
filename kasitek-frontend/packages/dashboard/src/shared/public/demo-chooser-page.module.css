@@ -1,9 +1,9 @@
 .page {
   color-scheme: light;
   min-height: 100dvh;
-  background: #f4f2ea;
-  color: #182b25;
-  font-family: "Geist Variable", "Geist", sans-serif;
+  background: var(--auth-bg);
+  color: var(--auth-ink);
+  font-family: var(--auth-font);
 }
 
 .page a {
@@ -13,8 +13,8 @@
 
 .page a:focus-visible,
 .page button:focus-visible {
-  outline: 3px solid #699236;
-  outline-offset: 5px;
+  outline: var(--auth-focus-width) solid var(--auth-accent);
+  outline-offset: var(--auth-focus-offset);
 }
 
 .nav {
@@ -25,7 +25,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 24px;
-  border-bottom: 1px solid #182b251c;
+  border-bottom: 1px solid var(--auth-line-soft);
 }
 
 .brand {
@@ -38,7 +38,7 @@
   margin-left: 8px;
   font-size: 16px;
   font-weight: 400;
-  color: #65726c;
+  color: var(--auth-muted);
   white-space: nowrap;
 }
 
@@ -74,7 +74,7 @@
 
 .page .freshButton {
   margin-top: 18px;
-  border: 1px solid #182b2530;
+  border: 1px solid var(--auth-line);
   border-radius: 6px;
   padding: 9px 14px;
   background: transparent;
@@ -84,7 +84,7 @@
 }
 
 .freshButton:hover {
-  background: #e8ebe1;
+  background: var(--auth-band);
 }
 
 .cards {
@@ -97,10 +97,10 @@
 .card {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid #182b2524;
+  border: 1px solid var(--auth-line-soft);
   border-radius: 12px;
-  background: #f8f6ef;
-  box-shadow: 0 18px 50px #182b2512;
+  background: var(--auth-subtle);
+  box-shadow: var(--auth-shadow);
 }
 
 .preview {
@@ -110,7 +110,7 @@
   aspect-ratio: 16 / 10;
   object-fit: cover;
   object-position: top left;
-  border-bottom: 1px solid #182b251a;
+  border-bottom: 1px solid var(--auth-line-soft);
 }
 
 .cardBody {
@@ -126,7 +126,7 @@
 
 .cardHead p {
   margin: 6px 0 0;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 14px;
 }
 
@@ -146,15 +146,15 @@
   border: 0;
   border-radius: 6px;
   padding: 13px 18px;
-  background: #182b25;
-  color: #f4f2ea;
+  background: var(--auth-primary-bg);
+  color: var(--auth-primary-fg);
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
 }
 
 .cta:hover {
-  background: #2b453a;
+  background: var(--auth-primary-hover);
 }
 
 .page .secondary {
@@ -164,19 +164,19 @@
 }
 
 .secondary:hover {
-  color: #617168;
+  color: var(--auth-muted);
 }
 
 .page .pricingLink {
   margin-left: auto;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 13px;
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 
 .pricingLink:hover {
-  color: #182b25;
+  color: var(--auth-ink);
 }
 
 .footer {
@@ -187,7 +187,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 24px;
-  color: #617168;
+  color: var(--auth-muted);
   font-size: 12px;
 }
 

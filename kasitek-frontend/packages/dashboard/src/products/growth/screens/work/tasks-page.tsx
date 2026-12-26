@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -11,10 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
+import { Input } from "@kasitek-labs/ui/input";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
@@ -227,16 +231,17 @@ export function TasksPage() {
           <div className="lab-toolbar">
             <div className="lab-tabs" role="tablist" aria-label="Task filters" style={{ borderBottom: 0, padding: 0 }}>
               {(["open", "all", "done"] as TaskFilter[]).map((value) => (
-                <button
+                <Button
                   key={value}
                   type="button"
                   role="tab"
+                  variant="ghost"
                   aria-selected={filter === value}
-                  className={`lab-tab${filter === value ? " is-active" : ""}`}
+                  className={`lab-tab h-auto justify-start rounded-none font-normal hover:bg-transparent${filter === value ? " is-active" : ""}`}
                   onClick={() => setFilter(value)}
                 >
                   {value === "open" ? "Open" : value === "all" ? "All" : "Done"}
-                </button>
+                </Button>
               ))}
             </div>
             <LabSearch
@@ -265,18 +270,16 @@ export function TasksPage() {
           <div className="divide-y">
             {filtered.map((task) => (
               <div key={task.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => toggleTask(task.id)}
+                <Checkbox
+                  checked={task.done}
+                  onCheckedChange={() => toggleTask(task.id)}
                   aria-label={task.done ? `Reopen ${task.title}` : `Complete ${task.title}`}
-                  className={`grid size-5 shrink-0 place-items-center rounded border transition-colors ${
+                  className={`size-5 shrink-0 rounded border transition-colors ${
                     task.done
                       ? "border-[var(--brand)] bg-[var(--brand)] text-white"
                       : "text-transparent hover:border-[var(--brand)] hover:text-[var(--brand)]"
                   }`}
-                >
-                  <Check className="size-3.5" />
-                </button>
+                />
                 <span className="min-w-0 flex-1">
                   <span
                     className={`block text-sm font-medium ${task.done ? "text-muted-foreground line-through" : ""}`}
@@ -317,20 +320,26 @@ export function TasksPage() {
                   </div>
                 ) : null}
                 {task.agentId || task.agentRunId ? (
-                  <select
-                    aria-label={`Assignee for ${task.title}`}
-                    title="Reassign task"
-                    className="h-8 max-w-[140px] rounded-md border bg-background px-2 text-xs"
+                  <Select
                     value={task.agentId ?? "me"}
-                    onChange={(event) => reassignTask(task, event.target.value)}
+                    onValueChange={(value) => reassignTask(task, value)}
                   >
-                    {assignableAgents.map((agent) => (
-                      <option key={agent.id} value={agent.id}>
-                        AI · {agent.name}
-                      </option>
-                    ))}
-                    <option value="me">Assign to me</option>
-                  </select>
+                    <SelectTrigger
+                      aria-label={`Assignee for ${task.title}`}
+                      title="Reassign task"
+                      className="h-8 max-w-[140px] rounded-md border bg-background px-2 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {assignableAgents.map((agent) => (
+                        <SelectItem key={agent.id} value={agent.id}>
+                          AI · {agent.name}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="me">Assign to me</SelectItem>
+                    </SelectContent>
+                  </Select>
                 ) : null}
                 {task.createdBy === "agent" ? (
                   <LabPill tone="info">
@@ -345,34 +354,34 @@ export function TasksPage() {
                     Open
                   </Button>
                 ) : null}
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => {
                     deleteTask(task.id);
                     toast.success("Task deleted.");
                   }}
                   aria-label={`Delete ${task.title}`}
-                  className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  className="size-7 rounded-md p-0 text-muted-foreground hover:text-foreground"
                 >
                   <Trash2 className="size-4" />
-                </button>
+                </Button>
               </div>
             ))}
             {filteredGates.map((gate) => (
               <div key={`gate:${gate.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => toggleCampaignGate(gate.id)}
+                <Checkbox
+                  checked={gate.done}
+                  onCheckedChange={() => toggleCampaignGate(gate.id)}
                   disabled={!canEditCampaignGates}
                   aria-label={gate.done ? `Reopen ${gate.title}` : `Complete ${gate.title}`}
-                  className={`grid size-5 shrink-0 place-items-center rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`size-5 shrink-0 rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     gate.done
                       ? "border-[var(--brand)] bg-[var(--brand)] text-white"
                       : "text-transparent hover:border-[var(--brand)] hover:text-[var(--brand)]"
                   }`}
-                >
-                  <Check className="size-3.5" />
-                </button>
+                />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2">
                     <span
@@ -432,7 +441,7 @@ export function TasksPage() {
           <div className="space-y-3">
             <label className="block text-sm">
               <span className="mb-1 block text-xs font-medium text-muted-foreground">Title</span>
-              <input
+              <Input
                 value={title}
                 onChange={(event) => {
                   setTitle(event.target.value);
@@ -474,25 +483,30 @@ export function TasksPage() {
             </div>
             <label className="block text-sm">
               <span className="mb-1 block text-xs font-medium text-muted-foreground">Assignee</span>
-              <select
-                aria-label="Assignee"
-                className="h-9 w-full rounded-md border bg-background px-2.5 text-sm"
-                value={assigneeId}
-                onChange={(event) => setAssigneeId(event.target.value)}
-              >
-                <optgroup label="People">
-                  <option value="me">{agents.scope.accountName} (you)</option>
-                </optgroup>
-                {assignableAgents.length ? (
-                  <optgroup label="AI agents">
-                    {assignableAgents.map((agent) => (
-                      <option key={agent.id} value={agent.id}>
-                        {agent.name || "Untitled agent"} · {agent.role}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-              </select>
+              <Select value={assigneeId} onValueChange={setAssigneeId}>
+                <SelectTrigger
+                  aria-label="Assignee"
+                  className="h-9 w-full rounded-md border bg-background px-2.5 text-sm"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>People</SelectLabel>
+                    <SelectItem value="me">{agents.scope.accountName} (you)</SelectItem>
+                  </SelectGroup>
+                  {assignableAgents.length ? (
+                    <SelectGroup>
+                      <SelectLabel>AI agents</SelectLabel>
+                      {assignableAgents.map((agent) => (
+                        <SelectItem key={agent.id} value={agent.id}>
+                          {agent.name || "Untitled agent"} · {agent.role}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ) : null}
+                </SelectContent>
+              </Select>
               <span className="mt-1 block text-[11px] text-muted-foreground">
                 Assigning an AI teammate starts one linked agent run. You can reassign later; future
                 agent work is cancelled while earlier outputs stay.

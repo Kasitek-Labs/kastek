@@ -28,6 +28,14 @@ import {
 } from "@kasitek-labs/ui/dialog";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 
 import {
   LabDetailSheet,
@@ -351,36 +359,36 @@ growth auth login`}</CodeBlock>
               Keys authenticate server-side requests. The secret is shown once on creation.
             </p>
             <div className="lab-data-table-wrap">
-              <table className="lab-data-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Key</th>
-                    <th>Scopes</th>
-                    <th>Last used</th>
-                    <th>Created</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="lab-data-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Key</TableHead>
+                    <TableHead>Scopes</TableHead>
+                    <TableHead>Last used</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {keys.map((key) => (
-                    <tr key={key.id} className="is-clickable" onClick={() => setSelected(key)}>
-                      <td className="lab-cell-title">{key.name}</td>
-                      <td className="font-mono text-xs">{key.prefix}…</td>
-                      <td className="text-xs text-muted-foreground">
+                    <TableRow key={key.id} className="is-clickable" onClick={() => setSelected(key)}>
+                      <TableCell className="lab-cell-title">{key.name}</TableCell>
+                      <TableCell className="font-mono text-xs">{key.prefix}…</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
                         {key.scopes.length} {key.scopes.length === 1 ? "scope" : "scopes"}
-                      </td>
-                      <td className="text-xs text-muted-foreground">{key.lastUsedAt ?? "Never"}</td>
-                      <td className="text-xs text-muted-foreground">{formatDate(key.createdAt)}</td>
-                      <td>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{key.lastUsedAt ?? "Never"}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{formatDate(key.createdAt)}</TableCell>
+                      <TableCell>
                         <LabPill tone={key.status === "ACTIVE" ? "success" : "neutral"}>
                           {key.status.charAt(0) + key.status.slice(1).toLowerCase()}
                         </LabPill>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </LabTableSurface>
         ) : null}

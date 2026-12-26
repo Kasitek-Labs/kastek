@@ -49,6 +49,9 @@ test("shared Content Studio requires explicit targets and derives preview, summa
   await instagram.check();
   await facebook.check();
   await expect(page.locator(".cs-target-card")).toHaveCount(2);
+  // Drafts only show the summary after the user sets a schedule.
+  await expect(page.locator(".cs-summary-row")).toHaveCount(0);
+  await composer.locator("#cs-time").fill("11:30");
   await expect(page.locator(".cs-summary-row")).toHaveCount(2);
   await expect(page.locator(".cs-preview-tab")).toHaveCount(2);
   await expect(page.locator(".cs-summary-row").filter({ hasText: "@fieldwork.coffee" })).toHaveCount(1);
