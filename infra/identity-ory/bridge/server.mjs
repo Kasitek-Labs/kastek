@@ -31,7 +31,10 @@ const send = (response, status, body, headers = {}) => {
   response.writeHead(status, { "content-type": "text/plain; charset=utf-8", ...headers });
   response.end(body);
 };
-const redirect = (response, location) => send(response, 302, "", { location });
+const redirect = (response, location, headers = {}) => {
+  for (const [name, value] of Object.entries(headers)) response.setHeader(name, value);
+  return send(response, 302, "", { location });
+};
 
 async function hydraRequest(path, method = "GET", body) {
   const response = await fetch(`${hydra}${path}`, {
@@ -92,11 +95,40 @@ async function consent(response, url, cookie) {
   return redirect(response, accepted.redirect_to);
 }
 
-async function logout(response, url) {
+async function logoutKratos(cookie) {
+  if (!cookie) return [];
+  try {
+    const flowResponse = await fetch(`${kratos}/self-service/logout/browser`, {
+      headers: { cookie, accept: "application/json" },
+    });
+    if (!flowResponse.ok) return [];
+    const flow = await flowResponse.json();
+    if (typeof flow.logout_url !== "string") return [];
+    const flowUrl = new URL(flow.logout_url);
+    const target = new URL(`${flowUrl.pathname}${flowUrl.search}`, `${kratos}/`);
+    const purgeResponse = await fetch(target, {
+      headers: { cookie, accept: "application/json" },
+      redirect: "manual",
+    });
+    if (!purgeResponse.ok) return [];
+    return typeof purgeResponse.headers.getSetCookie === "function"
+      ? purgeResponse.headers.getSetCookie()
+      : [];
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "bridge.kratos_logout_failed",
+      message: error instanceof Error ? error.message : "unknown",
+    }));
+    return [];
+  }
+}
+
+async function logout(response, url, cookie) {
   const challenge = url.searchParams.get("logout_challenge");
   if (!challenge) return send(response, 400, "missing logout_challenge");
+  const cookies = await logoutKratos(cookie);
   const accepted = await hydraRequest(`/admin/oauth2/auth/requests/logout/accept?logout_challenge=${encodeURIComponent(challenge)}`, "PUT");
-  return redirect(response, accepted.redirect_to);
+  return redirect(response, accepted.redirect_to, cookies.length ? { "set-cookie": cookies } : {});
 }
 
 const handler = async (request, response) => {
@@ -104,7 +136,7 @@ const handler = async (request, response) => {
   try {
     if (url.pathname === "/login") return await login(response, url, request.headers.cookie);
     if (url.pathname === "/consent") return await consent(response, url, request.headers.cookie);
-    if (url.pathname === "/logout") return await logout(response, url);
+    if (url.pathname === "/logout") return await logout(response, url, request.headers.cookie);
     if (url.pathname === "/health") return send(response, 200, "ok");
     return send(response, 404, "not found");
   } catch (error) {
