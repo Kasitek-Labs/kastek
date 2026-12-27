@@ -10,10 +10,16 @@ import type {
 import { DuplicateResourceError, NotFoundError } from "./errors.js";
 import type {
   AuditEventInput,
+  ClaimHostEnrollmentInput,
+  ClaimHostEnrollmentResult,
   CloudStore,
   CreateDeploymentInput,
   CreateHostInput,
   EnsureAccountInput,
+  HostEnrollmentInput,
+  HostEnrollmentPatch,
+  HostEnrollmentRecord,
+  HostEnrollmentStatus,
   HostPatch,
   HostRecord,
   PendingPairingInput,
@@ -59,6 +65,8 @@ export class MemoryCloudStore implements CloudStore {
   private readonly memberships = new Map<string, CloudWorkspaceRole>();
   private readonly hosts = new Map<string, HostRecord>();
   private readonly pendingPairings = new Map<string, PendingPairingRecord>();
+  private readonly hostEnrollments = new Map<string, HostEnrollmentRecord>();
+  private readonly hostEnrollmentsByTokenHash = new Map<string, string>();
   private readonly selections = new Map<string, string | null>();
   private readonly deployments = new Map<string, CloudDeployment>();
   private readonly auditEvents: AuditEventInput[] = [];
@@ -153,6 +161,10 @@ export class MemoryCloudStore implements CloudStore {
     if (!workspace) return null;
     const role = this.memberships.get(this.memberKey(workspaceId, accountId));
     return role ? this.publicWorkspace(workspace, role) : null;
+  }
+
+  async getWorkspaceName(workspaceId: string): Promise<string | null> {
+    return this.workspaceRows.get(workspaceId)?.name ?? null;
   }
 
   async getWorkspaceBillingContact(workspaceId: string): Promise<WorkspaceBillingContact | null> {
@@ -253,6 +265,120 @@ export class MemoryCloudStore implements CloudStore {
     }
     record.usedAt = now();
     return record;
+  }
+
+  async createHostEnrollment(input: HostEnrollmentInput): Promise<HostEnrollmentRecord> {
+    if (this.hostEnrollmentsByTokenHash.has(input.tokenHash)) {
+      throw new DuplicateResourceError("Enrollment token already exists");
+    }
+    const timestamp = now();
+    const record: HostEnrollmentRecord = {
+      ...input,
+      status: "pending",
+      claimedServerId: null,
+      claimedServerOrigin: null,
+      claimedServerPublicJwk: null,
+      claimedServerKeyThumbprint: null,
+      claimedServerVersion: null,
+      claimedCapabilities: [],
+      pairingId: null,
+      approvedPermissions: [],
+      effectivePermissions: [],
+      grantJti: null,
+      dpopJkt: null,
+      hostId: null,
+      errorCode: null,
+      errorMessage: null,
+      claimedAt: null,
+      confirmedAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.hostEnrollments.set(record.id, record);
+    this.hostEnrollmentsByTokenHash.set(record.tokenHash, record.id);
+    return { ...record };
+  }
+
+  async getHostEnrollmentById(workspaceId: string, enrollmentId: string): Promise<HostEnrollmentRecord | null> {
+    const record = this.hostEnrollments.get(enrollmentId);
+    return record && record.workspaceId === workspaceId && record.product === "nexus" ? { ...record } : null;
+  }
+
+  async getHostEnrollmentByTokenHash(tokenHash: string): Promise<HostEnrollmentRecord | null> {
+    const id = this.hostEnrollmentsByTokenHash.get(tokenHash);
+    if (!id) return null;
+    const record = this.hostEnrollments.get(id);
+    return record && record.product === "nexus" ? { ...record } : null;
+  }
+
+  async claimHostEnrollment(input: ClaimHostEnrollmentInput): Promise<ClaimHostEnrollmentResult> {
+    const id = this.hostEnrollmentsByTokenHash.get(input.tokenHash);
+    const record = id ? this.hostEnrollments.get(id) : undefined;
+    if (!record || record.product !== "nexus") return { outcome: "not_found" };
+    if (record.status === "cancelled") return { outcome: "cancelled", enrollment: { ...record } };
+    if (record.status === "connected") return { outcome: "already_completed", enrollment: { ...record } };
+    const timestamp = now();
+    if (record.status === "expired" || Date.parse(record.expiresAt) <= Date.now()) {
+      if (record.status === "pending" || record.status === "awaiting_confirmation") {
+        record.status = "expired";
+        record.updatedAt = timestamp;
+      }
+      return { outcome: "expired", enrollment: { ...record } };
+    }
+    if (record.status === "awaiting_confirmation") {
+      const sameServer =
+        record.claimedServerId === input.claimedServerId &&
+        record.claimedServerKeyThumbprint === input.claimedServerKeyThumbprint &&
+        record.claimedServerOrigin === input.claimedServerOrigin;
+      return {
+        outcome: sameServer ? "idempotent" : "already_claimed",
+        enrollment: { ...record },
+      };
+    }
+    if (record.status !== "pending") {
+      return { outcome: "already_claimed", enrollment: { ...record } };
+    }
+    record.status = "awaiting_confirmation";
+    record.routingMode = input.routingMode;
+    record.claimedServerId = input.claimedServerId;
+    record.claimedServerOrigin = input.claimedServerOrigin;
+    record.claimedServerPublicJwk = input.claimedServerPublicJwk;
+    record.claimedServerKeyThumbprint = input.claimedServerKeyThumbprint;
+    record.claimedServerVersion = input.claimedServerVersion;
+    record.claimedCapabilities = [...input.claimedCapabilities];
+    record.pairingId = input.pairingId;
+    record.approvedPermissions = [...input.approvedPermissions];
+    record.claimedAt = timestamp;
+    record.updatedAt = timestamp;
+    return { outcome: "claimed", enrollment: { ...record } };
+  }
+
+  async updateHostEnrollment(
+    workspaceId: string,
+    enrollmentId: string,
+    patch: HostEnrollmentPatch,
+    expectedStatus?: HostEnrollmentStatus,
+  ): Promise<HostEnrollmentRecord | null> {
+    const record = this.hostEnrollments.get(enrollmentId);
+    if (!record || record.workspaceId !== workspaceId || record.product !== "nexus") return null;
+    if (expectedStatus !== undefined && record.status !== expectedStatus) return null;
+    if (patch.status !== undefined) record.status = patch.status;
+    if (patch.name !== undefined) record.name = patch.name;
+    if (patch.deviceId !== undefined) record.deviceId = patch.deviceId;
+    if (patch.routingMode !== undefined) record.routingMode = patch.routingMode;
+    if (patch.effectivePermissions !== undefined) record.effectivePermissions = [...patch.effectivePermissions];
+    if (patch.grantJti !== undefined) record.grantJti = patch.grantJti;
+    if (patch.dpopJkt !== undefined) record.dpopJkt = patch.dpopJkt;
+    if (patch.hostId !== undefined) record.hostId = patch.hostId;
+    if (patch.errorCode !== undefined) record.errorCode = patch.errorCode;
+    if (patch.errorMessage !== undefined) record.errorMessage = patch.errorMessage;
+    if (patch.confirmedAt !== undefined) record.confirmedAt = patch.confirmedAt;
+    if (patch.completedAt !== undefined) record.completedAt = patch.completedAt;
+    if (patch.cancelledAt !== undefined) record.cancelledAt = patch.cancelledAt;
+    record.updatedAt = now();
+    return { ...record };
   }
 
   async listHosts(workspaceId: string): Promise<HostRecord[]> {

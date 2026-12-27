@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useSpectra } from "../state/session";
 import { useDirtyFlag, useWorkflow } from "../state/workflow";
 import { errorMessage, hasRole, managedApi } from "../lib/managed";
@@ -259,9 +267,10 @@ function ImportSuiteModal({
             </ul>
           </Notice>
         ) : null}
-        <label className="field">
-          <span>Suite JSON</span>
-          <textarea
+        <div className="field">
+          <Label htmlFor="suite-import-json">Suite JSON</Label>
+          <Textarea
+            id="suite-import-json"
             className="mono"
             rows={14}
             spellCheck={false}
@@ -269,14 +278,14 @@ function ImportSuiteModal({
             onChange={(event) => setText(event.target.value)}
             placeholder={'{"schemaVersion":"1.0","id":"my-suite","title":"My suite","suiteKind":"capability","tasks":[...]}'}
           />
-        </label>
+        </div>
         <div className="page-actions">
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             Cancel
-          </button>
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy}>
+          </Button>
+          <Button type="button" onClick={submit} disabled={busy}>
             {busy ? "Importing…" : "Import suite"}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>
@@ -303,13 +312,13 @@ export function SuitesPage() {
           </p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn" onClick={() => setImportOpen(true)} disabled={!canEdit}>
+          <Button type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={!canEdit}>
             Import
-          </button>
+          </Button>
           {canEdit ? (
-            <Link className="btn btn-primary" to={`${base}/new`}>
-              New suite
-            </Link>
+            <Button asChild>
+              <Link to={`${base}/new`}>New suite</Link>
+            </Button>
           ) : null}
         </div>
       </header>
@@ -438,88 +447,99 @@ function CaseEditor({
         <strong>Case {index + 1}</strong>
         {!readOnly ? (
           <div className="toolbar">
-            <button type="button" className="btn btn-ghost btn-small" onClick={onDuplicate}>
+            <Button type="button" variant="ghost" size="sm" onClick={onDuplicate}>
               Duplicate case
-            </button>
-            <button type="button" className="btn btn-ghost btn-small" onClick={onRemove}>
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
               Delete case
-            </button>
+            </Button>
           </div>
         ) : null}
       </header>
       <div className="field-row">
-        <label className="field">
-          <span>Case id</span>
-          <input type="text" value={item.id} disabled={readOnly} onChange={(event) => onChange({ ...item, id: event.target.value })} />
-        </label>
-        <label className="field">
-          <span>Test case title</span>
-          <input type="text" value={item.title} disabled={readOnly} onChange={(event) => onChange({ ...item, title: event.target.value })} />
-        </label>
+        <div className="field">
+          <Label htmlFor={`suite-case-id-${index}`}>Case id</Label>
+          <Input
+            id={`suite-case-id-${index}`}
+            type="text"
+            value={item.id}
+            disabled={readOnly}
+            onChange={(event) => onChange({ ...item, id: event.target.value })}
+          />
+        </div>
+        <div className="field">
+          <Label htmlFor={`suite-case-title-${index}`}>Test case title</Label>
+          <Input
+            id={`suite-case-title-${index}`}
+            type="text"
+            value={item.title}
+            disabled={readOnly}
+            onChange={(event) => onChange({ ...item, title: event.target.value })}
+          />
+        </div>
       </div>
 
       <div className="suite-turns">
-        <div className="toolbar">
-          <div className="tabs" role="tablist" aria-label="Case turns">
-            {turns.map((_, position) => (
-              <button
-                key={position}
-                type="button"
-                role="tab"
-                aria-selected={activeTurn === position}
-                className={`btn btn-small ${activeTurn === position ? "btn-primary" : "btn-ghost"}`}
-                onClick={() => setTurnIndex(position)}
-              >
-                Turn {position + 1}
-              </button>
-            ))}
+        <Tabs value={String(activeTurn)} onValueChange={(value) => setTurnIndex(Number(value))}>
+          <div className="toolbar">
+            <TabsList aria-label="Case turns">
+              {turns.map((_, position) => (
+                <TabsTrigger key={position} value={String(position)}>
+                  Turn {position + 1}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {canMultiTurn && !readOnly ? (
+              <Button type="button" variant="outline" size="sm" onClick={addTurn} disabled={turns.length >= 4}>
+                Add turn
+              </Button>
+            ) : null}
+            {canMultiTurn && turns.length > 1 && !readOnly ? (
+              <Button type="button" variant="ghost" size="sm" onClick={removeTurn}>
+                Remove turn
+              </Button>
+            ) : null}
+            <span className="muted small">
+              {canMultiTurn
+                ? `${turns.length} turn${turns.length === 1 ? "" : "s"} · up to 4 user messages`
+                : "Single-turn hosted case · connect to a direct server for multi-turn conversations"}
+            </span>
           </div>
-          {canMultiTurn && !readOnly ? (
-            <button type="button" className="btn btn-small" onClick={addTurn} disabled={turns.length >= 4}>
-              Add turn
-            </button>
-          ) : null}
-          {canMultiTurn && turns.length > 1 && !readOnly ? (
-            <button type="button" className="btn btn-small btn-ghost" onClick={removeTurn}>
-              Remove turn
-            </button>
-          ) : null}
-          <span className="muted small">
-            {canMultiTurn
-              ? `${turns.length} turn${turns.length === 1 ? "" : "s"} · up to 4 user messages`
-              : "Single-turn hosted case · connect to a direct server for multi-turn conversations"}
-          </span>
-        </div>
-        <label className="field">
-          <span>User message · turn {activeTurn + 1}</span>
-          <textarea
-            rows={3}
-            value={turns[activeTurn] ?? ""}
-            disabled={readOnly}
-            onChange={(event) => setTurn(event.target.value)}
-            placeholder="Write the user message for this turn…"
-          />
-        </label>
+          <TabsContent value={String(activeTurn)}>
+            <div className="field">
+              <Label htmlFor={`suite-turn-message-${index}`}>User message · turn {activeTurn + 1}</Label>
+              <Textarea
+                id={`suite-turn-message-${index}`}
+                rows={3}
+                value={turns[activeTurn] ?? ""}
+                disabled={readOnly}
+                onChange={(event) => setTurn(event.target.value)}
+                placeholder="Write the user message for this turn…"
+              />
+            </div>
+          </TabsContent>
+        </Tabs>
       </div>
 
       <div className="field-row field-row-grader">
-        <label className="field">
-          <span>Expected reply / reference</span>
-          <textarea
+        <div className="field">
+          <Label htmlFor={`suite-case-expected-${index}`}>Expected reply / reference</Label>
+          <Textarea
+            id={`suite-case-expected-${index}`}
             rows={2}
             value={item.expected}
             disabled={readOnly || !editable}
             onChange={(event) => onChange({ ...item, expected: event.target.value })}
           />
-        </label>
+        </div>
         {editable ? (
-          <label className="field">
-            <span>Grader binding</span>
-            <select
+          <div className="field">
+            <Label htmlFor={`suite-grader-binding-${index}`}>Grader binding</Label>
+            <Select
               value={grader.type}
               disabled={readOnly}
-              onChange={(event) => {
-                const type = event.target.value as Grader["type"];
+              onValueChange={(value) => {
+                const type = value as Grader["type"];
                 onChange({
                   ...item,
                   grader:
@@ -533,51 +553,60 @@ function CaseEditor({
                 });
               }}
             >
-              <option value="equals">Exact match (equals)</option>
-              <option value="contains">Contains substring</option>
-              <option value="regex">Matches regular expression</option>
-            </select>
-          </label>
+              <SelectTrigger id={`suite-grader-binding-${index}`} aria-label="Grader binding" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="equals">Exact match (equals)</SelectItem>
+                <SelectItem value="contains">Contains substring</SelectItem>
+                <SelectItem value="regex">Matches regular expression</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         ) : (
           <div className="field">
             <span>Grader binding</span>
             <Notice tone="info">
               This task only has non-text graders; they are preserved verbatim.{" "}
               {!readOnly ? (
-                <button
+                <Button
                   type="button"
-                  className="btn btn-small"
+                  variant="outline"
+                  size="sm"
                   onClick={() => onChange({ ...item, primaryGraderEditable: true, grader: { type: "equals", ignoreCase: true } })}
                 >
                   Bind a text grader
-                </button>
+                </Button>
               ) : null}
             </Notice>
           </div>
         )}
         {editable && grader.type !== "equals" ? (
-          <label className="field">
-            <span>{grader.type === "contains" ? "Required substring" : "Regular expression"}</span>
-            <input
+          <div className="field">
+            <Label htmlFor={`suite-grader-value-${index}`}>
+              {grader.type === "contains" ? "Required substring" : "Regular expression"}
+            </Label>
+            <Input
+              id={`suite-grader-value-${index}`}
               type="text"
               className="mono"
               value={grader.value ?? ""}
               disabled={readOnly}
               onChange={(event) => onChange({ ...item, grader: { ...grader, value: event.target.value } })}
             />
-          </label>
+          </div>
         ) : null}
       </div>
       {editable ? (
-        <label className="field-check">
-          <input
-            type="checkbox"
+        <div className="field-check">
+          <Checkbox
+            id={`suite-ignore-case-${index}`}
             checked={grader.ignoreCase !== false}
             disabled={readOnly}
-            onChange={(event) => onChange({ ...item, grader: { ...grader, ignoreCase: event.target.checked } })}
+            onCheckedChange={(checked) => onChange({ ...item, grader: { ...grader, ignoreCase: checked === true } })}
           />
-          <span>Ignore letter case</span>
-        </label>
+          <Label htmlFor={`suite-ignore-case-${index}`}>Ignore letter case</Label>
+        </div>
       ) : null}
 
       <div className="assertions-block">
@@ -588,9 +617,15 @@ function CaseEditor({
               <span key={position} className="assert-pill">
                 <span>{Array.isArray(graderSpec.value) ? graderSpec.value.map(String).join(", ") : String(graderSpec.value ?? "")}</span>
                 {!readOnly ? (
-                  <button type="button" className="btn btn-ghost btn-small" onClick={() => removeAssertion(position)} aria-label="Remove assertion">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => removeAssertion(position)}
+                    aria-label="Remove assertion"
+                  >
                     ✕
-                  </button>
+                  </Button>
                 ) : null}
               </span>
             ))}
@@ -602,9 +637,9 @@ function CaseEditor({
         )}
         {canMultiTurn && !readOnly ? (
           <div className="toolbar">
-            <input
+            <Input
               type="text"
-              className="input"
+              aria-label="Text assertion"
               placeholder="Add a text assertion, e.g. output contains 30 days"
               value={assertionText}
               onChange={(event) => setAssertionText(event.target.value)}
@@ -615,9 +650,9 @@ function CaseEditor({
                 }
               }}
             />
-            <button type="button" className="btn btn-small" onClick={addAssertion}>
+            <Button type="button" variant="outline" size="sm" onClick={addAssertion}>
               Add assertion
-            </button>
+            </Button>
           </div>
         ) : null}
         {otherGraders.length > 0 ? (
@@ -810,9 +845,9 @@ function RevisionsPanel({
                 </div>
               </div>
               {canRevert && revision.action !== "run" && revision.id !== "current" && index !== 0 ? (
-                <button type="button" className="btn btn-small" disabled={busy} onClick={() => onRevert(revision)}>
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onRevert(revision)}>
                   Restore this revision
-                </button>
+                </Button>
               ) : null}
             </li>
           ))}
@@ -1096,9 +1131,10 @@ function SuiteEditor({
       {staleConflict ? (
         <Notice tone="error">
           {error instanceof Error ? error.message : "This suite changed since it was loaded. Reload the latest revision before publishing."}{" "}
-          <button
+          <Button
             type="button"
-            className="btn btn-small"
+            variant="outline"
+            size="sm"
             onClick={() => {
               setStaleConflict(false);
               setError(null);
@@ -1111,7 +1147,7 @@ function SuiteEditor({
             }}
           >
             Reload latest revision
-          </button>
+          </Button>
         </Notice>
       ) : error ? (
         <ErrorBanner error={error} />
@@ -1130,29 +1166,29 @@ function SuiteEditor({
           </div>
           <div className="page-actions">
             {!isNew && suite ? (
-              <button type="button" className="btn btn-small" onClick={exportSuite}>
+              <Button type="button" variant="outline" size="sm" onClick={exportSuite}>
                 Export
-              </button>
+              </Button>
             ) : null}
             {canEdit && !isNew && dirty ? (
-              <button type="button" className="btn btn-small btn-ghost" onClick={discardEdits} disabled={busy !== null}>
+              <Button type="button" variant="ghost" size="sm" onClick={discardEdits} disabled={busy !== null}>
                 Discard edits
-              </button>
+              </Button>
             ) : null}
             {canEdit ? (
               <>
-                <button type="button" className="btn btn-small" onClick={() => void validate()} disabled={busy !== null}>
+                <Button type="button" variant="outline" size="sm" onClick={() => void validate()} disabled={busy !== null}>
                   {busy === "validate" ? "Validating…" : "Validate"}
-                </button>
-                <button type="button" className="btn btn-small btn-primary" onClick={() => void beginPublish()} disabled={busy !== null}>
+                </Button>
+                <Button type="button" size="sm" onClick={() => void beginPublish()} disabled={busy !== null}>
                   {busy === "validate" ? "Checking…" : isNew ? "Create suite" : "Publish revision"}
-                </button>
+                </Button>
               </>
             ) : null}
             {!isNew && suite && client.capabilities.suiteDelete && canEdit ? (
-              <button type="button" className="btn btn-small btn-danger" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
+              <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
                 Delete suite
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
@@ -1160,9 +1196,10 @@ function SuiteEditor({
         <div className="form-stack">
           <div className="field-row">
             {isNew && mode === "direct" ? (
-              <label className="field">
-                <span>Suite id</span>
-                <input
+              <div className="field">
+                <Label htmlFor="suite-id">Suite id</Label>
+                <Input
+                  id="suite-id"
                   type="text"
                   value={draft.id}
                   disabled={!canEdit}
@@ -1170,11 +1207,12 @@ function SuiteEditor({
                   onChange={(event) => updateDraft((current) => ({ ...current, id: event.target.value }))}
                 />
                 <small>Used as the suite id and file name on the direct server.</small>
-              </label>
+              </div>
             ) : null}
-            <label className="field">
-              <span>Suite name</span>
-              <input
+            <div className="field">
+              <Label htmlFor="suite-name">Suite name</Label>
+              <Input
+                id="suite-name"
                 type="text"
                 value={draft.name}
                 disabled={!canEdit}
@@ -1182,10 +1220,11 @@ function SuiteEditor({
                 placeholder="Refund policy replies"
                 maxLength={120}
               />
-            </label>
-            <label className="field">
-              <span>Description</span>
-              <input
+            </div>
+            <div className="field">
+              <Label htmlFor="suite-description">Description</Label>
+              <Input
+                id="suite-description"
                 type="text"
                 value={draft.description}
                 disabled={!canEdit}
@@ -1193,7 +1232,7 @@ function SuiteEditor({
                 placeholder="Optional context for your team"
                 maxLength={2000}
               />
-            </label>
+            </div>
           </div>
 
           {client.capabilities.suiteMultiTurn ? (
@@ -1218,9 +1257,10 @@ function SuiteEditor({
                 {draft.cases.map((entry, index) => {
                   const hasGrader = entry.primaryGraderEditable === false ? Boolean(entry.extraGraders?.length) : true;
                   return (
-                    <button
+                    <Button
                       key={`${entry.id}:${index}`}
                       type="button"
+                      variant="ghost"
                       className={`suite-case-button ${index === activeIndex ? "active" : ""}`}
                       onClick={() => setSelectedIndex(index)}
                     >
@@ -1234,14 +1274,14 @@ function SuiteEditor({
                         </span>
                       </span>
                       <span className={`dot-status ${hasGrader ? "good" : "warn"}`} aria-label={hasGrader ? "Grader present" : "Missing grader"} />
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
               {canEdit ? (
-                <button type="button" className="btn btn-small" onClick={addCase}>
+                <Button type="button" variant="outline" size="sm" onClick={addCase}>
                   Add case
-                </button>
+                </Button>
               ) : null}
               {!isNew && suite ? (
                 <div className="muted small">
@@ -1297,24 +1337,16 @@ function SuiteEditor({
             <div className="panel-head">
               <h2>Publish summary</h2>
             </div>
-            <dl className="meta-grid">
-              <div>
-                <dt>Cases</dt>
-                <dd>{draft.cases.length}</dd>
-              </div>
-              <div>
-                <dt>Turns</dt>
-                <dd>{totalTurns}</dd>
-              </div>
-              <div>
-                <dt>Grader bindings</dt>
-                <dd>{graderTypes.length > 0 ? graderTypes.join(", ") : "none"}</dd>
-              </div>
-              <div>
-                <dt>Mode</dt>
-                <dd>{mode === "direct" ? "Direct server file" : "Managed workspace revision"}</dd>
-              </div>
-            </dl>
+            <DescriptionList>
+              <DescriptionListItem term="Cases">{draft.cases.length}</DescriptionListItem>
+              <DescriptionListItem term="Turns">{totalTurns}</DescriptionListItem>
+              <DescriptionListItem term="Grader bindings">
+                {graderTypes.length > 0 ? graderTypes.join(", ") : "none"}
+              </DescriptionListItem>
+              <DescriptionListItem term="Mode">
+                {mode === "direct" ? "Direct server file" : "Managed workspace revision"}
+              </DescriptionListItem>
+            </DescriptionList>
           </section>
         ) : (
           <RevisionsPanel
@@ -1348,28 +1380,18 @@ function SuiteEditor({
                 ? "Write the current draft to the suite file on the direct server with a stale-edit hash check. Existing runs keep their recorded suite hash."
                 : "Publish this validated draft as a new suite revision. Existing runs keep the pinned snapshot they evaluated."}
           </p>
-          <dl className="meta-grid">
-            <div>
-              <dt>Suite</dt>
-              <dd>{draft.name || "(unnamed)"}</dd>
-            </div>
-            <div>
-              <dt>Cases / turns</dt>
-              <dd>
-                {draft.cases.length} / {totalTurns}
-              </dd>
-            </div>
-            <div>
-              <dt>Grader types</dt>
-              <dd>{graderTypes.join(", ") || "none"}</dd>
-            </div>
-            <div>
-              <dt>Current digest</dt>
-              <dd>
-                <code>{confirmPublish.suiteHash ? confirmPublish.suiteHash.slice(0, 16) : "—"}</code>
-              </dd>
-            </div>
-          </dl>
+          <DescriptionList>
+            <DescriptionListItem term="Suite">{draft.name || "(unnamed)"}</DescriptionListItem>
+            <DescriptionListItem term="Cases / turns">
+              {draft.cases.length} / {totalTurns}
+            </DescriptionListItem>
+            <DescriptionListItem term="Grader types">
+              {graderTypes.join(", ") || "none"}
+            </DescriptionListItem>
+            <DescriptionListItem term="Current digest">
+              <code>{confirmPublish.suiteHash ? confirmPublish.suiteHash.slice(0, 16) : "—"}</code>
+            </DescriptionListItem>
+          </DescriptionList>
         </ConfirmDialog>
       ) : null}
 
@@ -1440,19 +1462,24 @@ function ManagedSuiteRunPanel({ suiteId }: { suiteId: string }) {
       </div>
       {error ? <Notice tone="error">{error}</Notice> : null}
       <div className="run-form run-form-inline">
-        <label className="field">
-          <span>Target</span>
-          <select aria-label="Suite target" value={chosen?.id ?? ""} onChange={(event) => setTargetId(event.target.value)}>
-            {targets.map((target) => (
-              <option key={target.id} value={target.id}>
-                {target.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="btn btn-primary" onClick={run} disabled={busy || !chosen}>
+        <div className="field">
+          <Label htmlFor="suite-run-target">Target</Label>
+          <Select value={chosen?.id ?? ""} onValueChange={setTargetId}>
+            <SelectTrigger id="suite-run-target" aria-label="Suite target" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {targets.map((target) => (
+                <SelectItem key={target.id} value={target.id}>
+                  {target.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <Button type="button" onClick={run} disabled={busy || !chosen}>
           {busy ? "Submitting…" : "Run this suite"}
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -1557,9 +1584,9 @@ export function SuiteDetailPage() {
         </div>
         <div className="page-actions">
           {mode === "managed" && canEdit ? (
-            <Link className="btn btn-small" to="/baselines">
-              Baselines
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/baselines">Baselines</Link>
+            </Button>
           ) : null}
         </div>
       </header>

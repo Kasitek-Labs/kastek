@@ -1,5 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { AppearanceSettings } from "@kasitek-labs/ui/appearance-settings";
+import { Button } from "@kasitek-labs/ui/button";
+import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { useSpectra } from "../state/session";
 import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
@@ -7,7 +15,7 @@ import type { WorkspaceLimits, WorkspaceRole } from "../lib/types";
 import { CopyField, EmptyState, ErrorBanner, formatDate, formatUsd, Loading, Notice, RolePill } from "../components/ui";
 import { ConfirmDialog } from "../components/workflow";
 
-type Tab = "workspace" | "members" | "secrets" | "audit" | "account";
+type Tab = "workspace" | "members" | "secrets" | "audit" | "account" | "appearance";
 
 const ROLE_OPTIONS: WorkspaceRole[] = ["owner", "editor", "runner", "viewer"];
 
@@ -16,10 +24,9 @@ export function SettingsPage() {
   const workspace = activeWorkspace!;
   const workspaceId = workspace.id;
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const isOwner = hasRole(workspace.role, "owner");
   const canEdit = hasRole(workspace.role, "editor");
-  const [tab, setTab] = useState<Tab>(params.get("tab") === "members" || params.get("invite") ? "members" : "workspace");
 
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: "workspace", label: "Workspace" },
@@ -27,7 +34,21 @@ export function SettingsPage() {
     ...(canEdit ? [{ id: "secrets" as Tab, label: "Secrets" }] : []),
     ...(canEdit ? [{ id: "audit" as Tab, label: "Audit" }] : []),
     { id: "account", label: "Account" },
+    { id: "appearance", label: "Appearance" },
   ];
+
+  const requestedTab = params.get("tab");
+  const tab: Tab =
+    requestedTab && tabs.some((item) => item.id === requestedTab)
+      ? (requestedTab as Tab)
+      : params.get("invite")
+        ? "members"
+        : "workspace";
+  const setTab = (next: Tab) => {
+    const nextParams = new URLSearchParams(params);
+    nextParams.set("tab", next);
+    setParams(nextParams, { replace: true });
+  };
 
   return (
     <div className="page">
@@ -41,89 +62,85 @@ export function SettingsPage() {
         </div>
       </header>
 
-      <div className="tabs" role="tablist" aria-label="Settings sections">
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            className={`tab ${tab === item.id ? "active" : ""}`}
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
+        <TabsList aria-label="Settings sections">
+          {tabs.map((item) => (
+            <TabsTrigger key={item.id} value={item.id}>
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      {tab === "workspace" ? (
-        <WorkspaceTab
-          workspaceId={workspaceId}
-          name={workspace.name}
-          limits={workspace.limits}
-          isOwner={isOwner}
-          epoch={epoch}
-          onSaveName={async (nextName) => {
-            await managedApi.updateWorkspace(workspaceId, { name: nextName });
-            await refreshSession();
-          }}
-          onSaveLimits={async (nextLimits) => {
-            await managedApi.updateWorkspace(workspaceId, { limits: nextLimits });
-            await refreshSession();
-          }}
-          createWorkspace={async (nextName) => {
-            const created = await createWorkspace(nextName);
-            navigate("/overview");
-            return created;
-          }}
-        />
-      ) : null}
-      {tab === "members" ? (
-        <MembersTab workspaceId={workspaceId} isOwner={isOwner} epoch={epoch} accountId={account?.id ?? ""} initialToken={params.get("invite") ?? ""} onAccepted={async (joinedWorkspaceId) => {
-          await refreshSession();
-          selectWorkspace(joinedWorkspaceId);
-          navigate("/overview");
-        }} />
-      ) : null}
-      {tab === "secrets" && canEdit ? <SecretsTab workspaceId={workspaceId} epoch={epoch} /> : null}
-      {tab === "audit" && canEdit ? <AuditTab workspaceId={workspaceId} epoch={epoch} /> : null}
-      {tab === "account" ? (
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Account</h2>
-          </div>
-          <dl className="meta-grid">
-            <div>
-              <dt>Name</dt>
-              <dd>{account?.displayName}</dd>
-            </div>
-            <div>
-              <dt>Email</dt>
-              <dd>{account?.email}</dd>
-            </div>
-            <div>
-              <dt>Sign-in mode</dt>
-              <dd>Ory / KasiTek identity</dd>
-            </div>
-            <div>
-              <dt>Account created</dt>
-              <dd>{formatDate(account?.createdAt)}</dd>
-            </div>
-          </dl>
-          <div className="page-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={async () => {
-                await logout();
-                navigate("/login");
+        <TabsContent value="workspace">
+          {tab === "workspace" ? (
+            <WorkspaceTab
+              workspaceId={workspaceId}
+              name={workspace.name}
+              limits={workspace.limits}
+              isOwner={isOwner}
+              epoch={epoch}
+              onSaveName={async (nextName) => {
+                await managedApi.updateWorkspace(workspaceId, { name: nextName });
+                await refreshSession();
               }}
-            >
-              Sign out
-            </button>
-          </div>
-        </section>
-      ) : null}
+              onSaveLimits={async (nextLimits) => {
+                await managedApi.updateWorkspace(workspaceId, { limits: nextLimits });
+                await refreshSession();
+              }}
+              createWorkspace={async (nextName) => {
+                const created = await createWorkspace(nextName);
+                navigate("/overview");
+                return created;
+              }}
+            />
+          ) : null}
+        </TabsContent>
+        <TabsContent value="members">
+          {tab === "members" ? (
+            <MembersTab workspaceId={workspaceId} isOwner={isOwner} epoch={epoch} accountId={account?.id ?? ""} initialToken={params.get("invite") ?? ""} onAccepted={async (joinedWorkspaceId) => {
+              await refreshSession();
+              selectWorkspace(joinedWorkspaceId);
+              navigate("/overview");
+            }} />
+          ) : null}
+        </TabsContent>
+        <TabsContent value="secrets">
+          {tab === "secrets" && canEdit ? <SecretsTab workspaceId={workspaceId} epoch={epoch} /> : null}
+        </TabsContent>
+        <TabsContent value="audit">
+          {tab === "audit" && canEdit ? <AuditTab workspaceId={workspaceId} epoch={epoch} /> : null}
+        </TabsContent>
+        <TabsContent value="account">
+          {tab === "account" ? (
+            <section className="panel">
+              <div className="panel-head">
+                <h2>Account</h2>
+              </div>
+              <DescriptionList>
+                <DescriptionListItem term="Name">{account?.displayName}</DescriptionListItem>
+                <DescriptionListItem term="Email">{account?.email}</DescriptionListItem>
+                <DescriptionListItem term="Sign-in mode">Ory / KasiTek identity</DescriptionListItem>
+                <DescriptionListItem term="Account created">{formatDate(account?.createdAt)}</DescriptionListItem>
+              </DescriptionList>
+              <div className="page-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async () => {
+                    await logout();
+                    navigate("/login");
+                  }}
+                >
+                  Sign out
+                </Button>
+              </div>
+            </section>
+          ) : null}
+        </TabsContent>
+        <TabsContent value="appearance">
+          {tab === "appearance" ? <AppearanceTab /> : null}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -205,17 +222,18 @@ function WorkspaceTab({
         <div className="panel-head">
           <h2>Usage &amp; limits</h2>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <a
-              className="btn btn-small"
-              href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Billing &amp; plan →
-            </a>
-            <button type="button" className="btn btn-small" onClick={usageQuery.reload}>
+            <Button asChild variant="outline" size="sm">
+              <a
+                href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Billing &amp; plan →
+              </a>
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={usageQuery.reload}>
               Refresh usage
-            </button>
+            </Button>
           </div>
         </div>
         <ErrorBanner error={usageQuery.error} onRetry={usageQuery.reload} />
@@ -249,14 +267,22 @@ function WorkspaceTab({
           <h2>Workspace name</h2>
         </div>
         <form className="run-form run-form-inline" onSubmit={saveName}>
-          <label className="field">
-            <span>Name</span>
-            <input type="text" value={nextName} disabled={!isOwner} onChange={(event) => setNextName(event.target.value)} maxLength={80} required />
-          </label>
+          <div className="field">
+            <Label htmlFor="settings-workspace-name">Name</Label>
+            <Input
+              id="settings-workspace-name"
+              type="text"
+              value={nextName}
+              disabled={!isOwner}
+              onChange={(event) => setNextName(event.target.value)}
+              maxLength={80}
+              required
+            />
+          </div>
           {isOwner ? (
-            <button type="submit" className="btn btn-primary" disabled={busy === "name"}>
+            <Button type="submit" disabled={busy === "name"}>
               {busy === "name" ? "Saving…" : "Rename workspace"}
-            </button>
+            </Button>
           ) : (
             <span className="muted small">Only workspace owners can rename the workspace.</span>
           )}
@@ -269,28 +295,57 @@ function WorkspaceTab({
         </div>
         <form className="form-stack" onSubmit={saveLimits}>
           <div className="field-row field-row-4">
-            <label className="field">
-              <span>Max cases per run</span>
-              <input type="number" min={1} value={limitDraft.maxCasesPerRun} disabled={!isOwner} onChange={(event) => setLimitDraft({ ...limitDraft, maxCasesPerRun: event.target.value })} />
-            </label>
-            <label className="field">
-              <span>Max concurrent runs</span>
-              <input type="number" min={1} value={limitDraft.maxConcurrentRuns} disabled={!isOwner} onChange={(event) => setLimitDraft({ ...limitDraft, maxConcurrentRuns: event.target.value })} />
-            </label>
-            <label className="field">
-              <span>Max cost (USD)</span>
-              <input type="number" min={0.0001} step="0.0001" value={limitDraft.maxCostUsd} disabled={!isOwner} onChange={(event) => setLimitDraft({ ...limitDraft, maxCostUsd: event.target.value })} />
-            </label>
-            <label className="field">
-              <span>Max runs per day</span>
-              <input type="number" min={1} value={limitDraft.maxRunsPerDay} disabled={!isOwner} onChange={(event) => setLimitDraft({ ...limitDraft, maxRunsPerDay: event.target.value })} />
-            </label>
+            <div className="field">
+              <Label htmlFor="settings-limit-max-cases">Max cases per run</Label>
+              <Input
+                id="settings-limit-max-cases"
+                type="number"
+                min={1}
+                value={limitDraft.maxCasesPerRun}
+                disabled={!isOwner}
+                onChange={(event) => setLimitDraft({ ...limitDraft, maxCasesPerRun: event.target.value })}
+              />
+            </div>
+            <div className="field">
+              <Label htmlFor="settings-limit-max-concurrent">Max concurrent runs</Label>
+              <Input
+                id="settings-limit-max-concurrent"
+                type="number"
+                min={1}
+                value={limitDraft.maxConcurrentRuns}
+                disabled={!isOwner}
+                onChange={(event) => setLimitDraft({ ...limitDraft, maxConcurrentRuns: event.target.value })}
+              />
+            </div>
+            <div className="field">
+              <Label htmlFor="settings-limit-max-cost">Max cost (USD)</Label>
+              <Input
+                id="settings-limit-max-cost"
+                type="number"
+                min={0.0001}
+                step="0.0001"
+                value={limitDraft.maxCostUsd}
+                disabled={!isOwner}
+                onChange={(event) => setLimitDraft({ ...limitDraft, maxCostUsd: event.target.value })}
+              />
+            </div>
+            <div className="field">
+              <Label htmlFor="settings-limit-max-runs">Max runs per day</Label>
+              <Input
+                id="settings-limit-max-runs"
+                type="number"
+                min={1}
+                value={limitDraft.maxRunsPerDay}
+                disabled={!isOwner}
+                onChange={(event) => setLimitDraft({ ...limitDraft, maxRunsPerDay: event.target.value })}
+              />
+            </div>
           </div>
           {isOwner ? (
             <div className="page-actions">
-              <button type="submit" className="btn" disabled={busy === "limits"}>
+              <Button type="submit" variant="outline" disabled={busy === "limits"}>
                 {busy === "limits" ? "Saving…" : "Save limits"}
-              </button>
+              </Button>
             </div>
           ) : (
             <p className="muted small">Only workspace owners can change execution limits.</p>
@@ -319,13 +374,20 @@ function WorkspaceTab({
             }
           }}
         >
-          <label className="field">
-            <span>Workspace name</span>
-            <input type="text" value={newWorkspace} onChange={(event) => setNewWorkspace(event.target.value)} maxLength={80} placeholder="Support quality" />
-          </label>
-          <button type="submit" className="btn" disabled={busy === "workspace" || !newWorkspace.trim()}>
+          <div className="field">
+            <Label htmlFor="settings-new-workspace-name">Workspace name</Label>
+            <Input
+              id="settings-new-workspace-name"
+              type="text"
+              value={newWorkspace}
+              onChange={(event) => setNewWorkspace(event.target.value)}
+              maxLength={80}
+              placeholder="Support quality"
+            />
+          </div>
+          <Button type="submit" variant="outline" disabled={busy === "workspace" || !newWorkspace.trim()}>
             {busy === "workspace" ? "Creating…" : "Create workspace"}
-          </button>
+          </Button>
         </form>
       </section>
 
@@ -334,26 +396,20 @@ function WorkspaceTab({
           <h2>Product telemetry &amp; privacy</h2>
         </div>
         {telemetryQuery.data ? (
-          <dl className="meta-grid">
-            <div>
-              <dt>Status</dt>
-              <dd>
-                {telemetryQuery.data.active
-                  ? telemetryQuery.data.debug
-                    ? "Active (debug mode — local stderr only)"
-                    : "Active"
-                  : telemetryQuery.data.enabled
-                    ? "Inactive (no endpoint configured)"
-                    : `Disabled (${telemetryQuery.data.reason ?? "opt-out"})`}
-              </dd>
-            </div>
-            <div>
-              <dt>Opt-out variables</dt>
-              <dd>
-                <code>{telemetryQuery.data.optOutEnvVars.join(", ")}</code>
-              </dd>
-            </div>
-          </dl>
+          <DescriptionList>
+            <DescriptionListItem term="Status">
+              {telemetryQuery.data.active
+                ? telemetryQuery.data.debug
+                  ? "Active (debug mode — local stderr only)"
+                  : "Active"
+                : telemetryQuery.data.enabled
+                  ? "Inactive (no endpoint configured)"
+                  : `Disabled (${telemetryQuery.data.reason ?? "opt-out"})`}
+            </DescriptionListItem>
+            <DescriptionListItem term="Opt-out variables">
+              <code>{telemetryQuery.data.optOutEnvVars.join(", ")}</code>
+            </DescriptionListItem>
+          </DescriptionList>
         ) : (
           <p className="muted small">Telemetry status unavailable from this server.</p>
         )}
@@ -473,13 +529,21 @@ function MembersTab({
         </div>
         <p className="muted small">Invitations are tied to your sign-in email address and can be accepted once.</p>
         <form className="run-form run-form-inline" onSubmit={accept}>
-          <label className="field field-grow">
-            <span>Invitation token</span>
-            <input type="text" className="mono" value={acceptToken} onChange={(event) => setAcceptToken(event.target.value)} placeholder="Paste the one-time token" required />
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={busy === "accept" || acceptToken.trim().length < 10}>
+          <div className="field field-grow">
+            <Label htmlFor="settings-accept-token">Invitation token</Label>
+            <Input
+              id="settings-accept-token"
+              type="text"
+              className="mono"
+              value={acceptToken}
+              onChange={(event) => setAcceptToken(event.target.value)}
+              placeholder="Paste the one-time token"
+              required
+            />
+          </div>
+          <Button type="submit" disabled={busy === "accept" || acceptToken.trim().length < 10}>
             {busy === "accept" ? "Joining…" : "Accept invitation"}
-          </button>
+          </Button>
         </form>
       </section>
 
@@ -493,57 +557,62 @@ function MembersTab({
           <Loading />
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Member</th>
-                  <th>Role</th>
-                  <th>Joined</th>
-                  {isOwner ? <th>Actions</th> : null}
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Member</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Joined</TableHead>
+                  {isOwner ? <TableHead>Actions</TableHead> : null}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {(membersQuery.data?.members ?? []).map((member) => (
-                  <tr key={member.accountId}>
-                    <td>
+                  <TableRow key={member.accountId}>
+                    <TableCell>
                       <strong>{member.displayName}</strong> {member.accountId === accountId ? <span className="muted small">(you)</span> : null}
                       <div className="muted small">{member.email}</div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {isOwner ? (
-                        <select
-                          aria-label={`Role for ${member.email}`}
+                        <Select
                           value={member.role}
+                          onValueChange={(value) => changeRole(member.accountId, value as WorkspaceRole)}
                           disabled={busy === `role-${member.accountId}`}
-                          onChange={(event) => changeRole(member.accountId, event.target.value as WorkspaceRole)}
                         >
-                          {ROLE_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger aria-label={`Role for ${member.email}`} size="sm" className="w-[120px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {ROLE_OPTIONS.map((option) => (
+                              <SelectItem key={option} value={option}>
+                                {option}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       ) : (
                         <RolePill role={member.role} />
                       )}
-                    </td>
-                    <td>{formatDate(member.createdAt)}</td>
+                    </TableCell>
+                    <TableCell>{formatDate(member.createdAt)}</TableCell>
                     {isOwner ? (
-                      <td>
-                        <button
+                      <TableCell>
+                        <Button
                           type="button"
-                          className="btn btn-danger btn-small"
+                          variant="destructive"
+                          size="sm"
                           disabled={busy === `remove-${member.accountId}`}
                           onClick={() => setRemoveTarget({ id: member.accountId, email: member.email })}
                         >
                           Remove
-                        </button>
-                      </td>
+                        </Button>
+                      </TableCell>
                     ) : null}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
         <p className="muted small">
@@ -559,22 +628,34 @@ function MembersTab({
             <h2>Invite a teammate</h2>
           </div>
           <form className="run-form run-form-inline" onSubmit={invite}>
-            <label className="field">
-              <span>Email</span>
-              <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required placeholder="teammate@example.com" />
-            </label>
-            <label className="field">
-              <span>Role</span>
-              <select value={role} onChange={(event) => setRole(event.target.value as WorkspaceRole)}>
-                <option value="editor">editor</option>
-                <option value="runner">runner</option>
-                <option value="viewer">viewer</option>
-                <option value="owner">owner</option>
-              </select>
-            </label>
-            <button type="submit" className="btn btn-primary" disabled={busy === "invite"}>
+            <div className="field">
+              <Label htmlFor="settings-invite-email">Email</Label>
+              <Input
+                id="settings-invite-email"
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+                placeholder="teammate@example.com"
+              />
+            </div>
+            <div className="field">
+              <Label htmlFor="settings-invite-role">Role</Label>
+              <Select value={role} onValueChange={(value) => setRole(value as WorkspaceRole)}>
+                <SelectTrigger id="settings-invite-role" aria-label="Role" className="w-[140px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="editor">editor</SelectItem>
+                  <SelectItem value="runner">runner</SelectItem>
+                  <SelectItem value="viewer">viewer</SelectItem>
+                  <SelectItem value="owner">owner</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button type="submit" disabled={busy === "invite"}>
               {busy === "invite" ? "Inviting…" : "Create invitation"}
-            </button>
+            </Button>
           </form>
           {inviteResult ? (
             <div className="invite-result">
@@ -597,9 +678,10 @@ function MembersTab({
                     <span className="muted small">{invitation.acceptedAt ? "accepted" : `expires ${formatDate(invitation.expiresAt)}`}</span>
                   </div>
                   {!invitation.acceptedAt ? (
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-ghost btn-small"
+                      variant="ghost"
+                      size="sm"
                       onClick={async () => {
                         try {
                           await managedApi.revokeInvitation(workspaceId, invitation.id);
@@ -610,7 +692,7 @@ function MembersTab({
                       }}
                     >
                       Revoke
-                    </button>
+                    </Button>
                   ) : null}
                 </li>
               ))}
@@ -671,17 +753,32 @@ function SecretsTab({ workspaceId, epoch }: { workspaceId: string; epoch: number
           execution time.
         </p>
         <form className="run-form run-form-inline" onSubmit={save}>
-          <label className="field">
-            <span>Name</span>
-            <input type="text" value={name} onChange={(event) => setName(event.target.value)} pattern="[a-zA-Z0-9_.-]{1,80}" required placeholder="agent-api-key" />
-          </label>
-          <label className="field">
-            <span>Value</span>
-            <input type="password" autoComplete="new-password" value={value} onChange={(event) => setValue(event.target.value)} required />
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <div className="field">
+            <Label htmlFor="settings-secret-name">Name</Label>
+            <Input
+              id="settings-secret-name"
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              pattern="[a-zA-Z0-9_.-]{1,80}"
+              required
+              placeholder="agent-api-key"
+            />
+          </div>
+          <div className="field">
+            <Label htmlFor="settings-secret-value">Value</Label>
+            <Input
+              id="settings-secret-value"
+              type="password"
+              autoComplete="new-password"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              required
+            />
+          </div>
+          <Button type="submit" disabled={busy}>
             {busy ? "Storing…" : "Store secret"}
-          </button>
+          </Button>
         </form>
       </section>
       <section className="panel">
@@ -703,13 +800,14 @@ function SecretsTab({ workspaceId, epoch }: { workspaceId: string; epoch: number
                     Updated {formatDate(secret.updatedAt)} · value hidden
                   </div>
                 </div>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-danger btn-small"
+                  variant="destructive"
+                  size="sm"
                   onClick={() => setDeleteTarget(secret.name)}
                 >
                   Delete
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -745,9 +843,9 @@ function AuditTab({ workspaceId, epoch }: { workspaceId: string; epoch: number }
     <section className="panel">
       <div className="panel-head">
         <h2>Audit events</h2>
-        <button type="button" className="btn btn-small" onClick={query.reload}>
+        <Button type="button" variant="outline" size="sm" onClick={query.reload}>
           Refresh
-        </button>
+        </Button>
       </div>
       <ErrorBanner error={query.error} onRetry={query.reload} />
       {query.loading && !query.data ? (
@@ -756,33 +854,46 @@ function AuditTab({ workspaceId, epoch }: { workspaceId: string; epoch: number }
         <EmptyState title="No audit events yet">Workspace activity such as runs, invitations and secret changes appears here.</EmptyState>
       ) : (
         <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Action</th>
-                <th>Target</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="data-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>When</TableHead>
+                <TableHead>Action</TableHead>
+                <TableHead>Target</TableHead>
+                <TableHead>Details</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {query.data!.events.map((event) => (
-                <tr key={event.id}>
-                  <td>{formatDate(event.createdAt)}</td>
-                  <td>
+                <TableRow key={event.id}>
+                  <TableCell>{formatDate(event.createdAt)}</TableCell>
+                  <TableCell>
                     <code>{event.action}</code>
-                  </td>
-                  <td>
+                  </TableCell>
+                  <TableCell>
                     {event.targetType}
                     {event.targetId ? ` · ${event.targetId.slice(0, 8)}` : ""}
-                  </td>
-                  <td className="mono small">{Object.keys(event.metadata).length ? JSON.stringify(event.metadata) : "—"}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="mono small">{Object.keys(event.metadata).length ? JSON.stringify(event.metadata) : "—"}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
     </section>
+  );
+}
+
+function AppearanceTab() {
+  return (
+    <div className="stack">
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Appearance</h2>
+        </div>
+        <AppearanceSettings resetLabel="Reset appearance" />
+      </section>
+    </div>
   );
 }

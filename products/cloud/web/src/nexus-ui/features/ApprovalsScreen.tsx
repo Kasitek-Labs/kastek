@@ -1,16 +1,37 @@
 import { useEffect, useMemo, useState } from "react";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card } from "@kasitek-labs/ui/card";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock3,
-  Info,
-  ShieldCheck,
-  XCircle,
-} from "lucide-react";
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { EmptyState, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderTitle } from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import { Textarea } from "@kasitek-labs/ui/textarea";
+import { cn as cx } from "@kasitek-labs/ui/utils";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
 import type { ApprovalFixture } from "../types";
-import { Badge, Button, EmptyState, Field, Modal, cx } from "../primitives";
 
 type ApprovalFilter = "pending" | "all" | "resolved";
 
@@ -25,42 +46,55 @@ function InteractionFields({
 }) {
   return (
     <>
-      {fields.map((field) => (
-        <label key={field.name} className="field">
-          <span className="field-label">
-            {field.name}
-            {field.required ? <span className="field-optional">Required</span> : null}
-          </span>
-          {field.options && field.options.length > 0 ? (
-            <select
-              className="select-input"
-              style={{ width: "100%" }}
-              value={values[field.name] ?? ""}
-              onChange={(event) => onChange(field.name, event.target.value)}
-            >
-              <option value="">Choose…</option>
-              {field.options.map((option) => (
-                <option key={option} value={option}>{option}</option>
-              ))}
-            </select>
-          ) : (
-            <input
-              className="text-input"
-              value={values[field.name] ?? ""}
-              onChange={(event) => onChange(field.name, event.target.value)}
-              placeholder={`Enter ${field.name}`}
-            />
-          )}
-        </label>
-      ))}
+      {fields.map((field) => {
+        const fieldId = `approval-field-${field.name.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+        return (
+          <Field
+            key={field.name}
+            label={
+              <>
+                {field.name}
+                {field.required ? <span className="field-optional">Required</span> : null}
+              </>
+            }
+            htmlFor={fieldId}
+          >
+            {field.options && field.options.length > 0 ? (
+              <Select
+                value={values[field.name] || "__choose__"}
+                onValueChange={(value) => onChange(field.name, value === "__choose__" ? "" : value)}
+              >
+                <SelectTrigger id={fieldId} className="select-input" aria-label={field.name} style={{ width: "100%" }}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__choose__">Choose…</SelectItem>
+                  {field.options.map((option) => (
+                    <SelectItem key={option} value={option}>{option}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                id={fieldId}
+                className="text-input"
+                aria-label={field.name}
+                value={values[field.name] ?? ""}
+                onChange={(event) => onChange(field.name, event.target.value)}
+                placeholder={`Enter ${field.name}`}
+              />
+            )}
+          </Field>
+        );
+      })}
     </>
   );
 }
 
 function approvalStatusBadge(status: ApprovalFixture["status"]) {
-  if (status === "approved") return <Badge tone="success">Approved</Badge>;
-  if (status === "rejected") return <Badge tone="danger">Rejected</Badge>;
-  return <Badge tone="warning">Pending</Badge>;
+  if (status === "approved") return <StatusPill status="approved" tone="success" label="Approved" />;
+  if (status === "rejected") return <StatusPill status="rejected" tone="danger" label="Rejected" />;
+  return <StatusPill status="pending" tone="warning" label="Pending" />;
 }
 
 export function ApprovalsScreen() {
@@ -98,65 +132,69 @@ export function ApprovalsScreen() {
 
   return (
     <>
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Approvals</h1>
-        </div>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Approvals</PageHeaderTitle>
+        </PageHeaderContent>
         {pending.length > 0 ? (
-          <div className="page-actions">
-            <Badge tone="warning">
-              <Clock3 size={12} /> {pending.length} pending
-            </Badge>
-          </div>
+          <PageHeaderActions>
+            <StatusPill status="pending" tone="warning" label={<><Icon name="Clock3" size={12} /> {pending.length} pending</>} />
+          </PageHeaderActions>
         ) : null}
-      </div>
+      </PageHeader>
 
       {runtimeMode === "live" ? <ApprovalPolicyCard /> : null}
 
       <div className="filters-bar">
         <div className="subtabs" style={{ marginBottom: 0 }} aria-label="Filter approvals">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             className={cx("pill-filter", filter === "pending" && "active")}
             onClick={() => setFilter("pending")}
           >
             Pending <span className="faint">{pending.length}</span>
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             className={cx("pill-filter", filter === "resolved" && "active")}
             onClick={() => setFilter("resolved")}
           >
             Resolved <span className="faint">{resolved.length}</span>
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             className={cx("pill-filter", filter === "all" && "active")}
             onClick={() => setFilter("all")}
           >
             All <span className="faint">{approvals.length}</span>
-          </button>
+          </Button>
         </div>
       </div>
 
       {fixtureMode === "empty" || approvals.length === 0 ? (
         <EmptyState
-          icon={<ShieldCheck size={20} />}
+          icon={<Icon name="ShieldCheck" size={20} />}
           title="No pending approvals"
           description="Requests appear here when an agent needs approval."
-          action={
-            <Button variant="primary" onClick={() => navigate("/agents")}>
+          actions={
+            <Button type="button" onClick={() => navigate("/agents")}>
               Open Agents
             </Button>
           }
         />
       ) : filtered.length === 0 ? (
         <EmptyState
-          icon={<CheckCircle2 size={20} />}
+          icon={<Icon name="CheckCircle2" size={20} />}
           title={filter === "pending" ? "Nothing waiting" : "No resolved approvals"}
           description={filter === "pending" ? "All caught up." : "Decisions will appear here."}
-          action={
-            <Button variant="secondary" onClick={() => setFilter("all")}>
+          actions={
+            <Button type="button" variant="outline" onClick={() => setFilter("all")}>
               View all approvals
             </Button>
           }
@@ -167,11 +205,11 @@ export function ApprovalsScreen() {
             const agent = agentFor(approval);
             const isPending = approval.status === "pending";
             return (
-              <article key={approval.id} className="card card-pad">
+              <Card key={approval.id} className="card card-pad">
                 <div className="row-between wrap" style={{ alignItems: "flex-start", gap: 10 }}>
                   <div style={{ minWidth: 0 }}>
                     <div className="row wrap" style={{ gap: 6 }}>
-                      <Badge tone="neutral">
+                      <Badge variant="secondary">
                         {approval.kind === "workflow" ? "Workflow step" : "Human input"}
                       </Badge>
                       {approvalStatusBadge(approval.status)}
@@ -182,8 +220,9 @@ export function ApprovalsScreen() {
                   </div>
                   {agent ? (
                     <Button
+                      type="button"
                       size="sm"
-                      variant="secondary"
+                      variant="outline"
                       onClick={() => navigate(`/agents/${agent.id}/chat`)}
                     >
                       Open {agent.name}
@@ -191,27 +230,18 @@ export function ApprovalsScreen() {
                   ) : null}
                 </div>
 
-                <p style={{ fontSize: 13, color: "var(--ink-2)", marginTop: 9 }}>{approval.summary}</p>
+                <p style={{ fontSize: 13, color: "var(--kt-muted)", marginTop: 9 }}>{approval.summary}</p>
 
                 <div className="muted-box" style={{ marginTop: 12 }}>
                   <div className="field-label" style={{ marginBottom: 4 }}>Impact</div>
-                  <p style={{ fontSize: 12.5, color: "var(--ink-2)" }}>{approval.impact}</p>
+                  <p style={{ fontSize: 12.5, color: "var(--kt-muted)" }}>{approval.impact}</p>
                 </div>
 
-                <dl className="meta-grid" style={{ margin: "12px 0 0" }}>
-                  <div className="meta-item">
-                    <dt>Agent</dt>
-                    <dd>{approval.agentName}</dd>
-                  </div>
-                  <div className="meta-item">
-                    <dt>Requested by</dt>
-                    <dd>{approval.requester}</dd>
-                  </div>
-                  <div className="meta-item">
-                    <dt>Requested</dt>
-                    <dd>{approval.requestedAt}</dd>
-                  </div>
-                </dl>
+                <DescriptionList className="meta-grid" style={{ margin: "12px 0 0" }}>
+                  <DescriptionListItem className="meta-item" term="Agent">{approval.agentName}</DescriptionListItem>
+                  <DescriptionListItem className="meta-item" term="Requested by">{approval.requester}</DescriptionListItem>
+                  <DescriptionListItem className="meta-item" term="Requested">{approval.requestedAt}</DescriptionListItem>
+                </DescriptionList>
 
                 {isPending ? (
                   (() => {
@@ -232,7 +262,7 @@ export function ApprovalsScreen() {
                     return (
                       <div className="row wrap" style={{ marginTop: 14, alignItems: "center" }}>
                         <Button
-                          variant="primary"
+                          type="button"
                           disabled={!eligible}
                           title={!eligible ? reason : undefined}
                           onClick={() => {
@@ -247,17 +277,18 @@ export function ApprovalsScreen() {
                         >
                           {approval.kind === "interaction" ? (
                             <>
-                              <CheckCircle2 size={15} /> Respond
+                              <Icon name="CheckCircle2" size={15} /> Respond
                             </>
                           ) : (
                             <>
-                              <CheckCircle2 size={15} /> Approve
+                              <Icon name="CheckCircle2" size={15} /> Approve
                             </>
                           )}
                         </Button>
                         {approval.kind === "workflow" ? (
                           <Button
-                            variant="secondary"
+                            type="button"
+                            variant="outline"
                             disabled={!eligible}
                             title={!eligible ? reason : undefined}
                             onClick={() => {
@@ -265,7 +296,7 @@ export function ApprovalsScreen() {
                               setDecisionTarget({ approval, decision: "rejected" });
                             }}
                           >
-                            <XCircle size={15} /> Reject
+                            <Icon name="CircleX" size={15} /> Reject
                           </Button>
                         ) : null}
                         <span className="field-hint">{reason}</span>
@@ -273,44 +304,87 @@ export function ApprovalsScreen() {
                     );
                   })()
                 ) : (
-                  <div className="callout callout-info" style={{ marginTop: 14 }}>
-                    <Info size={16} />
-                    <div>
-                      {approval.status === "approved" ? "Approved." : "Rejected."}
-                    </div>
-                  </div>
+                  <Notice tone="info" style={{ marginTop: 14 }}>
+                    {approval.status === "approved" ? "Approved." : "Rejected."}
+                  </Notice>
                 )}
-              </article>
+              </Card>
             );
           })}
         </div>
       )}
 
-      <Modal
+      <Dialog
         open={decisionTarget !== null}
-        title={
-          decisionTarget
-            ? decisionTarget.approval.kind === "interaction"
-              ? "Submit human input?"
-              : decisionTarget.decision === "approved"
-                ? "Approve this request?"
-                : "Reject this request?"
-            : "Decision"
-        }
-        description="Final and recorded in the audit log."
-        onClose={() => {
+        onOpenChange={(next) => {
+          if (next) return;
           if (decisionBusy) return;
           setDecisionTarget(null);
           setDecisionError(null);
         }}
-        size="sm"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setDecisionTarget(null)} disabled={decisionBusy}>
+      >
+        <DialogContent showCloseButton={!decisionBusy}>
+          <DialogHeader>
+            <DialogTitle>
+              {decisionTarget
+                ? decisionTarget.approval.kind === "interaction"
+                  ? "Submit human input?"
+                  : decisionTarget.decision === "approved"
+                    ? "Approve this request?"
+                    : "Reject this request?"
+                : "Decision"}
+            </DialogTitle>
+            <DialogDescription>Final and recorded in the audit log.</DialogDescription>
+          </DialogHeader>
+          {decisionTarget ? (
+            <>
+              {decisionError ? (
+                <Notice tone="error" style={{ marginBottom: 12 }}>
+                  {decisionError}
+                </Notice>
+              ) : null}
+              {decisionTarget.approval.kind === "interaction" && (decisionTarget.approval.fields?.length ?? 0) > 0 ? (
+                <p className="field-hint" style={{ marginBottom: 10 }}>
+                  Waiting for these fields.
+                </p>
+              ) : null}
+              {decisionTarget.approval.kind === "interaction" && (decisionTarget.approval.fields?.length ?? 0) > 0 ? (
+                <InteractionFields
+                  fields={decisionTarget.approval.fields ?? []}
+                  values={interactionValues}
+                  onChange={(name, value) => setInteractionValues((current) => ({ ...current, [name]: value }))}
+                />
+              ) : null}
+              <div className="muted-box" style={{ marginBottom: 12 }}>
+                <div className="cell-title">{decisionTarget.approval.title}</div>
+                <div className="cell-sub">
+                  {decisionTarget.approval.agentName} · requested by {decisionTarget.approval.requester}
+                </div>
+              </div>
+              <p style={{ fontSize: 13, color: "var(--kt-muted)", marginBottom: 10 }}>
+                {decisionTarget.approval.impact}
+              </p>
+              <Notice tone={decisionTarget.decision === "rejected" ? "error" : "warning"}>
+                {decisionTarget.approval.kind === "interaction"
+                  ? "Submitted once."
+                  : decisionTarget.decision === "approved"
+                    ? "Continues this step only."
+                    : "Stops this request."}
+              </Notice>
+            </>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDecisionTarget(null)}
+              disabled={decisionBusy}
+            >
               Cancel
             </Button>
             <Button
-              variant={decisionTarget?.decision === "approved" ? "primary" : "danger"}
+              type="button"
+              variant={decisionTarget?.decision === "approved" ? "default" : "destructive"}
               disabled={decisionBusy}
               onClick={() => {
                 if (!decisionTarget || decisionBusy) return;
@@ -363,61 +437,9 @@ export function ApprovalsScreen() {
                     ? "Approve request"
                     : "Reject request"}
             </Button>
-          </>
-        }
-      >
-        {decisionTarget ? (
-          <>
-            {decisionError ? (
-              <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-                <AlertTriangle size={16} />
-                <div>{decisionError}</div>
-              </div>
-            ) : null}
-            {decisionTarget.approval.kind === "interaction" && (decisionTarget.approval.fields?.length ?? 0) > 0 ? (
-              <p className="field-hint" style={{ marginBottom: 10 }}>
-                Waiting for these fields.
-              </p>
-            ) : null}
-            {decisionTarget.approval.kind === "interaction" && (decisionTarget.approval.fields?.length ?? 0) > 0 ? (
-              <InteractionFields
-                fields={decisionTarget.approval.fields ?? []}
-                values={interactionValues}
-                onChange={(name, value) => setInteractionValues((current) => ({ ...current, [name]: value }))}
-              />
-            ) : null}
-            <div className="muted-box" style={{ marginBottom: 12 }}>
-              <div className="cell-title">{decisionTarget.approval.title}</div>
-              <div className="cell-sub">
-                {decisionTarget.approval.agentName} · requested by {decisionTarget.approval.requester}
-              </div>
-            </div>
-            <p style={{ fontSize: 13, color: "var(--ink-2)", marginBottom: 10 }}>
-              {decisionTarget.approval.impact}
-            </p>
-            <div
-              className={
-                decisionTarget.decision === "rejected"
-                  ? "callout callout-danger"
-                  : "callout callout-warning"
-              }
-            >
-              {decisionTarget.decision === "rejected" ? (
-                <AlertTriangle size={16} />
-              ) : (
-                <ShieldCheck size={16} />
-              )}
-              <div>
-                {decisionTarget.approval.kind === "interaction"
-                  ? "Submitted once."
-                  : decisionTarget.decision === "approved"
-                    ? "Continues this step only."
-                    : "Stops this request."}
-              </div>
-            </div>
-          </>
-        ) : null}
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -559,55 +581,55 @@ function ApprovalPolicyCard() {
   };
 
   return (
-    <section className="card card-pad" style={{ marginBottom: 16 }}>
+    <Card className="card card-pad" style={{ marginBottom: 16 }}>
       <div className="row-between wrap" style={{ alignItems: "flex-start" }}>
         <div>
           <div className="row wrap" style={{ gap: 8 }}>
             <h2 className="card-title">Approval policy</h2>
-            <Badge tone={orgPolicy ? "success" : "neutral"}>{orgPolicy ? modeLabel[String(orgPolicy.mode)] ?? String(orgPolicy.mode) : "Server default"}</Badge>
-            {orgPolicy?.locked === true ? <Badge tone="warning">Locked for agents</Badge> : null}
+            <StatusPill
+              status={orgPolicy ? "configured" : "default"}
+              tone={orgPolicy ? "success" : "neutral"}
+              label={orgPolicy ? modeLabel[String(orgPolicy.mode)] ?? String(orgPolicy.mode) : "Server default"}
+            />
+            {orgPolicy?.locked === true ? <StatusPill status="locked" tone="warning" label="Locked for agents" /> : null}
           </div>
         </div>
         <div className="row wrap">
-          <Button size="sm" variant="ghost" onClick={() => setExpanded((value) => !value)}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setExpanded((value) => !value)}>
             {expanded ? "Hide policy" : isAdmin ? "Edit org policy" : "View org policy"}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => void load()} disabled={loading}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => void load()} disabled={loading}>
             Refresh
           </Button>
         </div>
       </div>
       {error ? (
-        <div className="callout callout-warning" style={{ marginTop: 10 }}>
-          <AlertTriangle size={16} />
-          <div>{error}</div>
-        </div>
+        <Notice tone="warning" style={{ marginTop: 10 }}>{error}</Notice>
       ) : null}
       {expanded ? (
         <>
           <div className="section-grid" style={{ marginTop: 12 }}>
-            <Field label="Mode">
-              <select
-                className="select-input"
-                style={{ width: "100%" }}
-                value={mode}
-                disabled={!isAdmin || saving}
-                onChange={(event) => setMode(event.target.value)}
-              >
-                <option value="ask">ask · ask before every tool call</option>
-                <option value="auto">auto · auto-approve low-risk reads, ask for writes</option>
-                <option value="full">full · auto-approve all tool calls</option>
-                <option value="custom">custom · evaluate rules below</option>
-              </select>
+            <Field label="Mode" htmlFor="approval-org-mode">
+              <Select value={mode} onValueChange={setMode} disabled={!isAdmin || saving}>
+                <SelectTrigger id="approval-org-mode" className="select-input" aria-label="Mode" style={{ width: "100%" }}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ask">ask · ask before every tool call</SelectItem>
+                  <SelectItem value="auto">auto · auto-approve low-risk reads, ask for writes</SelectItem>
+                  <SelectItem value="full">full · auto-approve all tool calls</SelectItem>
+                  <SelectItem value="custom">custom · evaluate rules below</SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
             <div className="field">
               <span className="field-label">Lock organization policy</span>
-              <label className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13 }}>
-                <input
-                  type="checkbox"
+              <label className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13 }} htmlFor="approval-lock-org">
+                <Checkbox
+                  id="approval-lock-org"
                   checked={locked}
                   disabled={!isAdmin || saving}
-                  onChange={(event) => setLocked(event.target.checked)}
+                  onCheckedChange={(checked) => setLocked(checked === true)}
                 />
                 Lock against agent and session overrides
               </label>
@@ -615,11 +637,13 @@ function ApprovalPolicyCard() {
           </div>
           <Field
             label="Rules (JSON array)"
+            htmlFor="approval-org-rules"
             hint='[{"id":"deny-destructive","match":{"risk":"destructive"},"action":"deny"}]'
           >
-            <textarea
+            <Textarea
+              id="approval-org-rules"
               className="textarea-input"
-              style={{ minHeight: 150, fontFamily: "var(--font-mono)", fontSize: 12 }}
+              style={{ minHeight: 150, fontFamily: "var(--kt-mono)", fontSize: 12 }}
               value={rulesText}
               disabled={!isAdmin || saving}
               onChange={(event) => setRulesText(event.target.value)}
@@ -627,10 +651,11 @@ function ApprovalPolicyCard() {
             />
           </Field>
           <div className="row wrap" style={{ marginTop: 10 }}>
-            <Button variant="primary" onClick={() => void save()} disabled={!isAdmin || saving}>
+            <Button type="button" onClick={() => void save()} disabled={!isAdmin || saving}>
               {saving ? "Saving…" : "Save organization policy"}
             </Button>
             <Button
+              type="button"
               variant="ghost"
               disabled={!isAdmin || saving}
               onClick={() => applyPolicy(orgPolicy)}
@@ -641,49 +666,54 @@ function ApprovalPolicyCard() {
           <div className="muted-box" style={{ marginTop: 14 }}>
             <div className="cell-title" style={{ marginBottom: 8 }}>Agent-scoped policy override</div>
             {agentError ? (
-              <div className="callout callout-danger" role="alert" style={{ marginBottom: 10 }}>
-                <AlertTriangle size={16} />
-                <div>{agentError}</div>
-              </div>
+              <Notice tone="error" style={{ marginBottom: 10 }}>{agentError}</Notice>
             ) : null}
             <div className="section-grid">
-              <Field label="Agent">
-                <select
-                  className="select-input"
-                  style={{ width: "100%" }}
-                  value={agentScopeId}
+              <Field label="Agent" htmlFor="approval-agent-scope">
+                <Select
+                  value={agentScopeId || "__none__"}
+                  onValueChange={(value) => selectAgentScope(value === "__none__" ? "" : value)}
                   disabled={!isAdmin || agentSaving}
-                  onChange={(event) => selectAgentScope(event.target.value)}
                 >
-                  <option value="">Choose agent…</option>
-                  {allAgents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>{agent.name}</option>
-                  ))}
-                </select>
+                  <SelectTrigger id="approval-agent-scope" className="select-input" aria-label="Agent" style={{ width: "100%" }}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Choose agent…</SelectItem>
+                    {allAgents.map((agent) => (
+                      <SelectItem key={agent.id} value={agent.id}>{agent.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
-              <Field label="Mode">
-                <select
-                  className="select-input"
-                  style={{ width: "100%" }}
-                  value={agentMode}
-                  disabled={!isAdmin || agentSaving}
-                  onChange={(event) => setAgentMode(event.target.value)}
-                >
-                  <option value="ask">ask</option>
-                  <option value="auto">auto</option>
-                  <option value="full">full</option>
-                  <option value="custom">custom</option>
-                </select>
+              <Field label="Mode" htmlFor="approval-agent-mode">
+                <Select value={agentMode} onValueChange={setAgentMode} disabled={!isAdmin || agentSaving}>
+                  <SelectTrigger id="approval-agent-mode" className="select-input" aria-label="Mode" style={{ width: "100%" }}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ask">ask</SelectItem>
+                    <SelectItem value="auto">auto</SelectItem>
+                    <SelectItem value="full">full</SelectItem>
+                    <SelectItem value="custom">custom</SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
             </div>
-            <label className="checkbox-row">
-              <input type="checkbox" checked={agentLocked} disabled={!isAdmin || agentSaving} onChange={(event) => setAgentLocked(event.target.checked)} />
+            <label className="checkbox-row" htmlFor="approval-agent-lock">
+              <Checkbox
+                id="approval-agent-lock"
+                checked={agentLocked}
+                disabled={!isAdmin || agentSaving}
+                onCheckedChange={(checked) => setAgentLocked(checked === true)}
+              />
               <span>Lock this agent policy against session overrides</span>
             </label>
-            <Field label="Agent rules (JSON array)">
-              <textarea
+            <Field label="Agent rules (JSON array)" htmlFor="approval-agent-rules">
+              <Textarea
+                id="approval-agent-rules"
                 className="textarea-input"
-                style={{ minHeight: 100, fontFamily: "var(--font-mono)", fontSize: 12 }}
+                style={{ minHeight: 100, fontFamily: "var(--kt-mono)", fontSize: 12 }}
                 value={agentRulesText}
                 disabled={!isAdmin || agentSaving}
                 onChange={(event) => setAgentRulesText(event.target.value)}
@@ -691,7 +721,7 @@ function ApprovalPolicyCard() {
               />
             </Field>
             <div className="row wrap">
-              <Button variant="secondary" onClick={() => void saveAgentPolicy()} disabled={!isAdmin || agentSaving || !agentScopeId}>
+              <Button type="button" variant="outline" onClick={() => void saveAgentPolicy()} disabled={!isAdmin || agentSaving || !agentScopeId}>
                 {agentSaving ? "Saving…" : "Save agent policy"}
               </Button>
             </div>
@@ -718,6 +748,6 @@ function ApprovalPolicyCard() {
           </ul>
         </div>
       ) : null}
-    </section>
+    </Card>
   );
 }

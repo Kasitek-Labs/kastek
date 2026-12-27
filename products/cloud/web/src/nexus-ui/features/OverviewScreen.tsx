@@ -1,25 +1,32 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { StatusPill, type StatusTone } from "@kasitek-labs/ui/feedback";
+import { Icon, type IconName } from "@kasitek-labs/ui/icons";
 import {
-  Activity,
-  ArrowUpRight,
-  CircleCheck,
-  Headphones,
-  Megaphone,
-  MessagesSquare,
-  PenLine,
-  RefreshCw,
-  ShieldCheck,
-  Telescope,
-  Wallet,
-} from "lucide-react";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
+import { cn as cx } from "@kasitek-labs/ui/utils";
 import { useAgentsUi } from "../context";
 import { apiV1 } from "../api";
 import type { AgentFixture, RunFixture } from "../types";
-import { Badge, cx, type Tone } from "../primitives";
 
-const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
-const METRIC_COLORS = ["var(--green)", "var(--purple)", "var(--blue)", "var(--amber)"];
-const AGENT_ICONS = [Headphones, Megaphone, PenLine, Telescope];
+type Tone = StatusTone;
+
+const CHART_COLORS = ["var(--kt-green)", "var(--kt-accent)", "var(--kt-info)", "var(--kt-warning)", "var(--kt-red)"];
+const METRIC_COLORS = ["var(--kt-green)", "var(--kt-accent)", "var(--kt-info)", "var(--kt-warning)"];
+const AGENT_ICONS: readonly IconName[] = ["Headphones", "Megaphone", "PenLine", "Telescope"];
 
 export interface SnapshotCardProps {
   title: string;
@@ -37,9 +44,16 @@ export function SnapshotCard({ title, value, subtitle, onOpen, children, classNa
       <header className="snap-head">
         <h2 className="snap-title">{title}</h2>
         {onOpen ? (
-          <button type="button" className="snap-open" onClick={onOpen} aria-label={`Open ${title}`}>
-            <ArrowUpRight size={14} />
-          </button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="snap-open"
+            onClick={onOpen}
+            aria-label={`Open ${title}`}
+          >
+            <Icon name="ArrowUpRight" size={14} />
+          </Button>
         ) : null}
       </header>
       <div className="snap-value">{value}</div>
@@ -264,10 +278,10 @@ function statusMeta(run: OverviewRunView): { label: string; tone: "success" | "d
 }
 
 function statusColor(tone: "success" | "danger" | "warning" | "neutral"): string {
-  if (tone === "danger") return "var(--danger)";
-  if (tone === "warning") return "var(--amber)";
-  if (tone === "neutral") return "var(--sub)";
-  return "var(--green)";
+  if (tone === "danger") return "var(--kt-red)";
+  if (tone === "warning") return "var(--kt-warning)";
+  if (tone === "neutral") return "var(--kt-muted)";
+  return "var(--kt-green)";
 }
 
 function buildSparkSeries(runs: OverviewRunView[]): { durations: number[]; success: number[] } {
@@ -436,34 +450,39 @@ export function OverviewDashboard({
         <div className="ov-title-actions">
           <span className="ov-updated desk">{updatedLabel}</span>
           {onRefresh ? (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-sm"
               className="ov-icon-btn"
               onClick={onRefresh}
               disabled={refreshBusy}
               aria-label="Refresh overview"
               title="Refresh"
             >
-              <RefreshCw size={15} className={cx(refreshBusy && "is-spinning")} />
-            </button>
+              <Icon name="RefreshCw" size={15} className={cx(refreshBusy && "is-spinning")} />
+            </Button>
           ) : null}
-          <select
-            className="ov-range"
-            aria-label="Date range"
-            value={days}
-            onChange={(event) => setDays(Number(event.target.value) as 7 | 30 | 90)}
+          <Select
+            value={String(days)}
+            onValueChange={(value) => setDays(Number(value) as 7 | 30 | 90)}
           >
-            <option value={7}>Last 7 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={90}>Last 90 days</option>
-          </select>
+            <SelectTrigger className="ov-range" aria-label="Date range">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="7">Last 7 days</SelectItem>
+              <SelectItem value="30">Last 30 days</SelectItem>
+              <SelectItem value="90">Last 90 days</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
       <div className="ov-kpis">
         <article className="ov-kpi">
           <div className="ov-kpi-label">
-            <Activity size={15} aria-hidden="true" />
+            <Icon name="Activity" size={15} aria-hidden="true" />
             Agent runs
           </div>
           <div className="ov-kpi-value">{fmt(filteredRuns.length)}</div>
@@ -477,7 +496,7 @@ export function OverviewDashboard({
 
         <article className="ov-kpi">
           <div className="ov-kpi-label">
-            <MessagesSquare size={15} aria-hidden="true" />
+            <Icon name="MessagesSquare" size={15} aria-hidden="true" />
             Agents
           </div>
           <div className="ov-kpi-value">{fmt(agents.length)}</div>
@@ -490,7 +509,7 @@ export function OverviewDashboard({
 
         <article className="ov-kpi">
           <div className="ov-kpi-label">
-            <CircleCheck size={15} aria-hidden="true" />
+            <Icon name="CircleCheck" size={15} aria-hidden="true" />
             Success rate
           </div>
           <div className="ov-kpi-value">{successRate === null ? "—" : `${successRate}%`}</div>
@@ -503,7 +522,7 @@ export function OverviewDashboard({
         {hasCost ? (
           <article className="ov-kpi">
             <div className="ov-kpi-label">
-              <Wallet size={15} aria-hidden="true" />
+              <Icon name="Wallet" size={15} aria-hidden="true" />
               Model cost
             </div>
             <div className="ov-kpi-value">{formatCurrency(usage!.costUsd!)}</div>
@@ -514,7 +533,7 @@ export function OverviewDashboard({
         ) : (
           <article className={cx("ov-kpi", onOpenApprovals && "is-clickable")}>
             <div className="ov-kpi-label">
-              <ShieldCheck size={15} aria-hidden="true" />
+              <Icon name="ShieldCheck" size={15} aria-hidden="true" />
               Approvals
             </div>
             <div className="ov-kpi-value">{fmt(pendingApprovals)}</div>
@@ -531,7 +550,7 @@ export function OverviewDashboard({
             <h2>Activity</h2>
             <div className="ov-legend">
               <span className="ov-legend-item">
-                <i className="ov-dot" style={{ color: "var(--green)" }} />
+                <i className="ov-dot" style={{ color: "var(--kt-green)" }} />
                 Runs
               </span>
             </div>
@@ -539,31 +558,31 @@ export function OverviewDashboard({
           <div className="ov-graph" ref={chartRef}>
             {filteredRuns.length === 0 ? (
               <div className="ov-graph-empty" role="status">
-                <Activity size={18} aria-hidden="true" />
+                <Icon name="Activity" size={18} aria-hidden="true" />
                 <span>No runs in this range</span>
               </div>
             ) : (
               <svg role="img" aria-label={`Runs per day over the last ${days} days`} viewBox={`0 0 ${w + 50} 218`}>
                 <defs>
                   <linearGradient id={gradientArea} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--green)" stopOpacity="0.19" />
-                    <stop offset="100%" stopColor="var(--green)" stopOpacity="0" />
+                    <stop offset="0%" stopColor="var(--kt-green)" stopOpacity="0.19" />
+                    <stop offset="100%" stopColor="var(--kt-green)" stopOpacity="0" />
                   </linearGradient>
                 </defs>
-                <g transform="translate(38 13)" fontSize="11" fill="var(--sub)">
+                <g transform="translate(38 13)" fontSize="11" fill="var(--kt-muted)">
                   {Array.from({ length: 5 }, (_, index) => (
                     <g key={index}>
                       <text x="-10" y={index * 43 + 4} textAnchor="end">
                         {activity.yMax - index * activity.step}
                       </text>
-                      <path d={`M0 ${index * 43}h${w}`} stroke="var(--line)" strokeDasharray="3 4" fill="none" />
+                      <path d={`M0 ${index * 43}h${w}`} stroke="var(--kt-line)" strokeDasharray="3 4" fill="none" />
                     </g>
                   ))}
                   <path d={areaPath} fill={`url(#${gradientArea})`} />
                   <path
                     d={linePath}
                     fill="none"
-                    stroke="var(--green)"
+                    stroke="var(--kt-green)"
                     strokeWidth="1.7"
                     strokeLinejoin="round"
                     vectorEffect="non-scaling-stroke"
@@ -591,9 +610,9 @@ export function OverviewDashboard({
           <div className="ov-section ov-between">
             <h2>Top agents</h2>
             {onOpenAgents ? (
-              <button type="button" className="ov-link" onClick={onOpenAgents}>
-                All agents <ArrowUpRight size={15} aria-hidden="true" />
-              </button>
+              <Button type="button" variant="ghost" size="sm" className="ov-link" onClick={onOpenAgents}>
+                All agents <Icon name="ArrowUpRight" size={15} aria-hidden="true" />
+              </Button>
             ) : null}
           </div>
           <div className="ov-agents">
@@ -602,11 +621,11 @@ export function OverviewDashboard({
             ) : (
               rankedAgents.map(({ agent, runs: agentRuns }, index) => {
                 const color = METRIC_COLORS[index % METRIC_COLORS.length]!;
-                const Icon = AGENT_ICONS[index % AGENT_ICONS.length]!;
+                const agentIcon = AGENT_ICONS[index % AGENT_ICONS.length]!;
                 const row = (
                   <>
                     <span className="ov-symbol" style={{ ["--c" as string]: color }}>
-                      <Icon size={15} aria-hidden="true" />
+                      <Icon name={agentIcon} size={15} aria-hidden="true" />
                     </span>
                     <span className="ov-agent-main">
                       <span className="ov-between">
@@ -625,15 +644,16 @@ export function OverviewDashboard({
                   </>
                 );
                 return onOpenAgent ? (
-                  <button
+                  <Button
                     key={agent.id}
                     type="button"
+                    variant="ghost"
                     className="ov-agent"
                     onClick={() => onOpenAgent(agent.id)}
                     title={`${agent.name} · ${agentRuns} run${agentRuns === 1 ? "" : "s"}`}
                   >
                     {row}
-                  </button>
+                  </Button>
                 ) : (
                   <div key={agent.id} className="ov-agent" title={`${agent.name} · ${agentRuns} run${agentRuns === 1 ? "" : "s"}`}>
                     {row}
@@ -649,38 +669,38 @@ export function OverviewDashboard({
         <div className="ov-section ov-between">
           <h2>Recent runs</h2>
           {onOpenActivity ? (
-            <button type="button" className="ov-link" onClick={onOpenActivity}>
-              View activity <ArrowUpRight size={15} aria-hidden="true" />
-            </button>
+            <Button type="button" variant="ghost" size="sm" className="ov-link" onClick={onOpenActivity}>
+              View activity <Icon name="ArrowUpRight" size={15} aria-hidden="true" />
+            </Button>
           ) : null}
         </div>
         <div className="ov-table-scroll">
-          <table className="ov-table">
-            <thead>
-              <tr>
-                <th>Agent</th>
-                <th>Status</th>
-                <th>Model</th>
-                <th>Duration</th>
-                <th>Started</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="ov-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Agent</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Model</TableHead>
+                <TableHead>Duration</TableHead>
+                <TableHead>Started</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filteredRuns.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="ov-table-empty">
+                <TableRow>
+                  <TableCell colSpan={5} className="ov-table-empty">
                     No runs in this range
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ) : (
                 filteredRuns.slice(0, 5).map((run) => {
                   const meta = statusMeta(run);
                   const iconIndex = Math.max(0, agents.findIndex((agent) => agent.id === run.agentId));
-                  const Icon = AGENT_ICONS[iconIndex % AGENT_ICONS.length]!;
+                  const agentIcon = AGENT_ICONS[iconIndex % AGENT_ICONS.length]!;
                   const color = METRIC_COLORS[iconIndex % METRIC_COLORS.length]!;
                   const clickable = Boolean(onOpenRun);
                   return (
-                    <tr
+                    <TableRow
                       key={run.id}
                       className={cx("ov-run-tr", clickable && "is-clickable")}
                       tabIndex={clickable ? 0 : undefined}
@@ -696,32 +716,32 @@ export function OverviewDashboard({
                           : undefined
                       }
                     >
-                      <td>
+                      <TableCell>
                         <span className="ov-agent-cell">
                           <span className="ov-symbol" style={{ ["--c" as string]: color }}>
-                            <Icon size={15} aria-hidden="true" />
+                            <Icon name={agentIcon} size={15} aria-hidden="true" />
                           </span>
                           <span className="ov-agent-cell-copy">
                             <span className="ov-agent-cell-name">{run.agentName}</span>
                             {run.title ? <span className="ov-agent-cell-sub">{run.title}</span> : null}
                           </span>
                         </span>
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <span className="ov-status" style={{ color: statusColor(meta.tone) }}>
                           <i className="ov-dot" />
                           {meta.label}
                         </span>
-                      </td>
-                      <td>{formatModelLabel(run.model)}</td>
-                      <td>{run.duration && run.duration.trim() ? run.duration : "—"}</td>
-                      <td>{run.startedAt}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell>{formatModelLabel(run.model)}</TableCell>
+                      <TableCell>{run.duration && run.duration.trim() ? run.duration : "—"}</TableCell>
+                      <TableCell>{run.startedAt}</TableCell>
+                    </TableRow>
                   );
                 })
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       </article>
     </div>
@@ -829,7 +849,7 @@ export function OverviewScreen() {
 
 /** Small status chip used by Cloud overview server rows. */
 export function OverviewStatusChip({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <Badge tone={tone}>{children}</Badge>;
+  return <StatusPill status={tone} tone={tone} label={children} />;
 }
 
 function statusToneClass(status: AgentFixture["status"]): string {

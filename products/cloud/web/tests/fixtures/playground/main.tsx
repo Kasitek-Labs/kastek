@@ -1,5 +1,7 @@
 import { createRoot } from "react-dom/client";
-import "../../../src/nexus-ui/styles/app.css";
+import "../../../src/styles/nexus.css";
+import "../../../src/nexus-ui/styles/playground-chat.css";
+import { FixtureFoundation } from "../foundation";
 import { AgentDetail } from "../../../src/nexus-ui/features/AgentDetail";
 import { AgentsUiProvider, type AgentsUiStore } from "../../../src/nexus-ui/context";
 import { setNexusTransport } from "../../../src/nexus-ui/api";
@@ -10,7 +12,7 @@ import {
 } from "../../../src/nexus-ui/features/playgroundModels";
 
 const params = new URLSearchParams(window.location.search);
-document.documentElement.dataset.theme = params.get("theme") === "dark" ? "dark" : "light";
+const fixtureTheme = params.get("theme") === "dark" ? "dark" : "light";
 
 const richMarkdown = [
   "# Streaming answer",
@@ -486,9 +488,11 @@ const store = {
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
 createRoot(root).render(
-  <AgentsUiProvider value={store as unknown as AgentsUiStore}>
-    <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 16px" }}>
-      <AgentDetail agentId="fx-support" tab="playground" />
-    </div>
-  </AgentsUiProvider>,
+  <FixtureFoundation theme={fixtureTheme}>
+    <AgentsUiProvider value={store as unknown as AgentsUiStore}>
+      <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 16px" }}>
+        <AgentDetail agentId="fx-support" tab="playground" />
+      </div>
+    </AgentsUiProvider>
+  </FixtureFoundation>,
 );

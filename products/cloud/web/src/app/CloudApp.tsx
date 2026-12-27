@@ -8,7 +8,7 @@ import {
   Rocket,
   Server,
   Settings,
-} from "lucide-react";
+} from "@kasitek-labs/ui/icons";
 import type { CloudHost } from "@kasitek-labs/contracts";
 import {
   AppShell,
@@ -100,6 +100,7 @@ export function CloudApp() {
       "/settings": "Settings",
       "/settings/connections": "Connections",
       "/settings/connections/connect": "Connect Agent Server",
+      "/settings/connections/new": "Connect Agent Server",
     };
     const title =
       titles[location.pathname] ??
@@ -262,6 +263,7 @@ export function CloudApp() {
         <Route path="/settings" element={<SettingsPage serverId={selected?.id} />} />
         <Route path="/settings/connections" element={<HostsPage />} />
         <Route path="/settings/connections/connect" element={<ConnectHostPage />} />
+        <Route path="/settings/connections/new" element={<ConnectHostPage />} />
         <Route path="/settings/connections/:hostId" element={<HostDetailPage />} />
         <Route path="/settings/connections/:hostId/workspace/*" element={<HostWorkspacePage hosts={hosts} />} />
         <Route path="/deployments" element={<DeploymentsPage />} />

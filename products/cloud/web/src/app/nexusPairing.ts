@@ -512,6 +512,140 @@ export async function completeAgentServerPairing(input: {
   return { receipt: payload.receipt };
 }
 
+export async function discoverLocalAgentServer(endpointUrl: string): Promise<{
+  reachable: boolean;
+  serverOrigin: string;
+  enrollmentSupported: boolean;
+  interactiveApprovalSupported: boolean;
+  legacyCodeSupported: boolean;
+  serverId: string | null;
+  keyThumbprint: string | null;
+  modes: string[];
+  protocolVersion: string | null;
+}> {
+  const base = normalizeServerBase(endpointUrl);
+  const unavailable = {
+    reachable: false,
+    serverOrigin: base,
+    enrollmentSupported: false,
+    interactiveApprovalSupported: false,
+    legacyCodeSupported: false,
+    serverId: null,
+    keyThumbprint: null,
+    modes: [] as string[],
+    protocolVersion: null,
+  };
+  let response: Response;
+  try {
+    response = await fetch(`${base}/v1/pairing/capabilities`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    return unavailable;
+  }
+  if (response.status === 404 || response.status === 405) {
+    try {
+      const health = await fetch(`${base}/health`, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        credentials: "omit",
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!health.ok) return unavailable;
+      return {
+        reachable: true,
+        serverOrigin: base,
+        enrollmentSupported: false,
+        interactiveApprovalSupported: false,
+        legacyCodeSupported: true,
+        serverId: null,
+        keyThumbprint: null,
+        modes: ["code"],
+        protocolVersion: null,
+      };
+    } catch {
+      return unavailable;
+    }
+  }
+  if (!response.ok) return unavailable;
+  let payload: Record<string, unknown> | null = null;
+  try {
+    const parsed = (await response.json()) as unknown;
+    payload = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return unavailable;
+  }
+  if (!payload) return unavailable;
+  if (payload.product !== "nexus") {
+    throw new PairingClientError(403, "PRODUCT_MISMATCH", "This server is not a Nexus Agent Server.");
+  }
+  const modes = Array.isArray(payload.modes)
+    ? payload.modes.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  return {
+    reachable: true,
+    serverOrigin: base,
+    enrollmentSupported: Boolean(payload.enrollmentSupported === true || modes.includes("enrollment")),
+    interactiveApprovalSupported: Boolean(payload.interactiveApprovalSupported === true),
+    legacyCodeSupported: modes.includes("code"),
+    serverId: typeof payload.serverId === "string" ? payload.serverId : null,
+    keyThumbprint: typeof payload.keyThumbprint === "string" ? payload.keyThumbprint : null,
+    modes,
+    protocolVersion: typeof payload.protocolVersion === "string" ? payload.protocolVersion : null,
+  };
+}
+
+export async function activateAgentServerEnrollment(input: {
+  activateUrl: string;
+  enrollmentId: string;
+  pairingId: string;
+  grantToken: string;
+  key: DpopKey;
+}): Promise<{ receipt: string }> {
+  const parsed = new URL(input.activateUrl);
+  const url = `${parsed.origin}${parsed.pathname}`;
+  const proof = await createDpopProof(input.key, {
+    method: "POST",
+    url,
+    token: input.grantToken,
+  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        authorization: `DPoP ${input.grantToken}`,
+        dpop: proof,
+      },
+      body: JSON.stringify({
+        enrollmentId: input.enrollmentId,
+        pairingId: input.pairingId,
+      }),
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+    });
+  } catch {
+    throw new PairingClientError(0, "SERVER_UNREACHABLE", "Unable to reach the Agent Server from this browser.");
+  }
+  const payload = await readJson<{ receipt?: unknown }>(response);
+  if (typeof payload.receipt !== "string") {
+    throw new PairingClientError(502, "INVALID_SERVER_RESPONSE", "Agent Server did not return a pairing receipt.");
+  }
+  return { receipt: payload.receipt };
+}
+
 export async function revokeAgentServerPairing(input: {
   endpointUrl: string;
   token: string;

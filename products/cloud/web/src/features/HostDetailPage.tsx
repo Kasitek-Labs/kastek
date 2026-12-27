@@ -1,8 +1,35 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, CheckCircle2, KeyRound, RefreshCw, Save, Server, ShieldCheck, Trash2, Unplug } from "lucide-react";
 import type { CloudHostAgent } from "@kasitek-labs/contracts";
-import { Badge, Button, EmptyState, Field, Modal } from "@/nexus-ui";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@kasitek-labs/ui/card";
+import { ConfirmDialog } from "@kasitek-labs/ui/confirm-dialog";
+import {
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import {
+  EmptyState,
+  ErrorBanner,
+  Loading,
+  Notice,
+  StatusPill,
+} from "@kasitek-labs/ui/feedback";
+import { TextField } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  PageHeader,
+  PageHeaderActions,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { cloudApi, errorMessage } from "@/app/api";
 import { clearDirectCredential } from "@/app/nexusTransport";
@@ -44,6 +71,7 @@ export function HostDetailPage() {
   const [busy, setBusy] = useState<"check" | "agents" | "delete" | "rename" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!activeWorkspace || !hostId) return;
@@ -51,6 +79,7 @@ export function HostDetailPage() {
     setAgents(null);
     setError(null);
     setNotice(null);
+    setRenameError(null);
     cloudApi
       .getHost(activeWorkspace.id, hostId)
       .then((result) => {
@@ -99,12 +128,13 @@ export function HostDetailPage() {
     if (!activeWorkspace || !host) return;
     const name = renameValue.trim();
     if (!name) {
-      setError("Connection name is required.");
+      setRenameError("Connection name is required.");
       return;
     }
     setBusy("rename");
     setError(null);
     setNotice(null);
+    setRenameError(null);
     try {
       const result = await cloudApi.updateHost(activeWorkspace.id, host.id, { name });
       setHost(result.host as CloudHostView);
@@ -171,296 +201,360 @@ export function HostDetailPage() {
 
   if (error && !host) {
     return (
-      <div className="callout callout-danger">
-        <AlertTriangle size={16} />
-        <div>{error}</div>
+      <div className="cloud-stack">
+        <ErrorBanner error={error} />
       </div>
     );
   }
 
-  if (!host) return <div className="cloud-empty-loading">Loading server…</div>;
+  if (!host) {
+    return (
+      <div className="cloud-stack">
+        <div className="cloud-loading">
+          <Loading label="Loading server…" />
+        </div>
+      </div>
+    );
+  }
 
   const repAirPath = `/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl ?? "")}&name=${encodeURIComponent(host.name)}`;
 
   return (
     <div className="cloud-stack">
-      <div className="page-head">
-        <div className="page-title-block">
-          <div className="breadcrumbs">
+      <PageHeader>
+        <PageHeaderContent>
+          <nav className="cloud-breadcrumbs" aria-label="Breadcrumb">
             <Link to="/settings">Settings</Link>
-            <span>/</span>
+            <span aria-hidden="true">/</span>
             <Link to="/settings/connections">Connections</Link>
+          </nav>
+          <PageHeaderTitle>{host.name}</PageHeaderTitle>
+          <div className="cloud-row-title">
+            <Badge variant="secondary">
+              {host.kind === "external" ? "External" : "Managed"}
+            </Badge>
+            <Badge variant="secondary">{routingLabel(host.routingMode)}</Badge>
+            <StatusPill
+              status={host.status}
+              tone={hostStatusTone(host.status)}
+              label={hostStatusLabel(host.status)}
+            />
+            {host.kind === "external" && !paired ? (
+              <StatusPill status="warning" tone="warning" label="Re-pair required" />
+            ) : null}
           </div>
-          <h1 className="page-title">{host.name}</h1>
-          <div className="cloud-inline-actions" style={{ marginTop: 8 }}>
-            <Badge tone="neutral">{host.kind === "external" ? "External" : "Managed"}</Badge>
-            <Badge tone="neutral">{routingLabel(host.routingMode)}</Badge>
-            <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
-            {host.kind === "external" && !paired ? <Badge tone="warning">Re-pair required</Badge> : null}
-          </div>
-        </div>
-        <div className="page-actions">
-          <Link to="/settings/connections" className="btn btn-ghost">
-            <ArrowLeft size={15} />
-            Back
-          </Link>
-          {host.endpointUrl && paired ? (
-            <Link to={`/settings/connections/${host.id}/workspace/overview`} className="btn btn-primary">
-              Open workspace
+        </PageHeaderContent>
+        <PageHeaderActions>
+          <Button variant="ghost" asChild>
+            <Link to="/settings/connections">
+              <Icon name="ArrowLeft" size={15} />
+              Back
             </Link>
-          ) : null}
-          <Button variant="secondary" onClick={() => void check()} disabled={busy !== null}>
-            <RefreshCw size={14} />
-            {busy === "check" ? "Checking…" : "Check connection"}
           </Button>
-          <a
-            href={docsHelpUrl("nexus", "connection-health")}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="btn btn-ghost"
+          {host.endpointUrl && paired ? (
+            <Button asChild>
+              <Link to={`/settings/connections/${host.id}/workspace/overview`}>
+                Open workspace
+              </Link>
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void check()}
+            disabled={busy !== null}
+            loading={busy === "check"}
+            loadingLabel="Checking…"
           >
-            Connection help
-          </a>
-          <Button variant="danger" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
-            <Trash2 size={14} />
+            <Icon name="RefreshCw" size={14} />
+            Check connection
+          </Button>
+          <Button variant="ghost" asChild>
+            <a
+              href={docsHelpUrl("nexus", "connection-health")}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Connection help
+            </a>
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => setConfirmDelete(true)}
+            disabled={busy !== null}
+          >
+            <Icon name="Trash2" size={14} />
             Disconnect
           </Button>
-        </div>
-      </div>
+        </PageHeaderActions>
+      </PageHeader>
 
       {error ? (
-        <div className="callout callout-danger" role="alert">
-          <AlertTriangle size={16} />
-          <div>{error}</div>
-        </div>
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
       ) : null}
       {notice ? (
-        <div className={`callout ${host.status === "connected" ? "callout-success" : "callout-warning"}`}>
-          {host.status === "connected" ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-          <div>{notice}</div>
-        </div>
+        <Notice tone={host.status === "connected" ? "success" : "warning"}>
+          {notice}
+        </Notice>
       ) : null}
       {host.kind === "external" && !paired ? (
-        <div className="callout callout-warning" role="alert">
-          <AlertTriangle size={16} />
+        <Notice tone="warning" role="alert">
           <div>
             This legacy link stored a static credential and is disabled. Re-pair the server with a single-use code to reconnect.
           </div>
-          <Link className="btn btn-secondary btn-sm" to={repAirPath}>
-            Re-pair server
-          </Link>
-        </div>
+          <div>
+            <Button variant="outline" size="sm" asChild>
+              <Link to={repAirPath}>Re-pair server</Link>
+            </Button>
+          </div>
+        </Notice>
       ) : null}
 
       <div className="cloud-detail-grid">
         <div className="cloud-stack">
-          <div className="list-panel">
-            <div className="list-panel-head row-between">
-              <span>Agents on this server</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void loadAgents()}
-                disabled={busy !== null || !host.endpointUrl || !paired}
-              >
-                {busy === "agents" ? "Loading…" : "Load agents"}
-              </Button>
-            </div>
-            {!host.endpointUrl ? (
-              <EmptyState
-                icon={<Server size={20} />}
-                title="No endpoint assigned"
-                description="Provisioning not complete."
-              />
-            ) : agents === null ? (
-              <EmptyState
-                icon={<Server size={20} />}
-                title="Agents not loaded"
-                description="Click Load agents."
-              />
-            ) : agents.length === 0 ? (
-              <EmptyState icon={<Server size={20} />} title="No agents yet" description="Nothing returned." />
-            ) : (
-              agents.map((agent) => (
-                <div key={agent.id} className="list-row">
-                  <div className="list-row-title">
-                    <span>{agent.name}</span>
-                    {agent.state ? <Badge tone="neutral">{agent.state}</Badge> : null}
-                  </div>
-                  <div className="list-row-meta">
-                    <span className="mono">{agent.id}</span>
-                    {agent.latestVersion !== null ? ` · v${agent.latestVersion}` : ""}
-                  </div>
+          <Card>
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>
+                Agents on this server
+              </CardTitle>
+              <CardAction>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadAgents()}
+                  disabled={busy !== null || !host.endpointUrl || !paired}
+                  loading={busy === "agents"}
+                  loadingLabel="Loading…"
+                >
+                  Load agents
+                </Button>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              {!host.endpointUrl ? (
+                <EmptyState
+                  icon={<Icon name="Server" size={20} />}
+                  title="No endpoint assigned"
+                  description="Provisioning not complete."
+                />
+              ) : agents === null ? (
+                <EmptyState
+                  icon={<Icon name="Server" size={20} />}
+                  title="Agents not loaded"
+                  description="Click Load agents."
+                />
+              ) : agents.length === 0 ? (
+                <EmptyState
+                  icon={<Icon name="Server" size={20} />}
+                  title="No agents yet"
+                  description="Nothing returned."
+                />
+              ) : (
+                <div className="cloud-list">
+                  {agents.map((agent) => (
+                    <div key={agent.id} className="cloud-list-row">
+                      <div className="cloud-list-main">
+                        <div className="cloud-row-title">
+                          <span className="cloud-row-name">{agent.name}</span>
+                          {agent.state ? (
+                            <Badge variant="secondary">{agent.state}</Badge>
+                          ) : null}
+                        </div>
+                        <span className="cloud-row-meta">
+                          <span className="font-mono">{agent.id}</span>
+                          {agent.latestVersion !== null
+                            ? ` · v${agent.latestVersion}`
+                            : ""}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))
-            )}
-          </div>
+              )}
+            </CardContent>
+          </Card>
 
-          <div className="card card-pad">
-            <h2 className="card-title" style={{ marginBottom: 12 }}>
-              <ShieldCheck size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-              Pairing
-            </h2>
-            <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
-              {paired
-                ? host.routingMode === "direct"
-                  ? "Short-lived DPoP tokens are renewed through your Nexus session in this browser."
-                  : "Requests use your own short-lived delegated identity through the Nexus gateway."
-                : "Disconnect or re-pair this server with a new single-use code."}
-            </p>
-            <div className="kv-list">
-              <div className="kv-row">
-                <span className="kv-key">Pairing</span>
-                <span className="kv-val mono">{host.pairingId ?? "Not paired"}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Server identity</span>
-                <span className="kv-val mono">{host.serverId ?? "Not paired"}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Cloud issuer</span>
-                <span className="kv-val mono">{host.cloudIssuer ?? "—"}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Local ceiling</span>
-                <span className="kv-val">
+          <Card>
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>
+                Pairing
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="cloud-form">
+              <p className="cloud-muted">
+                {paired
+                  ? host.routingMode === "direct"
+                    ? "Short-lived DPoP tokens are renewed through your Nexus session in this browser."
+                    : "Requests use your own short-lived delegated identity through the Nexus gateway."
+                  : "Disconnect or re-pair this server with a new single-use code."}
+              </p>
+              <DescriptionList>
+                <DescriptionListItem term="Pairing">
+                  <span className="font-mono">{host.pairingId ?? "Not paired"}</span>
+                </DescriptionListItem>
+                <DescriptionListItem term="Server identity">
+                  <span className="font-mono">{host.serverId ?? "Not paired"}</span>
+                </DescriptionListItem>
+                <DescriptionListItem term="Cloud issuer">
+                  <span className="font-mono">{host.cloudIssuer ?? "—"}</span>
+                </DescriptionListItem>
+                <DescriptionListItem term="Local ceiling">
                   {host.permissionCeiling && host.permissionCeiling.length > 0
                     ? host.permissionCeiling.join(", ")
                     : "None"}
-                </span>
+                </DescriptionListItem>
+              </DescriptionList>
+              <div className="cloud-inline-actions">
+                <Button variant="outline" asChild>
+                  <Link to={repAirPath}>
+                    <Icon name="KeyRound" size={14} />
+                    {paired ? "Rotate pairing" : "Pair server"}
+                  </Link>
+                </Button>
               </div>
-            </div>
-            <div className="cloud-inline-actions" style={{ marginTop: 12 }}>
-              <Link className="btn btn-secondary" to={repAirPath}>
-                <KeyRound size={14} />
-                {paired ? "Rotate pairing" : "Pair server"}
-              </Link>
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         </div>
 
         <div className="cloud-stack">
-          <div className="card card-pad">
-            <h2 className="card-title" style={{ marginBottom: 12 }}>
-              Connection
-            </h2>
-            <div className="kv-list">
-              <div className="kv-row">
-                <span className="kv-key">Endpoint</span>
-                <span className="kv-val mono">{host.endpointUrl ?? "Not assigned"}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Routing</span>
-                <span className="kv-val">{routingLabel(host.routingMode)}</span>
-              </div>
-              {host.routingMode === "direct" ? (
-                <div className="kv-row">
-                  <span className="kv-key">Device scope</span>
-                  <span className="kv-val mono">{host.deviceId ?? "This device"}</span>
-                </div>
-              ) : null}
-              <div className="kv-row">
-                <span className="kv-key">Version</span>
-                <span className="kv-val">{host.version ?? "Unknown"}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Last check</span>
-                <span className="kv-val">
+          <Card>
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>
+                Connection
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <DescriptionList>
+                <DescriptionListItem term="Endpoint">
+                  <span className="font-mono">
+                    {host.endpointUrl ?? "Not assigned"}
+                  </span>
+                </DescriptionListItem>
+                <DescriptionListItem term="Routing">
+                  {routingLabel(host.routingMode)}
+                </DescriptionListItem>
+                {host.routingMode === "direct" ? (
+                  <DescriptionListItem term="Device scope">
+                    <span className="font-mono">
+                      {host.deviceId ?? "This device"}
+                    </span>
+                  </DescriptionListItem>
+                ) : null}
+                <DescriptionListItem term="Version">
+                  {host.version ?? "Unknown"}
+                </DescriptionListItem>
+                <DescriptionListItem term="Last check">
                   {host.lastCheck
                     ? `${host.lastCheck.ok ? "OK" : "Failed"} · ${host.lastCheck.category}${host.lastCheck.message ? ` · ${host.lastCheck.message}` : ""}`
                     : "No checks yet"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Last checked</span>
-                <span className="kv-val">{formatDate(host.lastCheckedAt)}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Stored credential</span>
-                <span className="kv-val">{host.hasCredential ? "Legacy credential present" : "None"}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Server identity</span>
-                <span className="kv-val">
+                </DescriptionListItem>
+                <DescriptionListItem term="Last checked">
+                  {formatDate(host.lastCheckedAt)}
+                </DescriptionListItem>
+                <DescriptionListItem term="Stored credential">
+                  {host.hasCredential ? "Legacy credential present" : "None"}
+                </DescriptionListItem>
+                <DescriptionListItem term="Server identity">
                   {host.serverIdentity
                     ? `${host.serverIdentity.tenantId} · ${host.serverIdentity.principalId} (${host.serverIdentity.role})`
                     : "Not reported"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Capabilities</span>
-                <span className="kv-val">
-                  {host.capabilities.length > 0 ? host.capabilities.join(", ") : "None reported"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Added</span>
-                <span className="kv-val">{formatDate(host.createdAt)}</span>
-              </div>
-            </div>
-          </div>
+                </DescriptionListItem>
+                <DescriptionListItem term="Capabilities">
+                  {host.capabilities.length > 0
+                    ? host.capabilities.join(", ")
+                    : "None reported"}
+                </DescriptionListItem>
+                <DescriptionListItem term="Added">
+                  {formatDate(host.createdAt)}
+                </DescriptionListItem>
+              </DescriptionList>
+            </CardContent>
+          </Card>
 
-          <div className="card card-pad">
-            <h2 className="card-title" style={{ marginBottom: 12 }}>
-              Rename connection
-            </h2>
-            <div className="cloud-form">
-              <Field label="Name">
-                <input
-                  value={renameValue}
-                  onChange={(event) => setRenameValue(event.target.value)}
-                  maxLength={80}
-                />
-              </Field>
-              <div className="row-between">
+          <Card>
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>
+                Rename connection
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="cloud-form">
+              <TextField
+                id="host-rename-name"
+                label="Name"
+                value={renameValue}
+                onChange={(event) => {
+                  setRenameValue(event.target.value);
+                  if (renameError) setRenameError(null);
+                }}
+                maxLength={80}
+                error={renameError ?? undefined}
+              />
+              <div className="cloud-row-between">
                 <Button
-                  variant="secondary"
+                  type="button"
+                  variant="outline"
                   onClick={() => void rename()}
-                  disabled={busy !== null || !renameValue.trim() || renameValue.trim() === host.name}
+                  disabled={
+                    busy !== null ||
+                    !renameValue.trim() ||
+                    renameValue.trim() === host.name
+                  }
+                  loading={busy === "rename"}
+                  loadingLabel="Saving…"
                 >
-                  <Save size={14} />
-                  {busy === "rename" ? "Saving…" : "Save name"}
+                  <Icon name="Save" size={14} />
+                  Save name
                 </Button>
-                <Button variant="ghost" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
-                  <Unplug size={14} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={busy !== null}
+                >
+                  <Icon name="Plug" size={14} />
                   Disconnect server
                 </Button>
               </div>
-            </div>
-            <p className="muted" style={{ marginBottom: 0, fontSize: 12 }}>
-              Revokes the pairing on both sides. Server data is unchanged.
-            </p>
-          </div>
+              <p className="cloud-muted">
+                Revokes the pairing on both sides. Server data is unchanged.
+              </p>
+            </CardContent>
+          </Card>
         </div>
       </div>
 
-      <Modal
+      <ConfirmDialog
         open={confirmDelete}
+        onOpenChange={(next) => {
+          if (!next && busy === "delete") return;
+          if (!next) setConfirmDelete(false);
+        }}
         title={`Disconnect ${host.name}?`}
         description={
           paired
             ? "Revokes this pairing on Nexus and the Agent Server. Server data is unchanged."
             : "Removes this link from Nexus. Server data is unchanged."
         }
-        onClose={() => setConfirmDelete(false)}
-        size="sm"
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={busy === "delete"}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={() => void disconnect()} disabled={busy === "delete"}>
-              {busy === "delete" ? "Disconnecting…" : "Disconnect"}
-            </Button>
-          </>
-        }
+        confirmLabel="Disconnect"
+        cancelLabel="Cancel"
+        busyLabel="Disconnecting…"
+        busy={busy === "delete"}
+        danger
+        closeOnConfirm={false}
+        onConfirm={() => {
+          void disconnect();
+        }}
       >
-        <p className="muted">
+        <p className="cloud-muted">
           {paired
             ? "Existing short-lived tokens stop working immediately. Server data is unchanged."
             : "Server data is unchanged."}
         </p>
-      </Modal>
+      </ConfirmDialog>
     </div>
   );
 }

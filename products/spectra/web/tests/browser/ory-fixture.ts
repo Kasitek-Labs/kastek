@@ -147,11 +147,21 @@ export async function startOryBrowserStub(): Promise<OryBrowserStub> {
             return null;
           }
         })();
+        const configuredOrigin = (() => {
+          try {
+            return process.env.SPECTRA_TEST_WEB_ORIGIN
+              ? new URL(process.env.SPECTRA_TEST_WEB_ORIGIN).origin
+              : null;
+          } catch {
+            return null;
+          }
+        })();
         const allowedRedirectOrigins = new Set([
           "https://127.0.0.1:3180",
           "http://127.0.0.1:3180",
           "https://localhost:3180",
           "http://localhost:3180",
+          ...(configuredOrigin ? [configuredOrigin] : []),
         ]);
         if (
           clientId !== ORY_TEST_CLIENT_ID ||

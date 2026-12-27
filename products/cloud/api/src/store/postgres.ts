@@ -11,10 +11,16 @@ import type {
 import { DuplicateResourceError } from "./errors.js";
 import type {
   AuditEventInput,
+  ClaimHostEnrollmentInput,
+  ClaimHostEnrollmentResult,
   CloudStore,
   CreateDeploymentInput,
   CreateHostInput,
   EnsureAccountInput,
+  HostEnrollmentInput,
+  HostEnrollmentPatch,
+  HostEnrollmentRecord,
+  HostEnrollmentStatus,
   HostPatch,
   HostRecord,
   PendingPairingInput,
@@ -130,6 +136,85 @@ function mapPendingPairing(row: PendingPairingRow): PendingPairingRecord {
     expiresAt: requiredTimestamp(row.expires_at),
     usedAt: timestamp(row.used_at),
     createdAt: requiredTimestamp(row.created_at),
+  };
+}
+
+interface HostEnrollmentRow {
+  id: string;
+  workspace_id: string;
+  created_by_account_id: string;
+  product: "nexus";
+  token_hash: string;
+  status: HostEnrollmentStatus;
+  name: string;
+  device_id: string | null;
+  routing_mode: "direct" | "proxy" | null;
+  expected_server_url: string | null;
+  requested_permissions: unknown;
+  claimed_server_id: string | null;
+  claimed_server_origin: string | null;
+  claimed_server_public_jwk: unknown;
+  claimed_server_key_thumbprint: string | null;
+  claimed_server_version: string | null;
+  claimed_capabilities: unknown;
+  pairing_id: string | null;
+  approved_permissions: unknown;
+  effective_permissions: unknown;
+  grant_jti: string | null;
+  dpop_jkt: string | null;
+  host_id: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  expires_at: Date | string;
+  claimed_at: Date | string | null;
+  confirmed_at: Date | string | null;
+  completed_at: Date | string | null;
+  cancelled_at: Date | string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
+function mapHostEnrollment(row: HostEnrollmentRow): HostEnrollmentRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    createdByAccountId: row.created_by_account_id,
+    product: row.product,
+    tokenHash: row.token_hash,
+    status: row.status,
+    name: row.name,
+    deviceId: row.device_id,
+    routingMode: row.routing_mode,
+    expectedServerUrl: row.expected_server_url,
+    requestedPermissions: stringList(row.requested_permissions),
+    claimedServerId: row.claimed_server_id,
+    claimedServerOrigin: row.claimed_server_origin,
+    claimedServerPublicJwk:
+      row.claimed_server_public_jwk && typeof row.claimed_server_public_jwk === "object" && !Array.isArray(row.claimed_server_public_jwk)
+        ? (row.claimed_server_public_jwk as Record<string, unknown>)
+        : null,
+    claimedServerKeyThumbprint: row.claimed_server_key_thumbprint,
+    claimedServerVersion: row.claimed_server_version,
+    claimedCapabilities: stringList(row.claimed_capabilities),
+    pairingId: row.pairing_id,
+    approvedPermissions: stringList(row.approved_permissions),
+    effectivePermissions: stringList(row.effective_permissions),
+    grantJti: row.grant_jti,
+    dpopJkt: row.dpop_jkt,
+    hostId: row.host_id,
+    errorCode: row.error_code,
+    errorMessage: row.error_message,
+    expiresAt: requiredTimestamp(row.expires_at),
+    claimedAt: timestamp(row.claimed_at),
+    confirmedAt: timestamp(row.confirmed_at),
+    completedAt: timestamp(row.completed_at),
+    cancelledAt: timestamp(row.cancelled_at),
+    createdAt: requiredTimestamp(row.created_at),
+    updatedAt: requiredTimestamp(row.updated_at),
   };
 }
 
@@ -390,6 +475,14 @@ export class PostgresCloudStore implements CloudStore {
     return row ? mapWorkspace(row) : null;
   }
 
+  async getWorkspaceName(workspaceId: string): Promise<string | null> {
+    const rows = await this.query<{ name: string }>(
+      `SELECT name FROM cloud_control.workspaces WHERE id = $1`,
+      [workspaceId],
+    );
+    return rows[0]?.name ?? null;
+  }
+
   async getWorkspaceBillingContact(workspaceId: string): Promise<WorkspaceBillingContact | null> {
     const rows = await this.query<{
       workspace_id: string;
@@ -542,6 +635,203 @@ export class PostgresCloudStore implements CloudStore {
       [workspaceId, pendingId, accountId],
     );
     return rows[0] ? mapPendingPairing(rows[0]) : null;
+  }
+
+  async createHostEnrollment(input: HostEnrollmentInput): Promise<HostEnrollmentRecord> {
+    try {
+      const rows = await this.query<HostEnrollmentRow>(
+        `INSERT INTO cloud_control.host_enrollments(
+           id, workspace_id, created_by_account_id, product, token_hash, status,
+           name, device_id, routing_mode, expected_server_url, requested_permissions, expires_at
+         ) VALUES ($1, $2, $3, 'nexus', $4, 'pending', $5, $6, $7, $8, $9::jsonb, $10::timestamptz)
+         RETURNING *`,
+        [
+          input.id,
+          input.workspaceId,
+          input.createdByAccountId,
+          input.tokenHash,
+          input.name,
+          input.deviceId,
+          input.routingMode,
+          input.expectedServerUrl,
+          JSON.stringify(input.requestedPermissions),
+          input.expiresAt,
+        ],
+      );
+      return mapHostEnrollment(rows[0]!);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new DuplicateResourceError("Enrollment token already exists");
+      throw error;
+    }
+  }
+
+  async getHostEnrollmentById(workspaceId: string, enrollmentId: string): Promise<HostEnrollmentRecord | null> {
+    const rows = await this.query<HostEnrollmentRow>(
+      `SELECT * FROM cloud_control.host_enrollments
+       WHERE workspace_id = $1 AND id = $2 AND product = 'nexus'`,
+      [workspaceId, enrollmentId],
+    );
+    return rows[0] ? mapHostEnrollment(rows[0]) : null;
+  }
+
+  async getHostEnrollmentByTokenHash(tokenHash: string): Promise<HostEnrollmentRecord | null> {
+    const rows = await this.query<HostEnrollmentRow>(
+      `SELECT * FROM cloud_control.host_enrollments
+       WHERE token_hash = $1 AND product = 'nexus'`,
+      [tokenHash],
+    );
+    return rows[0] ? mapHostEnrollment(rows[0]) : null;
+  }
+
+  async claimHostEnrollment(input: ClaimHostEnrollmentInput): Promise<ClaimHostEnrollmentResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const found = await client.query<HostEnrollmentRow>(
+        `SELECT * FROM cloud_control.host_enrollments
+         WHERE token_hash = $1 AND product = 'nexus'
+         FOR UPDATE`,
+        [input.tokenHash],
+      );
+      const row = found.rows[0];
+      if (!row) {
+        await client.query("COMMIT");
+        return { outcome: "not_found" };
+      }
+      if (row.status === "cancelled") {
+        await client.query("COMMIT");
+        return { outcome: "cancelled", enrollment: mapHostEnrollment(row) };
+      }
+      if (row.status === "connected") {
+        await client.query("COMMIT");
+        return { outcome: "already_completed", enrollment: mapHostEnrollment(row) };
+      }
+      const expiresAtMs = row.expires_at instanceof Date ? row.expires_at.getTime() : Date.parse(row.expires_at);
+      if (row.status === "expired" || expiresAtMs <= Date.now()) {
+        let current = row;
+        if (row.status === "pending" || row.status === "awaiting_confirmation") {
+          const expired = await client.query<HostEnrollmentRow>(
+            `UPDATE cloud_control.host_enrollments
+             SET status = 'expired', updated_at = now()
+             WHERE id = $1 AND product = 'nexus'
+             RETURNING *`,
+            [row.id],
+          );
+          current = expired.rows[0] ?? row;
+        }
+        await client.query("COMMIT");
+        return { outcome: "expired", enrollment: mapHostEnrollment(current) };
+      }
+      if (row.status === "awaiting_confirmation") {
+        const sameServer =
+          row.claimed_server_id === input.claimedServerId &&
+          row.claimed_server_key_thumbprint === input.claimedServerKeyThumbprint &&
+          row.claimed_server_origin === input.claimedServerOrigin;
+        await client.query("COMMIT");
+        return {
+          outcome: sameServer ? "idempotent" : "already_claimed",
+          enrollment: mapHostEnrollment(row),
+        };
+      }
+      if (row.status !== "pending") {
+        await client.query("COMMIT");
+        return { outcome: "already_claimed", enrollment: mapHostEnrollment(row) };
+      }
+      const updated = await client.query<HostEnrollmentRow>(
+        `UPDATE cloud_control.host_enrollments
+         SET status = 'awaiting_confirmation',
+             routing_mode = $2,
+             claimed_server_id = $3,
+             claimed_server_origin = $4,
+             claimed_server_public_jwk = $5::jsonb,
+             claimed_server_key_thumbprint = $6,
+             claimed_server_version = $7,
+             claimed_capabilities = $8::jsonb,
+             pairing_id = $9,
+             approved_permissions = $10::jsonb,
+             claimed_at = now(),
+             updated_at = now()
+         WHERE id = $1 AND product = 'nexus' AND status = 'pending'
+         RETURNING *`,
+        [
+          row.id,
+          input.routingMode,
+          input.claimedServerId,
+          input.claimedServerOrigin,
+          JSON.stringify(input.claimedServerPublicJwk),
+          input.claimedServerKeyThumbprint,
+          input.claimedServerVersion,
+          JSON.stringify(input.claimedCapabilities),
+          input.pairingId,
+          JSON.stringify(input.approvedPermissions),
+        ],
+      );
+      await client.query("COMMIT");
+      return { outcome: "claimed", enrollment: mapHostEnrollment(updated.rows[0]!) };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async updateHostEnrollment(
+    workspaceId: string,
+    enrollmentId: string,
+    patch: HostEnrollmentPatch,
+    expectedStatus?: HostEnrollmentStatus,
+  ): Promise<HostEnrollmentRecord | null> {
+    const rows = await this.query<HostEnrollmentRow>(
+      `UPDATE cloud_control.host_enrollments
+       SET status = COALESCE($3, status),
+           name = COALESCE($4, name),
+           device_id = CASE WHEN $5::boolean THEN $6 ELSE device_id END,
+           routing_mode = CASE WHEN $7::boolean THEN $8 ELSE routing_mode END,
+           effective_permissions = CASE WHEN $9::boolean THEN $10::jsonb ELSE effective_permissions END,
+           grant_jti = CASE WHEN $11::boolean THEN $12 ELSE grant_jti END,
+           dpop_jkt = CASE WHEN $13::boolean THEN $14 ELSE dpop_jkt END,
+           host_id = CASE WHEN $15::boolean THEN $16::uuid ELSE host_id END,
+           error_code = CASE WHEN $17::boolean THEN $18 ELSE error_code END,
+           error_message = CASE WHEN $19::boolean THEN $20 ELSE error_message END,
+           confirmed_at = CASE WHEN $21::boolean THEN $22::timestamptz ELSE confirmed_at END,
+           completed_at = CASE WHEN $23::boolean THEN $24::timestamptz ELSE completed_at END,
+           cancelled_at = CASE WHEN $25::boolean THEN $26::timestamptz ELSE cancelled_at END,
+           updated_at = now()
+       WHERE workspace_id = $1 AND id = $2 AND product = 'nexus'
+         AND ($27::text IS NULL OR status = $27::text)
+       RETURNING *`,
+      [
+        workspaceId,
+        enrollmentId,
+        patch.status ?? null,
+        patch.name ?? null,
+        "deviceId" in patch,
+        patch.deviceId ?? null,
+        "routingMode" in patch,
+        patch.routingMode ?? null,
+        "effectivePermissions" in patch,
+        JSON.stringify(patch.effectivePermissions ?? []),
+        "grantJti" in patch,
+        patch.grantJti ?? null,
+        "dpopJkt" in patch,
+        patch.dpopJkt ?? null,
+        "hostId" in patch,
+        patch.hostId ?? null,
+        "errorCode" in patch,
+        patch.errorCode ?? null,
+        "errorMessage" in patch,
+        patch.errorMessage ?? null,
+        "confirmedAt" in patch,
+        patch.confirmedAt ?? null,
+        "completedAt" in patch,
+        patch.completedAt ?? null,
+        "cancelledAt" in patch,
+        patch.cancelledAt ?? null,
+        expectedStatus ?? null,
+      ],
+    );
+    return rows[0] ? mapHostEnrollment(rows[0]) : null;
   }
 
   private readonly hostColumns = `id, workspace_id, name, kind, endpoint_url, routing_mode, device_id, owner_account_id,

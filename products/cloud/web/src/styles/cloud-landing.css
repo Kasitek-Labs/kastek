@@ -20,6 +20,7 @@
 .cloud-landing a:focus-visible {
   outline: 3px solid #d75e33;
   outline-offset: 5px;
+  box-shadow: none;
 }
 
 .cloud-landing .hero {
@@ -90,12 +91,17 @@
 
 .cloud-landing .action {
   gap: 10px;
+  height: auto;
+  flex-shrink: 1;
   border-radius: 30px;
   padding: 13px 23px;
   background: #162923;
   color: white;
+  font: inherit;
   font-weight: 500;
   letter-spacing: -.2px;
+  white-space: normal;
+  box-shadow: none;
   transition: background .2s;
 }
 
@@ -105,6 +111,7 @@
 
 .cloud-landing .action svg {
   width: 17px;
+  height: auto;
   transition: transform .2s;
 }
 
@@ -380,6 +387,9 @@
   border-radius: 16px;
   background: white;
 }
+.cloud-landing .plan-grid [data-slot="table-container"] {
+  overflow: visible;
+}
 .cloud-landing .plan-grid table {
   width: 100%;
   border-collapse: collapse;
@@ -389,8 +399,13 @@
 }
 .cloud-landing .plan-grid :is(th,td) {
   padding: 15px clamp(12px, 2vw, 24px);
+  border: 0;
+  text-align: left;
+  background: transparent;
+  color: inherit;
 }
 .cloud-landing .plan-grid tbody tr { border-top: 1px solid #e8eae5; }
+.cloud-landing .plan-grid tbody tr:hover td { background: transparent; }
 .cloud-landing .plan-grid tbody th { font-weight: 500; }
 .cloud-landing .plan-grid thead { background: #182e27; color: white; }
 .cloud-landing .nexus-plans small {

@@ -100,3 +100,47 @@ autonomously, installs a capability, chooses a memory namespace or claims provid
 ## Shared design system
 
 `@kasitek-labs/ui/design-provider`, `@kasitek-labs/ui/design.css`, and `@kasitek-labs/ui/pilot-kit` provide the lazy `@kasitek/design` adapter boundary used by Ripple and Vessel alongside `./label`, `./empty`, `./separator`, `./page-header`, `./motion-reveal`, `./sidebar`, `./studio`, and `./content`. Consumers mounted outside `SharedDesignProvider` keep their existing Radix controls and fallbacks. Keep design runtime imports out of the root UI barrel.
+
+### Provider, appearance and portal root
+
+`SharedDesignProvider` remains additive. Existing `accent`, `theme` (`light | dark`), and `reduceMotion` props keep working, and the provider defaults remain the existing shared defaults (`teal`, `system` resolved to light on the server, comfortable density, 14/15/13px UI/content/code sizes, system contrast and motion). Spectra passes its own defaults explicitly (`theme="dark"`, `accent="spectra"`).
+
+Additional props:
+
+- `theme` / `mode`: `"system" | "light" | "dark"`. `system` listens to `matchMedia("(prefers-color-scheme: dark)")` and resolves before rendering the design root.
+- `accent`: `"teal" | "nexus" | "spectra" | "ripple" | "vessel"`.
+- `density`: `"comfortable" | "compact"`.
+- `uiSize`, `contentSize`, `codeSize`: independent numbers, validated and clamped to 11–24.
+- `contrast`: `"system" | "normal" | "high"`; `motion`: `"system" | "reduce"` (or the legacy boolean `reduceMotion`).
+- `value` / `onChange`: controlled appearance state; `defaultValue` supplies per-product initial defaults.
+- `persist`: opt-in persistence (default `false`); `storageNamespace` (for example `"spectra"` -> `kasitek-spectra-*` keys), `storagePrefix` (wins over namespace), and injectable `storage` for tests or non-browser hosts.
+
+Storage keys are `${prefix}theme`, `accent`, `density`, `ui-size`, `content-size`, `code-size`, `contrast`, `motion`. Prefix resolution is `storagePrefix` > `storageNamespace` > `kasitek-`. Reads are synchronous and validate malformed values; legacy `${prefix}pref-reduce-motion` is honoured; unavailable or throwing storage is tolerated. `useSharedDesignContext()` exposes `appearance`, `resolvedTheme`, `defaults`, `portalContainer`, `updateAppearance`, `setAppearance`, and `resetAppearance`; reset clears persisted keys and returns to the provider defaults. `AppearanceSettings` wires these controls to the shared Radix `Select` stack and reset path.
+
+One mounted provider owns a single body-level portal root (`div.kt-design[data-shared-design-portal-root][data-shared-design-portal="true"]`) acquired/released by reference count. The topmost mounted provider mirrors `data-mode` (resolved light/dark), `data-accent`, `data-density`, optional `data-contrast`/`data-motion`, `color-scheme`, and the inline `--kt-ui`/`--kt-content`/`--kt-code` size variables. Unmounting restores the previous owner or removes the root; no body-class hack is added. Radix `Dialog`, `AlertDialog`, `Sheet`, `Select`, `DropdownMenu`, and `Tooltip` portals use this container, and `Toaster` derives theme/palette from shared context (falling back to `html[data-theme]` outside a provider).
+
+### Public adapter entries
+
+The package exposes lazy shared adapters through public subpaths; Spectra imports only these entries, never `@kasitek/design` directly:
+
+- `./design-provider` — `SharedDesignProvider`, `useSharedDesignContext`, appearance constants/types and storage helpers.
+- `./design-appearance` — runtime-free appearance defaults, normalization, storage keys/read/write/clear helpers.
+- `./brand` — `ProductMark`, `productBrands`, `productMarkSvg`, generic `BrandMark`/`BrandLockup` adapters and brand types. `BrandLockup` composes the canonical mark, product-name metadata and an optional byline with class hooks for scoped product styling; `BrandMark` wraps the canonical mark with decorative/class/style hooks.
+- `./icons` — all `@kasitek/design/icons` components plus exact supplemental Lucide glyphs from the existing `react-icons` dependency for canonical names not yet exported upstream (`Braces`, `ChevronUp`, `CircleDashed`, `CircleX`, `Clock`, `Cpu`, `Crosshair`, `EllipsisVertical`, `File`, `Filter`, `GitCompare`, `Headphones`, `History`, `Import`, `Info`, `Library`, `Link`, `Play`, `Plug`, `Target`, `TrendingUp`, `Upload`, `User`, `Wrench`), and `Icon`, `IconName`, `IconComponent`, `IconProps`, `iconNames`, `supplementalIcons`, `supplementalIconNames`. Unknown icon names render nothing instead of substituting an unrelated glyph, and `Icon` defaults decorative icons to `aria-hidden="true"` unless an accessible label is supplied.
+- `./shell` — `AppShell`, `WorkspaceSwitcher`, `ProductSwitcher`, `AccountMenu`, `ServerSwitcher`, `SettingsLayout`, `ContextMenu`, `NotificationCentre`/`NotificationCenter`, `ApiKeyField`, `OfflineState`, `useKeyboardShortcut` and shell prop types.
+- `./fields` — `Field`, `FieldGroup`, `TextField`, `PasswordField`, `NumberInput`, `SearchField`, `ValidatedField`, `MultiSelect`, `TagInput`, `Slider`.
+- `./code` (alias `./editor`) — `Markdown`, `CodeBlock`, `CodeDiff`, `Editor`/`CodeEditor`, `JsonEditor`, `JsonPreview`.
+- `./feedback` — `Notice`, `ErrorBanner`, `StatusPill`, `RolePill`, `EmptyState`, `Loading`, `Spinner`, `Callout`, `ErrorState`, `PermissionDenied`, `UnsupportedPanel`, `errorText`.
+- `./popover` — fixed-layer `Popover` portaled into the provider root (no native Popover API/top layer).
+- `./pagination` — `Pagination`.
+- `./command-palette` — Radix-Dialog-based `CommandPalette` and `CommandDialog` alias.
+- `./confirm-dialog` — Radix `AlertDialog`-based `ConfirmDialog` with busy/error/danger states.
+- `./copy-field` — `CopyField` with copied/failure feedback.
+- `./appearance-settings` — `AppearanceSettings` provider-wired controls.
+- `./table` — existing table primitives plus the shared `DataTable` adapter; `./data-table` is also exported. `DataTable` uses shared Radix Select/Popover/Checkbox/Pagination rather than native dialogs or the design `DataTable`.
+
+`Modal`, `Drawer`, `ConfirmationDialog`, and `CommandPalette` from `@kasitek/design` render native `<dialog>` top-layer surfaces and must not be mixed with the Radix stack; the shared adapters above keep one Radix-compatible floating stack. New adapters add no dependencies beyond the existing package dependencies.
+
+### Verification status
+
+Source-only completion: build, typecheck, package tests, browser proof harness and visual/contrast checks are pending the parent-owned heavy verification slot. Allowed static checks (`node --check` on new tests and `git diff --check`) pass; see `docs/operations/spectra-shared-ui-evidence.md` in the repository root.

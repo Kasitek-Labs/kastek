@@ -20,6 +20,7 @@ import type {
   RunEventRecord,
   RunRecord,
   SecretRecord,
+  ServerEnrollmentRecord,
   ServerPairingRecord,
   SpectraAccount,
   SpectraWorkspace,
@@ -35,7 +36,14 @@ import type {
   WorkspaceRole,
   WorkflowRecord,
 } from "../types.js";
-import type { CoreMembershipInput, CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
+import type {
+  ClaimServerEnrollmentInput,
+  ClaimServerEnrollmentResult,
+  CoreMembershipInput,
+  CreateArtifactInput,
+  CreateInvitationInput,
+  SpectraStore,
+} from "./types.js";
 
 type Row = Record<string, any>;
 
@@ -215,6 +223,36 @@ function mapPairingSigningKey(row: Row): PairingSigningKeyRecord {
     status: row.status,
     createdAt: iso(row.created_at),
     rotatedAt: isoOrNull(row.rotated_at),
+  };
+}
+
+function mapServerEnrollment(row: Row): ServerEnrollmentRecord {
+  return {
+    id: row.id,
+    product: row.product,
+    workspaceId: row.workspace_id,
+    accountId: row.account_id,
+    issuer: row.issuer,
+    name: row.name,
+    expectedServerUrl: row.expected_server_url ?? null,
+    tokenHash: row.token_hash,
+    requestedPermissions: row.requested_permissions ?? [],
+    status: row.status,
+    claimedServerId: row.claimed_server_id ?? null,
+    claimedServerName: row.claimed_server_name ?? null,
+    claimedServerUrl: row.claimed_server_url ?? null,
+    claimedServerPublicJwk: row.claimed_server_public_jwk ?? null,
+    claimedServerKeyThumbprint: row.claimed_server_key_thumbprint ?? null,
+    approvedPermissions: row.approved_permissions ?? [],
+    serverVersion: row.server_version ?? null,
+    capabilities: row.capabilities ?? null,
+    claimedAt: isoOrNull(row.claimed_at),
+    pairingId: row.pairing_id ?? null,
+    confirmedAt: isoOrNull(row.confirmed_at),
+    cancelledAt: isoOrNull(row.cancelled_at),
+    expiresAt: iso(row.expires_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
   };
 }
 
@@ -1523,6 +1561,158 @@ export class PostgresSpectraStore implements SpectraStore {
       )
     ).rows[0];
     return row ? mapPairingSigningKey(row) : null;
+  }
+
+  async createServerEnrollment(record: ServerEnrollmentRecord): Promise<ServerEnrollmentRecord> {
+    const row = (
+      await this.pool.query<Row>(
+        `INSERT INTO spectra.server_enrollments (
+           id, product, workspace_id, account_id, issuer, name, expected_server_url,
+           token_hash, requested_permissions, status, claimed_server_id, claimed_server_name,
+           claimed_server_url, claimed_server_public_jwk, claimed_server_key_thumbprint,
+           approved_permissions, server_version, capabilities, claimed_at, pairing_id,
+           confirmed_at, cancelled_at, expires_at, created_at, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7,
+           $8, $9::jsonb, $10, $11, $12,
+           $13, $14::jsonb, $15,
+           $16::jsonb, $17, $18::jsonb, $19, $20,
+           $21, $22, $23, $24, $25
+         ) RETURNING *`,
+        [
+          record.id, record.product, record.workspaceId, record.accountId, record.issuer, record.name,
+          record.expectedServerUrl, record.tokenHash, JSON.stringify(record.requestedPermissions), record.status,
+          record.claimedServerId, record.claimedServerName, record.claimedServerUrl,
+          record.claimedServerPublicJwk ? JSON.stringify(record.claimedServerPublicJwk) : null,
+          record.claimedServerKeyThumbprint, JSON.stringify(record.approvedPermissions), record.serverVersion,
+          record.capabilities !== null ? JSON.stringify(record.capabilities) : null,
+          record.claimedAt, record.pairingId, record.confirmedAt, record.cancelledAt,
+          record.expiresAt, record.createdAt, record.updatedAt,
+        ],
+      )
+    ).rows[0]!;
+    return mapServerEnrollment(row);
+  }
+
+  async getServerEnrollmentById(id: string): Promise<ServerEnrollmentRecord | null> {
+    const row = (await this.pool.query<Row>("SELECT * FROM spectra.server_enrollments WHERE id = $1 AND product = 'spectra'", [id])).rows[0];
+    return row ? mapServerEnrollment(row) : null;
+  }
+
+  async getServerEnrollmentByTokenHash(tokenHash: string): Promise<ServerEnrollmentRecord | null> {
+    const row = (
+      await this.pool.query<Row>("SELECT * FROM spectra.server_enrollments WHERE token_hash = $1 AND product = 'spectra'", [tokenHash])
+    ).rows[0];
+    return row ? mapServerEnrollment(row) : null;
+  }
+
+  async getServerEnrollmentByPairingId(pairingId: string): Promise<ServerEnrollmentRecord | null> {
+    const row = (
+      await this.pool.query<Row>("SELECT * FROM spectra.server_enrollments WHERE pairing_id = $1 AND product = 'spectra'", [pairingId])
+    ).rows[0];
+    return row ? mapServerEnrollment(row) : null;
+  }
+
+  async claimServerEnrollment(input: ClaimServerEnrollmentInput): Promise<ClaimServerEnrollmentResult> {
+    return transaction(this.pool, async (client) => {
+      const row = (
+        await client.query<Row>("SELECT * FROM spectra.server_enrollments WHERE id = $1 FOR UPDATE", [input.id])
+      ).rows[0];
+      if (!row || row.product !== "spectra") return { outcome: "not_found" };
+      const existing = mapServerEnrollment(row);
+      if (existing.status === "cancelled") return { outcome: "cancelled", record: existing };
+      if (existing.status === "connected") return { outcome: "already_completed", record: existing };
+      if (existing.status === "expired" || Date.parse(existing.expiresAt) <= Date.parse(input.claimedAt)) {
+        if (existing.status === "pending" || existing.status === "awaiting_confirmation") {
+          const expiredRow = (
+            await client.query<Row>(
+              "UPDATE spectra.server_enrollments SET status = 'expired', updated_at = $2 WHERE id = $1 RETURNING *",
+              [input.id, input.updatedAt],
+            )
+          ).rows[0]!;
+          return { outcome: "expired", record: mapServerEnrollment(expiredRow) };
+        }
+        return { outcome: "expired", record: existing };
+      }
+      if (existing.status === "awaiting_confirmation") {
+        if (
+          existing.claimedServerId === input.claimedServerId
+          && existing.claimedServerKeyThumbprint === input.claimedServerKeyThumbprint
+          && existing.claimedServerUrl === input.claimedServerUrl
+        ) {
+          return { outcome: "idempotent", record: existing };
+        }
+        return { outcome: "already_claimed", record: existing };
+      }
+      const claimedRow = (
+        await client.query<Row>(
+          `UPDATE spectra.server_enrollments SET
+             status = 'awaiting_confirmation',
+             claimed_server_id = $2,
+             claimed_server_name = $3,
+             claimed_server_url = $4,
+             claimed_server_public_jwk = $5::jsonb,
+             claimed_server_key_thumbprint = $6,
+             approved_permissions = $7::jsonb,
+             server_version = $8,
+             capabilities = $9::jsonb,
+             claimed_at = $10,
+             updated_at = $11
+           WHERE id = $1 AND status = 'pending' AND product = 'spectra'
+           RETURNING *`,
+          [
+            input.id,
+            input.claimedServerId,
+            input.claimedServerName,
+            input.claimedServerUrl,
+            JSON.stringify(input.claimedServerPublicJwk),
+            input.claimedServerKeyThumbprint,
+            JSON.stringify(input.approvedPermissions),
+            input.serverVersion,
+            input.capabilities !== null ? JSON.stringify(input.capabilities) : null,
+            input.claimedAt,
+            input.updatedAt,
+          ],
+        )
+      ).rows[0];
+      if (!claimedRow) return { outcome: "already_claimed", record: existing };
+      return { outcome: "claimed", record: mapServerEnrollment(claimedRow) };
+    });
+  }
+
+  async updateServerEnrollment(id: string, patch: Partial<ServerEnrollmentRecord>): Promise<ServerEnrollmentRecord | null> {
+    const existing = await this.getServerEnrollmentById(id);
+    if (!existing) return null;
+    const next = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      product: existing.product,
+      workspaceId: existing.workspaceId,
+      tokenHash: existing.tokenHash,
+    };
+    const row = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.server_enrollments SET
+           name = $2, expected_server_url = $3, requested_permissions = $4::jsonb, status = $5,
+           claimed_server_id = $6, claimed_server_name = $7, claimed_server_url = $8,
+           claimed_server_public_jwk = $9::jsonb, claimed_server_key_thumbprint = $10,
+           approved_permissions = $11::jsonb, server_version = $12, capabilities = $13::jsonb,
+           claimed_at = $14, pairing_id = $15, confirmed_at = $16, cancelled_at = $17,
+           expires_at = $18, updated_at = $19
+         WHERE id = $1 AND product = 'spectra' RETURNING *`,
+        [
+          id, next.name, next.expectedServerUrl, JSON.stringify(next.requestedPermissions), next.status,
+          next.claimedServerId, next.claimedServerName, next.claimedServerUrl,
+          next.claimedServerPublicJwk ? JSON.stringify(next.claimedServerPublicJwk) : null,
+          next.claimedServerKeyThumbprint, JSON.stringify(next.approvedPermissions), next.serverVersion,
+          next.capabilities !== null ? JSON.stringify(next.capabilities) : null,
+          next.claimedAt, next.pairingId, next.confirmedAt, next.cancelledAt,
+          next.expiresAt, next.updatedAt,
+        ],
+      )
+    ).rows[0];
+    return row ? mapServerEnrollment(row) : null;
   }
 
   async close(): Promise<void> {

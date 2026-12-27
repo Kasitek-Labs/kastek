@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       apps:
-        description: "Comma-separated apps (growth,agency,agents,admin,labs,docs); blank = all"
+        description: "Comma-separated apps (growth,agency,agents,admin,labs,docs,nexus,spectra,console,demo); blank = all"
         required: false
         type: string
 
@@ -73,6 +73,10 @@ jobs:
       VERCEL_PROJECT_ID_ADMIN: ${{ secrets.VERCEL_PROJECT_ID_ADMIN }}
       VERCEL_PROJECT_ID_LABS: ${{ secrets.VERCEL_PROJECT_ID_LABS }}
       VERCEL_PROJECT_ID_DOCS: ${{ secrets.VERCEL_PROJECT_ID_DOCS }}
+      VERCEL_PROJECT_ID_NEXUS: ${{ secrets.VERCEL_PROJECT_ID_NEXUS }}
+      VERCEL_PROJECT_ID_SPECTRA: ${{ secrets.VERCEL_PROJECT_ID_SPECTRA }}
+      VERCEL_PROJECT_ID_CONSOLE: ${{ secrets.VERCEL_PROJECT_ID_CONSOLE }}
+      VERCEL_PROJECT_ID_DEMO: ${{ secrets.VERCEL_PROJECT_ID_DEMO }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

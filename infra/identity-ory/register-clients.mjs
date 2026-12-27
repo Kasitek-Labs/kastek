@@ -2,10 +2,11 @@
 /**
  * Creates or updates the Hydra OAuth2 clients from hydra/clients.json.
  *
- * Secrets are never committed. Provide one per client with
+ * Secrets are never committed. Provide one per confidential client with
  * HYDRA_CLIENT_SECRET_<UPPER_SNAKE_CLIENT_ID> (for example
- * HYDRA_CLIENT_SECRET_GROWTH). When a client is created without a
- * provided secret, one is generated and printed once.
+ * HYDRA_CLIENT_SECRET_GROWTH). When a confidential client is created without
+ * a provided secret, one is generated and printed once. Public clients
+ * (`token_endpoint_auth_method: "none"`) never receive a secret.
  *
  * Usage:
  *   HYDRA_ADMIN_URL=https://auth-admin.kasitek.co.za node register-clients.mjs [--dry-run]
@@ -34,7 +35,9 @@ async function request(path, method = "GET", body) {
 
 const report = { created: [], updated: [], unchanged: [], secrets: {}, errors: [] };
 for (const client of clients) {
-  const secret = process.env[envKey(client.client_id)];
+  const isPublic = client.token_endpoint_auth_method === "none";
+  const configuredSecret = process.env[envKey(client.client_id)];
+  const secret = isPublic ? undefined : configuredSecret;
   const payload = { ...client };
   if (secret) payload.client_secret = secret;
   if (dryRun) {
@@ -42,13 +45,16 @@ for (const client of clients) {
     continue;
   }
   try {
+    if (isPublic && configuredSecret) {
+      throw new Error(`${envKey(client.client_id)} must not be set for public client ${client.client_id}`);
+    }
     const existing = await request(`/admin/clients/${encodeURIComponent(client.client_id)}`);
     if (existing.status === 404) {
-      const generated = secret ?? randomBytes(32).toString("base64url");
-      const created = await request("/admin/clients", "POST", { ...payload, client_secret: generated });
+      const generated = isPublic ? undefined : secret ?? randomBytes(32).toString("base64url");
+      const created = await request("/admin/clients", "POST", generated ? { ...payload, client_secret: generated } : payload);
       if (!created.ok) throw new Error(`${created.status} ${await created.text()}`);
       report.created.push(client.client_id);
-      if (!secret) report.secrets[client.client_id] = generated;
+      if (generated && !secret) report.secrets[client.client_id] = generated;
     } else if (existing.ok) {
       const updated = await request(`/admin/clients/${encodeURIComponent(client.client_id)}`, "PUT", payload);
       if (!updated.ok) throw new Error(`${updated.status} ${await updated.text()}`);

@@ -1,9 +1,11 @@
 "use client"
 
 import * as React from "react"
+import { createPortal } from "react-dom"
 import { PiCheckCircle as CircleCheckIcon, PiInfo as InfoIcon, PiCircleNotch as Loader2Icon, PiXCircle as OctagonXIcon, PiWarning as TriangleAlertIcon } from "react-icons/pi"
-import { Toaster as Sonner, type ToasterProps } from "sonner"
+import { Toaster as Sonner, toast, type ToasterProps } from "sonner"
 
+import { useSharedDesignContext } from "./pilot-kit.js"
 import { cn } from "./utils.js"
 
 function useDocumentTheme() {
@@ -28,16 +30,25 @@ function Toaster({
   ref,
   ...props
 }: ToasterProps & { ref?: React.Ref<HTMLElement> }) {
-  const theme = useDocumentTheme()
+  const shared = useSharedDesignContext()
+  const documentTheme = useDocumentTheme()
+  const theme = shared?.resolvedTheme ?? documentTheme
 
-  const palette = {
-    "--normal-bg": "var(--popover)",
-    "--normal-text": "var(--popover-foreground)",
-    "--normal-border": "var(--border)",
-    "--border-radius": "var(--radius)",
-  } as React.CSSProperties
+  const palette = shared
+    ? ({
+        "--normal-bg": "var(--kt-surface)",
+        "--normal-text": "var(--kt-ink)",
+        "--normal-border": "var(--kt-line)",
+        "--border-radius": "var(--kt-radius)",
+      } as React.CSSProperties)
+    : ({
+        "--normal-bg": "var(--popover)",
+        "--normal-text": "var(--popover-foreground)",
+        "--normal-border": "var(--border)",
+        "--border-radius": "var(--radius)",
+      } as React.CSSProperties)
 
-  return (
+  const toaster = (
     <Sonner
       ref={ref}
       theme={theme}
@@ -56,6 +67,12 @@ function Toaster({
       {...props}
     />
   )
+
+  if (shared?.portalContainer && typeof document !== "undefined") {
+    return createPortal(toaster, shared.portalContainer)
+  }
+
+  return toaster
 }
 
-export { Toaster }
+export { Toaster, toast }

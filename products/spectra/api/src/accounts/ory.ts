@@ -113,6 +113,31 @@ export function sanitizeReturnTo(value: unknown): string {
   return trimmed;
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+function canonicalLoopbackLoginRedirect(
+  redirectUri: string,
+  requestHost: string | undefined,
+  returnTo: string,
+): string | null {
+  if (!requestHost) return null;
+  let callback: URL;
+  let current: URL;
+  try {
+    callback = new URL(redirectUri);
+    current = new URL(`http://${requestHost}`);
+  } catch {
+    return null;
+  }
+  if (!LOOPBACK_HOSTS.has(callback.hostname.toLowerCase()) || !LOOPBACK_HOSTS.has(current.hostname.toLowerCase())) {
+    return null;
+  }
+  if (current.host.toLowerCase() === callback.host.toLowerCase()) return null;
+  const target = new URL("/api/auth/login", callback.origin);
+  target.searchParams.set("returnTo", returnTo);
+  return target.toString();
+}
+
 function base64url(input: Buffer): string {
   return input.toString("base64url");
 }
@@ -294,6 +319,11 @@ export function createOryAuth(options: {
     app.get("/api/auth/login", async (request, reply) => {
       const query = request.query as { returnTo?: string };
       const returnTo = sanitizeReturnTo(query.returnTo);
+      const canonicalLogin = canonicalLoopbackLoginRedirect(ory.redirectUri, request.headers.host, returnTo);
+      if (canonicalLogin) {
+        reply.header("cache-control", "no-store");
+        return reply.redirect(canonicalLogin);
+      }
       let discovery: Discovery;
       try {
         discovery = await loadDiscovery();

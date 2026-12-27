@@ -1,0 +1,2349 @@
+/*
+ * Spectra scoped console domain styles.
+ *
+ * Every rule is scoped to the Spectra console provider root (excluding the
+ * approved public landing/auth surface, and keeping the root-scoped
+ * `.boot-screen` startup state) and kept in `@layer console-domain`, below
+ * shared components and Tailwind utilities. Colors use shared semantic
+ * `--kt-*` tokens only.
+ */
+@layer console-domain {
+  :where(.spectra-console-root:not(.spectra-public-surface)) {
+    /* Inline style alias still consumed by the Baselines panel in TSX. */
+    --bg-elevated: var(--kt-bg);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)),
+  :where(.spectra-console-root:not(.spectra-public-surface)) *,
+  :where(.spectra-console-root:not(.spectra-public-surface)) *::before,
+  :where(.spectra-console-root:not(.spectra-public-surface)) *::after {
+    box-sizing: border-box;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) {
+    min-height: 100%;
+    background: var(--kt-bg);
+    color: var(--kt-ink);
+    font-family: var(--kt-font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: -0.005em;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) a {
+    color: var(--kt-accent);
+    text-decoration: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) a:hover {
+    text-decoration: underline;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) :is(button, select, input, textarea) {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) button {
+    cursor: pointer;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kt-accent) 55%, transparent);
+    outline-offset: 2px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) :is(h1, h2, h3) {
+    margin: 0;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) h1 {
+    font-size: 25px;
+    font-weight: 550;
+    letter-spacing: -0.85px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) h2 {
+    font-size: 16px;
+    font-weight: 550;
+    letter-spacing: -0.35px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) h3 {
+    font-size: 14.5px;
+    font-weight: 550;
+    letter-spacing: -0.15px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) p {
+    margin: 0;
+    color: var(--kt-muted);
+    font-size: 14px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) :is(code, .mono, pre) {
+    font-family: var(--kt-mono);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) code {
+    font-size: 12.5px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .muted {
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .small {
+    font-size: 12.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .good {
+    color: var(--kt-accent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .bad {
+    color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .warn {
+    color: var(--kt-warning);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .eyebrow {
+    display: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grid2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .icon {
+    display: inline-block;
+    width: 17px;
+    height: 17px;
+    flex: none;
+    vertical-align: middle;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    stroke-width: 1.7;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field > span,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field > label {
+    font-size: 13px;
+    color: var(--kt-muted);
+    font-weight: 500;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field small {
+    font-size: 12px;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field input,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field textarea,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .header-row input,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .inline-filter input {
+    border: 1px solid color-mix(in srgb, var(--kt-ink) 13%, transparent);
+    border-radius: 7px;
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    font-family: var(--kt-font-sans);
+    font-size: 13.5px;
+    padding: 8px 10px;
+    min-height: 36px;
+    width: 100%;
+    min-width: 0;
+    outline: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field textarea {
+    resize: vertical;
+    line-height: 1.5;
+    min-height: 78px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field input:focus,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field textarea:focus,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .header-row input:focus,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .inline-filter input:focus {
+    border-color: color-mix(in srgb, var(--kt-ink) 31%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--kt-ink) 3%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field input::placeholder,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field textarea::placeholder {
+    color: color-mix(in srgb, var(--kt-muted) 75%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field input:disabled,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field textarea:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-grader {
+    grid-template-columns: 1.1fr 1.4fr 0.7fr;
+    align-items: end;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-grow {
+    flex: 1 1 260px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-check {
+    justify-content: flex-end;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .banner {
+    border: 1px solid color-mix(in srgb, var(--kt-ink) 11%, transparent);
+    border-radius: 8px;
+    padding: 11px 13px;
+    font-size: 13px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .banner-info {
+    border-color: color-mix(in srgb, var(--kt-info) 22%, transparent);
+    background: color-mix(in srgb, var(--kt-info) 4%, transparent);
+    color: var(--kt-info);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .banner-success {
+    border-color: color-mix(in srgb, var(--kt-green) 24%, transparent);
+    background: color-mix(in srgb, var(--kt-green) 4%, transparent);
+    color: var(--kt-green);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .banner-warning {
+    border-color: color-mix(in srgb, var(--kt-warning) 22%, transparent);
+    background: color-mix(in srgb, var(--kt-warning) 4%, transparent);
+    color: var(--kt-warning);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .banner-error {
+    border-color: color-mix(in srgb, var(--kt-red) 26%, transparent);
+    background: color-mix(in srgb, var(--kt-red) 4%, transparent);
+    color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .empty {
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    padding: 32px 20px;
+    text-align: center;
+    background: color-mix(in srgb, var(--kt-ink) 1.5%, transparent);
+    color: var(--kt-muted);
+    font-size: 13.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .empty strong,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .empty h3 {
+    display: block;
+    margin-bottom: 5px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .loading {
+    padding: 24px;
+    text-align: center;
+    color: var(--kt-muted);
+    font-family: var(--kt-mono);
+    font-size: 12.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-pill,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .role-pill,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sample-badge,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .version-badge,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .kind-badge,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .chip,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .classification {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 999px;
+    padding: 2px 7px;
+    font-family: var(--kt-font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+    border: 1px solid color-mix(in srgb, var(--kt-ink) 13%, transparent);
+    background: color-mix(in srgb, var(--kt-ink) 3%, transparent);
+    color: var(--kt-muted);
+    white-space: nowrap;
+    line-height: 1.45;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-pill {
+    text-transform: capitalize;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-completed,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-passed,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-unchanged-pass,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-resolved {
+    color: var(--kt-green);
+    background: color-mix(in srgb, var(--kt-green) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-green) 22%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-queued {
+    color: var(--kt-info);
+    background: color-mix(in srgb, var(--kt-info) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-info) 21%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-running,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-in-progress {
+    color: var(--kt-warning);
+    background: color-mix(in srgb, var(--kt-warning) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-warning) 24%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-failed,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-error,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .status-cancelled {
+    color: var(--kt-red);
+    background: color-mix(in srgb, var(--kt-red) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-red) 25%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .role-owner {
+    color: var(--kt-green);
+    background: color-mix(in srgb, var(--kt-green) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-green) 22%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .role-editor {
+    color: var(--kt-info);
+    background: color-mix(in srgb, var(--kt-info) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-info) 21%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .role-runner,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .role-viewer {
+    color: var(--kt-warning);
+    background: color-mix(in srgb, var(--kt-warning) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-warning) 24%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sample-badge,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .version-badge {
+    color: var(--kt-accent);
+    background: color-mix(in srgb, var(--kt-accent) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-accent) 20%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .kind-http-json {
+    color: var(--kt-info);
+    background: color-mix(in srgb, var(--kt-info) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-info) 21%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .chip {
+    border-radius: 6px;
+    padding: 3px 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .chip-regressed {
+    background: color-mix(in srgb, var(--kt-red) 8%, transparent);
+    border-color: color-mix(in srgb, var(--kt-red) 28%, transparent);
+    color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .chip-improved {
+    background: color-mix(in srgb, var(--kt-green) 7%, transparent);
+    border-color: color-mix(in srgb, var(--kt-green) 25%, transparent);
+    color: var(--kt-green);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .classification.cmp-regressed {
+    background: color-mix(in srgb, var(--kt-red) 8%, transparent);
+    border-color: color-mix(in srgb, var(--kt-red) 30%, transparent);
+    color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .classification.cmp-improved,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .classification.cmp-pass {
+    background: color-mix(in srgb, var(--kt-green) 7%, transparent);
+    border-color: color-mix(in srgb, var(--kt-green) 24%, transparent);
+    color: var(--kt-green);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .classification.cmp-fail,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .classification.cmp-neutral {
+    background: color-mix(in srgb, var(--kt-ink) 3%, transparent);
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grade {
+    font-family: var(--kt-mono);
+    font-size: 11.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grade.pass {
+    color: var(--kt-green);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grade.fail {
+    color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grade-list {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-mark {
+    display: block;
+    flex: none;
+    color: var(--kt-accent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .brand-name {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .brand-by {
+    font-family: var(--kt-mono);
+    font-size: 10px;
+    color: var(--kt-muted);
+    margin-top: 2px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar-brand .brand-by {
+    display: none;
+  }
+
+  :where(.spectra-console-root) .boot-screen {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: var(--kt-bg);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .auth-page {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: var(--kt-bg);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .auth-card {
+    width: min(420px, 100%);
+    background: var(--kt-surface);
+    border: 1px solid var(--kt-line);
+    border-radius: var(--kt-radius);
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: var(--kt-shadow-3);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .auth-card h1 {
+    font-size: 24px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .app-shell {
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+    min-height: 100vh;
+    background: var(--kt-bg);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 12px;
+    border-right: 1px solid var(--kt-line);
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    font-size: 14px;
+    overflow-y: auto;
+    z-index: 40;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar-brand {
+    display: block;
+    padding: 3px 7px 14px;
+    text-decoration: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar-brand:hover {
+    text-decoration: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar-workspace-switcher {
+    width: 100%;
+    margin-bottom: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .search-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    border: 1px solid color-mix(in srgb, var(--kt-ink) 11%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
+    color: var(--kt-ink);
+    font: 500 14px var(--kt-font-sans);
+    padding: 6px 9px;
+    margin-bottom: 4px;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .search-trigger:hover {
+    background: color-mix(in srgb, var(--kt-ink) 5%, transparent);
+    border-color: color-mix(in srgb, var(--kt-ink) 18%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .search-trigger kbd {
+    font: 12px var(--kt-mono);
+    color: var(--kt-muted);
+    border: 1px solid color-mix(in srgb, var(--kt-ink) 10%, transparent);
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-left: auto;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    padding: 4px 4px 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip strong {
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--kt-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip small {
+    font-size: 11.5px;
+    color: var(--kt-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .avatar-dot {
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--kt-ink) 7%, transparent);
+    color: var(--kt-ink);
+    display: grid;
+    place-items: center;
+    font-size: 11.5px;
+    font-weight: 550;
+    flex: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sign-out {
+    justify-content: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    padding: 5px 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-chip {
+    align-self: flex-start;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--kt-accent);
+    font-weight: 550;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-name {
+    font-size: 14px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-url {
+    font-size: 11.5px;
+    color: var(--kt-muted);
+    word-break: break-all;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar-note {
+    margin: 0;
+    padding: 0 4px;
+    line-height: 1.4;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 30px 40px;
+    max-width: 1580px;
+    width: 100%;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .console-topbar {
+    height: 60px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    border-bottom: 1px solid var(--kt-line);
+    margin: 0 0 23px;
+    position: sticky;
+    top: 0;
+    background: color-mix(in srgb, var(--kt-bg) 94%, transparent);
+    backdrop-filter: blur(10px);
+    z-index: 4;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .managed-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    color: var(--kt-muted);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .dot-live,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .dot-direct {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--kt-accent);
+    flex: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-banner {
+    color: var(--kt-accent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .topbar-icon {
+    padding: 7px;
+    width: 31px;
+    height: 31px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .topbar-icon .icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .nav-toggle {
+    display: none;
+    padding: 6px;
+    width: 31px;
+    height: 31px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .spacer {
+    flex: 1;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .main-inner {
+    width: 100%;
+    max-width: 1320px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .page-head h1 {
+    font-size: 25px;
+    font-weight: 550;
+    letter-spacing: -0.85px;
+    margin: 0 0 5px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .page-head h1 .status-pill {
+    vertical-align: middle;
+    margin-left: 6px;
+    letter-spacing: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .page-head p {
+    margin: 0;
+    color: var(--kt-muted);
+    font-size: 14px;
+    max-width: 720px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .page-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--kt-muted);
+    margin-bottom: -8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .breadcrumb a,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .breadcrumb button {
+    color: var(--kt-muted);
+    background: none;
+    border: 0;
+    padding: 0;
+    font-size: 13px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .breadcrumb a:hover {
+    color: var(--kt-ink);
+    text-decoration: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .panel {
+    border: 1px solid var(--kt-line);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 16px 17px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 0 0 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    min-height: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .panel-head h2,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .panel-head h3 {
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .panel > .table-wrap {
+    margin: 0 -17px -16px;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 0 0 var(--kt-radius) var(--kt-radius);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .panel > .table-wrap:first-child {
+    margin: 0;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .table-wrap {
+    overflow-x: auto;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .data-table th {
+    text-align: left;
+    font-family: var(--kt-font-sans);
+    font-size: 12.5px;
+    font-weight: 550;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--kt-muted);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--kt-line);
+    background: transparent;
+    white-space: nowrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .data-table td {
+    padding: 11px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    color: var(--kt-muted);
+    vertical-align: middle;
+    font-size: 13.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .data-table tr:last-child td {
+    border-bottom: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .data-table tbody tr:hover td {
+    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .data-table td a {
+    color: var(--kt-accent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .inline-filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .inline-filter input {
+    min-width: 220px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .simple-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .simple-list li {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .simple-list li:last-child {
+    border-bottom: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .item-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 15px 16px;
+    border: 1px solid var(--kt-line);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    transition: border-color 140ms ease, background 140ms ease;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .item-card:hover {
+    border-color: color-mix(in srgb, var(--kt-ink) 24%, transparent);
+    background: var(--kt-hover);
+    text-decoration: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .item-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .item-card-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: auto;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .target-url {
+    font-size: 11.5px;
+    color: var(--kt-muted);
+    word-break: break-all;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-grid-tight {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-card {
+    border: 1px solid var(--kt-line);
+    border-radius: 9px;
+    background: var(--kt-surface);
+    padding: 14px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-label {
+    font-family: var(--kt-font-sans);
+    font-size: 12.5px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-card strong {
+    font-family: var(--kt-font-sans);
+    font-size: 25px;
+    font-weight: 500;
+    letter-spacing: -0.8px;
+    line-height: 1.15;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-link {
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-link:hover {
+    border-color: color-mix(in srgb, var(--kt-ink) 20%, transparent);
+    background: var(--kt-hover);
+    text-decoration: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-link .stat-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-link .icon {
+    width: 14px;
+    height: 14px;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .overview-run .panel-head {
+    padding-bottom: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-card strong.stat-date {
+    font-size: 15px;
+    letter-spacing: -0.2px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stat-card small {
+    font-size: 12.5px;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .hero-panel {
+    border: 1px solid var(--kt-line);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 16px 17px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .hero-panel h2 {
+    font-size: 16px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .run-form {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .run-form .field {
+    min-width: 220px;
+    flex: 1 1 240px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .run-form-inline .field-grow {
+    flex: 1 1 300px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .hero-panel-links {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .case-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .case-editor {
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .case-editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .policy-strip {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-left: 2px solid var(--kt-accent);
+    border-radius: var(--kt-radius);
+    padding: 10px 13px;
+    background: var(--kt-surface);
+    font-size: 13px;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .policy-strip strong {
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .secret-box {
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: color-mix(in srgb, var(--kt-ink) 1.5%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .headers-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .header-row {
+    display: grid;
+    grid-template-columns: 0.8fr 1.2fr auto;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .test-result {
+    border-radius: var(--kt-radius);
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid var(--kt-line);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .test-ok {
+    background: color-mix(in srgb, var(--kt-green) 9%, transparent);
+    border-color: color-mix(in srgb, var(--kt-green) 24%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .test-fail {
+    background: color-mix(in srgb, var(--kt-red) 10%, transparent);
+    border-color: color-mix(in srgb, var(--kt-red) 26%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .comparison {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .comparison-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .comparison-cases {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .compare-case {
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-left: 2px solid var(--kt-strong);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .compare-case.cmp-regressed {
+    border-left-color: var(--kt-red);
+    background: color-mix(in srgb, var(--kt-red) 2%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .compare-case.cmp-improved,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .compare-case.cmp-pass {
+    border-left-color: var(--kt-accent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .compare-case header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .compare-explanation {
+    font-size: 13px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .actual-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .actual-grid > div {
+    min-width: 0;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .actual-grid small {
+    display: block;
+    font-family: var(--kt-mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--kt-muted);
+    margin-bottom: 5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .compare-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .promote-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 6px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .promote-row .field {
+    flex: 1 1 260px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-card {
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-left: 2px solid var(--kt-strong);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-passed {
+    border-left-color: var(--kt-accent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-failed {
+    border-left-color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-fields {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.2fr;
+    gap: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-fields dt {
+    font-family: var(--kt-mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--kt-muted);
+    margin-bottom: 4px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-fields dd {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 13px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-meta {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-top: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    padding-top: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .artifact-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .artifact-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    padding: 10px 12px;
+    background: var(--kt-surface);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .artifact-row small {
+    display: block;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .events-panel summary,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .run-log summary {
+    cursor: pointer;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .event-list {
+    margin: 12px 0 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .baseline-active {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    border: 1px solid color-mix(in srgb, var(--kt-accent) 22%, transparent);
+    border-radius: var(--kt-radius);
+    background: color-mix(in srgb, var(--kt-accent) 4%, transparent);
+    padding: 14px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .invite-result {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .copy-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 6px 8px 6px 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .copy-field code {
+    flex: 1;
+    overflow-x: auto;
+    white-space: nowrap;
+    font-size: 11.5px;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .servers-page {
+    min-height: 100vh;
+    background: var(--kt-bg);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .servers-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 30px;
+    border-bottom: 1px solid var(--kt-line);
+    background: var(--kt-surface);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .servers-nav .sidebar-brand {
+    padding: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .servers-nav .brand-by {
+    display: inline;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .servers-main {
+    width: min(1080px, 100%);
+    margin: 0 auto;
+    padding: 30px 24px 70px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .servers-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .connection-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .connection-row {
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .connection-main {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .help-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .help-grid h3 {
+    margin-bottom: 5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .help-grid p {
+    margin: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-picker {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-pick {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    text-align: left;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    font: inherit;
+    padding: 10px 11px;
+    cursor: pointer;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-pick:hover {
+    border-color: color-mix(in srgb, var(--kt-ink) 20%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-pick.active {
+    border-color: color-mix(in srgb, var(--kt-accent) 40%, transparent);
+    background: color-mix(in srgb, var(--kt-accent) 5%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-pick code {
+    word-break: break-all;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-detail {
+    border-top: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    padding-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-card {
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-run-result {
+    border-top: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    padding-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .run-log pre {
+    margin-top: 8px;
+    max-height: 280px;
+    overflow: auto;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .landing-nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .workflow-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .toolbar .field {
+    margin: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .revision-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .revision-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    padding: 10px 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .link-button {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--kt-accent);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-editor-grid {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 0;
+    align-items: start;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    overflow: hidden;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 0;
+    border-right: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: 0;
+    padding: 12px;
+    background: var(--kt-surface);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    width: 100%;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--kt-muted);
+    font: inherit;
+    font-size: 13px;
+    padding: 9px 10px;
+    cursor: pointer;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-button:hover {
+    background: color-mix(in srgb, var(--kt-ink) 3%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-button.active {
+    border-color: var(--kt-line);
+    background: color-mix(in srgb, var(--kt-ink) 5%, transparent);
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-button-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-button-main strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-pane {
+    min-width: 0;
+    padding: 16px 17px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-turns,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .assertions-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .assertions-block h3 {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--kt-muted);
+    font-weight: 600;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .assert-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .assert-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--kt-line);
+    border-radius: 999px;
+    padding: 3px 8px;
+    font-size: 12px;
+    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .validation-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .validation-row {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 12.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .validation-row.ok > span:first-child {
+    color: var(--kt-green);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .validation-row.bad > span:first-child {
+    color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .run-plan-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+    border-top: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    padding-top: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .run-plan-preview h3 {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--kt-muted);
+    font-weight: 550;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .ci-command {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .ci-command code {
+    flex: 1;
+    min-width: 240px;
+    overflow-x: auto;
+    padding: 6px 8px;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    font-size: 11.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trace-turn {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .baseline-audit {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  @media (max-width: 1180px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .stat-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .workflow-grid {
+      grid-template-columns: 1fr;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-4 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 1080px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .stat-grid-tight {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 940px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .app-shell {
+      grid-template-columns: 1fr;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 236px;
+      transform: translateX(-102%);
+      transition: transform 180ms ease;
+      background: var(--kt-surface);
+      box-shadow: var(--kt-shadow-3);
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .nav-toggle {
+      display: inline-flex;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .main {
+      padding: 0 15px 30px;
+      max-width: none;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .console-topbar {
+      height: 54px;
+      margin-bottom: 16px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .main-inner {
+      max-width: none;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-editor-grid {
+      grid-template-columns: 1fr;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-nav {
+      border-right: 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .servers-grid,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .direct-grid,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .help-grid {
+      grid-template-columns: 1fr;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .servers-nav {
+      padding: 14px 16px;
+    }
+  }
+
+  @media (max-width: 900px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .grid2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .page-head {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .page-head h1 {
+      font-size: 23px;
+    }
+  }
+
+  @media (max-width: 680px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .field-row,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-4,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-grader,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .actual-grid,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .trial-fields,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .stat-grid,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .stat-grid-tight {
+      grid-template-columns: 1fr;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .header-row {
+      grid-template-columns: 1fr;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .panel {
+      padding: 14px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .panel > .table-wrap {
+      margin: 0 -14px -14px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .servers-main {
+      padding: 22px 16px 50px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .servers-nav {
+      flex-wrap: wrap;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .spectra-console-root:not(.spectra-public-surface) {
+      font-size: 13.5px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .main {
+      padding: 0 10px 24px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .console-topbar {
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .console-topbar .managed-banner {
+      font-size: 12.5px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .hero-panel-links span {
+      display: none;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .page-head h1 {
+      font-size: 22px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .panel {
+      padding: 12px;
+      border-radius: 9px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .panel > .table-wrap {
+      margin: 0 -12px -12px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .stat-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .stat-card {
+      padding: 11px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .stat-card strong {
+      font-size: 21px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-pane {
+      padding: 12px;
+    }
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .runs-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .runs-search {
+    flex: 1 1 220px;
+    min-width: 0;
+    border: 1px solid var(--kt-line);
+    border-radius: var(--kt-radius);
+    background: var(--kt-hover);
+    color: var(--kt-ink);
+    font: 13.5px var(--kt-font-sans);
+    padding: 7px 10px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .runs-search:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--kt-accent) 45%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .origin-cell {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .origin-link {
+    text-decoration: none;
+    color: var(--kt-accent);
+    border-color: color-mix(in srgb, var(--kt-accent) 22%, transparent);
+    background: color-mix(in srgb, var(--kt-accent) 5%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .origin-link:hover {
+    border-color: color-mix(in srgb, var(--kt-accent) 45%, transparent);
+    color: var(--kt-accent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .new-run-summary {
+    border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: var(--kt-radius);
+    padding: 12px 14px;
+    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .new-run-cases {
+    font-size: 13px;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .new-run-cases summary {
+    cursor: pointer;
+    color: var(--kt-ink);
+    user-select: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .new-run-cases ul {
+    margin: 8px 0 6px;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .run-tabs-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 1.35;
+    background: color-mix(in srgb, var(--kt-ink) 8%, transparent);
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .tab-badge-danger {
+    background: color-mix(in srgb, var(--kt-red) 16%, transparent);
+    color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .case-filter-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .case-filter-btn {
+    border: 1px solid var(--kt-line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--kt-muted);
+    font: 500 12.5px var(--kt-font-sans);
+    padding: 4px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .case-filter-btn:hover {
+    color: var(--kt-ink);
+    border-color: color-mix(in srgb, var(--kt-ink) 22%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .case-filter-btn.active {
+    background: color-mix(in srgb, var(--kt-ink) 8%, transparent);
+    border-color: color-mix(in srgb, var(--kt-ink) 24%, transparent);
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-details > summary {
+    cursor: pointer;
+    padding: 0.35rem 0;
+    font-weight: 500;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-view {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding-top: 0.4rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-badges,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .coverage-row,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 0.5rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-summary-grid > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--kt-line);
+    border-radius: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .coverage-chip.cov-ok {
+    border-color: color-mix(in srgb, var(--kt-green) 45%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .coverage-chip.cov-partial {
+    border-color: color-mix(in srgb, var(--kt-warning) 50%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .coverage-chip.cov-missing {
+    border-color: color-mix(in srgb, var(--kt-red) 55%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-filters {
+    margin-top: 0.25rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-step {
+    border: 1px solid var(--kt-line);
+    border-radius: 10px;
+    padding: 0.65rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-step-error {
+    border-color: color-mix(in srgb, var(--kt-red) 55%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-step-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.4rem;
+    align-items: center;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-step-title {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-message {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding-left: 0.5rem;
+    border-left: 2px solid var(--kt-line);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-action {
+    border: 1px solid var(--kt-line);
+    border-radius: 8px;
+    padding: 0.5rem 0.6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-action-error {
+    border-color: color-mix(in srgb, var(--kt-red) 50%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-action-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.35rem;
+    align-items: center;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trial-verification {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.55rem 0;
+    border-top: 1px solid var(--kt-line);
+    border-bottom: 1px solid var(--kt-line);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .section-kicker {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 0.68rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-details > summary {
+    cursor: pointer;
+    padding: 0.2rem 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding-top: 0.35rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-item {
+    border: 1px solid var(--kt-line);
+    border-radius: 8px;
+    padding: 0.55rem 0.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-failed,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-error {
+    border-color: color-mix(in srgb, var(--kt-red) 55%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-inconclusive {
+    border-color: color-mix(in srgb, var(--kt-warning) 55%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.35rem;
+    align-items: center;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    align-items: center;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.45rem;
+    margin: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-fields dt {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    opacity: 0.65;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-fields dd {
+    margin: 0.15rem 0 0;
+    overflow-wrap: anywhere;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .verification-refs {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+}

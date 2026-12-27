@@ -29,7 +29,8 @@ import {
 
 const RUNNER_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DEFAULT_GRANT_TTL = 900;
-const DEFAULT_PAIRING_TTL = 600;
+const DEFAULT_PAIRING_TTL = 300;
+const MAX_PAIRING_TTL = 300;
 const LEASE_TTL_MS = 30_000;
 const MAX_ATTEMPTS = 3;
 
@@ -61,6 +62,7 @@ interface TokenPayload {
   rid: string;
   exp: number;
   ver?: number;
+  jti?: string;
 }
 
 export interface RunnerCrypto {
@@ -154,7 +156,14 @@ async function issuePairingToken(
   if (!record) throw notFound("Runner");
   if (record.status === "revoked" || record.revokedAt) throw conflict("RUNNER_REVOKED", "Revoked runners cannot be paired again; create a new runner");
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
-  const pairingToken = crypto.sign({ typ: "pair", sid: crypto.serverId, wid: workspaceId, rid: runnerId, exp });
+  const pairingToken = crypto.sign({
+    typ: "pair",
+    sid: crypto.serverId,
+    wid: workspaceId,
+    rid: runnerId,
+    exp,
+    jti: randomBytes(16).toString("base64url"),
+  });
   await putData(deps, workspaceId, "runners", runnerId, {
     ...asRecord(record),
     status: "pending",
@@ -541,7 +550,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: WorkflowDeps): 
     if (await getData(deps, workspaceId, "runners", id)) throw conflict("RUNNER_EXISTS", `A runner with id ${id} already exists`);
     const timestamp = nowIso();
     const grantTtlSeconds = clampTtl(body.grantTtlSeconds, DEFAULT_GRANT_TTL);
-    const pairingTtlSeconds = clampTtl(body.pairingTtlSeconds, DEFAULT_PAIRING_TTL);
+    const pairingTtlSeconds = clampTtl(body.pairingTtlSeconds, DEFAULT_PAIRING_TTL, 60, MAX_PAIRING_TTL);
     const record: RunnerRecord = {
       id,
       workspaceId,
@@ -575,7 +584,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: WorkflowDeps): 
     const runnerId = String(getParams(request).runnerId ?? "");
     const record = await activeRunner(deps, workspaceId, runnerId);
     const body = bodyOf(request);
-    const ttl = clampTtl(body.ttlSeconds, clampTtl(record.pairingTtlSeconds, DEFAULT_PAIRING_TTL));
+    const ttl = clampTtl(body.ttlSeconds, clampTtl(record.pairingTtlSeconds, DEFAULT_PAIRING_TTL, 60, MAX_PAIRING_TTL), 60, MAX_PAIRING_TTL);
     const pairing = await issuePairingToken(deps, crypto, workspaceId, runnerId, ttl);
     await deps.audit(ctx, "runner.pairing_token_issued", "runner", runnerId, { pairingExpiresAt: pairing.pairingExpiresAt });
     return { runnerId, ...pairing, serverId: crypto.serverId };
@@ -692,11 +701,22 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: WorkflowDeps): 
     const record = (await getData(deps, payload.wid, "runners", payload.rid)) as RunnerRecord | null;
     if (!record) throw new SpectraError(401, "RUNNER_PAIRING_INVALID", "Runner does not exist on this server");
     if (record.revokedAt || record.status === "revoked") throw new SpectraError(401, "RUNNER_REVOKED", "Runner access has been revoked");
-    if (!record.pairingTokenHash || record.pairingTokenHash !== sha256Hex(pairingToken)) {
+    const tokenHash = sha256Hex(pairingToken);
+    if (!record.pairingTokenHash || record.pairingTokenHash !== tokenHash) {
       throw new SpectraError(401, "RUNNER_PAIRING_INVALID", "Pairing token has already been used or was rotated");
     }
     if (!record.pairingExpiresAt || Date.parse(record.pairingExpiresAt) <= Date.now()) {
       throw new SpectraError(401, "RUNNER_PAIRING_EXPIRED", "Pairing token has expired");
+    }
+    // Atomically consume the pairing token so concurrent /api/runners/register calls
+    // with the same token cannot both succeed.
+    const consumed = await deps.store.consumePairingReplay(
+      `runner-pairing:${payload.wid}:${payload.rid}`,
+      tokenHash,
+      record.pairingExpiresAt,
+    );
+    if (!consumed) {
+      throw new SpectraError(401, "RUNNER_PAIRING_INVALID", "Pairing token has already been used or was rotated");
     }
     const timestamp = nowIso();
     const updated: RunnerRecord = {

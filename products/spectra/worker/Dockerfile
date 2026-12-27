@@ -20,5 +20,6 @@ RUN apt-get update \
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/dist ./dist
+RUN mkdir -p /data/artifacts && chown node:node /data/artifacts
 USER node
 CMD ["node", "dist/index.js"]

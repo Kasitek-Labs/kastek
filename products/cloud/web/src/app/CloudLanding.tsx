@@ -2,8 +2,24 @@ import { NexusPreview } from "./NexusPreview";
 import { useEffect, useRef } from "react";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { Link } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 import "../styles/cloud-landing-fonts.css";
 import "../styles/cloud-landing.css";
+
+/*
+ * Approved public landing surface: light-only canvas artwork, cream/ink
+ * palette, Geist Cloud typography and the horizontal Nexus brand asset stay
+ * scoped in cloud-landing.css. No console shell, reset or appearance tokens
+ * mount here; shared controls are styled through the scoped public rules.
+ */
 
 export function CloudLanding({ pricing = false }: { pricing?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -105,7 +121,9 @@ export function CloudLanding({ pricing = false }: { pricing?: boolean }) {
               <a href="/pricing" aria-current={pricing ? "page" : undefined}>Pricing</a>
               <a href={docsHelpUrl("nexus", "overview")}>Docs</a>
               <a href="https://github.com/Kasitek-Labs/agents">GitHub</a>
-              <Link className="action" to="/login">Sign in</Link>
+              <Button asChild variant="ghost" className="action">
+                <Link to="/login">Sign in</Link>
+              </Button>
             </div>
           </nav>
           {pricing ? <Pricing /> : <>
@@ -113,12 +131,14 @@ export function CloudLanding({ pricing = false }: { pricing?: boolean }) {
             <h1>Build and operate AI agents.</h1>
             <p>Create, deploy and manage AI agents.</p>
             <div className="buttons">
-              <Link className="action" to="/get-started">
-                Get started
-                <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
-                  <path d="M2 10h15m-6-6 6 6-6 6" />
-                </svg>
-              </Link>
+              <Button asChild variant="ghost" className="action">
+                <Link to="/get-started">
+                  Get started
+                  <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
+                    <path d="M2 10h15m-6-6 6 6-6 6" />
+                  </svg>
+                </Link>
+              </Button>
               <a className="secondary" href="#product">See the console <span aria-hidden="true">↓</span></a>
             </div>
           </div>
@@ -167,23 +187,25 @@ function Pricing() {
     <div className="nexus-plans">
       <h1>Nexus pricing</h1>
       <p>Run Nexus on your own infrastructure for free.</p>
-      <a className="action" href="https://github.com/Kasitek-Labs/agents">Start self-hosting ↗</a>
+      <Button asChild variant="ghost" className="action">
+        <a href="https://github.com/Kasitek-Labs/agents">Start self-hosting ↗</a>
+      </Button>
       <h2>Console plans <span>Coming soon</span></h2>
       <p>Proposed features and limits.</p>
       <div className="plan-grid" role="region" aria-label="Compare upcoming Nexus plans" tabIndex={0}>
-        <table aria-label="Proposed console plans">
-          <thead>
-            <tr>{["Feature", "Free", "Pro", "Enterprise"].map(name => <th scope="col" key={name}>{name}</th>)}</tr>
-          </thead>
-          <tbody>
+        <Table aria-label="Proposed console plans">
+          <TableHeader>
+            <TableRow>{["Feature", "Free", "Pro", "Enterprise"].map(name => <TableHead scope="col" key={name}>{name}</TableHead>)}</TableRow>
+          </TableHeader>
+          <TableBody>
             {planRows.map(([feature, ...values]) => (
-              <tr key={feature}>
-                <th scope="row">{feature}</th>
-                {values.map((value, index) => <td key={index}>{value}</td>)}
-              </tr>
+              <TableRow key={feature}>
+                <TableHead scope="row">{feature}</TableHead>
+                {values.map((value, index) => <TableCell key={index}>{value}</TableCell>)}
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
       <small>* Subject to reasonable usage limits. Remote connections use your own servers.</small>
     </div>

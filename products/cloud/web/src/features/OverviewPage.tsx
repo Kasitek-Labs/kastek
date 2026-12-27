@@ -1,25 +1,39 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  BarChart3,
-  Plus,
-  RefreshCw,
-  Rocket,
-  Server,
-  ShieldCheck,
-} from "lucide-react";
 import type {
   CloudDeployment,
   CloudEntitlementSummary,
   CloudHost,
   CloudUsageSummary,
 } from "@kasitek-labs/contracts";
+import { Button } from "@kasitek-labs/ui/button";
 import {
-  Badge,
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@kasitek-labs/ui/card";
+import { EmptyState, ErrorBanner, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  PageHeader,
+  PageHeaderActions,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
+import {
   OverviewDashboard,
-  cx,
   type OverviewAgentView,
   type OverviewRunView,
   type OverviewUsageView,
@@ -339,32 +353,38 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
 
   if (loading && !data) {
     return (
-      <div className="ov-page" aria-busy="true">
-        <div className="ov-title-row">
-          <div className="ov-title-main">
-            <h1 className="ov-title">Overview</h1>
-          </div>
-        </div>
-        <div className="ov-kpis" aria-hidden="true">
+      <div className="cloud-stack" aria-busy="true">
+        <PageHeader>
+          <PageHeaderContent>
+            <PageHeaderTitle>Overview</PageHeaderTitle>
+          </PageHeaderContent>
+        </PageHeader>
+        <div className="cloud-kpis" aria-hidden="true">
           {[0, 1, 2, 3].map((index) => (
-            <div key={index} className="ov-kpi cloud-skeleton-card">
-              <span className="cloud-skeleton-line is-short" />
-              <span className="cloud-skeleton-line is-value" />
-              <span className="cloud-skeleton-line is-half" />
-            </div>
+            <Card key={index} className="cloud-kpi">
+              <CardContent className="cloud-kpi-skeleton">
+                <Skeleton width="32%" height={10} />
+                <Skeleton width="26%" height={24} />
+                <Skeleton width="48%" height={8} />
+              </CardContent>
+            </Card>
           ))}
         </div>
-        <div className="ov-middle" aria-hidden="true">
-          <div className="ov-card cloud-skeleton-panel">
-            <span className="cloud-skeleton-line is-short" />
-            <span className="cloud-skeleton-line is-wide" />
-            <span className="cloud-skeleton-line is-wide" />
-          </div>
-          <div className="ov-card cloud-skeleton-panel">
-            <span className="cloud-skeleton-line is-short" />
-            <span className="cloud-skeleton-line is-wide" />
-            <span className="cloud-skeleton-line is-wide" />
-          </div>
+        <div className="cloud-detail-grid" aria-hidden="true">
+          <Card>
+            <CardContent className="cloud-kpi-skeleton">
+              <Skeleton width="32%" height={10} />
+              <Skeleton width="100%" height={12} />
+              <Skeleton width="100%" height={12} />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="cloud-kpi-skeleton">
+              <Skeleton width="32%" height={10} />
+              <Skeleton width="100%" height={12} />
+              <Skeleton width="100%" height={12} />
+            </CardContent>
+          </Card>
         </div>
       </div>
     );
@@ -372,9 +392,8 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
 
   if (error && !data) {
     return (
-      <div className="callout callout-danger">
-        <AlertTriangle size={16} />
-        <div>{error}</div>
+      <div className="cloud-stack">
+        <ErrorBanner error={error} onRetry={refreshOverview} />
       </div>
     );
   }
@@ -386,39 +405,51 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
     const hostBase = `/settings/connections/${host.id}/workspace`;
     if (host.routingMode === "direct" && !isDirectHostPaired(host as CloudHostView)) {
       return (
-        <div className="card card-pad cloud-credential-prompt">
-          <h1 className="page-title">{host.name}</h1>
-          <span className="cell-sub mono">{host.endpointUrl}</span>
-          <Link className="btn btn-primary" to={`/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl ?? "")}&name=${encodeURIComponent(host.name)}`}>
-            Re-pair server
-          </Link>
+        <div className="cloud-credential-shell">
+          <Card>
+            <CardHeader>
+              <CardTitle role="heading" aria-level={1}>
+                {host.name}
+              </CardTitle>
+              <CardDescription className="font-mono">{host.endpointUrl}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild>
+                <Link
+                  to={`/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl ?? "")}&name=${encodeURIComponent(host.name)}`}
+                >
+                  Re-pair server
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
         </div>
       );
     }
     const endpoint = host.endpointUrl?.replace(/^https?:\/\//, "");
     const scope = (
-      <span className="ov-scope-inner">
-        <Server size={12} aria-hidden="true" />
+      <span className="cloud-scope-inner">
+        <Icon name="Server" size={12} />
         <span>{host.name}</span>
         {endpoint ? (
           <>
-            <span className="ov-scope-sep" aria-hidden="true">
+            <span className="cloud-scope-sep" aria-hidden="true">
               ·
             </span>
-            <span className="mono">{endpoint}</span>
+            <span className="font-mono">{endpoint}</span>
           </>
         ) : null}
-        <Link to={`/settings/connections/${host.id}`} className="ov-scope-link">
+        <Link to={`/settings/connections/${host.id}`} className="cloud-scope-link">
           Connection
         </Link>
-        <span className="ov-scope-sep" aria-hidden="true">
+        <span className="cloud-scope-sep" aria-hidden="true">
           ·
         </span>
         <a
           href={docsHelpUrl("nexus", "failed-run")}
           target="_blank"
           rel="noreferrer noopener"
-          className="ov-scope-link"
+          className="cloud-scope-link"
         >
           Run help
         </a>
@@ -427,11 +458,20 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
     return (
       <div className="cloud-stack">
         {warning || error ? (
-          <div className="callout callout-warning">
-            <AlertTriangle size={16} />
-            <div>{warning ?? error}</div>
-            <button className="btn btn-secondary btn-sm" onClick={refreshOverview} disabled={loading}>Retry</button>
-          </div>
+          <Notice tone="warning">
+            <div className="cloud-inline-actions">
+              <span>{warning ?? error}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={refreshOverview}
+                disabled={loading}
+              >
+                Retry
+              </Button>
+            </div>
+          </Notice>
         ) : null}
         <OverviewDashboard
           title="Overview"
@@ -513,168 +553,201 @@ function CompactCloudOverview({
     deployments.length === 0 ? "is-muted" : running > 0 ? "is-good" : "is-warn";
 
   return (
-    <div className="ov-page">
-      <div className="ov-title-row">
-        <div className="ov-title-main">
-          <div className="ov-scope">
-            <span className="ov-scope-inner">
-              <span>{workspaceName}</span>
-              <span className="ov-scope-sep" aria-hidden="true">
-                ·
-              </span>
-              <span>Nexus management</span>
-            </span>
+    <div className="cloud-stack">
+      <PageHeader>
+        <PageHeaderContent>
+          <div className="cloud-scope">
+            {workspaceName} · Nexus management
           </div>
-          <h1 className="ov-title">Overview</h1>
-        </div>
-        <div className="ov-title-actions">
-          <span className="ov-updated desk">{updatedLabel}</span>
-          <button
+          <PageHeaderTitle>Overview</PageHeaderTitle>
+        </PageHeaderContent>
+        <PageHeaderActions>
+          <span className="cloud-updated">{updatedLabel}</span>
+          <Button
             type="button"
-            className="ov-icon-btn"
+            variant="ghost"
+            size="icon"
             onClick={onRefresh}
             disabled={loading}
             aria-label="Refresh overview"
             title="Refresh"
           >
-            <RefreshCw size={15} className={cx(loading && "is-spinning")} />
-          </button>
-        </div>
-      </div>
+            <Icon
+              name="RefreshCw"
+              size={15}
+              className={loading ? "animate-spin motion-reduce:animate-none" : undefined}
+            />
+          </Button>
+        </PageHeaderActions>
+      </PageHeader>
 
+      <div className="cloud-kpis">
+        <Card className="cloud-kpi">
+          <CardHeader>
+            <CardDescription className="cloud-kpi-label">
+              <Icon name="Server" size={15} />
+              Agent Servers
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="cloud-kpi-value">{hosts.length}</div>
+            <span className={`cloud-kpi-sub ${serverTone}`}>{serverSub}</span>
+          </CardContent>
+        </Card>
 
-      <div className="ov-kpis">
-        <article className="ov-kpi">
-          <div className="ov-kpi-label">
-            <Server size={15} aria-hidden="true" />
-            Agent Servers
-          </div>
-          <div className="ov-kpi-value">{hosts.length}</div>
-          <span className={cx("ov-kpi-sub", serverTone)}>{serverSub}</span>
-        </article>
+        <Card className="cloud-kpi">
+          <CardHeader>
+            <CardDescription className="cloud-kpi-label">
+              <Icon name="Rocket" size={15} />
+              Deployments
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="cloud-kpi-value">{deployments.length}</div>
+            <span className={`cloud-kpi-sub ${deploymentTone}`}>{deploymentSub}</span>
+          </CardContent>
+        </Card>
 
-        <article className="ov-kpi">
-          <div className="ov-kpi-label">
-            <Rocket size={15} aria-hidden="true" />
-            Deployments
-          </div>
-          <div className="ov-kpi-value">{deployments.length}</div>
-          <span className={cx("ov-kpi-sub", deploymentTone)}>{deploymentSub}</span>
-        </article>
+        <Card className="cloud-kpi">
+          <CardHeader>
+            <CardDescription className="cloud-kpi-label">
+              <Icon name="ChartNoAxesColumn" size={15} />
+              Usage
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="cloud-kpi-value">
+              {primaryMetric ? primaryMetric.total.toLocaleString() : "—"}
+            </div>
+            <span className="cloud-kpi-sub is-muted">
+              {primaryMetric
+                ? `${primaryMetric.metric} · ${primaryMetric.unit}`
+                : "No usage this period"}
+            </span>
+          </CardContent>
+        </Card>
 
-        <article className="ov-kpi">
-          <div className="ov-kpi-label">
-            <BarChart3 size={15} aria-hidden="true" />
-            Usage
-          </div>
-          <div className="ov-kpi-value">
-            {primaryMetric ? primaryMetric.total.toLocaleString() : "—"}
-          </div>
-          <span className="ov-kpi-sub is-muted">
-            {primaryMetric ? `${primaryMetric.metric} · ${primaryMetric.unit}` : "No usage this period"}
-          </span>
-        </article>
-
-        <article className="ov-kpi">
-          <div className="ov-kpi-label">
-            <ShieldCheck size={15} aria-hidden="true" />
-            Plan
-          </div>
-          <div className="ov-kpi-value">{planLabel}</div>
-          <span className={cx("ov-kpi-sub", entitlements.configured ? "is-good" : "is-muted")}>
-            {entitlements.configured
-              ? entitlements.features.length > 0
-                ? `${entitlements.features.length} feature${entitlements.features.length === 1 ? "" : "s"}`
-                : "No features listed"
-              : "Billing inactive"}
-          </span>
-        </article>
+        <Card className="cloud-kpi">
+          <CardHeader>
+            <CardDescription className="cloud-kpi-label">
+              <Icon name="ShieldCheck" size={15} />
+              Plan
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="cloud-kpi-value">{planLabel}</div>
+            <span
+              className={`cloud-kpi-sub ${entitlements.configured ? "is-good" : "is-muted"}`}
+            >
+              {entitlements.configured
+                ? entitlements.features.length > 0
+                  ? `${entitlements.features.length} feature${entitlements.features.length === 1 ? "" : "s"}`
+                  : "No features listed"
+                : "Billing inactive"}
+            </span>
+          </CardContent>
+        </Card>
       </div>
 
       {hosts.length === 0 ? (
-        <article className="ov-card cloud-connect-card">
-          <div className="cloud-connect-body">
-            <span className="ov-symbol" style={{ ["--c" as string]: "var(--green)" }}>
-              <Server size={15} aria-hidden="true" />
-            </span>
-            <div className="cloud-connect-copy">
-              <h2>No Agent Servers</h2>
-              <span className="cloud-connect-sub">Connect an Agent Server to see agents and runs.</span>
-            </div>
-            <Link to="/settings/connections/connect" className="btn btn-primary btn-sm">
-              <Plus size={14} aria-hidden="true" />
-              Connect Agent Server
-            </Link>
-          </div>
-        </article>
+        <Card>
+          <EmptyState
+            icon={<Icon name="Server" size={20} />}
+            title="No Agent Servers"
+            description="Connect an Agent Server to see agents and runs."
+            actions={
+              <Button asChild>
+                <Link to="/settings/connections/connect">
+                  <Icon name="Plus" size={14} />
+                  Connect Agent Server
+                </Link>
+              </Button>
+            }
+          />
+        </Card>
       ) : (
-        <article className="ov-card" aria-label="Agent Servers">
-          <div className="ov-section ov-between">
-            <h2>Agent Servers</h2>
-            <Link to="/settings/connections" className="ov-link">
-              Manage <ArrowUpRight size={15} aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="cloud-mini-list">
-            {hosts.map((host) => (
-              <button
-                key={host.id}
-                type="button"
-                className="cloud-mini-row"
-                onClick={() => navigate(`/settings/connections/${host.id}`)}
-              >
-                <span
-                  className="ov-symbol"
-                  style={{
-                    ["--c" as string]:
-                      host.status === "connected"
-                        ? "var(--green)"
-                        : host.status === "unreachable"
-                          ? "var(--danger)"
-                          : "var(--amber)",
-                  }}
+        <Card role="region" aria-label="Agent Servers">
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>
+              Agent Servers
+            </CardTitle>
+            <CardAction>
+              <Button variant="ghost" size="sm" asChild>
+                <Link to="/settings/connections">
+                  Manage <Icon name="ArrowUpRight" size={15} />
+                </Link>
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <div className="cloud-mini-list">
+              {hosts.map((host) => (
+                <Link
+                  key={host.id}
+                  to={`/settings/connections/${host.id}`}
+                  className="cloud-mini-row"
                 >
-                  <Server size={15} aria-hidden="true" />
-                </span>
-                <span className="cloud-mini-copy">
-                  <span className="cloud-mini-title">{host.name}</span>
-                  <span className="cloud-mini-sub">
-                    {host.endpointUrl
-                      ? host.endpointUrl.replace(/^https?:\/\//, "")
-                      : hostDescription(host)}
+                  <span
+                    className={`cloud-mini-icon ${
+                      host.status === "connected"
+                        ? "is-good"
+                        : host.status === "unreachable"
+                          ? "is-danger"
+                          : "is-warn"
+                    }`}
+                  >
+                    <Icon name="Server" size={15} />
                   </span>
-                </span>
-                <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
-                <ArrowUpRight size={14} className="cloud-mini-arrow" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-        </article>
+                  <span className="cloud-mini-copy">
+                    <span className="cloud-mini-title">{host.name}</span>
+                    <span className="cloud-mini-sub">
+                      {host.endpointUrl
+                        ? host.endpointUrl.replace(/^https?:\/\//, "")
+                        : hostDescription(host)}
+                    </span>
+                  </span>
+                  <StatusPill
+                    status={host.status}
+                    tone={hostStatusTone(host.status)}
+                    label={hostStatusLabel(host.status)}
+                  />
+                  <Icon name="ArrowUpRight" size={14} className="cloud-mini-arrow" />
+                </Link>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {deployments.length > 0 ? (
-        <article className="ov-card" aria-label="Deployments">
-          <div className="ov-section ov-between">
-            <h2>Deployments</h2>
-            <Link to="/deployments" className="ov-link">
-              View all <ArrowUpRight size={15} aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="ov-table-scroll">
-            <table className="ov-table">
-              <thead>
-                <tr>
-                  <th>Deployment</th>
-                  <th>Region</th>
-                  <th>Status</th>
-                  <th>Updated</th>
-                </tr>
-              </thead>
-              <tbody>
+        <Card role="region" aria-label="Deployments">
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>
+              Deployments
+            </CardTitle>
+            <CardAction>
+              <Button variant="ghost" size="sm" asChild>
+                <Link to="/deployments">
+                  View all <Icon name="ArrowUpRight" size={15} />
+                </Link>
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Deployment</TableHead>
+                  <TableHead>Region</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Updated</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {deployments.slice(0, 5).map((deployment) => (
-                  <tr
+                  <TableRow
                     key={deployment.id}
-                    className="ov-run-tr is-clickable"
+                    className="cloud-clickable-row"
                     tabIndex={0}
                     onClick={() => navigate("/deployments")}
                     onKeyDown={(event) => {
@@ -684,27 +757,29 @@ function CompactCloudOverview({
                       }
                     }}
                   >
-                    <td>
-                      <span className="ov-agent-cell">
-                        <span className="ov-symbol" style={{ ["--c" as string]: "var(--green)" }}>
-                          <Rocket size={15} aria-hidden="true" />
+                    <TableCell>
+                      <span className="cloud-deployment-cell">
+                        <span className="cloud-mini-icon is-good">
+                          <Icon name="Rocket" size={15} />
                         </span>
-                        <span className="ov-agent-cell-name">{deployment.name}</span>
+                        <span>{deployment.name}</span>
                       </span>
-                    </td>
-                    <td>{deployment.region ?? "No region"}</td>
-                    <td>
-                      <Badge tone={deploymentStatusTone(deployment.status)}>
-                        {deployment.status}
-                      </Badge>
-                    </td>
-                    <td>{formatShortDate(deployment.updatedAt)}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>{deployment.region ?? "No region"}</TableCell>
+                    <TableCell>
+                      <StatusPill
+                        status={deployment.status}
+                        tone={deploymentStatusTone(deployment.status)}
+                        label={deployment.status}
+                      />
+                    </TableCell>
+                    <TableCell>{formatShortDate(deployment.updatedAt)}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </article>
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       ) : null}
     </div>
   );

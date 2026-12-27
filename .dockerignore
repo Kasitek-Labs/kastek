@@ -20,6 +20,7 @@
 !packages/ui/**
 !packages/server-support/**
 !products/agents/**
+!products/cloud/api/**
 !products/spectra/api/**
 !products/spectra/worker/**
 !products/spectra/web/**
@@ -42,6 +43,7 @@
 **/*.sql.gz
 products/agents/api/test
 products/agents/docs
+products/cloud/api/tests
 products/spectra/api/tests
 products/spectra/worker/tests
 products/spectra/web/tests

@@ -7,7 +7,7 @@ import {
   Bot,
   Plus,
   Server,
-} from "lucide-react";
+} from "@kasitek-labs/ui/icons";
 import type { CloudHost } from "@kasitek-labs/contracts";
 import {
   AppShell,
@@ -137,12 +137,13 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
         <div className="card card-pad cloud-credential-prompt">
           <h1 className="page-title">Re-pair {host.name}</h1>
           <span className="cell-sub mono">{host.endpointUrl}</span>
-          <Link
-            className="btn btn-primary"
-            to={`/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl)}&name=${encodeURIComponent(host.name)}`}
-          >
-            Re-pair server
-          </Link>
+          <Button variant="primary" asChild>
+            <Link
+              to={`/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl)}&name=${encodeURIComponent(host.name)}`}
+            >
+              Re-pair server
+            </Link>
+          </Button>
         </div>
       </WorkspaceFallback>
     );
@@ -165,7 +166,6 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
         routeMode="history"
         basePath={basePathFor(host.id)}
         initialRoute="/overview"
-        themeKey="kasitek-cloud:theme"
       >
         <HostWorkspaceBody
           host={host}
@@ -363,8 +363,6 @@ function HostWorkspaceBody({
     loadError,
     authNotice,
     session,
-    toast,
-    dismissToast,
     approvals,
     permissions,
   } = useAgentsUi();
@@ -453,8 +451,9 @@ function HostWorkspaceBody({
       headerActions={
         connectionState === "authenticated" ? (
           <>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               className="icon-btn"
               onClick={() => navigate("/approvals")}
               aria-label={pendingApprovals > 0 ? `Approvals · ${pendingApprovals} pending` : "Approvals"}
@@ -465,7 +464,7 @@ function HostWorkspaceBody({
               }
             >
               <Bell size={15} />
-            </button>
+            </Button>
             {permissions.author || session?.role === "admin" ? (
               <Button variant="primary" onClick={() => navigate("/agents?new=1")}>
                 <Plus size={15} />
@@ -478,8 +477,6 @@ function HostWorkspaceBody({
       onSearch={() => setPaletteOpen(true)}
       searchLabel="Search workspace…"
       navLabel="Agent Server navigation"
-      toast={toast ? { message: toast.message, tone: toast.tone } : null}
-      onDismissToast={dismissToast}
       overlay={
         paletteOpen ? (
           <CommandPalette

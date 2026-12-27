@@ -129,6 +129,10 @@
     ],
     "scope": "openid profile email offline_access",
     "token_endpoint_auth_method": "client_secret_basic",
-    "skip_consent": true
+    "skip_consent": true,
+    "post_logout_redirect_uris": [
+      "http://localhost:3010/login?audience=partner",
+      "http://localhost:3031/login?audience=partner"
+    ]
   }
 ]

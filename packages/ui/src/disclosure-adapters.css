@@ -1,0 +1,57 @@
+/*
+ * Scoped token styles for shared Disclosure and DescriptionList adapters.
+ * Kept in `@layer components` so consumer Tailwind utilities and domain
+ * layout classes can still override defaults.
+ */
+
+@layer components {
+  .kt-design .kt-disclosure {
+    min-width: 0;
+    color: var(--kt-ink);
+  }
+
+  .kt-design .kt-disclosure > .kt-disclosure-summary {
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  .kt-design .kt-disclosure > .kt-disclosure-summary:focus-visible {
+    border-radius: var(--kt-radius);
+  }
+
+  .kt-design .kt-description-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr));
+    gap: var(--kt-space-3);
+    min-width: 0;
+    margin: 0;
+  }
+
+  .kt-design .kt-description-list-item {
+    min-width: 0;
+  }
+
+  .kt-design .kt-description-list dt,
+  .kt-design .kt-description-list .kt-description-term {
+    margin: 0 0 var(--kt-space-1);
+    color: var(--kt-muted);
+    font-family: var(--kt-mono);
+    font-size: var(--kt-caption);
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+  }
+
+  .kt-design .kt-description-list dd,
+  .kt-design .kt-description-list .kt-description-details {
+    margin: 0;
+    min-width: 0;
+    color: var(--kt-ink);
+    font-size: var(--kt-sm);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}

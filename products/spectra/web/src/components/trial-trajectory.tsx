@@ -1,3 +1,6 @@
+import { Button } from "@kasitek-labs/ui/button";
+import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { budgetMetrics } from "../lib/trajectory";
 import { useMemo, useState } from "react";
 import type { InspectionTrajectory, InspectionTrajectoryAction, InspectionTrajectoryStep } from "../lib/trajectory";
@@ -75,15 +78,13 @@ function TrajectoryActionCard({ action }: { action: InspectionTrajectoryAction }
         </span>
       </header>
       {action.errorMessage ? <Notice tone="error">{action.errorMessage}</Notice> : null}
-      <details className="run-log">
-        <summary className="muted small">Arguments</summary>
-        <pre className="code-block">{formatJson(action.arguments)}</pre>
-      </details>
+      <Disclosure className="run-log" summaryClassName="muted small" summary="Arguments">
+        <CodeBlock code={formatJson(action.arguments)} copyable={false} />
+      </Disclosure>
       {action.output !== undefined ? (
-        <details className="run-log">
-          <summary className="muted small">Observation / output</summary>
-          <pre className="code-block">{formatJson(action.output)}</pre>
-        </details>
+        <Disclosure className="run-log" summaryClassName="muted small" summary="Observation / output">
+          <CodeBlock code={formatJson(action.output)} copyable={false} />
+        </Disclosure>
       ) : (
         <p className="muted small">No observation captured for this action.</p>
       )}
@@ -91,10 +92,9 @@ function TrajectoryActionCard({ action }: { action: InspectionTrajectoryAction }
         <div className="muted small mono">events: {action.eventIds.join(", ")}</div>
       ) : null}
       {action.extensions && Object.keys(action.extensions).length > 0 ? (
-        <details className="run-log">
-          <summary className="muted small">Source metadata</summary>
-          <pre className="code-block">{formatJson(action.extensions)}</pre>
-        </details>
+        <Disclosure className="run-log" summaryClassName="muted small" summary="Source metadata">
+          <CodeBlock code={formatJson(action.extensions)} copyable={false} />
+        </Disclosure>
       ) : null}
     </article>
   );
@@ -150,18 +150,24 @@ function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
         </div>
       ) : null}
       {step.text && longText ? (
-        <details className="run-log">
-          <summary className="muted small">Message ({step.text.length} chars)</summary>
-          <pre className="code-block">{step.text}</pre>
-        </details>
+        <Disclosure
+          className="run-log"
+          summaryClassName="muted small"
+          summary={<>Message ({step.text.length} chars)</>}
+        >
+          <CodeBlock code={step.text} copyable={false} />
+        </Disclosure>
       ) : step.text ? (
-        <pre className="code-block trajectory-message">{step.text}</pre>
+        <CodeBlock code={step.text} copyable={false} className="trajectory-message" />
       ) : null}
       {step.reasoning ? (
-        <details className="run-log">
-          <summary className="muted small">Reasoning ({step.reasoning.length} chars)</summary>
-          <pre className="code-block">{step.reasoning}</pre>
-        </details>
+        <Disclosure
+          className="run-log"
+          summaryClassName="muted small"
+          summary={<>Reasoning ({step.reasoning.length} chars)</>}
+        >
+          <CodeBlock code={step.reasoning} copyable={false} />
+        </Disclosure>
       ) : null}
       {step.actions.length > 0 ? (
         <div className="trajectory-actions">
@@ -172,10 +178,9 @@ function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
         <div className="muted small mono">events: {step.eventIds.join(", ")}</div>
       ) : null}
       {step.extensions && Object.keys(step.extensions).length > 0 ? (
-        <details className="run-log">
-          <summary className="muted small">Step metadata / extensions</summary>
-          <pre className="code-block">{formatJson(step.extensions)}</pre>
-        </details>
+        <Disclosure className="run-log" summaryClassName="muted small" summary="Step metadata / extensions">
+          <CodeBlock code={formatJson(step.extensions)} copyable={false} />
+        </Disclosure>
       ) : null}
     </article>
   );
@@ -213,9 +218,9 @@ export function TrajectoryInspect({
           {trajectory.producer ? <span className="chip">producer {trajectory.producer}</span> : null}
           {trajectory.capturedAt ? <span className="muted small">{trajectory.capturedAt}</span> : null}
           {onDownloadAtifV2 && trajectory.documents.some((document) => document.format === "trajectories") ? (
-            <button type="button" className="btn btn-small btn-ghost" onClick={onDownloadAtifV2}>
+            <Button type="button" variant="ghost" size="sm" onClick={onDownloadAtifV2}>
               Download sanitized ATIF v2
-            </button>
+            </Button>
           ) : null}
         </div>
         {sessionId || runIds.length > 0 ? (
@@ -253,12 +258,15 @@ export function TrajectoryInspect({
           </Notice>
         ) : null}
         {trajectory.losses.length > 0 ? (
-          <details className="run-log">
-            <summary className="muted small">Conversion losses ({trajectory.losses.length})</summary>
+          <Disclosure
+            className="run-log"
+            summaryClassName="muted small"
+            summary={<>Conversion losses ({trajectory.losses.length})</>}
+          >
             <ul className="muted small">
               {trajectory.losses.map((loss, index) => <li key={index}>{loss}</li>)}
             </ul>
-          </details>
+          </Disclosure>
         ) : null}
       </div>
 
@@ -270,15 +278,17 @@ export function TrajectoryInspect({
           ["tools", "Tools"],
           ["errors", "Errors"],
         ].map(([value, label]) => (
-          <button
+          <Button
             key={value}
             type="button"
+            variant={filter === value ? "default" : "outline"}
+            size="sm"
             className={`case-filter-btn ${filter === value ? "active" : ""}`}
             aria-pressed={filter === value}
             onClick={() => setFilter(value!)}
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -296,16 +306,16 @@ export function TrajectoryInspect({
             {visible.map((step) => <TrajectoryStepCard key={step.stepId} step={step} />)}
           </div>
           {!showAll && filtered.length > 50 ? (
-            <button type="button" className="btn btn-small" onClick={() => setShowAll(true)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setShowAll(true)}>
               Show all {filtered.length} steps (showing first 50)
-            </button>
+            </Button>
           ) : null}
         </>
       )}
       {trajectory.finalOutput ? (
         <div className="stack">
           <strong className="small">Final output</strong>
-          <pre className="code-block">{trajectory.finalOutput}</pre>
+          <CodeBlock code={trajectory.finalOutput} copyable={false} />
         </div>
       ) : null}
     </div>

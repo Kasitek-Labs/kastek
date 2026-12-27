@@ -1,9 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { BrandLockup, BrandMark } from "@kasitek-labs/ui/brand";
+import { Button } from "@kasitek-labs/ui/button";
+import { Icon, type IconName } from "@kasitek-labs/ui/icons";
+import { WorkspaceSwitcher } from "@kasitek-labs/ui/shell";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@kasitek-labs/ui/sheet";
+import { Sidebar, type SidebarSection } from "@kasitek-labs/ui/sidebar";
 import { useSpectra } from "./state/session";
 import { useWorkflow } from "./state/workflow";
-import { Brand, Loading, RolePill, SpectraMark } from "./components/ui";
-import { Icon } from "./components/Icon";
+import { Loading } from "./components/ui";
 import { ConfirmDialog, SearchPalette, type PaletteLink } from "./components/workflow";
 import { NewRunModalProvider, useNewRunModal } from "./components/NewRunModal";
 import { LandingPage } from "./pages/Landing";
@@ -14,7 +19,7 @@ import { TargetsPage, TargetEditorPage } from "./pages/Targets";
 import { RunsPage, RunDetailPage } from "./pages/Runs";
 import { BaselinesPage } from "./pages/Baselines";
 import { SettingsPage } from "./pages/Settings";
-import { ServersPage } from "./pages/Servers";
+import { ServersEmbeddedContext, ServersPage } from "./pages/Servers";
 import { DirectPage, DirectResultsPage, DirectConnectionPage } from "./pages/Direct";
 import { ProfilesPage, ProfileDetailPage } from "./pages/workflows/Profiles";
 import { PlansPage, PlanDetailPage } from "./pages/workflows/Plans";
@@ -27,7 +32,7 @@ import { EnvironmentsPage } from "./pages/workflows/Environments";
 interface NavItem {
   to: string;
   label: string;
-  icon: string;
+  icon: IconName;
   end?: boolean;
 }
 
@@ -55,10 +60,117 @@ function useDirectMode(): boolean {
   return Boolean(activeDirect && activeDirectToken);
 }
 
+// Matches the legacy 940px shell breakpoint so desktop navigation and the
+// mobile Sheet never mount duplicate focusable sidebars.
+function useMobileNavigation(): boolean {
+  const [mobile, setMobile] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 940px)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 940px)");
+    const onChange = () => setMobile(query.matches);
+    onChange();
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  return mobile;
+}
+
+function activeNavId(pathname: string, groups: NavGroup[]): string | undefined {
+  const matched = groups
+    .flatMap((group) => group.items)
+    .filter((item) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`)))
+    .sort((left, right) => right.to.length - left.to.length);
+  return matched[0]?.to;
+}
+
+function ShellSidebar({
+  brandTo,
+  navigationLabel,
+  workspaceBlock,
+  navGroups,
+  activeId,
+  footer,
+  onNavigate,
+  onSearch,
+  sidebarClassName,
+}: {
+  brandTo: string;
+  navigationLabel: string;
+  workspaceBlock: ReactNode;
+  navGroups: NavGroup[];
+  activeId?: string;
+  footer: ReactNode;
+  onNavigate: (to: string) => void;
+  onSearch: () => void;
+  sidebarClassName: string;
+}) {
+  const sections: SidebarSection[] = navGroups.map((group) => ({
+    id: group.label,
+    label: group.label,
+    items: group.items.map((item) => ({
+      id: item.to,
+      label: item.label,
+      href: item.to,
+      icon: <Icon name={item.icon} className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />,
+    })),
+  }));
+
+  return (
+    <div
+      onClickCapture={(event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const anchor = (event.target as Element | null)?.closest?.("a[href]");
+        if (!anchor || !event.currentTarget.contains(anchor)) return;
+        const href = anchor.getAttribute("href");
+        if (!href || !href.startsWith("/") || anchor.getAttribute("target") === "_blank") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onNavigate(href);
+      }}
+    >
+      <Sidebar
+        className={sidebarClassName}
+        label="Sidebar"
+        navigationLabel={navigationLabel}
+        header={
+          <Link to={brandTo} className="sidebar-brand">
+            <BrandLockup
+              product="spectra"
+              size={24}
+              byline="by KasiTek"
+              className="brand"
+              markClassName="spectra-mark"
+              nameClassName="brand-name"
+              bylineClassName="brand-by"
+            />
+          </Link>
+        }
+        search={
+          <div className="sidebar-search-slot">
+            {workspaceBlock}
+            <Button type="button" variant="ghost" className="search-trigger" onClick={onSearch}>
+              <Icon name="Search" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
+              <span>Search</span>
+              <kbd>⌘K</kbd>
+            </Button>
+          </div>
+        }
+        sections={sections}
+        activeId={activeId}
+        footer={footer}
+      />
+    </div>
+  );
+}
+
 function BootScreen() {
   return (
     <div className="boot-screen">
-      <SpectraMark size={44} />
+      <BrandMark product="spectra" size={44} decorative className="spectra-mark" />
       <Loading label="Starting Spectra…" />
     </div>
   );
@@ -79,11 +191,16 @@ function ManagedShellContent() {
   const { canRun, dirty, setDirty } = useWorkflow();
   const { openNewRun } = useNewRunModal();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isMobile = useMobileNavigation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [pendingNav, setPendingNav] = useState<string | null>(null);
   const [pendingWorkspace, setPendingWorkspace] = useState<string | null>(null);
   useSearchShortcut(searchOpen, setSearchOpen);
+  useEffect(() => {
+    if (!isMobile) setNavOpen(false);
+  }, [isMobile]);
   if (!activeWorkspace) return <Navigate to="/login" replace />;
 
   const navGroups: NavGroup[] = [
@@ -110,9 +227,9 @@ function ManagedShellContent() {
       items: [
         { to: "/targets", label: "Targets", icon: "Crosshair" },
         { to: "/environments", label: "Environments", icon: "Box" },
-        { to: "/connections", label: "Connections & runners", icon: "Plug" },
+        { to: "/connections", label: "Connections", icon: "Plug" },
         { to: "/captures", label: "Captures & evidence", icon: "ShieldCheck" },
-        { to: "/servers", label: "Self-hosted servers", icon: "Globe" },
+        { to: "/servers", label: "Servers", icon: "Globe" },
         { to: "/settings", label: "Settings", icon: "Settings" },
       ],
     },
@@ -120,8 +237,10 @@ function ManagedShellContent() {
   const paletteLinks: PaletteLink[] = navGroups.flatMap((group) =>
     group.items.map((item) => ({ to: item.to, label: item.label, group: group.label })),
   );
+  const activeId = activeNavId(location.pathname, navGroups);
 
   const guardedNavigate = (to: string) => {
+    if (isMobile) setNavOpen(false);
     if (dirty) setPendingNav(to);
     else navigate(to);
   };
@@ -131,118 +250,127 @@ function ManagedShellContent() {
     void logout().then(() => navigate("/login"));
   };
 
+  const workspaceBlock = (
+    <WorkspaceSwitcher
+      className="sidebar-workspace-switcher"
+      label="Switch workspace"
+      value={activeWorkspace.id}
+      workspaces={workspaces.map((workspace) => ({
+        id: workspace.id,
+        name: workspace.name,
+        description: `${workspace.role} · ${workspace.kind === "personal" ? "Personal" : "Team"}`,
+      }))}
+      onChange={(nextId) => {
+        if (isMobile) setNavOpen(false);
+        if (dirty) {
+          setPendingWorkspace(nextId);
+          return;
+        }
+        selectWorkspace(nextId);
+        navigate("/overview");
+      }}
+    />
+  );
+
+  const sidebarFooter = (
+    <>
+      <div className="account-chip">
+        <span className="avatar-dot" aria-hidden="true">
+          {(account?.displayName ?? account?.email ?? "?").slice(0, 1).toUpperCase()}
+        </span>
+        <div>
+          <strong>{account?.displayName}</strong>
+          <small>{account?.email}</small>
+        </div>
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="sign-out"
+        onClick={() => {
+          if (isMobile) setNavOpen(false);
+          if (dirty) setPendingNav("__logout__");
+          else signOut();
+        }}
+      >
+        Sign out
+      </Button>
+    </>
+  );
+
+  const openSearch = () => {
+    if (isMobile) setNavOpen(false);
+    setSearchOpen(true);
+  };
+
   return (
-    <div className={`app-shell ${navOpen ? "nav-open" : ""}`}>
-      <aside className="sidebar">
-        <Link to="/overview" className="sidebar-brand">
-          <Brand />
-        </Link>
-        <div className="workspace-block">
-          <label className="workspace-label" htmlFor="workspace-switcher">
-            Workspace
-          </label>
-          <select
-            id="workspace-switcher"
-            aria-label="Switch workspace"
-            value={activeWorkspace.id}
-            onChange={(event) => {
-              const nextId = event.target.value;
-              if (dirty) {
-                setPendingWorkspace(nextId);
-                return;
-              }
-              selectWorkspace(nextId);
-              navigate("/overview");
-            }}
-          >
-            {workspaces.map((workspace) => (
-              <option key={workspace.id} value={workspace.id}>
-                {workspace.name}
-              </option>
-            ))}
-          </select>
-          <div className="workspace-meta">
-            <RolePill role={activeWorkspace.role} />
-            <span className="muted small">{activeWorkspace.kind === "personal" ? "Personal" : "Team"}</span>
-          </div>
-        </div>
-        <button type="button" className="search-trigger" onClick={() => setSearchOpen(true)}>
-          <Icon name="Search" />
-          <span>Search</span>
-          <kbd>⌘K</kbd>
-        </button>
-        <nav className="sidebar-nav" aria-label="Spectra workspace">
-          {navGroups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <span className="nav-group-label">{group.label}</span>
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  onClick={(event) => {
-                    if (dirty) {
-                      event.preventDefault();
-                      setNavOpen(false);
-                      setPendingNav(item.to);
-                      return;
-                    }
-                    setNavOpen(false);
-                  }}
-                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-                >
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          <div className="account-chip">
-            <span className="avatar-dot" aria-hidden="true">
-              {(account?.displayName ?? account?.email ?? "?").slice(0, 1).toUpperCase()}
-            </span>
-            <div>
-              <strong>{account?.displayName}</strong>
-              <small>{account?.email}</small>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-small sign-out"
-            onClick={() => {
-              if (dirty) setPendingNav("__logout__");
-              else signOut();
-            }}
-          >
-            Sign out
-          </button>
-        </div>
-      </aside>
-      <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} />
+    <div className="app-shell">
+      {!isMobile ? (
+        <ShellSidebar
+          brandTo="/overview"
+          navigationLabel="Spectra workspace"
+          workspaceBlock={workspaceBlock}
+          navGroups={navGroups}
+          activeId={activeId}
+          footer={sidebarFooter}
+          onNavigate={guardedNavigate}
+          onSearch={openSearch}
+          sidebarClassName="sidebar w-full"
+        />
+      ) : null}
+      {isMobile ? (
+        <Sheet open={navOpen} onOpenChange={setNavOpen}>
+          <SheetContent side="left" className="w-80 max-w-[88vw] p-0">
+            <SheetHeader className="sr-only">
+              <SheetTitle>Navigation</SheetTitle>
+              <SheetDescription>Spectra workspace navigation</SheetDescription>
+            </SheetHeader>
+            <ShellSidebar
+              brandTo="/overview"
+              navigationLabel="Spectra workspace"
+              workspaceBlock={workspaceBlock}
+              navGroups={navGroups}
+              activeId={activeId}
+              footer={sidebarFooter}
+              onNavigate={guardedNavigate}
+              onSearch={openSearch}
+              sidebarClassName="mobile-sidebar w-full border-0"
+            />
+          </SheetContent>
+        </Sheet>
+      ) : null}
       <main className="main">
         <div className="console-topbar">
-          <button type="button" className="btn btn-small nav-toggle" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
-            <Icon name="Menu" />
-          </button>
+          {isMobile ? (
+            <Button type="button" variant="ghost" size="icon-sm" className="nav-toggle" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
+              <Icon name="Menu" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
+            </Button>
+          ) : null}
           <div className="managed-banner">
             <span className="dot-live" aria-hidden="true" /> Managed workspace · {activeWorkspace.name}
           </div>
           <span className="spacer" />
-          <button type="button" className="btn btn-small btn-ghost topbar-icon" aria-label="Refresh workspace" onClick={() => navigate(0)}>
-            <Icon name="RefreshCw" />
-          </button>
-          <button
+          <Button
             type="button"
-            className="btn btn-small btn-primary"
+            variant="ghost"
+            size="icon-sm"
+            className="topbar-icon"
+            aria-label="Refresh workspace"
+            onClick={() => navigate(0)}
+          >
+            <Icon name="RefreshCw" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
             onClick={() => openNewRun()}
             disabled={!canRun}
             title={canRun ? "Start a new run" : `Your ${activeWorkspace.role} role cannot start runs`}
           >
-            <Icon name="Plus" />
+            <Icon name="Plus" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
             New run
-          </button>
+          </Button>
         </div>
         <div className="main-inner" key={`${activeWorkspace.id}-${activeWorkspace.role}`}>
           <Outlet />
@@ -294,10 +422,15 @@ function DirectShell() {
   const { activeDirect, activeDirectToken, disconnectDirect, directTokenVersion } = useSpectra();
   const { dirty, setDirty } = useWorkflow();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isMobile = useMobileNavigation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [pendingNav, setPendingNav] = useState<string | null>(null);
   useSearchShortcut(searchOpen, setSearchOpen);
+  useEffect(() => {
+    if (!isMobile) setNavOpen(false);
+  }, [isMobile]);
   void directTokenVersion;
   if (!activeDirect || !activeDirectToken) return <Navigate to="/servers" replace />;
   const navGroups: NavGroup[] = [
@@ -334,81 +467,108 @@ function DirectShell() {
   const paletteLinks: PaletteLink[] = navGroups.flatMap((group) =>
     group.items.map((item) => ({ to: item.to, label: item.label, group: group.label })),
   );
+  const activeId = activeNavId(location.pathname, navGroups);
+
+  const guardedNavigate = (to: string) => {
+    if (isMobile) setNavOpen(false);
+    if (dirty) setPendingNav(to);
+    else navigate(to);
+  };
+
+  const disconnect = () => {
+    disconnectDirect();
+    navigate("/servers");
+  };
+
+  const workspaceBlock = (
+    <div className="workspace-block direct-workspace">
+      <span className="direct-chip">Direct connection</span>
+      <strong className="direct-name">{activeDirect.name}</strong>
+      <code className="direct-url">{activeDirect.baseUrl}</code>
+      <span className="muted small">{activeDirect.workspaceName}</span>
+    </div>
+  );
+
+  const sidebarFooter = (
+    <>
+      <p className="small muted sidebar-note">Workspace data stays on your server.</p>
+      <Button
+        type="button"
+        size="sm"
+        className="sign-out"
+        onClick={() => {
+          if (isMobile) setNavOpen(false);
+          if (dirty) setPendingNav("__disconnect__");
+          else disconnect();
+        }}
+      >
+        Disconnect
+      </Button>
+    </>
+  );
+
+  const openSearch = () => {
+    if (isMobile) setNavOpen(false);
+    setSearchOpen(true);
+  };
 
   return (
-    <div className={`app-shell direct-shell ${navOpen ? "nav-open" : ""}`}>
-      <aside className="sidebar">
-        <Link to="/direct" className="sidebar-brand">
-          <Brand />
-        </Link>
-        <div className="workspace-block direct-workspace">
-          <span className="direct-chip">Direct connection</span>
-          <strong className="direct-name">{activeDirect.name}</strong>
-          <code className="direct-url">{activeDirect.baseUrl}</code>
-          <span className="muted small">{activeDirect.workspaceName}</span>
-        </div>
-        <button type="button" className="search-trigger" onClick={() => setSearchOpen(true)}>
-          <Icon name="Search" />
-          <span>Search</span>
-          <kbd>⌘K</kbd>
-        </button>
-        <nav className="sidebar-nav" aria-label="Self-hosted server">
-          {navGroups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <span className="nav-group-label">{group.label}</span>
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  onClick={(event) => {
-                    if (dirty) {
-                      event.preventDefault();
-                      setNavOpen(false);
-                      setPendingNav(item.to);
-                      return;
-                    }
-                    setNavOpen(false);
-                  }}
-                  className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-                >
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          <p className="small muted sidebar-note">Workspace data stays on your server.</p>
-          <button
-            type="button"
-            className="btn btn-small sign-out"
-            onClick={() => {
-              if (dirty) setPendingNav("__disconnect__");
-              else {
-                disconnectDirect();
-                navigate("/servers");
-              }
-            }}
-          >
-            Disconnect
-          </button>
-        </div>
-      </aside>
-      <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} />
+    <div className="app-shell direct-shell">
+      {!isMobile ? (
+        <ShellSidebar
+          brandTo="/direct"
+          navigationLabel="Self-hosted server"
+          workspaceBlock={workspaceBlock}
+          navGroups={navGroups}
+          activeId={activeId}
+          footer={sidebarFooter}
+          onNavigate={guardedNavigate}
+          onSearch={openSearch}
+          sidebarClassName="sidebar w-full"
+        />
+      ) : null}
+      {isMobile ? (
+        <Sheet open={navOpen} onOpenChange={setNavOpen}>
+          <SheetContent side="left" className="w-80 max-w-[88vw] p-0">
+            <SheetHeader className="sr-only">
+              <SheetTitle>Navigation</SheetTitle>
+              <SheetDescription>Self-hosted server navigation</SheetDescription>
+            </SheetHeader>
+            <ShellSidebar
+              brandTo="/direct"
+              navigationLabel="Self-hosted server"
+              workspaceBlock={workspaceBlock}
+              navGroups={navGroups}
+              activeId={activeId}
+              footer={sidebarFooter}
+              onNavigate={guardedNavigate}
+              onSearch={openSearch}
+              sidebarClassName="mobile-sidebar w-full border-0"
+            />
+          </SheetContent>
+        </Sheet>
+      ) : null}
       <main className="main">
         <div className="console-topbar">
-          <button type="button" className="btn btn-small nav-toggle" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
-            <Icon name="Menu" />
-          </button>
+          {isMobile ? (
+            <Button type="button" variant="ghost" size="icon-sm" className="nav-toggle" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
+              <Icon name="Menu" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
+            </Button>
+          ) : null}
           <div className="managed-banner direct-banner">
             <span className="dot-direct" aria-hidden="true" /> Direct · {activeDirect.baseUrl} · API {activeDirect.apiVersion}
           </div>
           <span className="spacer" />
-          <button type="button" className="btn btn-small btn-ghost topbar-icon" aria-label="Refresh workspace" onClick={() => navigate(0)}>
-            <Icon name="RefreshCw" />
-          </button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="topbar-icon"
+            aria-label="Refresh workspace"
+            onClick={() => navigate(0)}
+          >
+            <Icon name="RefreshCw" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
+          </Button>
         </div>
         <div className="main-inner" key={`${activeDirect.id}-${directTokenVersion}`}>
           <Outlet />
@@ -450,6 +610,28 @@ function AuthenticatedRoute({ children, direct }: { children: ReactNode; direct?
   return <>{children}</>;
 }
 
+function ServersLayout() {
+  const { unauthenticated, activeWorkspace } = useSpectra();
+  const directMode = useDirectMode();
+  if (directMode) {
+    return (
+      <ServersEmbeddedContext.Provider value={true}>
+        <AuthenticatedRoute direct>
+          <DirectShell />
+        </AuthenticatedRoute>
+      </ServersEmbeddedContext.Provider>
+    );
+  }
+  if (!unauthenticated && activeWorkspace) {
+    return (
+      <ServersEmbeddedContext.Provider value={true}>
+        <ManagedShell />
+      </ServersEmbeddedContext.Provider>
+    );
+  }
+  return <Outlet />;
+}
+
 function HomeRedirect() {
   const { unauthenticated } = useSpectra();
   const directMode = useDirectMode();
@@ -463,14 +645,14 @@ function NotFound() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <SpectraMark size={40} />
+        <BrandMark product="spectra" size={40} decorative className="spectra-mark" />
         <h1>Page not found</h1>
         <p className="muted">
           Nothing lives at <code>{location.pathname}</code>.
         </p>
-        <Link className="btn btn-primary" to="/">
-          Back to Spectra
-        </Link>
+        <Button asChild>
+          <Link to="/">Back to Spectra</Link>
+        </Button>
       </div>
     </div>
   );
@@ -483,7 +665,9 @@ export function App() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/servers" element={<ServersPage />} />
+      <Route path="/servers" element={<ServersLayout />}>
+        <Route index element={<ServersPage />} />
+      </Route>
       <Route
         element={
           <AuthenticatedRoute>

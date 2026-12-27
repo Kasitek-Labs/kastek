@@ -3,6 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  WebSearchModalBody,
   WebSearchModalDialog,
   WebSearchView,
   initialWebSearchModalDraft,
@@ -133,40 +134,109 @@ test("connected card shows summary without inline key field or encryption label"
   assert.doesNotMatch(html, /Encrypted at rest/i);
 });
 
-test("connect modal shows provider options, enabled checked, API key input, test and save", () => {
+test("connect modal body exposes provider combobox, enabled checkbox, API key input and actions", () => {
+  const props = baseProps(UNCONNECTED_STATE, { modalMode: "connect" });
   const html = renderToStaticMarkup(
-    createElement(WebSearchView, baseProps(UNCONNECTED_STATE, { modalMode: "connect" })),
+    createElement(WebSearchModalBody, {
+      mode: "connect",
+      webSearch: props.webSearch,
+      draft: props.draft,
+      busy: null,
+      error: null,
+      status: "",
+      onClose: NOOP,
+      onProviderChange: NOOP,
+      onEnabledChange: NOOP,
+      onApiKeyChange: NOOP,
+      onStartReplaceKey: NOOP,
+      onSave: NOOP,
+      onTest: NOOP,
+    }),
   );
 
-  assert.match(html, /Connect web search/);
-  assert.match(html, /<option[^>]*value="tavily"[^>]*>Tavily<\/option>/);
-  assert.match(html, /<option[^>]*value="brave"[^>]*>Brave<\/option>/);
-  assert.match(html, /<input[^>]*type="checkbox"[^>]*checked=""/);
+  assert.match(html, /role="combobox"/);
+  assert.match(html, /aria-label="Provider"/);
+  assert.match(html, /id="web-search-provider"/);
+  assert.match(html, /role="checkbox"/);
+  assert.match(html, /aria-checked="true"/);
   assert.match(html, /id="web-search-api-key"/);
+  assert.match(html, /type="password"/);
   assert.match(html, /Test connection/);
   assert.match(html, /Save &amp; connect/);
 });
 
-test("edit modal keeps saved key collapsed behind Replace key", () => {
+test("edit modal body keeps saved key collapsed behind Replace key", () => {
+  const props = baseProps(CONNECTED_STATE, { modalMode: "edit" });
   const html = renderToStaticMarkup(
-    createElement(WebSearchView, baseProps(CONNECTED_STATE, { modalMode: "edit" })),
+    createElement(WebSearchModalBody, {
+      mode: "edit",
+      webSearch: props.webSearch,
+      draft: props.draft,
+      busy: null,
+      error: null,
+      status: "",
+      onClose: NOOP,
+      onProviderChange: NOOP,
+      onEnabledChange: NOOP,
+      onApiKeyChange: NOOP,
+      onStartReplaceKey: NOOP,
+      onSave: NOOP,
+      onTest: NOOP,
+    }),
   );
 
-  assert.match(html, /Edit web search/);
   assert.match(html, /API key saved/);
   assert.match(html, /Replace key/);
   assert.match(html, /Save changes/);
   assert.doesNotMatch(html, /id="web-search-api-key"/);
 });
 
-test("replace modal opens directly to the API key input", () => {
+test("replace modal body opens directly to the API key input", () => {
+  const props = baseProps(CONNECTED_STATE, { modalMode: "replace" });
   const html = renderToStaticMarkup(
-    createElement(WebSearchView, baseProps(CONNECTED_STATE, { modalMode: "replace" })),
+    createElement(WebSearchModalBody, {
+      mode: "replace",
+      webSearch: props.webSearch,
+      draft: props.draft,
+      busy: null,
+      error: null,
+      status: "",
+      onClose: NOOP,
+      onProviderChange: NOOP,
+      onEnabledChange: NOOP,
+      onApiKeyChange: NOOP,
+      onStartReplaceKey: NOOP,
+      onSave: NOOP,
+      onTest: NOOP,
+    }),
   );
 
-  assert.match(html, /Replace web search API key/);
   assert.match(html, /id="web-search-api-key"/);
+  assert.match(html, /type="password"/);
   assert.match(html, /Save changes/);
+});
+
+test("WebSearchModalDialog stays closed until open and portals through Radix", () => {
+  const props = baseProps(UNCONNECTED_STATE, { modalMode: "connect" });
+  const closed = renderToStaticMarkup(
+    createElement(WebSearchModalDialog, {
+      open: false,
+      mode: "connect",
+      webSearch: props.webSearch,
+      draft: props.draft,
+      busy: null,
+      error: null,
+      status: "",
+      onClose: NOOP,
+      onProviderChange: NOOP,
+      onEnabledChange: NOOP,
+      onApiKeyChange: NOOP,
+      onStartReplaceKey: NOOP,
+      onSave: NOOP,
+      onTest: NOOP,
+    }),
+  );
+  assert.equal(closed, "");
 });
 
 test("resolveWebSearchModalMode picks connect or edit and respects explicit override", () => {
@@ -188,10 +258,9 @@ test("initialWebSearchModalDraft enables web search when defaultEnabled is reque
   );
 });
 
-test("WebSearchModalDialog renders loading and load-error states cleanly", () => {
+test("WebSearchModalBody renders loading and load-error states cleanly", () => {
   const loadingHtml = renderToStaticMarkup(
-    createElement(WebSearchModalDialog, {
-      open: true,
+    createElement(WebSearchModalBody, {
       mode: "connect",
       webSearch: null,
       loading: true,
@@ -212,8 +281,7 @@ test("WebSearchModalDialog renders loading and load-error states cleanly", () =>
   assert.doesNotMatch(loadingHtml, /id="web-search-api-key"/);
 
   const errorHtml = renderToStaticMarkup(
-    createElement(WebSearchModalDialog, {
-      open: true,
+    createElement(WebSearchModalBody, {
       mode: "connect",
       webSearch: null,
       loading: false,

@@ -1,0 +1,8 @@
+/*
+ * Test-only stylesheet wrapper for the CSS proof fixture. It imports the real
+ * production console entry and adds fixture-only Tailwind source scanning so
+ * utility classes used only by design-proof-main.tsx still compile here
+ * without scanning test files in the production build.
+ */
+@import "../../src/console.css";
+@source "./design-proof-main.tsx";

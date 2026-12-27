@@ -167,7 +167,7 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         assert.ok(await markdown.locator("h1").count(), "heading renders");
         assert.ok(await markdown.locator("table th").count() >= 4, "table headers render");
         assert.ok((await markdown.locator("table td").allInnerTexts()).some((text) => text.includes("Returning visitors")));
-        assert.ok(await markdown.locator("input[type=checkbox]").count() >= 2, "task list checkboxes render");
+        assert.ok(await markdown.locator("[role=checkbox]").count() >= 2, "task list checkboxes render");
         assert.ok(await markdown.locator("del").count(), "strikethrough renders");
         assert.ok(await markdown.locator("blockquote").count(), "blockquote renders");
         assert.ok(await markdown.locator("a[href='https://example.com/docs']").count(), "safe link renders");
@@ -311,7 +311,7 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         await page.getByRole("button", { name: "Stop" }).waitFor({ state: "detached", timeout: 10_000 });
         await assistant.getByText("Streaming footnote.").waitFor({ timeout: 10_000 });
         assert.ok(await assistant.locator("table th").count() >= 4);
-        assert.ok(await assistant.locator("input[type=checkbox]").count() >= 2);
+        assert.ok(await assistant.locator("[role=checkbox]").count() >= 2);
         assert.ok(await assistant.locator(".pg-code-block").count());
         assert.ok(await assistant.locator(".pg-image-prompt").count());
         await assistant.locator("details.pg-trace summary").click();
@@ -415,7 +415,7 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         assert.equal(await page.locator(".pg-chat-title").innerText(), "New chat");
         assert.equal(await page.locator(".pg-history-count").innerText(), "1");
         assert.equal(await page.locator(".pg-msg").count(), 0);
-        assert.equal(await page.getByRole("group", { name: "Test mode" }).getByRole("button", { name: "Draft v3" }).getAttribute("class"), "active");
+        assert.equal(await page.getByRole("group", { name: "Test mode" }).getByRole("button", { name: "Draft v3" }).getAttribute("aria-pressed"), "true");
 
         await textarea.fill("before logout");
         await textarea.press("Enter");

@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { EmptyState } from "@kasitek-labs/ui/feedback";
 import { useAgentsUi } from "./context";
 import { AgentsDirectory } from "./features/AgentsDirectory";
 import { AgentDetail } from "./features/AgentDetail";
@@ -40,7 +42,11 @@ function LegacyPlaygroundRedirect({ to }: { to: string }) {
   useEffect(() => {
     navigate(to);
   }, [navigate, to]);
-  return <div className="empty-state" role="status"><h3>Opening chat…</h3></div>;
+  return (
+    <div role="status">
+      <EmptyState title="Opening chat…" />
+    </div>
+  );
 }
 
 function normalizePath(route: string): string {
@@ -120,21 +126,21 @@ export function AgentsRouteView({ route }: { route: string }) {
       }
       default:
         return (
-          <div className="empty-state">
-            <h3>Page not found</h3>
-            <p>This workspace route does not exist.</p>
-            <div className="empty-actions">
-              <button type="button" className="btn btn-primary" onClick={() => navigate("/agents")}>
+          <EmptyState
+            title="Page not found"
+            description="This workspace route does not exist."
+            actions={
+              <Button type="button" variant="default" onClick={() => navigate("/agents")}>
                 Back to Agents
-              </button>
-            </div>
-          </div>
+              </Button>
+            }
+          />
         );
     }
   })();
 
   return (
-    <Suspense fallback={<div className="empty-state" role="status"><h3>Loading view…</h3></div>}>
+    <Suspense fallback={<div role="status"><EmptyState title="Loading view…" /></div>}>
       {screen}
     </Suspense>
   );

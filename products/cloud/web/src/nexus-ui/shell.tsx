@@ -2,30 +2,30 @@ import {
   useEffect,
   useId,
   useMemo,
-  useRef,
   useState,
   type ButtonHTMLAttributes,
   type ComponentType,
   type ReactNode,
 } from "react";
 import {
-  AlertTriangle,
   Check,
-  CheckCircle2,
   ChevronDown,
-  ChevronRight,
-  CornerDownLeft,
-  Info,
   LogOut,
-  Menu,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Sun,
   SunMoon,
   X,
-} from "lucide-react";
+} from "@kasitek-labs/ui/icons";
+import { BrandMark } from "@kasitek-labs/ui/brand";
+import { Button as SharedButton } from "@kasitek-labs/ui/button";
+import {
+  CommandPalette as SharedCommandPalette,
+  type CommandPaletteItem,
+} from "@kasitek-labs/ui/command-palette";
+import { Popover } from "@kasitek-labs/ui/popover";
+import { AppShell as SharedAppShell } from "@kasitek-labs/ui/shell";
+import { Sidebar, type SidebarSection } from "@kasitek-labs/ui/sidebar";
 import { Avatar, cx, StatusDot, type Tone } from "./primitives";
 
 export type ShellIcon = ComponentType<{
@@ -35,17 +35,9 @@ export type ShellIcon = ComponentType<{
   strokeWidth?: number | string;
 }>;
 
-const NEXUS_MARK_PATH =
-  "M0 22C0 0 32 -10 43 14C61 68 119 68 137 14C148 -10 180 0 180 22C180 34 173 41 163 45C111 63 111 117 163 135C188 144 184 180 158 180C146 180 140 173 136 163C119 112 61 112 44 163C40 173 34 180 22 180C-4 180 -8 144 17 135C69 117 69 63 17 45C7 41 0 34 0 22Z";
-
-/** Nexus mark, using the approved on-light and on-dark product colours. */
+/** Nexus mark, using the canonical shared product geometry. */
 export function NexusMark({ size = 24 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 186 186" fill="none" aria-hidden="true">
-      <path className="nexus-mark-light" fill="#7032BC" fillRule="evenodd" transform="translate(3 3)" d={NEXUS_MARK_PATH} />
-      <path className="nexus-mark-dark" fill="#AE68FA" fillRule="evenodd" transform="translate(3 3)" d={NEXUS_MARK_PATH} />
-    </svg>
-  );
+  return <BrandMark product="nexus" size={size} decorative className="nexus-mark" />;
 }
 
 /** Backwards-compatible alias for the previous mark export. */
@@ -105,11 +97,6 @@ export interface ShellAccount {
   onSelect?: () => void;
 }
 
-export interface ShellToast {
-  message: string;
-  tone?: "success" | "info" | "danger";
-}
-
 export interface AppShellProps {
   brand: { name: string; product: string; mark?: ReactNode; onSelect?: () => void };
   navGroups: ShellNavGroup[];
@@ -126,8 +113,6 @@ export interface AppShellProps {
   productSwitcher?: ReactNode;
   headerActions?: ReactNode;
   overlay?: ReactNode;
-  toast?: ShellToast | null;
-  onDismissToast?: () => void;
   navLabel?: string;
   children: ReactNode;
 }
@@ -156,17 +141,15 @@ export function AppShell({
   productSwitcher,
   headerActions,
   overlay,
-  toast,
-  onDismissToast,
   navLabel = "Primary navigation",
   children,
 }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
-  const sidebarId = useId();
-  const accountPanel = useId();
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== "undefined" && window.innerWidth <= 940,
+  );
 
   useEffect(() => {
     try {
@@ -177,16 +160,15 @@ export function AppShell({
   }, [collapsed]);
 
   useEffect(() => {
-    if (!mobileOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMobileOpen(false);
-        menuButtonRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen]);
+    const onResize = () => setNarrow(window.innerWidth <= 940);
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!narrow && mobileOpen) setMobileOpen(false);
+  }, [narrow, mobileOpen]);
 
   useEffect(() => {
     if (!onSearch) return;
@@ -201,122 +183,105 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onSearch]);
 
-  return (
-    <div className={cx("app-frame", collapsed && "is-collapsed", mobileOpen && "is-mobile-open")}>
-      {mobileOpen ? (
-        <div className="shell-backdrop" role="presentation" onClick={() => setMobileOpen(false)} />
-      ) : null}
+  const navItemMap = useMemo(() => {
+    const map = new Map<string, ShellNavItem>();
+    for (const group of navGroups) {
+      for (const item of group.items) map.set(item.id, item);
+    }
+    return map;
+  }, [navGroups]);
 
-      <aside id={sidebarId} className={cx("shell-sidebar", mobileOpen && "is-open")} aria-label={navLabel}>
-        <div className="shell-brand-row">
-          <button type="button" className="shell-brand" onClick={brand.onSelect}
-            aria-label={brand.name} title={brand.name} disabled={!brand.onSelect}>
-            <span className="brand-mark" aria-hidden="true">{brand.mark ?? <NexusMark />}</span>
-          </button>
-          {server.workspace ?? <span className="shell-brand-copy">{brand.name}</span>}
-          <button
-            type="button"
-            className="icon-btn shell-collapse-btn"
-            onClick={() => setCollapsed((current) => !current)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-expanded={!collapsed}
-            aria-controls={sidebarId}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-          </button>
-        </div>
+  const activeNavId = navGroups.flatMap((group) => group.items).find((item) => item.active)?.id;
 
-        {onSearch ? (
-          <button
-            type="button"
-            className="shell-search"
-            onClick={() => {
-              setMobileOpen(false);
-              onSearch();
-            }}
-            aria-label={searchLabel}
-            title={searchLabel}
-          >
-            <Search size={14} aria-hidden="true" />
-            <span className="shell-search-label">{searchLabel}</span>
-            <kbd>{searchShortcut}</kbd>
-          </button>
-        ) : null}
+  const sections = useMemo<SidebarSection[]>(
+    () =>
+      navGroups.map((group, groupIndex) => {
+        const groupKey = group.id ?? `${group.label}-${groupIndex}`;
+        const collapsible = group.collapsible ?? group.items.length >= 3;
+        return {
+          id: groupKey,
+          label: group.label || undefined,
+          collapsible,
+          collapsed: Boolean(closedGroups[groupKey]),
+          onToggle: () =>
+            setClosedGroups((current) => ({ ...current, [groupKey]: !current[groupKey] })),
+          items: group.items.map((item) => {
+            const Icon = item.icon;
+            return {
+              id: item.id,
+              label: item.label,
+              icon: <Icon size={15} aria-hidden="true" />,
+              badge:
+                typeof item.count === "number" && item.count > 0 ? (
+                  <span aria-label={`${item.count} pending`}>{item.count}</span>
+                ) : undefined,
+            };
+          }),
+        };
+      }),
+    [closedGroups, navGroups],
+  );
 
-        <nav className="shell-nav" aria-label="Sections">
-          {navGroups.map((group, groupIndex) => {
-            const groupKey = group.id ?? `${group.label}-${groupIndex}`;
-            const collapsible = group.collapsible ?? group.items.length >= 3;
-            const groupClosed = Boolean(closedGroups[groupKey]);
-            const showItems = !collapsible || !groupClosed || collapsed;
-            return (
-              <div key={groupKey} className="shell-nav-group">
-                {group.label ? (
-                  collapsible ? (
-                    <button
-                      type="button"
-                      className="shell-nav-label shell-nav-toggle"
-                      aria-expanded={!groupClosed}
-                      onClick={() =>
-                        setClosedGroups((current) => ({ ...current, [groupKey]: !current[groupKey] }))
-                      }
-                    >
-                      <span>{group.label}</span>
-                      <ChevronDown size={12} className="shell-nav-chevron" aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <span className="shell-nav-label">{group.label}</span>
-                  )
-                ) : null}
-                {showItems ? (
-                  <div className="shell-nav-items">
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className={cx("shell-nav-item", item.active && "is-active")}
-                          aria-current={item.active ? "page" : undefined}
-                          title={collapsed ? item.label : (item.title ?? undefined)}
-                          onClick={() => {
-                            setMobileOpen(false);
-                            item.onSelect();
-                          }}
-                        >
-                          <Icon size={15} aria-hidden="true" />
-                          <span className="shell-nav-text">{item.label}</span>
-                          {typeof item.count === "number" && item.count > 0 ? (
-                            <span className="shell-nav-count" aria-label={`${item.count} pending`}>
-                              {item.count}
-                            </span>
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </nav>
+  const sidebarHeader = (
+    <div className="shell-brand-row nexus-sidebar-brand">
+      <button
+        type="button"
+        className="shell-brand"
+        onClick={brand.onSelect}
+        aria-label={brand.name}
+        title={brand.name}
+        disabled={!brand.onSelect}
+      >
+        <span className="brand-mark" aria-hidden="true">
+          {brand.mark ?? <NexusMark />}
+        </span>
+      </button>
+      {server.workspace ?? <span className="shell-brand-copy">{brand.name}</span>}
+    </div>
+  );
 
-        <div className="shell-sidebar-foot">
-          <button
-            type="button"
-            className="shell-theme-row"
-            onClick={onToggleTheme}
-            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          >
-            <SunMoon size={15} aria-hidden="true" />
-            <span className="shell-theme-label">Switch theme</span>
-          </button>
-          <div className="shell-account">
-            <button
-              type="button"
+  const sidebarSearch = onSearch ? (
+    <SharedButton
+      variant="ghost"
+      size="sm"
+      className="shell-search"
+      onClick={() => {
+        setMobileOpen(false);
+        onSearch();
+      }}
+      aria-label={searchLabel}
+      title={searchLabel}
+    >
+      <Search size={14} aria-hidden="true" />
+      <span className="shell-search-label">{searchLabel}</span>
+      <kbd>{searchShortcut}</kbd>
+    </SharedButton>
+  ) : undefined;
+
+  const sidebarFooter = (
+    <div className="shell-sidebar-foot nexus-sidebar-foot">
+      <SharedButton
+        variant="ghost"
+        size="sm"
+        className="shell-theme-row"
+        onClick={onToggleTheme}
+        title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+      >
+        <SunMoon size={15} aria-hidden="true" />
+        <span className="shell-theme-label">Switch theme</span>
+      </SharedButton>
+      <div className="shell-account">
+        <Popover
+          placement="top-start"
+          role="dialog"
+          label={account.name}
+          className="nexus-profile"
+          unstyled
+          trigger={
+            <SharedButton
+              variant="ghost"
+              size="sm"
               className="shell-account-btn"
-              popoverTarget={accountPanel}
               aria-label={account.name}
               title={account.title ?? account.name}
               disabled={!account.onSelect}
@@ -324,121 +289,146 @@ export function AppShell({
               <Avatar name={account.name} size="sm" />
               <span className="shell-account-copy">
                 <span className="shell-account-name">{account.name}</span>
-                {account.detail ? <span className="shell-account-detail">{account.detail}</span> : null}
+                {account.detail ? (
+                  <span className="shell-account-detail">{account.detail}</span>
+                ) : null}
               </span>
-            </button>
-            <div id={accountPanel} popover="auto" className="nexus-profile"
-              onClick={event => {
-                event.currentTarget.hidePopover();
-                setMobileOpen(false);
-              }}>
-              <button type="button" onClick={account.onSelect}>Account &amp; settings</button>
-              {account.onBilling && <button type="button" onClick={account.onBilling}>Billing &amp; usage</button>}
-              {onSignOut && <button type="button" onClick={onSignOut}><LogOut size={14} /> Sign out</button>}
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      <div className="shell-canvas">
-        <header className="shell-toolbar">
-          <button
-            ref={menuButtonRef}
-            type="button"
-            className="icon-btn shell-menu-btn"
-            onClick={() => {
-              if (window.innerWidth <= 940) setMobileOpen(true);
-              else setCollapsed(false);
-            }}
-            aria-label="Open navigation"
-            aria-expanded={mobileOpen}
-            aria-controls={sidebarId}
-          >
-            <Menu size={18} />
-          </button>
-          {productSwitcher}
-          <ServerSwitcher server={server} />
-          <div className="shell-toolbar-spacer" />
-          <div className="shell-toolbar-actions">
-            {onSearch ? (
+            </SharedButton>
+          }
+        >
+          {({ close }) => (
+            <>
               <button
                 type="button"
-                className="icon-btn shell-only-mobile"
-                onClick={onSearch}
-                aria-label={searchLabel}
-                title={searchLabel}
+                onClick={() => {
+                  close();
+                  setMobileOpen(false);
+                  account.onSelect?.();
+                }}
               >
-                <Search size={16} />
+                Account &amp; settings
               </button>
-            ) : null}
-            {headerActions}
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onToggleTheme}
-              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              title={theme === "dark" ? "Light theme" : "Dark theme"}
-            >
-              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-          </div>
-        </header>
-        <main className="shell-content">{children}</main>
+              {account.onBilling && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    setMobileOpen(false);
+                    account.onBilling?.();
+                  }}
+                >
+                  Billing &amp; usage
+                </button>
+              )}
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    setMobileOpen(false);
+                    onSignOut();
+                  }}
+                >
+                  <LogOut size={14} /> Sign out
+                </button>
+              )}
+            </>
+          )}
+        </Popover>
       </div>
-
-      {overlay}
-
-      {toast ? (
-        <div className="toast-region" role="status" aria-live="polite">
-          <div className={cx("toast", toast.tone === "danger" ? "toast-danger" : toast.tone === "info" ? "toast-info" : "toast-success")}>
-            {toast.tone === "danger" ? (
-              <AlertTriangle size={15} aria-hidden="true" />
-            ) : toast.tone === "info" ? (
-              <Info size={15} aria-hidden="true" />
-            ) : (
-              <CheckCircle2 size={15} aria-hidden="true" />
-            )}
-            <span>{toast.message}</span>
-            {onDismissToast ? (
-              <button type="button" onClick={onDismissToast} aria-label="Dismiss notification">
-                <X size={14} />
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
     </div>
+  );
+
+  const header = (
+    <div className="nexus-shell-header">
+      {productSwitcher}
+      <ServerSwitcher server={server} onCloseMobile={() => setMobileOpen(false)} />
+      <div className="shell-toolbar-spacer" />
+      <div className="shell-toolbar-actions">
+        {onSearch ? (
+          <SharedButton
+            variant="ghost"
+            size="sm"
+            className="icon-btn shell-only-mobile"
+            onClick={() => {
+              setMobileOpen(false);
+              onSearch();
+            }}
+            aria-label={searchLabel}
+            title={searchLabel}
+          >
+            <Search size={16} />
+          </SharedButton>
+        ) : null}
+        {headerActions}
+        <SharedButton
+          variant="ghost"
+          size="sm"
+          className="icon-btn"
+          onClick={onToggleTheme}
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title={theme === "dark" ? "Light theme" : "Dark theme"}
+        >
+          {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+        </SharedButton>
+      </div>
+    </div>
+  );
+
+  return (
+    <SharedAppShell
+      className={cx(
+        "nexus-app-shell app-frame",
+        collapsed && !narrow && "is-collapsed",
+        mobileOpen && narrow && "is-mobile-open",
+      )}
+      frame="flush"
+      layout={narrow ? "narrow" : "wide"}
+      mobileOpen={narrow ? mobileOpen : undefined}
+      onMobileOpenChange={(open) => setMobileOpen(open)}
+      header={header}
+      contentClassName="shell-content nexus-shell-content"
+      sidebar={
+        <Sidebar
+          className="shell-sidebar nexus-shell-sidebar"
+          header={sidebarHeader}
+          search={sidebarSearch}
+          sections={sections}
+          activeId={activeNavId}
+          onNavigate={(id) => {
+            navItemMap.get(id)?.onSelect();
+          }}
+          footer={sidebarFooter}
+          collapsed={collapsed}
+          onCollapsedChange={setCollapsed}
+          label={navLabel}
+          navigationLabel="Sections"
+          collapseLabel="Collapse sidebar"
+          expandLabel="Expand sidebar"
+          closeLabel="Close sidebar"
+        />
+      }
+    >
+      {children}
+      {overlay}
+    </SharedAppShell>
   );
 }
 
-function ServerSwitcher({ server }: { server: ShellServerContext }) {
+function ServerSwitcher({
+  server,
+  onCloseMobile,
+}: {
+  server: ShellServerContext;
+  onCloseMobile: () => void;
+}) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelId = useId();
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const panelId = `shell-server-panel-${reactId}`;
   const optionGroups: ShellServerOptionGroup[] =
     server.groups?.filter((group) => group.options.length > 0) ??
     (server.options?.length ? [{ label: server.optionsLabel, options: server.options }] : []);
   const interactive = Boolean(optionGroups.length || server.children);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
 
   const face = (
     <>
@@ -448,7 +438,9 @@ function ServerSwitcher({ server }: { server: ShellServerContext }) {
       <span className="shell-server-label">{server.label}</span>
       {server.meta ? <span className="shell-server-meta">{server.meta}</span> : null}
       {server.tone ? <StatusDot tone={server.tone} /> : null}
-      {interactive ? <ChevronDown size={14} className="shell-server-chevron" aria-hidden="true" /> : null}
+      {interactive ? (
+        <ChevronDown size={14} className="shell-server-chevron" aria-hidden="true" />
+      ) : null}
     </>
   );
 
@@ -457,20 +449,31 @@ function ServerSwitcher({ server }: { server: ShellServerContext }) {
   }
 
   return (
-    <div className="shell-server-wrap" ref={wrapRef}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={cx("shell-server", open && "is-open")}
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((current) => !current)}
-      >
-        {face}
-      </button>
-      {open ? (
-        <div id={panelId} className="shell-popover" role="dialog" aria-label="Workspace context">
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      placement="bottom-start"
+      role="dialog"
+      label="Workspace context"
+      id={panelId}
+      className="shell-popover"
+      unstyled
+      trigger={
+        <span className="shell-server-anchor">
+          <button
+            type="button"
+            className={cx("shell-server", open && "is-open")}
+            aria-haspopup="true"
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
+          >
+            {face}
+          </button>
+        </span>
+      }
+    >
+      {({ close }) => (
+        <>
           {optionGroups.map((group, groupIndex) => (
             <div key={group.label ?? groupIndex} className="shell-popover-section">
               {group.label ? <div className="shell-popover-label">{group.label}</div> : null}
@@ -481,7 +484,8 @@ function ServerSwitcher({ server }: { server: ShellServerContext }) {
                     type="button"
                     className={cx("shell-popover-item", option.active && "is-active")}
                     onClick={() => {
-                      setOpen(false);
+                      close();
+                      onCloseMobile();
                       option.onSelect();
                     }}
                   >
@@ -497,16 +501,20 @@ function ServerSwitcher({ server }: { server: ShellServerContext }) {
                         <span className="shell-popover-item-desc">{option.description}</span>
                       ) : null}
                     </span>
-                    {option.active ? <Check size={14} className="shell-popover-check" aria-hidden="true" /> : null}
+                    {option.active ? (
+                      <Check size={14} className="shell-popover-check" aria-hidden="true" />
+                    ) : null}
                   </button>
                 ))}
               </div>
             </div>
           ))}
-          {server.children ? <div className="shell-popover-section shell-popover-custom">{server.children}</div> : null}
-        </div>
-      ) : null}
-    </div>
+          {server.children ? (
+            <div className="shell-popover-section shell-popover-custom">{server.children}</div>
+          ) : null}
+        </>
+      )}
+    </Popover>
   );
 }
 
@@ -528,120 +536,30 @@ export function CommandPalette({
   onClose: () => void;
   placeholder?: string;
 }) {
-  const [query, setQuery] = useState("");
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listId = useId();
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return entries.slice(0, 14);
-    return entries
-      .filter(
-        (entry) =>
-          entry.label.toLowerCase().includes(q) ||
-          (entry.hint ?? "").toLowerCase().includes(q) ||
-          entry.kind.toLowerCase().includes(q),
-      )
-      .slice(0, 18);
-  }, [entries, query]);
-
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
-
-  const activeIndex = filtered.length === 0 ? -1 : Math.min(selectedIndex, filtered.length - 1);
+  const items = useMemo<CommandPaletteItem[]>(
+    () =>
+      entries.map((entry) => {
+        const Icon = entry.icon;
+        return {
+          id: entry.id,
+          label: entry.label,
+          description: entry.hint,
+          group: entry.kind,
+          icon: <Icon size={15} aria-hidden="true" />,
+          onSelect: entry.onSelect,
+        };
+      }),
+    [entries],
+  );
 
   return (
-    <div className="command-layer" role="presentation" onMouseDown={onClose}>
-      <div
-        className="command-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Command palette"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="command-input-wrap">
-          <Search size={15} aria-hidden="true" />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={placeholder}
-            aria-label="Search commands"
-            aria-controls={listId}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setSelectedIndex((current) => Math.min(current + 1, Math.max(filtered.length - 1, 0)));
-              } else if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setSelectedIndex((current) => Math.max(current - 1, 0));
-              } else if (event.key === "Enter" && activeIndex >= 0) {
-                event.preventDefault();
-                const entry = filtered[activeIndex];
-                if (entry) {
-                  onClose();
-                  entry.onSelect();
-                }
-              }
-            }}
-          />
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close command palette">
-            <X size={15} />
-          </button>
-        </div>
-        <div className="command-results" id={listId} role="listbox" aria-label="Results">
-          {filtered.length === 0 ? (
-            <div className="command-empty">
-              <p>No matches for “{query}”.</p>
-            </div>
-          ) : (
-            filtered.map((entry, index) => {
-              const Icon = entry.icon;
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  role="option"
-                  aria-selected={index === activeIndex}
-                  className={cx("command-item", index === activeIndex && "selected")}
-                  onMouseEnter={() => setSelectedIndex(index)}
-                  onClick={() => {
-                    onClose();
-                    entry.onSelect();
-                  }}
-                >
-                  <Icon size={15} aria-hidden="true" />
-                  <span className="command-item-label">{entry.label}</span>
-                  {entry.hint ? <span className="cmd-kind">{entry.hint}</span> : null}
-                </button>
-              );
-            })
-          )}
-        </div>
-        <div className="command-foot">
-          <span className="row" style={{ gap: 5 }}>
-            <ChevronRight size={12} /> {filtered.length} result{filtered.length === 1 ? "" : "s"}
-          </span>
-          <span className="row" style={{ gap: 5 }}>
-            <CornerDownLeft size={12} /> Open · Esc to close
-          </span>
-        </div>
-      </div>
-    </div>
+    <SharedCommandPalette
+      open
+      onClose={onClose}
+      items={items}
+      placeholder={placeholder}
+      resetQueryOnOpen
+    />
   );
 }
 
@@ -697,9 +615,17 @@ export function ToolbarButton({
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: ReactNode; label: string }) {
   return (
-    <button type="button" className="shell-toolbar-button" aria-label={label} title={label} {...rest}>
+    <SharedButton
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="shell-toolbar-button"
+      aria-label={label}
+      title={label}
+      {...rest}
+    >
       {icon}
       {children ? <span>{children}</span> : null}
-    </button>
+    </SharedButton>
   );
 }

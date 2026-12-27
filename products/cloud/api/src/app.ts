@@ -12,6 +12,11 @@ import { registerEntitlementRoutes } from "./entitlements/routes.js";
 import { registerUsageRoutes } from "./usage/routes.js";
 import { registerInferenceRoutes } from "./inference/routes.js";
 import { registerNexusPairingRoutes } from "./pairing/routes.js";
+import {
+  ENROLLMENT_PROTOCOL_VERSION,
+  ENROLLMENT_TOKEN_TTL_SECONDS,
+  registerNexusEnrollmentRoutes,
+} from "./pairing/enrollment.js";
 import { registerBillingRoutes } from "./billing/routes.js";
 import { createCloudBillingClient, type CloudBillingClient } from "./billing/client.js";
 import { registerSearchRoutes } from "./search/routes.js";
@@ -62,6 +67,10 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
     jwks_uri: `${tokens.issuer}/.well-known/nexus/jwks.json`,
     product: "nexus",
     pairing_token_ttl_seconds: 300,
+    enrollment_protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+    enrollment_inspect_url: `${tokens.issuer}/v1/enrollments/inspect`,
+    enrollment_claim_url: `${tokens.issuer}/v1/enrollments/claim`,
+    enrollment_token_ttl_seconds: ENROLLMENT_TOKEN_TTL_SECONDS,
   }));
 
   app.addHook("onRequest", async (request, reply) => {
@@ -99,6 +108,7 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
   registerHostRoutes(app, { config, store, principalFor, fetchImpl, tokens });
   registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl, tokens });
   registerNexusPairingRoutes(app, { config, store, principalFor, fetchImpl, tokens });
+  registerNexusEnrollmentRoutes(app, { config, store, principalFor, fetchImpl, tokens });
   registerDeploymentRoutes(app, { store, principalFor });
   registerEntitlementRoutes(app, { config, store, principalFor });
   registerUsageRoutes(app, { store, principalFor });

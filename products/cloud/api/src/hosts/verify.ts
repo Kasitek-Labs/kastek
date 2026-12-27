@@ -45,7 +45,7 @@ export function isLoopbackHost(hostname: string): boolean {
   return false;
 }
 
-function isPrivateHost(hostname: string): boolean {
+export function isPrivateHost(hostname: string): boolean {
   const host = bareHostname(hostname);
   if (isLoopbackHost(host)) return true;
   if (host.endsWith(".local") || host.endsWith(".internal")) return true;

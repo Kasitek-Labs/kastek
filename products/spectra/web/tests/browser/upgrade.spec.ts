@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { shot } from "./artifacts";
 import { startDirectFixture, type DirectFixture } from "./direct-fixture";
 import { pairFixture, signInForDirect } from "./direct-pairing";
+import { selectSharedOption } from "./shared-controls";
 
 async function waitForRestoredDirect(page: Page, name: string): Promise<void> {
   await page.locator(".direct-name", { hasText: name }).waitFor();
@@ -62,7 +63,7 @@ test("direct workspace upgrade, reconnect, post-upgrade plan execution and backu
       await page.waitForURL("**/direct/plans");
       await page.getByRole("button", { name: "New plan" }).click();
       const dialog = page.getByRole("dialog", { name: "New regression plan" });
-      await dialog.getByLabel("Preset").selectOption("quick-smoke");
+      await selectSharedOption(dialog, "Preset", /Quick smoke/);
       await dialog.getByLabel("Plan ID (optional)").fill("upgrade-plan");
       await dialog.getByLabel("Name", { exact: true }).fill("Upgrade plan");
       await dialog.getByLabel("Profile ID (optional)").fill("support-agent");
@@ -82,7 +83,7 @@ test("direct workspace upgrade, reconnect, post-upgrade plan execution and backu
       await result.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
       await page.getByLabel("Baseline label on your server").fill("upgrade baseline good");
       await page.getByRole("button", { name: "Promote to baseline" }).click();
-      const promote = page.getByRole("dialog", { name: "Promote run to active baseline?" });
+      const promote = page.getByRole("alertdialog", { name: "Promote run to active baseline?" });
       await promote.getByRole("button", { name: "Promote to baseline" }).click();
       await page.getByText(/Baseline saved on your server/).waitFor();
       await page.getByText(/Active baseline: .*upgrade baseline good/).waitFor();
@@ -108,7 +109,7 @@ test("direct workspace upgrade, reconnect, post-upgrade plan execution and backu
       await waitForRestoredDirect(page, connectionName);
       await page.getByRole("link", { name: "Connection details" }).click();
       await page.waitForURL("**/direct/connection");
-      await page.locator(".meta-grid").getByText("0.3.0-upgraded").waitFor();
+      await page.locator(".kt-description-list").getByText("0.3.0-upgraded").waitFor();
       await shot(page, "upgrade-02-reconnected-new-server");
 
       await page.getByRole("link", { name: "Agent profiles", exact: true }).click();

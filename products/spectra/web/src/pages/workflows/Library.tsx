@@ -1,5 +1,13 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useQuery } from "../../lib/useQuery";
 import { useWorkflow } from "../../state/workflow";
 import type { DatasetPreview, TrustCheckResult, WorkflowDataset, WorkflowGrader } from "../../lib/types";
@@ -16,6 +24,8 @@ import {
   useAction,
   useTabQuery,
 } from "../../components/workflow";
+
+const ANY_FILTER = "__spectra_any__";
 
 function pretty(value: unknown): string {
   return JSON.stringify(value ?? {}, null, 2);
@@ -98,33 +108,42 @@ function DatasetsTab() {
           </div>
           <form className="stack" onSubmit={doPreview}>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Dataset name</span>
-                <input value={name} onChange={(event) => setName(event.target.value)} placeholder="support-tickets" />
-              </label>
-              <label className="field" style={{ width: 140 }}>
+                <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="support-tickets" />
+              </Label>
+              <Label className="field" style={{ width: 140 }}>
                 <span>Version</span>
-                <input value={version} onChange={(event) => setVersion(event.target.value)} />
-              </label>
-              <label className="field" style={{ width: 140 }}>
-                <span>Format</span>
-                <select value={format} onChange={(event) => setFormat(event.target.value)}>
-                  <option value="jsonl">JSONL</option>
-                  <option value="json">JSON</option>
-                  <option value="csv">CSV</option>
-                  <option value="yaml">YAML</option>
-                </select>
-              </label>
+                <Input value={version} onChange={(event) => setVersion(event.target.value)} />
+              </Label>
+              <div className="field" style={{ width: 140 }}>
+                <Label htmlFor="dataset-format">Format</Label>
+                <Select value={format} onValueChange={setFormat}>
+                  <SelectTrigger id="dataset-format" aria-label="Format">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="jsonl">JSONL</SelectItem>
+                    <SelectItem value="json">JSON</SelectItem>
+                    <SelectItem value="csv">CSV</SelectItem>
+                    <SelectItem value="yaml">YAML</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
               {canPin ? (
-                <label className="field-check" style={{ alignSelf: "end", paddingBottom: 10 }}>
-                  <input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.target.checked)} />
-                  Pin revision
-                </label>
+                <div className="field-check" style={{ alignSelf: "end", paddingBottom: 10 }}>
+                  <Checkbox
+                    id="dataset-pin-revision"
+                    checked={pinned}
+                    onCheckedChange={(checked) => setPinned(checked === true)}
+                  />
+                  <Label htmlFor="dataset-pin-revision">Pin revision</Label>
+                </div>
               ) : null}
             </div>
-            <label className="field">
+            <Label className="field">
               <span>Dataset content</span>
-              <textarea
+              <Textarea
                 className="mono"
                 rows={8}
                 spellCheck={false}
@@ -136,19 +155,18 @@ function DatasetsTab() {
                 placeholder={'{"id":"t1","input":"Where is my order?","expected":"Look up order status"}'}
               />
               <small>Published dataset revisions are immutable. Use a new version to publish changes.</small>
-            </label>
+            </Label>
             <div className="toolbar">
-              <button type="submit" className="btn" disabled={action.busy || !content.trim()}>
+              <Button variant="outline" type="submit" disabled={action.busy || !content.trim()}>
                 Preview
-              </button>
-              <button
+              </Button>
+              <Button variant="default"
                 type="button"
-                className="btn btn-primary"
                 onClick={doCreate}
                 disabled={action.busy || !name.trim() || !content.trim() || !preview?.valid}
               >
                 Publish revision
-              </button>
+              </Button>
             </div>
           </form>
           {preview ? (
@@ -164,30 +182,28 @@ function DatasetsTab() {
                 </ul>
               ) : null}
               {preview.columns.length > 0 ? (
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
+                <Table className="data-table">
+                    <TableHeader>
+                      <TableRow>
                         {preview.columns.map((column) => (
-                          <th key={column}>{column}</th>
+                          <TableHead key={column}>{column}</TableHead>
                         ))}
-                      </tr>
-                    </thead>
-                    <tbody>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {preview.sample.map((row, index) => (
-                        <tr key={index}>
+                        <TableRow key={index}>
                           {preview.columns.map((column) => (
-                            <td key={column}>
+                            <TableCell key={column}>
                               {typeof row === "object" && row !== null
                                 ? String((row as Record<string, unknown>)[column] ?? "")
                                 : String(row)}
-                            </td>
+                            </TableCell>
                           ))}
-                        </tr>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </TableBody>
+                  </Table>
               ) : null}
             </div>
           ) : null}
@@ -197,65 +213,62 @@ function DatasetsTab() {
       <section className="panel stack">
         <div className="panel-head">
           <h2>Datasets</h2>
-          <button type="button" className="btn btn-small" onClick={() => { listQuery.reload(); revisionsQuery.reload(); }}>
+          <Button variant="outline" size="sm" type="button" onClick={() => { listQuery.reload(); revisionsQuery.reload(); }}>
             Refresh
-          </button>
+          </Button>
         </div>
         <ErrorBanner error={listQuery.error} onRetry={listQuery.reload} />
         {listQuery.loading && datasets.length === 0 ? <Loading label="Loading datasets…" /> : null}
         {!listQuery.loading && datasets.length === 0 ? <EmptyState title="No datasets yet">Import a dataset revision to pin it into regression plans.</EmptyState> : null}
         {datasets.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Dataset</th>
-                  <th>Format</th>
-                  <th>Rows</th>
-                  <th>Digest</th>
-                  <th>Pinned</th>
-                  <th>Created</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Dataset</TableHead>
+                  <TableHead>Format</TableHead>
+                  <TableHead>Rows</TableHead>
+                  <TableHead>Digest</TableHead>
+                  <TableHead>Pinned</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {datasets.map((dataset) => (
-                  <tr key={dataset.id}>
-                    <td>
+                  <TableRow key={dataset.id}>
+                    <TableCell>
                       <strong>{dataset.name}</strong> <span className="version-badge">v{dataset.version}</span>
                       <div className="muted small">
                         <code>{dataset.id}</code>
                       </div>
-                    </td>
-                    <td>{dataset.format}</td>
-                    <td>{dataset.rowCount}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{dataset.format}</TableCell>
+                    <TableCell>{dataset.rowCount}</TableCell>
+                    <TableCell>
                       <code className="small">{dataset.sha256.slice(0, 16) || "—"}</code>
-                    </td>
-                    <td>{dataset.pinned ? <span className="chip chip-improved">pinned</span> : <span className="muted">—</span>}</td>
-                    <td>{formatDate(dataset.createdAt)}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{dataset.pinned ? <span className="chip chip-improved">pinned</span> : <span className="muted">—</span>}</TableCell>
+                    <TableCell>{formatDate(dataset.createdAt)}</TableCell>
+                    <TableCell>
                       <div className="chip-row" style={{ margin: 0 }}>
-                        <button type="button" className="btn btn-small btn-ghost" onClick={() => download(dataset)} disabled={action.busy}>
+                        <Button variant="ghost" size="sm" type="button" onClick={() => download(dataset)} disabled={action.busy}>
                           Download
-                        </button>
+                        </Button>
                         {canPin && canEdit ? (
-                          <button
+                          <Button variant="outline" size="sm"
                             type="button"
-                            className="btn btn-small"
                             onClick={() => setConfirmPin({ dataset, pinned: !dataset.pinned })}
                             disabled={action.busy}
                           >
                             {dataset.pinned ? "Unpin" : "Pin"}
-                          </button>
+                          </Button>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
         {!canPin ? (
           <p className="muted small">Direct servers do not support dataset pinning; dataset revisions stay immutable and are referenced by digest.</p>
@@ -271,30 +284,28 @@ function DatasetsTab() {
         {revisions.map((group) => (
           <div key={group.name} className="stack">
             <strong>{group.name}</strong>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Version</th>
-                    <th>Rows</th>
-                    <th>Digest</th>
-                    <th>Pinned</th>
-                    <th>Created</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <Table className="data-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Version</TableHead>
+                    <TableHead>Rows</TableHead>
+                    <TableHead>Digest</TableHead>
+                    <TableHead>Pinned</TableHead>
+                    <TableHead>Created</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {group.versions.map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.version}</td>
-                      <td>{item.rowCount ?? "—"}</td>
-                      <td><code className="small">{item.digest?.slice(0, 16) ?? "—"}</code></td>
-                      <td>{item.pinned ? "yes" : "—"}</td>
-                      <td>{formatDate(item.createdAt)}</td>
-                    </tr>
+                    <TableRow key={item.id}>
+                      <TableCell>{item.version}</TableCell>
+                      <TableCell>{item.rowCount ?? "—"}</TableCell>
+                      <TableCell><code className="small">{item.digest?.slice(0, 16) ?? "—"}</code></TableCell>
+                      <TableCell>{item.pinned ? "yes" : "—"}</TableCell>
+                      <TableCell>{formatDate(item.createdAt)}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
           </div>
         ))}
       </section>
@@ -480,13 +491,13 @@ function GradersTab() {
           <h2>Deterministic graders</h2>
           <div className="chip-row" style={{ margin: 0 }}>
             {canEdit ? (
-              <button type="button" className="btn btn-primary btn-small" onClick={openCreate}>
+              <Button variant="default" size="sm" type="button" onClick={openCreate}>
                 New grader
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className="btn btn-small" onClick={listQuery.reload}>
+            <Button variant="outline" size="sm" type="button" onClick={listQuery.reload}>
               Refresh
-            </button>
+            </Button>
           </div>
         </div>
         <p className="muted small">
@@ -497,68 +508,66 @@ function GradersTab() {
         {listQuery.loading && graders.length === 0 ? <Loading label="Loading graders…" /> : null}
         {!listQuery.loading && graders.length === 0 ? <EmptyState title="No graders yet">Create a deterministic grader, then qualify it with samples.</EmptyState> : null}
         {graders.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Grader</th>
-                  <th>Definition</th>
-                  <th>Qualification</th>
-                  <th>Samples</th>
-                  <th>Updated</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Grader</TableHead>
+                  <TableHead>Definition</TableHead>
+                  <TableHead>Qualification</TableHead>
+                  <TableHead>Samples</TableHead>
+                  <TableHead>Updated</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {graders.map((grader) => (
-                  <tr key={grader.id}>
-                    <td>
+                  <TableRow key={grader.id}>
+                    <TableCell>
                       <strong>{grader.name}</strong>
                       <div className="muted small"><code>{grader.id}</code> {grader.description ? `· ${grader.description}` : ""}</div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <span className="chip">{grader.grader.type}</span>
                       {grader.grader.value !== undefined ? <code className="small" style={{ marginLeft: 6 }}>{grader.grader.value}</code> : null}
                       <div className="muted small">
                         {grader.grader.ignoreCase ? "ignore case" : "case sensitive"}
                         {grader.grader.trim ? " · trim" : ""}
                       </div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <StatusPill status={grader.qualification.status} />
                       {grader.qualification.reason ? <div className="muted small">{grader.qualification.reason}</div> : null}
                       {grader.qualification.invalidatedAt ? <div className="muted small">invalidated {formatDate(grader.qualification.invalidatedAt)}</div> : null}
-                    </td>
-                    <td>{grader.qualification.sampleCount ?? grader.qualificationSamples.length}</td>
-                    <td>{formatDate(grader.updatedAt)}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{grader.qualification.sampleCount ?? grader.qualificationSamples.length}</TableCell>
+                    <TableCell>{formatDate(grader.updatedAt)}</TableCell>
+                    <TableCell>
                       <div className="chip-row" style={{ margin: 0 }}>
                         {canEdit ? (
                           <>
-                            <button type="button" className="btn btn-small btn-ghost" onClick={() => openEdit(grader)}>
+                            <Button variant="ghost" size="sm" type="button" onClick={() => openEdit(grader)}>
                               Edit
-                            </button>
-                            <button type="button" className="btn btn-small" onClick={() => openQualify(grader, "qualify")} disabled={action.busy}>
+                            </Button>
+                            <Button variant="outline" size="sm" type="button" onClick={() => openQualify(grader, "qualify")} disabled={action.busy}>
                               Qualify
-                            </button>
-                            <button type="button" className="btn btn-small" onClick={() => openQualify(grader, "recalibrate")} disabled={action.busy}>
+                            </Button>
+                            <Button variant="outline" size="sm" type="button" onClick={() => openQualify(grader, "recalibrate")} disabled={action.busy}>
                               Recalibrate
-                            </button>
-                            <button type="button" className="btn btn-small btn-danger" onClick={() => { setInvalidateTarget(grader); setInvalidateReason(""); }}>
+                            </Button>
+                            <Button variant="destructive" size="sm" type="button" onClick={() => { setInvalidateTarget(grader); setInvalidateReason(""); }}>
                               Invalidate
-                            </button>
-                            <button type="button" className="btn btn-small btn-ghost" onClick={() => setDeleteTarget(grader)}>
+                            </Button>
+                            <Button variant="ghost" size="sm" type="button" onClick={() => setDeleteTarget(grader)}>
                               Delete
-                            </button>
+                            </Button>
                           </>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
       </section>
 
@@ -566,40 +575,56 @@ function GradersTab() {
         <Modal title={editing ? `Edit grader ${editing.id}` : "New grader"} onClose={() => setEditorOpen(false)} wide>
           <form className="stack" onSubmit={saveGrader}>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Name</span>
-                <input value={name} onChange={(event) => setName(event.target.value)} required />
-              </label>
-              <label className="field" style={{ width: 170 }}>
-                <span>Type</span>
-                <select value={type} onChange={(event) => setType(event.target.value as "contains" | "equals" | "regex")}>
-                  <option value="equals">equals</option>
-                  <option value="contains">contains</option>
-                  <option value="regex">regex</option>
-                </select>
-              </label>
+                <Input value={name} onChange={(event) => setName(event.target.value)} required />
+              </Label>
+              <div className="field" style={{ width: 170 }}>
+                <Label htmlFor="grader-type">Type</Label>
+                <Select
+                  value={type}
+                  onValueChange={(value) => setType(value as "contains" | "equals" | "regex")}
+                >
+                  <SelectTrigger id="grader-type" aria-label="Type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="equals">equals</SelectItem>
+                    <SelectItem value="contains">contains</SelectItem>
+                    <SelectItem value="regex">regex</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-            <label className="field">
+            <Label className="field">
               <span>Description</span>
-              <input value={description} onChange={(event) => setDescription(event.target.value)} />
-            </label>
-            <label className="field">
+              <Input value={description} onChange={(event) => setDescription(event.target.value)} />
+            </Label>
+            <Label className="field">
               <span>{type === "equals" ? "Value (optional; defaults to expected)" : "Value"}</span>
-              <input value={value} onChange={(event) => setValue(event.target.value)} required={type !== "equals"} />
-            </label>
+              <Input value={value} onChange={(event) => setValue(event.target.value)} required={type !== "equals"} />
+            </Label>
             <div className="field-row">
-              <label className="field-check">
-                <input type="checkbox" checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />
-                Ignore case
-              </label>
-              <label className="field-check">
-                <input type="checkbox" checked={trim} onChange={(event) => setTrim(event.target.checked)} />
-                Trim whitespace
-              </label>
+              <div className="field-check">
+                <Checkbox
+                  id="grader-ignore-case"
+                  checked={ignoreCase}
+                  onCheckedChange={(checked) => setIgnoreCase(checked === true)}
+                />
+                <Label htmlFor="grader-ignore-case">Ignore case</Label>
+              </div>
+              <div className="field-check">
+                <Checkbox
+                  id="grader-trim"
+                  checked={trim}
+                  onCheckedChange={(checked) => setTrim(checked === true)}
+                />
+                <Label htmlFor="grader-trim">Trim whitespace</Label>
+              </div>
             </div>
-            <label className="field">
+            <Label className="field">
               <span>Qualification samples (JSON array)</span>
-              <textarea
+              <Textarea
                 className="mono"
                 rows={6}
                 spellCheck={false}
@@ -610,16 +635,16 @@ function GradersTab() {
                 }}
               />
               <small>Each sample: {'{"actual": "...", "expected": "...", "shouldPass": true}'}. Optional; use Qualify to validate.</small>
-              {samplesError ? <small style={{ color: "#ffb3ab" }}>{samplesError}</small> : null}
-            </label>
+              {samplesError ? <small style={{ color: "var(--kt-red)" }}>{samplesError}</small> : null}
+            </Label>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setEditorOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setEditorOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !name.trim()}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !name.trim()}>
                 {editing ? "Save changes" : "Create grader"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -636,9 +661,9 @@ function GradersTab() {
               The grader runs each sample against its deterministic definition. If any sample's outcome differs from{" "}
               <code>shouldPass</code>, qualification fails and the previous qualification state is left intact.
             </p>
-            <label className="field">
+            <Label className="field">
               <span>Samples (JSON array)</span>
-              <textarea
+              <Textarea
                 className="mono"
                 rows={10}
                 spellCheck={false}
@@ -648,21 +673,20 @@ function GradersTab() {
                   setSamplesError(null);
                 }}
               />
-              {samplesError ? <small style={{ color: "#ffb3ab" }}>{samplesError}</small> : null}
-            </label>
+              {samplesError ? <small style={{ color: "var(--kt-red)" }}>{samplesError}</small> : null}
+            </Label>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setQualifyTarget(null)}>
+              <Button variant="outline" type="button" onClick={() => setQualifyTarget(null)}>
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button variant="default"
                 type="button"
-                className="btn btn-primary"
                 onClick={runQualify}
                 disabled={action.busy}
               >
                 {qualifyTarget.mode === "qualify" ? "Qualify grader" : "Recalibrate grader"}
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -672,18 +696,18 @@ function GradersTab() {
         <Modal title={`Invalidate ${invalidateTarget.name}`} onClose={() => setInvalidateTarget(null)}>
           <div className="stack">
             <p className="muted small">Invalidation preserves the grader definition and history; a reason is required for audit.</p>
-            <label className="field">
+            <Label className="field">
               <span>Reason</span>
-              <textarea rows={3} value={invalidateReason} onChange={(event) => setInvalidateReason(event.target.value)} required />
-            </label>
+              <Textarea rows={3} value={invalidateReason} onChange={(event) => setInvalidateReason(event.target.value)} required />
+            </Label>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setInvalidateTarget(null)}>
+              <Button variant="outline" type="button" onClick={() => setInvalidateTarget(null)}>
                 Cancel
-              </button>
-              <button type="button" className="btn btn-danger" onClick={runInvalidate} disabled={action.busy || !invalidateReason.trim()}>
+              </Button>
+              <Button variant="destructive" type="button" onClick={runInvalidate} disabled={action.busy || !invalidateReason.trim()}>
                 Invalidate
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -732,12 +756,12 @@ function TargetsTab() {
         <div className="panel-head">
           <h2>Targets & trust</h2>
           <div className="chip-row" style={{ margin: 0 }}>
-            <Link to={`${base}/targets`} className="btn btn-small">
-              Open target setup
-            </Link>
-            <button type="button" className="btn btn-small" onClick={targetsQuery.reload}>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`${base}/targets`}>Open target setup</Link>
+            </Button>
+            <Button variant="outline" size="sm" type="button" onClick={targetsQuery.reload}>
               Refresh
-            </button>
+            </Button>
           </div>
         </div>
         {mode === "direct" ? (
@@ -747,17 +771,25 @@ function TargetsTab() {
           </Notice>
         ) : null}
         {mode === "direct" ? (
-          <label className="field" style={{ maxWidth: 360 }}>
-            <span>Suite for capability check</span>
-            <select value={chosenSuiteId} onChange={(event) => setSuiteId(event.target.value)} aria-label="Suite for target capability check">
-              {suites.length === 0 ? <option value="">No suites available</option> : null}
-              {suites.map((suite) => (
-                <option key={suite.id} value={suite.id}>
-                  {suite.name} · {suite.cases.length} case(s)
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="field" style={{ maxWidth: 360 }}>
+            <Label htmlFor="library-target-suite">Suite for capability check</Label>
+            <Select
+              value={chosenSuiteId || ANY_FILTER}
+              onValueChange={(value) => setSuiteId(value === ANY_FILTER ? "" : value)}
+            >
+              <SelectTrigger id="library-target-suite" aria-label="Suite for target capability check">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {suites.length === 0 ? <SelectItem value={ANY_FILTER}>No suites available</SelectItem> : null}
+                {suites.map((suite) => (
+                  <SelectItem key={suite.id} value={suite.id}>
+                    {suite.name} · {suite.cases.length} case(s)
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         ) : null}
         <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
         {targetsQuery.loading && targets.length === 0 ? <Loading label="Loading targets…" /> : null}
@@ -767,7 +799,7 @@ function TargetsTab() {
           const config = (target.config ?? {}) as Record<string, unknown>;
           const check = checks[id];
           return (
-            <div className="panel stack" key={id} style={{ background: "var(--bg-elevated)" }}>
+            <div className="panel stack" key={id} style={{ background: "var(--surface-2)" }}>
               <div className="panel-head">
                 <div>
                   <strong>{String(target.name ?? id)}</strong>{" "}
@@ -786,9 +818,9 @@ function TargetsTab() {
                   </div>
                 </div>
                 {trustSupported ? (
-                  <button type="button" className="btn btn-small" onClick={() => runTrust(id)} disabled={action.busy}>
+                  <Button variant="outline" size="sm" type="button" onClick={() => runTrust(id)} disabled={action.busy}>
                     {mode === "direct" ? "Capability check" : "Trust check"}
-                  </button>
+                  </Button>
                 ) : null}
               </div>
               {config.secretRef ? (
@@ -855,20 +887,18 @@ export function LibraryPage() {
       ) : (
         <p className="muted small">Direct mode: deterministic graders live per case in suite files.</p>
       )}
-      <div className="tabs" role="tablist" aria-label="Library sections">
-        <button type="button" role="tab" aria-selected={tab === "datasets"} className={`tab ${tab === "datasets" ? "active" : ""}`} onClick={() => setTab("datasets")}>
-          Datasets
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "graders"} className={`tab ${tab === "graders" ? "active" : ""}`} onClick={() => setTab("graders")}>
-          Graders {client.capabilities.graders ? "" : "(hosted only)"}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "targets"} className={`tab ${tab === "targets" ? "active" : ""}`} onClick={() => setTab("targets")}>
-          Targets & trust
-        </button>
-      </div>
-      {tab === "datasets" ? <DatasetsTab /> : null}
-      {tab === "graders" ? <GradersTab /> : null}
-      {tab === "targets" ? <TargetsTab /> : null}
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList aria-label="Library sections">
+          <TabsTrigger value="datasets">Datasets</TabsTrigger>
+          <TabsTrigger value="graders">
+            Graders {client.capabilities.graders ? "" : "(hosted only)"}
+          </TabsTrigger>
+          <TabsTrigger value="targets">Targets & trust</TabsTrigger>
+        </TabsList>
+        <TabsContent value="datasets"><DatasetsTab /></TabsContent>
+        <TabsContent value="graders"><GradersTab /></TabsContent>
+        <TabsContent value="targets"><TargetsTab /></TabsContent>
+      </Tabs>
     </div>
   );
 }

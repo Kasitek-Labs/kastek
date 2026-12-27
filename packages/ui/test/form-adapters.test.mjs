@@ -243,7 +243,7 @@ test("select preserves the compound Radix exports and adapts only its styling", 
 
   const selectSource = source("select.tsx");
   assert.match(selectSource, /<SelectPrimitive\.Root/);
-  assert.match(selectSource, /<SelectPrimitive\.Portal>/);
+  assert.match(selectSource, /<SelectPrimitive\.Portal\b[^>]*container=\{container\}/);
   assert.match(selectSource, /<SelectPrimitive\.Content/);
   assert.match(selectSource, /<SelectPrimitive\.Viewport/);
   assert.match(selectSource, /<SelectPrimitive\.ItemText>/);

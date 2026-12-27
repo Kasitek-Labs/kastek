@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card } from "@kasitek-labs/ui/card";
+import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { useSpectra } from "../state/session";
 import { DirectError, directApi, downloadDirectFile } from "../lib/direct";
 import { useQuery } from "../lib/useQuery";
@@ -12,7 +21,7 @@ import type {
   DirectSuiteDetail,
 } from "../lib/types";
 import { EmptyState, ErrorBanner, errorText, formatDate, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
-import { ConfirmDialog, downloadTextFile } from "../components/workflow";
+import { ConfirmDialog, MetaGrid, PageIntro, downloadTextFile } from "../components/workflow";
 import {
   ComparisonInspect,
   TrialInspectList,
@@ -52,49 +61,47 @@ function DirectSummary({
   return (
     <div className="direct-summary">
       <div className="stat-grid stat-grid-tight">
-        <div className="stat-card">
+        <Card className="stat-card flex min-w-0 flex-col gap-1 p-3">
           <span className="stat-label">Status</span>
           <strong className="stat-date">{String(summary.status ?? "—")}</strong>
           <small>{String(summary.runId ?? "").slice(0, 8)}</small>
-        </div>
-        <div className="stat-card">
+        </Card>
+        <Card className="stat-card flex min-w-0 flex-col gap-1 p-3">
           <span className="stat-label">Pass@1</span>
           <strong>{`${Math.round(passAt1 * 1000) / 10}%`}</strong>
           <small>
             pass@k {Math.round(passAtK * 1000) / 10}% · {totalTasks} task(s) · {totalTrials} trial(s)
           </small>
-        </div>
-        <div className="stat-card">
+        </Card>
+        <Card className="stat-card flex min-w-0 flex-col gap-1 p-3">
           <span className="stat-label">Cost</span>
           <strong>{formatUsd(cost)}</strong>
           <small>{summary.targetId ? `target ${String(summary.targetId)}` : ""}</small>
-        </div>
+        </Card>
       </div>
       {tasks.length > 0 ? (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Case</th>
-                <th>Attempts</th>
-                <th>Passed</th>
-                <th>Pass@k</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tasks.map((task) => (
-                <tr key={String(task.taskId)}>
-                  <td>
-                    <strong>{String(task.title ?? task.taskId)}</strong> <code className="muted">{String(task.taskId)}</code>
-                  </td>
-                  <td>{String(task.attempts ?? "—")}</td>
-                  <td>{String(task.passed ?? "—")}</td>
-                  <td>{task.passAtK !== undefined ? `${Math.round(Number(task.passAtK) * 1000) / 10}%` : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table className="data-table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Case</TableHead>
+              <TableHead>Attempts</TableHead>
+              <TableHead>Passed</TableHead>
+              <TableHead>Pass@k</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {tasks.map((task) => (
+              <TableRow key={String(task.taskId)}>
+                <TableCell>
+                  <strong>{String(task.title ?? task.taskId)}</strong> <code className="muted">{String(task.taskId)}</code>
+                </TableCell>
+                <TableCell>{String(task.attempts ?? "—")}</TableCell>
+                <TableCell>{String(task.passed ?? "—")}</TableCell>
+                <TableCell>{task.passAtK !== undefined ? `${Math.round(Number(task.passAtK) * 1000) / 10}%` : "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       ) : null}
     </div>
   );
@@ -321,202 +328,249 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
 
   return (
     <div className="page">
-      <header className="page-head">
-        <div>
-          <span className="eyebrow">Direct workspace</span>
-          <h1>{connection.workspaceName}</h1>
-          <p className="muted">
-            {connection.name} · <code>{connection.baseUrl}</code> · suites, runs and results are read from and written to this server only.
-          </p>
-        </div>
-        <div className="page-actions">
-          <button type="button" className="btn btn-small" onClick={() => { suitesQuery.reload(); targetsQuery.reload(); detailQuery.reload(); baselinesQuery.reload(); }}>
-            Refresh
-          </button>
-          <Link to="/direct/results" className="btn btn-small">
-            Results &amp; compare
-          </Link>
-        </div>
-      </header>
+      <PageIntro
+        eyebrow="Direct workspace"
+        title={connection.workspaceName}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                suitesQuery.reload();
+                targetsQuery.reload();
+                detailQuery.reload();
+                baselinesQuery.reload();
+              }}
+            >
+              Refresh
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/direct/results">Results &amp; compare</Link>
+            </Button>
+          </>
+        }
+      >
+        {connection.name} · <code>{connection.baseUrl}</code> · suites, runs and results are read from and written to this server only.
+      </PageIntro>
 
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       <ErrorBanner error={suiteError} onRetry={() => { suitesQuery.reload(); targetsQuery.reload(); }} />
 
       <div className="direct-grid">
-        <section className="panel">
+        <Card className="panel min-w-0 gap-3.5 p-4">
           <div className="panel-head">
             <h2>Suites on this server</h2>
             <span className="muted small">{suites.length} suite(s)</span>
           </div>
-          {suitesQuery.loading && !suitesQuery.data ? (
-            <Loading />
-          ) : suites.length === 0 ? (
-            <EmptyState title="No suites in this workspace">
-              Add a suite file under <code>suites/</code> in your server’s data root, or create one with the evals CLI, then refresh.
-            </EmptyState>
-          ) : (
-            <ul className="suite-picker">
-              {suites.map((suite) => (
-                <li key={suite.path}>
-                  <button
-                    type="button"
-                    className={`suite-pick ${suite.id === selectedSuite?.id && suite.path === selectedSuite?.path ? "active" : ""}`}
-                    onClick={() => setSelectedSuiteId(suite.id)}
-                  >
-                    <strong>{suite.title || suite.id}</strong>
-                    <span className="muted small">
-                      {suite.id} · {suite.taskCount} task{suite.taskCount === 1 ? "" : "s"}
-                      {suite.updatedAt ? ` · updated ${formatDate(suite.updatedAt)}` : ""}
-                    </span>
-                    {suite.error ? <span className="grade fail">{suite.error}</span> : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {selectedSuite && detailQuery.loading && !detail ? <Loading label="Reading suite…" /> : null}
-          <ErrorBanner error={detailQuery.error} onRetry={detailQuery.reload} />
-          {detail ? (
-            <div className="suite-detail">
-              <div className="panel-head">
-                <h3>{detail.suite.title || detail.suite.id}</h3>
-                <span className="muted small mono">{detail.path}</span>
+          <div className="stack gap-3.5">
+            {suitesQuery.loading && !suitesQuery.data ? (
+              <Loading />
+            ) : suites.length === 0 ? (
+              <EmptyState title="No suites in this workspace">
+                Add a suite file under <code>suites/</code> in your server’s data root, or create one with the evals CLI, then refresh.
+              </EmptyState>
+            ) : (
+              <ul className="suite-picker">
+                {suites.map((suite) => {
+                  const selected = suite.id === selectedSuite?.id && suite.path === selectedSuite?.path;
+                  return (
+                    <li key={suite.path}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        aria-pressed={selected}
+                        className={`suite-pick flex h-auto w-full flex-col items-start justify-start gap-1 whitespace-normal rounded-md border p-3 text-left ${selected ? "active border-primary bg-accent" : "bg-card"}`}
+                        onClick={() => setSelectedSuiteId(suite.id)}
+                      >
+                        <strong>{suite.title || suite.id}</strong>
+                        <span className="muted small">
+                          {suite.id} · {suite.taskCount} task{suite.taskCount === 1 ? "" : "s"}
+                          {suite.updatedAt ? ` · updated ${formatDate(suite.updatedAt)}` : ""}
+                        </span>
+                        {suite.error ? <span className="grade fail">{suite.error}</span> : null}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {selectedSuite && detailQuery.loading && !detail ? <Loading label="Reading suite…" /> : null}
+            <ErrorBanner error={detailQuery.error} onRetry={detailQuery.reload} />
+            {detail ? (
+              <div className="suite-detail">
+                <div className="panel-head">
+                  <h3>{detail.suite.title || detail.suite.id}</h3>
+                  <span className="muted small mono">{detail.path}</span>
+                </div>
+                {detail.suite.description ? <p className="muted">{detail.suite.description}</p> : null}
+                <div className="task-list">
+                  {(detail.suite.tasks ?? []).map((task) => (
+                    <Card key={task.id} role="article" className="task-card flex min-w-0 flex-col gap-1 p-3">
+                      <header>
+                        <strong>{task.title || task.id}</strong> <code className="muted">{task.id}</code>
+                      </header>
+                      {task.description ? <p className="muted small">{task.description}</p> : null}
+                      <footer className="muted small">
+                        {task.turns?.length ?? 0} turn(s) · graders:{" "}
+                        {(task.graders ?? []).map((grader) => grader.type).filter(Boolean).join(", ") || "none listed"}
+                      </footer>
+                    </Card>
+                  ))}
+                  {(detail.suite.tasks ?? []).length === 0 ? <p className="muted small">This suite does not expose task previews over the API.</p> : null}
+                </div>
+                {baselinesQuery.data?.active ? (
+                  <p className="muted small">
+                    Active baseline: <strong>{baselinesQuery.data.active.label ?? baselinesQuery.data.active.runId.slice(0, 8)}</strong> · run{" "}
+                    <code>{baselinesQuery.data.active.runId.slice(0, 8)}</code>
+                  </p>
+                ) : (
+                  <p className="muted small">No active baseline for this suite yet.</p>
+                )}
               </div>
-              {detail.suite.description ? <p className="muted">{detail.suite.description}</p> : null}
-              <div className="task-list">
-                {(detail.suite.tasks ?? []).map((task) => (
-                  <article key={task.id} className="task-card">
-                    <header>
-                      <strong>{task.title || task.id}</strong> <code className="muted">{task.id}</code>
-                    </header>
-                    {task.description ? <p className="muted small">{task.description}</p> : null}
-                    <footer className="muted small">
-                      {task.turns?.length ?? 0} turn(s) · graders:{" "}
-                      {(task.graders ?? []).map((grader) => grader.type).filter(Boolean).join(", ") || "none listed"}
-                    </footer>
-                  </article>
-                ))}
-                {(detail.suite.tasks ?? []).length === 0 ? <p className="muted small">This suite does not expose task previews over the API.</p> : null}
-              </div>
-              {baselinesQuery.data?.active ? (
-                <p className="muted small">
-                  Active baseline: <strong>{baselinesQuery.data.active.label ?? baselinesQuery.data.active.runId.slice(0, 8)}</strong> · run{" "}
-                  <code>{baselinesQuery.data.active.runId.slice(0, 8)}</code>
-                </p>
-              ) : (
-                <p className="muted small">No active baseline for this suite yet.</p>
-              )}
-            </div>
-          ) : null}
-        </section>
+            ) : null}
+          </div>
+        </Card>
 
-        <section className="panel">
+        <Card className="panel min-w-0 gap-3.5 p-4">
           <div className="panel-head">
             <h2>Run on your server</h2>
           </div>
-          {targetsQuery.loading && !targetsQuery.data ? (
-            <Loading />
-          ) : targets.length === 0 ? (
-            <EmptyState title="No targets on this server">Add a target file under <code>targets/</code> in the server workspace, then refresh.</EmptyState>
-          ) : (
-            <form className="form-stack" onSubmit={startRun}>
-              <label className="field">
-                <span>Suite</span>
-                <input type="text" value={selectedSuite ? selectedSuite.title || selectedSuite.id : "No suite selected"} disabled />
-              </label>
-              <label className="field">
-                <span>Target</span>
-                <select aria-label="Direct target" value={chosenTarget?.path ?? ""} onChange={(event) => setTargetPath(event.target.value)}>
-                  {targets.map((target) => (
-                    <option key={target.path} value={target.path}>
-                      {target.title || target.id} · {target.adapter} · {target.path}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>Trials per case</span>
-                <input type="number" min={1} max={10} value={trials} onChange={(event) => setTrials(event.target.value)} />
-              </label>
-              <div className="page-actions">
-                <button type="submit" className="btn btn-primary" disabled={starting || !detail || !chosenTarget || !canRun}>
-                  {starting ? "Starting run on server…" : canRun ? "Run suite on this server" : "Read-only pairing"}
-                </button>
-                {runId && runStatus && !["completed", "failed", "cancelled"].includes(runStatus.status) ? (
-                  <button type="button" className="btn btn-danger" onClick={stopRun}>
-                    Stop run
-                  </button>
-                ) : null}
-              </div>
-            </form>
-          )}
-          <div className="run-plan-preview">
-            <h3>Compiled plan preview</h3>
-            {planPreviewQuery.loading && !planPreviewQuery.data ? <Loading label="Compiling plan preview on server…" /> : null}
-            {planPreviewQuery.error ? <ErrorBanner error={planPreviewQuery.error} onRetry={planPreviewQuery.reload} /> : null}
-            {planPreviewQuery.data ? (
-              <>
-                <p className="muted small">
-                  {planPreviewQuery.data.ok
-                    ? `Ready: ${planPreviewQuery.data.planned} planned trial(s)${planPreviewQuery.data.digest ? ` · plan digest ${planPreviewQuery.data.digest.slice(0, 16)}…` : ""}`
-                    : "Plan compilation found blockers on your server."}
-                </p>
-                {planPreviewQuery.data.blockers.length > 0 ? (
-                  <Notice tone="error">
-                    <strong>Blockers:</strong> {planPreviewQuery.data.blockers.join(" ")}
-                  </Notice>
-                ) : null}
-                {planPreviewQuery.data.warnings.length > 0 ? (
-                  <Notice tone="warning">
-                    <strong>Warnings:</strong> {planPreviewQuery.data.warnings.join(" ")}
-                  </Notice>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-          {runError ? <Notice tone="error">{runError}</Notice> : null}
-          {runStatus ? (
-            <div className="direct-run-result">
-              <div className="panel-head">
-                <h3>
-                  Run <span className="mono">{runStatus.id.slice(0, 8)}</span> <StatusPill status={runStatus.status} />
-                </h3>
-                {summaryBundle ? (
-                  <Link className="btn btn-small" to={`/direct/results?bundle=${encodeURIComponent(summaryBundle)}`}>
-                    Open result bundle
-                  </Link>
-                ) : null}
-              </div>
-              {runStatus.status === "completed" ? <DirectSummary summary={runStatus.summary} /> : null}
-              {runStatus.status === "failed" ? (
-                <Notice tone="error">
-                  Run failed on the server. {runStatus.log?.length ? `Last line: ${runStatus.log[runStatus.log.length - 1]}` : "Check the server log."}
-                </Notice>
-              ) : null}
-              {runStatus.status === "running" || runStatus.status === "queued" ? (
-                <p className="muted small">The run executes inside your server process. This panel refreshes automatically.</p>
-              ) : null}
-              {runStatus.status === "completed" && summaryRunId ? (
-                <div className="promote-row">
-                  <label className="field">
-                    <span>Baseline label on your server</span>
-                    <input type="text" value={label} onChange={(event) => setLabel(event.target.value)} placeholder="e.g. good sample baseline" maxLength={200} />
-                  </label>
-                  <button type="button" className="btn" onClick={() => setConfirmPromote(true)} disabled={promoting || !canWrite}>
-                    {promoting ? "Saving…" : canWrite ? "Promote to baseline" : "Read-only pairing"}
-                  </button>
+          <div className="stack gap-3.5">
+            {targetsQuery.loading && !targetsQuery.data ? (
+              <Loading />
+            ) : targets.length === 0 ? (
+              <EmptyState title="No targets on this server">
+                Add a target file under <code>targets/</code> in the server workspace, then refresh.
+              </EmptyState>
+            ) : (
+              <form className="form-stack" onSubmit={startRun}>
+                <div className="field">
+                  <Label htmlFor="direct-suite-display">Suite</Label>
+                  <Input
+                    id="direct-suite-display"
+                    type="text"
+                    value={selectedSuite ? selectedSuite.title || selectedSuite.id : "No suite selected"}
+                    disabled
+                  />
                 </div>
-              ) : null}
-              {runStatus.log && runStatus.log.length > 0 ? (
-                <details className="run-log">
-                  <summary className="muted small">Server output ({runStatus.log.length} lines)</summary>
-                  <pre className="code-block">{runStatus.log.slice(-60).join("\n")}</pre>
-                </details>
+                <div className="field">
+                  <Label htmlFor="direct-target">Target</Label>
+                  <Select value={chosenTarget?.path ?? ""} onValueChange={(value) => setTargetPath(value)}>
+                    <SelectTrigger id="direct-target" aria-label="Direct target" className="w-full">
+                      <SelectValue placeholder="Select a target" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {targets.map((target) => (
+                        <SelectItem key={target.path} value={target.path}>
+                          {target.title || target.id} · {target.adapter} · {target.path}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="field">
+                  <Label htmlFor="direct-trials">Trials per case</Label>
+                  <Input
+                    id="direct-trials"
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={trials}
+                    onChange={(event) => setTrials(event.target.value)}
+                  />
+                </div>
+                <div className="page-actions">
+                  <Button type="submit" disabled={starting || !detail || !chosenTarget || !canRun}>
+                    {starting ? "Starting run on server…" : canRun ? "Run suite on this server" : "Read-only pairing"}
+                  </Button>
+                  {runId && runStatus && !["completed", "failed", "cancelled"].includes(runStatus.status) ? (
+                    <Button type="button" variant="destructive" onClick={stopRun}>
+                      Stop run
+                    </Button>
+                  ) : null}
+                </div>
+              </form>
+            )}
+            <div className="run-plan-preview">
+              <h3>Compiled plan preview</h3>
+              {planPreviewQuery.loading && !planPreviewQuery.data ? <Loading label="Compiling plan preview on server…" /> : null}
+              {planPreviewQuery.error ? <ErrorBanner error={planPreviewQuery.error} onRetry={planPreviewQuery.reload} /> : null}
+              {planPreviewQuery.data ? (
+                <>
+                  <p className="muted small">
+                    {planPreviewQuery.data.ok
+                      ? `Ready: ${planPreviewQuery.data.planned} planned trial(s)${planPreviewQuery.data.digest ? ` · plan digest ${planPreviewQuery.data.digest.slice(0, 16)}…` : ""}`
+                      : "Plan compilation found blockers on your server."}
+                  </p>
+                  {planPreviewQuery.data.blockers.length > 0 ? (
+                    <Notice tone="error">
+                      <strong>Blockers:</strong> {planPreviewQuery.data.blockers.join(" ")}
+                    </Notice>
+                  ) : null}
+                  {planPreviewQuery.data.warnings.length > 0 ? (
+                    <Notice tone="warning">
+                      <strong>Warnings:</strong> {planPreviewQuery.data.warnings.join(" ")}
+                    </Notice>
+                  ) : null}
+                </>
               ) : null}
             </div>
-          ) : null}
-        </section>
+            {runError ? <Notice tone="error">{runError}</Notice> : null}
+            {runStatus ? (
+              <div className="direct-run-result">
+                <div className="panel-head">
+                  <h3>
+                    Run <span className="mono">{runStatus.id.slice(0, 8)}</span> <StatusPill status={runStatus.status} />
+                  </h3>
+                  {summaryBundle ? (
+                    <Button asChild variant="outline" size="sm">
+                      <Link to={`/direct/results?bundle=${encodeURIComponent(summaryBundle)}`}>Open result bundle</Link>
+                    </Button>
+                  ) : null}
+                </div>
+                {runStatus.status === "completed" ? <DirectSummary summary={runStatus.summary} /> : null}
+                {runStatus.status === "failed" ? (
+                  <Notice tone="error">
+                    Run failed on the server. {runStatus.log?.length ? `Last line: ${runStatus.log[runStatus.log.length - 1]}` : "Check the server log."}
+                  </Notice>
+                ) : null}
+                {runStatus.status === "running" || runStatus.status === "queued" ? (
+                  <p className="muted small">The run executes inside your server process. This panel refreshes automatically.</p>
+                ) : null}
+                {runStatus.status === "completed" && summaryRunId ? (
+                  <div className="promote-row">
+                    <div className="field">
+                      <Label htmlFor="direct-baseline-label">Baseline label on your server</Label>
+                      <Input
+                        id="direct-baseline-label"
+                        type="text"
+                        value={label}
+                        onChange={(event) => setLabel(event.target.value)}
+                        placeholder="e.g. good sample baseline"
+                        maxLength={200}
+                      />
+                    </div>
+                    <Button type="button" variant="outline" onClick={() => setConfirmPromote(true)} disabled={promoting || !canWrite}>
+                      {promoting ? "Saving…" : canWrite ? "Promote to baseline" : "Read-only pairing"}
+                    </Button>
+                  </div>
+                ) : null}
+                {runStatus.log && runStatus.log.length > 0 ? (
+                  <Disclosure
+                    className="run-log"
+                    summaryClassName="muted small"
+                    summary={<>Server output ({runStatus.log.length} lines)</>}
+                  >
+                    <CodeBlock code={runStatus.log.slice(-60).join("\n")} copyable={false} />
+                  </Disclosure>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </Card>
       </div>
       {confirmPromote && detail && summaryRunId ? (
         <ConfirmDialog
@@ -711,19 +765,26 @@ function DirectResults({ connection, token }: DirectContextProps) {
 
   return (
     <div className="page">
-      <header className="page-head">
-        <div>
-          <span className="eyebrow">Direct results</span>
-          <h1>Results &amp; compare</h1>
-          <p className="muted">
-            Result bundles on <code>{connection.baseUrl}</code>. Comparison and evidence downloads happen entirely between this browser and your
-            server.
-          </p>
-        </div>
-        <button type="button" className="btn btn-small" onClick={() => { resultsQuery.reload(); detailQuery.reload(); }}>
-          Refresh
-        </button>
-      </header>
+      <PageIntro
+        eyebrow="Direct results"
+        title="Results & compare"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              resultsQuery.reload();
+              detailQuery.reload();
+            }}
+          >
+            Refresh
+          </Button>
+        }
+      >
+        Result bundles on <code>{connection.baseUrl}</code>. Comparison and evidence downloads happen entirely between this browser and your
+        server.
+      </PageIntro>
 
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <ErrorBanner error={resultsQuery.error} onRetry={resultsQuery.reload} />
@@ -733,121 +794,142 @@ function DirectResults({ connection, token }: DirectContextProps) {
         <EmptyState title="No result bundles yet">Run a suite from the direct workspace tab to produce your first result bundle.</EmptyState>
       ) : (
         <>
-          <section className="panel">
+          <Card className="panel min-w-0 gap-3.5 p-4">
             <div className="panel-head">
               <h2>Compare a candidate against a baseline</h2>
               <span className="muted small">Runs the evals compare engine inside your server</span>
             </div>
-            <div className="run-form run-form-inline">
-              <label className="field field-grow">
-                <span>Baseline bundle</span>
-                <select aria-label="Baseline bundle" value={effectiveBaseline} onChange={(event) => setBaselineBundle(event.target.value)}>
-                  {results.map((entry) => (
-                    <option key={entry.bundle} value={entry.bundle}>
-                      {entry.bundle} · {entry.suiteTitle ?? entry.summary.suiteId ?? "suite"} · {entry.targetTitle ?? entry.summary.targetId ?? "target"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field field-grow">
-                <span>Candidate bundle</span>
-                <select aria-label="Candidate bundle" value={effectiveCandidate} onChange={(event) => setCandidateBundle(event.target.value)}>
-                  {results.map((entry) => (
-                    <option key={entry.bundle} value={entry.bundle}>
-                      {entry.bundle} · {entry.suiteTitle ?? entry.summary.suiteId ?? "suite"} · {entry.targetTitle ?? entry.summary.targetId ?? "target"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" className="btn btn-primary" onClick={runCompare} disabled={comparing || !effectiveBaseline || !effectiveCandidate}>
-                {comparing ? "Comparing…" : "Compare on server"}
-              </button>
+            <div className="stack gap-3.5">
+              <div className="run-form run-form-inline">
+                <div className="field field-grow">
+                  <Label htmlFor="results-baseline-bundle">Baseline bundle</Label>
+                  <Select value={effectiveBaseline} onValueChange={(value) => setBaselineBundle(value)}>
+                    <SelectTrigger id="results-baseline-bundle" aria-label="Baseline bundle" className="w-full">
+                      <SelectValue placeholder="Select baseline bundle" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {results.map((entry) => (
+                        <SelectItem key={entry.bundle} value={entry.bundle}>
+                          {entry.bundle} · {entry.suiteTitle ?? entry.summary.suiteId ?? "suite"} · {entry.targetTitle ?? entry.summary.targetId ?? "target"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="field field-grow">
+                  <Label htmlFor="results-candidate-bundle">Candidate bundle</Label>
+                  <Select value={effectiveCandidate} onValueChange={(value) => setCandidateBundle(value)}>
+                    <SelectTrigger id="results-candidate-bundle" aria-label="Candidate bundle" className="w-full">
+                      <SelectValue placeholder="Select candidate bundle" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {results.map((entry) => (
+                        <SelectItem key={entry.bundle} value={entry.bundle}>
+                          {entry.bundle} · {entry.suiteTitle ?? entry.summary.suiteId ?? "suite"} · {entry.targetTitle ?? entry.summary.targetId ?? "target"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button type="button" onClick={runCompare} disabled={comparing || !effectiveBaseline || !effectiveCandidate}>
+                  {comparing ? "Comparing…" : "Compare on server"}
+                </Button>
+              </div>
+              {effectiveBaseline === effectiveCandidate ? (
+                <p className="muted small">Select two different bundles for a meaningful comparison.</p>
+              ) : null}
+              {compareError ? (
+                <Notice tone="error">
+                  {compareError}{" "}
+                  <Button type="button" variant="outline" size="sm" onClick={() => void runCompare()} disabled={comparing}>
+                    Retry comparison
+                  </Button>
+                </Notice>
+              ) : null}
+              {compareOutput && directInspection ? (
+                <ComparisonInspect
+                  comparison={directInspection}
+                  actions={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        downloadTextFile(
+                          `${effectiveBaseline}-vs-${effectiveCandidate}-compare.json`,
+                          `${JSON.stringify(compareOutput, null, 2)}\n`,
+                        )
+                      }
+                    >
+                      Export comparison JSON
+                    </Button>
+                  }
+                />
+              ) : compareOutput ? (
+                <Disclosure summary="Comparison output">
+                  <CodeBlock code={JSON.stringify(compareOutput, null, 2)} language="json" copyable={false} />
+                </Disclosure>
+              ) : null}
             </div>
-            {effectiveBaseline === effectiveCandidate ? (
-              <p className="muted small">Select two different bundles for a meaningful comparison.</p>
-            ) : null}
-            {compareError ? (
-              <Notice tone="error">
-                {compareError}{" "}
-                <button type="button" className="btn btn-small" onClick={() => void runCompare()} disabled={comparing}>
-                  Retry comparison
-                </button>
-              </Notice>
-            ) : null}
-            {compareOutput && directInspection ? (
-              <ComparisonInspect
-                comparison={directInspection}
-                actions={
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    onClick={() =>
-                      downloadTextFile(
-                        `${effectiveBaseline}-vs-${effectiveCandidate}-compare.json`,
-                        `${JSON.stringify(compareOutput, null, 2)}\n`,
-                      )
-                    }
-                  >
-                    Export comparison JSON
-                  </button>
-                }
-              />
-            ) : compareOutput ? (
-              <details>
-                <summary>Comparison output</summary>
-                <pre className="code-block">{JSON.stringify(compareOutput, null, 2)}</pre>
-              </details>
-            ) : null}
-          </section>
+          </Card>
 
           <div className="direct-grid">
-            <section className="panel">
+            <Card className="panel min-w-0 gap-3.5 p-4">
               <div className="panel-head">
                 <h2>Result bundles</h2>
                 <span className="muted small">{results.length} bundle(s)</span>
               </div>
-              <ul className="suite-picker">
-                {results.map((entry) => (
-                  <li key={entry.bundle}>
-                    <button
-                      type="button"
-                      className={`suite-pick ${entry.bundle === effectiveBundle ? "active" : ""}`}
-                      onClick={() => setSelectedBundle(entry.bundle)}
-                    >
-                      <strong>{entry.suiteTitle ?? entry.summary.suiteId ?? entry.bundle}</strong>
-                      <span className="muted small">
-                        {entry.targetTitle ?? entry.summary.targetId ?? "target"} · {formatDate(entry.summary.completedAt ?? entry.summary.startedAt)} · pass@1{" "}
-                        {typeof entry.summary.passAt1 === "number" ? `${Math.round(entry.summary.passAt1 * 1000) / 10}%` : "—"}
-                      </span>
-                      <code className="muted small">{entry.bundle}</code>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
+              <div className="stack gap-3.5">
+                <ul className="suite-picker">
+                  {results.map((entry) => {
+                    const selected = entry.bundle === effectiveBundle;
+                    return (
+                      <li key={entry.bundle}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          aria-pressed={selected}
+                          className={`suite-pick flex h-auto w-full flex-col items-start justify-start gap-1 whitespace-normal rounded-md border p-3 text-left ${selected ? "active border-primary bg-accent" : "bg-card"}`}
+                          onClick={() => setSelectedBundle(entry.bundle)}
+                        >
+                          <strong>{entry.suiteTitle ?? entry.summary.suiteId ?? entry.bundle}</strong>
+                          <span className="muted small">
+                            {entry.targetTitle ?? entry.summary.targetId ?? "target"} · {formatDate(entry.summary.completedAt ?? entry.summary.startedAt)} · pass@1{" "}
+                            {typeof entry.summary.passAt1 === "number" ? `${Math.round(entry.summary.passAt1 * 1000) / 10}%` : "—"}
+                          </span>
+                          <code className="muted small">{entry.bundle}</code>
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </Card>
 
-            <section className="panel">
+            <Card className="panel min-w-0 gap-3.5 p-4">
               <div className="panel-head">
                 <h2>Bundle detail</h2>
                 {effectiveBundle ? <code className="muted small">{effectiveBundle}</code> : null}
               </div>
-              <ErrorBanner error={detailQuery.error} onRetry={detailQuery.reload} />
-              {detailQuery.loading && !detailQuery.data ? <Loading label="Reading bundle…" /> : null}
-              {detailQuery.data ? (
-                <DirectBundleDetail
-                  detail={detailQuery.data}
-                  label={label}
-                  onLabelChange={setLabel}
-                  onPromote={() => setConfirmBundlePromote(true)}
-                  promoting={busy === "promote"}
-                  onDownload={download}
-                  checksums={checksumQuery.data ?? null}
-                  checksumError={checksumQuery.error}
-                  onRetryChecksums={checksumQuery.reload}
-                  linkedRegressions={bundleRegressionsQuery.data ?? []}
-                />
-              ) : null}
-            </section>
+              <div className="stack gap-3.5">
+                <ErrorBanner error={detailQuery.error} onRetry={detailQuery.reload} />
+                {detailQuery.loading && !detailQuery.data ? <Loading label="Reading bundle…" /> : null}
+                {detailQuery.data ? (
+                  <DirectBundleDetail
+                    detail={detailQuery.data}
+                    label={label}
+                    onLabelChange={setLabel}
+                    onPromote={() => setConfirmBundlePromote(true)}
+                    promoting={busy === "promote"}
+                    onDownload={download}
+                    checksums={checksumQuery.data ?? null}
+                    checksumError={checksumQuery.error}
+                    onRetryChecksums={checksumQuery.reload}
+                    linkedRegressions={bundleRegressionsQuery.data ?? []}
+                  />
+                ) : null}
+              </div>
+            </Card>
           </div>
         </>
       )}
@@ -899,13 +981,20 @@ function DirectBundleDetail({
       <DirectSummary summary={summary} />
       {canPromote ? (
         <div className="promote-row">
-          <label className="field">
-            <span>Promote this bundle to the active baseline on your server</span>
-            <input type="text" value={label} onChange={(event) => onLabelChange(event.target.value)} placeholder="e.g. good agent baseline" maxLength={200} />
-          </label>
-          <button type="button" className="btn" onClick={onPromote} disabled={promoting}>
+          <div className="field">
+            <Label htmlFor="results-promote-label">Promote this bundle to the active baseline on your server</Label>
+            <Input
+              id="results-promote-label"
+              type="text"
+              value={label}
+              onChange={(event) => onLabelChange(event.target.value)}
+              placeholder="e.g. good agent baseline"
+              maxLength={200}
+            />
+          </div>
+          <Button type="button" variant="outline" onClick={onPromote} disabled={promoting}>
             {promoting ? "Saving…" : "Promote to baseline"}
-          </button>
+          </Button>
         </div>
       ) : null}
       <div>
@@ -916,13 +1005,12 @@ function DirectBundleDetail({
       <div>
         <h3>Manifest &amp; checksums</h3>
         <div className="stack">
-          <details className="run-log" open>
-            <summary className="muted small">Bundle manifest</summary>
-            <pre className="code-block">{JSON.stringify(detail.manifest ?? {}, null, 2)}</pre>
-          </details>
+          <Disclosure className="run-log" open summaryClassName="muted small" summary="Bundle manifest">
+            <CodeBlock code={JSON.stringify(detail.manifest ?? {}, null, 2)} language="json" copyable={false} />
+          </Disclosure>
           <ErrorBanner error={checksumError} onRetry={onRetryChecksums} />
           {checksums ? (
-            <pre className="code-block">{checksums}</pre>
+            <CodeBlock code={checksums} copyable={false} />
           ) : (
             <p className="muted small">No checksums.sha256 file is listed in this bundle.</p>
           )}
@@ -956,9 +1044,9 @@ function DirectBundleDetail({
                 <code>{file.path}</code>
                 <small className="muted"> · {file.size} bytes</small>
               </div>
-              <button type="button" className="btn btn-small" onClick={() => onDownload(file.path)}>
+              <Button type="button" variant="outline" size="sm" onClick={() => onDownload(file.path)}>
                 Download
-              </button>
+              </Button>
             </div>
           ))}
         </div>
@@ -1003,16 +1091,17 @@ function DirectBaselines({ connection, token }: DirectContextProps) {
 
   return (
     <div className="page">
-      <header className="page-head">
-        <div>
-          <span className="eyebrow">Direct baselines</span>
-          <h1>Baselines on your server</h1>
-          <p className="muted">Baseline history is stored in your server’s local store. Promote a completed result bundle from the Results tab.</p>
-        </div>
-        <button type="button" className="btn btn-small" onClick={() => baselinesQuery.reload()}>
-          Refresh
-        </button>
-      </header>
+      <PageIntro
+        eyebrow="Direct baselines"
+        title="Baselines on your server"
+        actions={
+          <Button type="button" variant="outline" size="sm" onClick={() => baselinesQuery.reload()}>
+            Refresh
+          </Button>
+        }
+      >
+        Baseline history is stored in your server’s local store. Promote a completed result bundle from the Results tab.
+      </PageIntro>
 
       {suitesQuery.loading && !suitesQuery.data ? (
         <Loading />
@@ -1020,69 +1109,86 @@ function DirectBaselines({ connection, token }: DirectContextProps) {
         <EmptyState title="No suites on this server">Add a suite to the server workspace first.</EmptyState>
       ) : (
         <div className="stack">
-          <section className="panel">
-            <div className="run-form run-form-inline">
-              <label className="field field-grow">
-                <span>Suite</span>
-                <select aria-label="Baseline suite" value={effectiveSuite?.id ?? ""} onChange={(event) => setSuiteId(event.target.value)}>
-                  {suites.map((suite) => (
-                    <option key={suite.path} value={suite.id}>
-                      {suite.title || suite.id} · {suite.taskCount} task(s)
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Link to="/direct/results" className="btn">
-                Go to Results &amp; compare
-              </Link>
+          <Card className="panel min-w-0 gap-3.5 p-4">
+            <div className="stack gap-3.5">
+              <div className="run-form run-form-inline">
+                <div className="field field-grow">
+                  <Label htmlFor="baseline-suite">Suite</Label>
+                  <Select value={effectiveSuite?.id ?? ""} onValueChange={(value) => setSuiteId(value)}>
+                    <SelectTrigger id="baseline-suite" aria-label="Baseline suite" className="w-full">
+                      <SelectValue placeholder="Select suite" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {suites.map((suite) => (
+                        <SelectItem key={suite.path} value={suite.id}>
+                          {suite.title || suite.id} · {suite.taskCount} task(s)
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button asChild variant="outline">
+                  <Link to="/direct/results">Go to Results &amp; compare</Link>
+                </Button>
+              </div>
             </div>
-          </section>
+          </Card>
           <ErrorBanner error={baselinesQuery.error} onRetry={baselinesQuery.reload} />
-          <section className="panel">
+          <Card className="panel min-w-0 gap-3.5 p-4">
             <div className="panel-head">
               <h2>Active baseline</h2>
             </div>
-            {baselinesQuery.loading && !baselinesQuery.data ? (
-              <Loading />
-            ) : active ? (
-              <div className="baseline-active">
-                <div>
-                  <strong>{active.label ?? active.runId.slice(0, 8)}</strong>
-                  <p className="muted small">
-                    Run <code>{active.runId}</code> · scope <code>{active.scopeKey ?? `suite:${effectiveSuite?.id ?? ""}`}</code>
-                    {active.createdAt ? ` · promoted ${formatDate(active.createdAt)}` : ""}
-                  </p>
+            <div className="stack gap-3.5">
+              {baselinesQuery.loading && !baselinesQuery.data ? (
+                <Loading />
+              ) : active ? (
+                <div className="baseline-active">
+                  <div>
+                    <strong>{active.label ?? active.runId.slice(0, 8)}</strong>
+                    <p className="muted small">
+                      Run <code>{active.runId}</code> · scope <code>{active.scopeKey ?? `suite:${effectiveSuite?.id ?? ""}`}</code>
+                      {active.createdAt ? ` · promoted ${formatDate(active.createdAt)}` : ""}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <p className="muted">No active baseline for this suite yet.</p>
-            )}
-          </section>
-          <section className="panel">
+              ) : (
+                <p className="muted">No active baseline for this suite yet.</p>
+              )}
+            </div>
+          </Card>
+          <Card className="panel min-w-0 gap-3.5 p-4">
             <div className="panel-head">
               <h2>History</h2>
               <span className="muted small">{history.length} record(s)</span>
             </div>
-            {history.length === 0 ? (
-              <EmptyState title="No baseline records">Open a completed bundle under Results &amp; compare and promote it to baseline.</EmptyState>
-            ) : (
-              <ul className="simple-list">
-                {history.map((baseline, index) => (
-                  <li key={baseline.id ?? `${baseline.runId}-${index}`}>
-                    <div>
-                      <strong>{baseline.label ?? baseline.runId.slice(0, 8)}</strong>{" "}
-                      {baseline.isActive || baseline.active ? <span className="sample-badge">Active</span> : <span className="muted small">superseded</span>}
-                      <div className="muted small">
-                        Run <code>{baseline.runId}</code>
-                        {baseline.createdAt ? ` · ${formatDate(baseline.createdAt)}` : ""}
-                        {baseline.note ? ` · ${baseline.note}` : ""}
+            <div className="stack gap-3.5">
+              {history.length === 0 ? (
+                <EmptyState title="No baseline records">Open a completed bundle under Results &amp; compare and promote it to baseline.</EmptyState>
+              ) : (
+                <ul className="simple-list">
+                  {history.map((baseline, index) => (
+                    <li key={baseline.id ?? `${baseline.runId}-${index}`}>
+                      <div>
+                        <strong>{baseline.label ?? baseline.runId.slice(0, 8)}</strong>{" "}
+                        {baseline.isActive || baseline.active ? (
+                          <Badge variant="secondary" className="sample-badge">
+                            Active
+                          </Badge>
+                        ) : (
+                          <span className="muted small">superseded</span>
+                        )}
+                        <div className="muted small">
+                          Run <code>{baseline.runId}</code>
+                          {baseline.createdAt ? ` · ${formatDate(baseline.createdAt)}` : ""}
+                          {baseline.note ? ` · ${baseline.note}` : ""}
+                        </div>
                       </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Card>
         </div>
       )}
     </div>
@@ -1154,108 +1260,78 @@ function DirectConnectionView({ connection, token }: DirectContextProps) {
 
   return (
     <div className="page">
-      <header className="page-head">
-        <div>
-          <span className="eyebrow">Direct connection</span>
-          <h1>{connection.name}</h1>
-          <p className="muted">
-            <code>{connection.baseUrl}</code>
-          </p>
-        </div>
-        <div className="page-actions">
-          <button type="button" className="btn btn-small" onClick={test} disabled={busy !== null}>
-            {busy === "test" ? "Testing…" : "Test connection"}
-          </button>
-          <button type="button" className="btn btn-small" onClick={() => void rotate()} disabled={busy !== null}>
-            {busy === "rotate" ? "Rotating…" : "Rotate browser key"}
-          </button>
-        </div>
-      </header>
+      <PageIntro
+        eyebrow="Direct connection"
+        title={connection.name}
+        actions={
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={test} disabled={busy !== null}>
+              {busy === "test" ? "Testing…" : "Test connection"}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void rotate()} disabled={busy !== null}>
+              {busy === "rotate" ? "Rotating…" : "Rotate browser key"}
+            </Button>
+          </>
+        }
+      >
+        <code>{connection.baseUrl}</code>
+      </PageIntro>
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      <section className="panel">
+      <Card className="panel min-w-0 gap-3.5 p-4">
         <div className="panel-head">
           <h2>Saved pairing metadata</h2>
         </div>
-        <dl className="meta-grid">
-          <div>
-            <dt>Display name</dt>
-            <dd>{connection.name}</dd>
+        <div className="stack gap-3.5">
+          <MetaGrid
+            entries={[
+              ["Display name", connection.name],
+              ["Base URL", <span key="base-url" className="mono">{connection.baseUrl}</span>],
+              ["Workspace", connection.workspaceName],
+              ["Spectra workspace", <span key="workspace-id" className="mono">{connection.workspaceId}</span>],
+              ["Server identity", <span key="server-id" className="mono">{connection.serverId}</span>],
+              ["Server key thumbprint", <span key="thumbprint" className="mono">{connection.serverKeyThumbprint}</span>],
+              ["Permissions", permissions.join(", ") || "read"],
+              ["API version", connection.apiVersion],
+              ["Server version", connection.serverVersion || "not reported"],
+              ["Last connected", formatDate(connection.lastConnectedAt)],
+            ]}
+          />
+          <h3>Reported capabilities</h3>
+          <div className="chip-row">
+            {connection.capabilities.map((capability) => (
+              <Badge key={capability} variant="outline" className="chip">
+                {capability}
+              </Badge>
+            ))}
           </div>
-          <div>
-            <dt>Base URL</dt>
-            <dd className="mono">{connection.baseUrl}</dd>
-          </div>
-          <div>
-            <dt>Workspace</dt>
-            <dd>{connection.workspaceName}</dd>
-          </div>
-          <div>
-            <dt>Spectra workspace</dt>
-            <dd className="mono">{connection.workspaceId}</dd>
-          </div>
-          <div>
-            <dt>Server identity</dt>
-            <dd className="mono">{connection.serverId}</dd>
-          </div>
-          <div>
-            <dt>Server key thumbprint</dt>
-            <dd className="mono">{connection.serverKeyThumbprint}</dd>
-          </div>
-          <div>
-            <dt>Permissions</dt>
-            <dd>{permissions.join(", ") || "read"}</dd>
-          </div>
-          <div>
-            <dt>API version</dt>
-            <dd>{connection.apiVersion}</dd>
-          </div>
-          <div>
-            <dt>Server version</dt>
-            <dd>{connection.serverVersion || "not reported"}</dd>
-          </div>
-          <div>
-            <dt>Last connected</dt>
-            <dd>{formatDate(connection.lastConnectedAt)}</dd>
-          </div>
-        </dl>
-        <h3>Reported capabilities</h3>
-        <div className="chip-row">
-          {connection.capabilities.map((capability) => (
-            <span key={capability} className="chip">
-              {capability}
-            </span>
-          ))}
+          <p className="muted small">
+            Access tokens are held in memory only and renew from Spectra with this browser&apos;s non-extractable DPoP key. Neither tokens nor raw keys are stored in browser storage or cookies.
+          </p>
         </div>
-        <p className="muted small">
-          Access tokens are held in memory only and renew from Spectra with this browser&apos;s non-extractable DPoP key. Neither tokens nor raw keys are stored in browser storage or cookies.
-        </p>
-      </section>
-      <section className="panel">
+      </Card>
+      <Card className="panel min-w-0 gap-3.5 p-4">
         <div className="panel-head">
           <h2>End direct session</h2>
         </div>
-        <div className="page-actions">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              disconnectDirect();
-              navigate("/servers");
-            }}
-          >
-            Disconnect
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={() => setConfirmRevoke(true)}
-            disabled={busy !== null}
-          >
-            Revoke pairing
-          </button>
+        <div className="stack gap-3.5">
+          <div className="page-actions">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                disconnectDirect();
+                navigate("/servers");
+              }}
+            >
+              Disconnect
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => setConfirmRevoke(true)} disabled={busy !== null}>
+              Revoke pairing
+            </Button>
+          </div>
+          <p className="muted small">Disconnect clears memory and keeps the saved pairing for reconnect. Revoke pairing deletes it on both sides.</p>
         </div>
-        <p className="muted small">Disconnect clears memory and keeps the saved pairing for reconnect. Revoke pairing deletes it on both sides.</p>
-      </section>
+      </Card>
       {confirmRevoke ? (
         <ConfirmDialog
           title={`Revoke pairing "${connection.name}"?`}

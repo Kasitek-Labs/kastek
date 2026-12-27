@@ -1,4 +1,4 @@
-import { Globe, Plug } from "lucide-react";
+import { Icon } from "@kasitek-labs/ui/icons";
 import { brandInitials } from "./providerConnections";
 import linearIcon from "./tool-icons/linear.svg?raw";
 import notionIcon from "./tool-icons/notion.svg?raw";
@@ -31,8 +31,8 @@ const TOOL_ICON_TINTS: Record<string, string> = {
   stripe: "#635bff",
   hubspot: "#ff7a59",
   box: "#0061d5",
-  "custom-mcp": "var(--accent)",
-  http: "var(--blue)",
+  "custom-mcp": "var(--kt-accent)",
+  http: "var(--kt-info)",
 };
 
 // Brand marks: full-color Logos (Iconify) where available, simple-icons monochrome fallbacks otherwise.
@@ -100,7 +100,7 @@ export function ToolIcon({
         aria-hidden="true"
         style={{ width: size, height: size, color: TOOL_ICON_TINTS.http }}
       >
-        <Globe size={Math.round(size * 0.85)} strokeWidth={1.8} />
+        <Icon name="Globe" size={Math.round(size * 0.85)} strokeWidth={1.8} />
       </span>
     );
   }
@@ -111,7 +111,7 @@ export function ToolIcon({
         aria-hidden="true"
         style={{ width: size, height: size, color: TOOL_ICON_TINTS["custom-mcp"] }}
       >
-        <Plug size={Math.round(size * 0.85)} strokeWidth={1.8} />
+        <Icon name="Plug" size={Math.round(size * 0.85)} strokeWidth={1.8} />
       </span>
     );
   }

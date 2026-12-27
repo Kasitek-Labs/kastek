@@ -35,6 +35,8 @@ import {
   type ViewRole,
 } from "./context";
 import { computeDraftVersion } from "./agentVersions";
+import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
+import { toast as sharedToast } from "@kasitek-labs/ui/sonner";
 
 export { computeDraftVersion };
 
@@ -74,7 +76,6 @@ export interface AgentsUiRuntimeProviderProps {
   routeMode?: "history" | "memory";
   basePath?: string;
   initialRoute?: string;
-  themeKey?: string;
 }
 
 function legacyRouteFromQuery(): string | null {
@@ -621,8 +622,8 @@ export function AgentsUiRuntimeProvider({
   routeMode = "history",
   basePath = "/ui",
   initialRoute = "/overview",
-  themeKey = "kasitek-console-theme",
 }: AgentsUiRuntimeProviderProps) {
+  const shared = useSharedDesignContext();
   const runtimeMode: RuntimeMode = mode;
   const initialAgents = fixturesProp?.agents ?? [];
   const initialApplications = fixturesProp?.applications ?? [];
@@ -660,12 +661,20 @@ export function AgentsUiRuntimeProvider({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [fixtureMode, setFixtureMode] = useState<FixtureMode>("populated");
   const [viewRole, setViewRole] = useState<ViewRole>("owner");
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const stored = window.localStorage.getItem(themeKey);
-    if (stored === "light" || stored === "dark") return stored;
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [localTheme, setLocalTheme] = useState<ThemeMode>(() =>
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light",
+  );
+  const theme: ThemeMode = shared?.resolvedTheme ?? localTheme;
+  const setTheme = useCallback(
+    (next: ThemeMode) => {
+      if (shared) shared.updateAppearance({ theme: next });
+      else setLocalTheme(next);
+    },
+    [shared],
+  );
   const [route, setRoute] = useState(() => (routeMode === "history" ? readRoute(basePath) : initialRoute));
   const [allAgents, setAllAgents] = useState<AgentFixture[]>(runtimeMode === "fixture" ? initialAgents : []);
   const [allApplications, setAllApplications] = useState<ApplicationFixture[]>(
@@ -694,11 +703,6 @@ export function AgentsUiRuntimeProvider({
 
   const inviteTokenFromUrl = useMemo(() => new URLSearchParams(window.location.search).get("invite") ?? "", []);
   const inviteEmailFromUrl = useMemo(() => new URLSearchParams(window.location.search).get("email") ?? "", []);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem(themeKey, theme);
-  }, [theme, themeKey]);
 
   useEffect(() => {
     if (routeMode !== "history") return;
@@ -730,12 +734,6 @@ export function AgentsUiRuntimeProvider({
     };
   }, [basePath, routeMode]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4200);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
   const navigate = useCallback(
     (path: string) => {
       const next = path.startsWith("/") ? path : `/${path}`;
@@ -759,7 +757,9 @@ export function AgentsUiRuntimeProvider({
   );
 
   const pushToast = useCallback((message: string, tone: ToastState["tone"] = "success") => {
-    setToast({ id: Date.now(), message, tone });
+    if (tone === "danger") sharedToast.error(message);
+    else if (tone === "info") sharedToast.info(message);
+    else sharedToast.success(message);
   }, []);
 
   const clearLiveData = useCallback(() => {
@@ -2073,9 +2073,7 @@ export function AgentsUiRuntimeProvider({
       },
       theme,
       setTheme,
-      toast,
       pushToast,
-      dismissToast: () => setToast(null),
       route,
       navigate,
       agents: visibleAgents,
@@ -2137,7 +2135,7 @@ export function AgentsUiRuntimeProvider({
       fixtureMode,
       viewRole,
       theme,
-      toast,
+      setTheme,
       pushToast,
       route,
       navigate,

@@ -1,30 +1,38 @@
 import { contextBudgets } from "../contextBudgets";
 import { useEffect, useMemo, useState } from "react";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { CodeBlock } from "@kasitek-labs/ui/code";
 import {
-  Activity,
-  AlertTriangle,
-  ArrowLeft,
-  Check,
-  CheckCircle2,
-  ChevronRight,
-  CircleDashed,
-  Clock3,
-  Copy,
-  ExternalLink,
-  Info,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  Server,
-  ShieldCheck,
-  Wrench,
-  X,
-} from "lucide-react";
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { EmptyState, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderTitle } from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
+import { cn as cx } from "@kasitek-labs/ui/utils";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage, notifyUnauthorized } from "../api";
 import { openConsoleStream } from "../stream";
 import type { RunFixture, RunStepFixture } from "../types";
-import { Badge, Button, EmptyState, cx } from "../primitives";
 import { useProviderConnectionNames } from "../providerConnections";
 import { ModelBindingSummary } from "./ModelBindingPicker";
 
@@ -48,22 +56,26 @@ function ActivityOperationsTabs({ active }: { active: "runs" | "operations" }) {
   const { navigate } = useAgentsUi();
   return (
     <div className="subtabs" role="navigation" aria-label="Activity sections">
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         className={cx("pill-filter", active === "runs" && "active")}
         aria-current={active === "runs" ? "page" : undefined}
         onClick={() => navigate("/activity")}
       >
         Runs
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         className={cx("pill-filter", active === "operations" && "active")}
         aria-current={active === "operations" ? "page" : undefined}
         onClick={() => navigate("/operations")}
       >
         Operations
-      </button>
+      </Button>
     </div>
   );
 }
@@ -105,21 +117,21 @@ export function ActivityScreen() {
 
   return (
     <>
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Activity</h1>
-        </div>
-      </div>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Activity</PageHeaderTitle>
+        </PageHeaderContent>
+      </PageHeader>
 
       <ActivityOperationsTabs active="runs" />
 
       {fixtureMode === "empty" || runs.length === 0 ? (
         <EmptyState
-          icon={<Activity size={20} />}
+          icon={<Icon name="Activity" size={20} />}
           title="No runs yet"
           description="Run traces appear here."
-          action={
-            <Button variant="primary" onClick={() => navigate("/agents")}>
+          actions={
+            <Button type="button" onClick={() => navigate("/agents")}>
               Open Agents
             </Button>
           }
@@ -128,62 +140,66 @@ export function ActivityScreen() {
         <>
           <div className="filters-bar">
             <div className="subtabs" style={{ marginBottom: 0 }} aria-label="Filter runs by status">
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 className={cx("pill-filter", statusFilter === "all" && "active")}
                 onClick={() => updateStatusFilter("all")}
               >
                 All <span className="faint">{runs.length}</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 className={cx("pill-filter", statusFilter === "failed" && "active")}
                 onClick={() => updateStatusFilter("failed")}
               >
                 Failed <span className="faint">{failedCount}</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 className={cx("pill-filter", statusFilter === "completed" && "active")}
                 onClick={() => updateStatusFilter("completed")}
               >
                 Completed <span className="faint">{completedCount}</span>
-              </button>
+              </Button>
             </div>
-            <select
-              className="select-input"
-              aria-label="Filter runs by agent"
-              value={agentFilter}
-              onChange={(event) => updateAgentFilter(event.target.value)}
-            >
-              <option value="all">All agents</option>
-              {agentsWithRuns.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.name}
-                </option>
-              ))}
-            </select>
+            <Select value={agentFilter} onValueChange={updateAgentFilter}>
+              <SelectTrigger className="select-input" aria-label="Filter runs by agent">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All agents</SelectItem>
+                {agentsWithRuns.map((agent) => (
+                  <SelectItem key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {failedCount > 0 ? (
-            <div className="callout callout-warning" style={{ marginBottom: 14 }}>
-              <AlertTriangle size={16} />
-              <div>
-                <strong>
-                  {failedCount} failed run{failedCount === 1 ? "" : "s"}
-                </strong>
-              </div>
-            </div>
+            <Notice tone="warning" style={{ marginBottom: 14 }}>
+              <strong>
+                {failedCount} failed run{failedCount === 1 ? "" : "s"}
+              </strong>
+            </Notice>
           ) : null}
 
           {filtered.length === 0 ? (
             <EmptyState
-              icon={<Activity size={20} />}
+              icon={<Icon name="Activity" size={20} />}
               title="No runs match these filters"
               description="Try another filter."
-              action={
+              actions={
                 <Button
-                  variant="secondary"
+                  type="button"
+                  variant="outline"
                   onClick={() => {
                     updateStatusFilter("all");
                     updateAgentFilter("all");
@@ -195,45 +211,48 @@ export function ActivityScreen() {
             />
           ) : (
             <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Run</th>
-                    <th className="hide-mobile">Agent</th>
-                    <th>Status</th>
-                    <th className="hide-mobile">Model</th>
-                    <th className="hide-mobile">Started</th>
-                    <th className="hide-mobile">Duration</th>
-                    <th className="hide-mobile" aria-label="Inspect" />
-                  </tr>
-                </thead>
-                <tbody>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Run</TableHead>
+                    <TableHead className="hide-mobile">Agent</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="hide-mobile">Model</TableHead>
+                    <TableHead className="hide-mobile">Started</TableHead>
+                    <TableHead className="hide-mobile">Duration</TableHead>
+                    <TableHead className="hide-mobile" aria-label="Inspect" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {filtered.map((run) => {
                     const agent = allAgents.find((item) => item.id === run.agentId);
                     return (
-                      <tr key={run.id} className="clickable" onClick={() => navigate(`/activity/${run.id}`)}>
-                        <td>
+                      <TableRow key={run.id} className="clickable" onClick={() => navigate(`/activity/${run.id}`)}>
+                        <TableCell>
                           <div className="cell-title">{run.title}</div>
                           <div className="cell-sub mono">{run.id}</div>
-                        </td>
-                        <td className="hide-mobile">
+                        </TableCell>
+                        <TableCell className="hide-mobile">
                           <div>{agent?.name ?? "Unknown agent"}</div>
                           <div className="cell-sub">{agent?.project ?? "Ungrouped"}</div>
-                        </td>
-                        <td>
-                          <Badge tone={run.status === "failed" ? "danger" : "success"}>
-                            {run.status === "failed" ? "Failed" : "Completed"}
-                          </Badge>
-                        </td>
-                        <td className="hide-mobile">
+                        </TableCell>
+                        <TableCell>
+                          <StatusPill
+                            status={run.status === "failed" ? "failed" : "completed"}
+                            tone={run.status === "failed" ? "danger" : "success"}
+                            label={run.status === "failed" ? "Failed" : "Completed"}
+                          />
+                        </TableCell>
+                        <TableCell className="hide-mobile">
                           <span className="mono cell-sub">
                             {run.model ?? (agent?.liveVersion ? agent?.liveModel : agent?.model) ?? "—"}
                           </span>
-                        </td>
-                        <td className="hide-mobile">{run.startedAt}</td>
-                        <td className="hide-mobile mono">{run.duration}</td>
-                        <td className="hide-mobile" style={{ textAlign: "right" }}>
+                        </TableCell>
+                        <TableCell className="hide-mobile">{run.startedAt}</TableCell>
+                        <TableCell className="hide-mobile mono">{run.duration}</TableCell>
+                        <TableCell className="hide-mobile" style={{ textAlign: "right" }}>
                           <Button
+                            type="button"
                             size="sm"
                             variant="ghost"
                             onClick={(event) => {
@@ -241,14 +260,14 @@ export function ActivityScreen() {
                               navigate(`/activity/${run.id}`);
                             }}
                           >
-                            Inspect <ChevronRight size={14} />
+                            Inspect <Icon name="ChevronRight" size={14} />
                           </Button>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </>
@@ -258,19 +277,19 @@ export function ActivityScreen() {
 }
 
 function stepBadge(step: RunStepFixture) {
-  if (step.status === "failed") return <Badge tone="danger">Failed</Badge>;
-  if (step.status === "completed" && step.kind === "approval") return <Badge tone="warning">Approved</Badge>;
-  if (step.status === "completed") return <Badge tone="success">Completed</Badge>;
-  if (step.status === "waiting") return <Badge tone="warning">Waiting</Badge>;
-  return <Badge tone="neutral">Skipped</Badge>;
+  if (step.status === "failed") return <StatusPill status="failed" tone="danger" label="Failed" />;
+  if (step.status === "completed" && step.kind === "approval") return <StatusPill status="approved" tone="warning" label="Approved" />;
+  if (step.status === "completed") return <StatusPill status="completed" tone="success" label="Completed" />;
+  if (step.status === "waiting") return <StatusPill status="waiting" tone="warning" label="Waiting" />;
+  return <StatusPill status="skipped" tone="neutral" label="Skipped" />;
 }
 
 function stepIcon(step: RunStepFixture) {
-  if (step.status === "failed") return <X size={13} />;
-  if (step.status === "completed" && step.kind === "approval") return <ShieldCheck size={13} />;
-  if (step.status === "completed") return <Check size={13} />;
-  if (step.kind === "wait") return <Clock3 size={13} />;
-  return <CircleDashed size={13} />;
+  if (step.status === "failed") return <Icon name="X" size={13} />;
+  if (step.status === "completed" && step.kind === "approval") return <Icon name="ShieldCheck" size={13} />;
+  if (step.status === "completed") return <Icon name="Check" size={13} />;
+  if (step.kind === "wait") return <Icon name="Clock3" size={13} />;
+  return <Icon name="CircleDashed" size={13} />;
 }
 
 export function RunInspector({ runId }: { runId: string }) {
@@ -360,12 +379,12 @@ export function RunInspector({ runId }: { runId: string }) {
   if (!run) {
     return (
       <EmptyState
-        icon={<Activity size={20} />}
+        icon={<Icon name="Activity" size={20} />}
         title="Run not found"
         description="It may have been removed."
-        action={
-          <Button variant="secondary" onClick={() => navigate("/activity")}>
-            <ArrowLeft size={15} /> Back to Activity
+        actions={
+          <Button type="button" variant="outline" onClick={() => navigate("/activity")}>
+            <Icon name="ArrowLeft" size={15} /> Back to Activity
           </Button>
         }
       />
@@ -407,89 +426,92 @@ export function RunInspector({ runId }: { runId: string }) {
   return (
     <>
       <div className="breadcrumbs">
-        <button type="button" onClick={() => navigate("/activity")}>
+        <Button type="button" variant="ghost" size="sm" onClick={() => navigate("/activity")}>
           Activity
-        </button>
-        <ChevronRight size={13} />
+        </Button>
+        <Icon name="ChevronRight" size={13} />
         <span className="mono">{run.id}</span>
       </div>
-      <div className="page-head">
-        <div className="page-title-block">
+      <PageHeader>
+        <PageHeaderContent>
           <div className="row wrap" style={{ gap: 9 }}>
-            <h1 className="page-title">{run.title}</h1>
-            <Badge tone={run.status === "failed" ? "danger" : "success"}>
-              {run.status === "failed" ? "Failed" : "Completed"}
-            </Badge>
+            <PageHeaderTitle>{run.title}</PageHeaderTitle>
+            <StatusPill
+              status={run.status === "failed" ? "failed" : "completed"}
+              tone={run.status === "failed" ? "danger" : "success"}
+              label={run.status === "failed" ? "Failed" : "Completed"}
+            />
           </div>
           <p className="page-subtitle">
             {run.id} · started {run.startedAt} · {run.duration}
             {agent ? (
               <>
                 {" "}·{" "}
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   className="chip-btn"
                   onClick={() => navigate(`/agents/${agent.id}/chat`)}
                 >
                   {agent.name}
-                </button>
+                </Button>
               </>
             ) : null}
           </p>
-        </div>
-        <div className="page-actions">
+        </PageHeaderContent>
+        <PageHeaderActions>
           {runtimeMode === "live" ? (
-            <Badge tone={streamState === "open" ? "success" : streamState === "reconnecting" ? "warning" : "neutral"}>
-              Stream: {streamState === "idle" || streamState === "connecting" ? "connecting" : streamState}
-            </Badge>
+            <StatusPill
+              status={streamState}
+              tone={streamState === "open" ? "success" : streamState === "reconnecting" ? "warning" : "neutral"}
+              label={`Stream: ${streamState === "idle" || streamState === "connecting" ? "connecting" : streamState}`}
+            />
           ) : null}
-          <Button variant="secondary" onClick={copyDetails}>
-            <Copy size={14} /> Copy details
+          <Button type="button" variant="outline" onClick={copyDetails}>
+            <Icon name="Copy" size={14} /> Copy details
           </Button>
-          <Button variant="secondary" onClick={() => navigate("/activity")}>
-            <ArrowLeft size={14} /> Back to Activity
+          <Button type="button" variant="outline" onClick={() => navigate("/activity")}>
+            <Icon name="ArrowLeft" size={14} /> Back to Activity
           </Button>
-        </div>
-      </div>
+        </PageHeaderActions>
+      </PageHeader>
 
       {run.status === "failed" ? (
-        <div className="callout callout-warning" style={{ marginBottom: 16 }}>
-          <AlertTriangle size={16} />
-          <div>
-            <strong>
-              Failed at “{failedStep?.label ?? "a step"}”.
-            </strong>{" "}
-            {run.summary}
-            {blockingApp ? (
-              <>
-                {" "}
-                <button
-                  type="button"
-                  className="chip-btn"
-                  style={{ marginLeft: 6 }}
-                  onClick={() => navigate(`/applications/${blockingApp.id}`)}
-                >
-                  Review {blockingApp.name}
-                </button>
-              </>
-            ) : null}
-          </div>
-        </div>
+        <Notice tone="warning" style={{ marginBottom: 16 }}>
+          <strong>
+            Failed at “{failedStep?.label ?? "a step"}”.
+          </strong>{" "}
+          {run.summary}
+          {blockingApp ? (
+            <>
+              {" "}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="chip-btn"
+                style={{ marginLeft: 6 }}
+                onClick={() => navigate(`/applications/${blockingApp.id}`)}
+              >
+                Review {blockingApp.name}
+              </Button>
+            </>
+          ) : null}
+        </Notice>
       ) : null}
 
       <div className="split-view">
-        <section className="card card-pad">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Run timeline</h2>
-            </div>
-            <Badge tone="neutral">{run.steps.length} steps</Badge>
-          </div>
+        <Card className="card card-pad">
+          <CardHeader className="card-head">
+            <CardTitle className="card-title" role="heading" aria-level={2}>Run timeline</CardTitle>
+            <Badge variant="secondary">{run.steps.length} steps</Badge>
+          </CardHeader>
+          <CardContent>
           {runDiagnostics.budgets?.length ? (
-            <details style={{ marginBottom: 12 }}>
-              <summary>Context budget</summary>
+            <Disclosure summary="Context budget" style={{ marginBottom: 12 }}>
               {runDiagnostics.budgets.map((line, index) => <p className="muted" key={index}>{line}</p>)}
-            </details>
+            </Disclosure>
           ) : null}
           <ol className="timeline">
             {run.steps.map((step) => {
@@ -520,9 +542,7 @@ export function RunInspector({ runId }: { runId: string }) {
                         <div className="cell-sub" style={{ marginTop: 8 }}>
                           Redacted tool call
                         </div>
-                        <pre className="code-block" aria-label="Redacted tool call payload">
-                          {step.redacted}
-                        </pre>
+                        <CodeBlock code={step.redacted} title="Redacted tool call payload" className="code-block" />
                       </div>
                     ) : null}
                   </div>
@@ -530,157 +550,146 @@ export function RunInspector({ runId }: { runId: string }) {
               );
             })}
           </ol>
-        </section>
+          </CardContent>
+        </Card>
 
         <div className="stack">
-          <section className="card card-pad">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">What happened</h2>
-              </div>
-              <Badge tone={run.status === "failed" ? "danger" : "success"}>
-                {run.status === "failed" ? "Failed" : "Completed"}
-              </Badge>
-            </div>
-            <p style={{ fontSize: 13, color: "var(--ink-2)" }}>{run.summary}</p>
-            <div className="kv-list" style={{ marginTop: 14 }}>
-              <div className="kv-row">
-                <span className="kv-key">Agent</span>
-                <span className="kv-val">
-                  {agent ? (
-                    <button
-                      type="button"
-                      className="chip-btn"
-                      onClick={() => navigate(`/agents/${agent.id}/chat`)}
-                    >
-                      {agent.name}
-                    </button>
-                  ) : (
-                    "Unknown agent"
-                  )}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Version</span>
-                <span className="kv-val">
-                  {agent?.liveVersion ? `Live v${agent.liveVersion}` : "Draft"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Actual model</span>
-                <span className="kv-val">
-                  {run.model || runDiagnostics.model ? (
-                    <ModelBindingSummary
-                      model={run.model ?? runDiagnostics.model}
-                      connectionId={
-                        runDiagnostics.connectionId !== undefined
-                          ? runDiagnostics.connectionId
-                          : run.connectionId
-                      }
-                      names={connectionInfo.names}
-                      fallback="—"
-                    />
-                  ) : runtimeMode === "fixture" ? (
-                    <span className="mono">{agent?.model ?? "—"}</span>
-                  ) : (
-                    <span className="muted">Not reported for this run</span>
-                  )}
-                </span>
-              </div>
+          <Card className="card card-pad">
+            <CardHeader className="card-head">
+              <CardTitle className="card-title" role="heading" aria-level={2}>What happened</CardTitle>
+              <StatusPill
+                status={run.status === "failed" ? "failed" : "completed"}
+                tone={run.status === "failed" ? "danger" : "success"}
+                label={run.status === "failed" ? "Failed" : "Completed"}
+              />
+            </CardHeader>
+            <CardContent>
+            <p style={{ fontSize: 13, color: "var(--kt-muted)" }}>{run.summary}</p>
+            <DescriptionList className="kv-list" style={{ marginTop: 14 }}>
+              <DescriptionListItem className="kv-row" termClassName="kv-key" detailsClassName="kv-val" term="Agent">
+                {agent ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="chip-btn"
+                    onClick={() => navigate(`/agents/${agent.id}/chat`)}
+                  >
+                    {agent.name}
+                  </Button>
+                ) : (
+                  "Unknown agent"
+                )}
+              </DescriptionListItem>
+              <DescriptionListItem className="kv-row" termClassName="kv-key" detailsClassName="kv-val" term="Version">
+                {agent?.liveVersion ? `Live v${agent.liveVersion}` : "Draft"}
+              </DescriptionListItem>
+              <DescriptionListItem className="kv-row" termClassName="kv-key" detailsClassName="kv-val" term="Actual model">
+                {run.model || runDiagnostics.model ? (
+                  <ModelBindingSummary
+                    model={run.model ?? runDiagnostics.model}
+                    connectionId={
+                      runDiagnostics.connectionId !== undefined
+                        ? runDiagnostics.connectionId
+                        : run.connectionId
+                    }
+                    names={connectionInfo.names}
+                    fallback="—"
+                  />
+                ) : runtimeMode === "fixture" ? (
+                  <span className="mono">{agent?.model ?? "—"}</span>
+                ) : (
+                  <span className="muted">Not reported for this run</span>
+                )}
+              </DescriptionListItem>
               {runDiagnostics.presetId || runDiagnostics.credentialVersion !== undefined ? (
-                <div className="kv-row">
-                  <span className="kv-key">Provider</span>
-                  <span className="kv-val">
-                    {runDiagnostics.presetId ? <span className="mono">{runDiagnostics.presetId}</span> : null}
-                    {runDiagnostics.credentialVersion !== undefined && runDiagnostics.credentialVersion !== null ? (
-                      <span className="cell-sub">
-                        {runDiagnostics.presetId ? " · " : ""}credential v{runDiagnostics.credentialVersion}
-                      </span>
-                    ) : null}
-                  </span>
-                </div>
+                <DescriptionListItem className="kv-row" termClassName="kv-key" detailsClassName="kv-val" term="Provider">
+                  {runDiagnostics.presetId ? <span className="mono">{runDiagnostics.presetId}</span> : null}
+                  {runDiagnostics.credentialVersion !== undefined && runDiagnostics.credentialVersion !== null ? (
+                    <span className="cell-sub">
+                      {runDiagnostics.presetId ? " · " : ""}credential v{runDiagnostics.credentialVersion}
+                    </span>
+                  ) : null}
+                </DescriptionListItem>
               ) : null}
               {runDiagnostics.failureCategory || run.failureCategory ? (
-                <div className="kv-row">
-                  <span className="kv-key">Failure category</span>
-                  <span className="kv-val mono">{runDiagnostics.failureCategory ?? run.failureCategory}</span>
-                </div>
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val mono"
+                  term="Failure category"
+                >
+                  {runDiagnostics.failureCategory ?? run.failureCategory}
+                </DescriptionListItem>
               ) : null}
-              <div className="kv-row">
-                <span className="kv-key">Run ID</span>
-                <span className="kv-val mono">{run.id}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Started</span>
-                <span className="kv-val">{run.startedAt}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Duration</span>
-                <span className="kv-val mono">{run.duration}</span>
-              </div>
-            </div>
-          </section>
+              <DescriptionListItem className="kv-row" termClassName="kv-key" detailsClassName="kv-val mono" term="Run ID">
+                {run.id}
+              </DescriptionListItem>
+              <DescriptionListItem className="kv-row" termClassName="kv-key" detailsClassName="kv-val" term="Started">
+                {run.startedAt}
+              </DescriptionListItem>
+              <DescriptionListItem className="kv-row" termClassName="kv-key" detailsClassName="kv-val mono" term="Duration">
+                {run.duration}
+              </DescriptionListItem>
+            </DescriptionList>
+            </CardContent>
+          </Card>
 
           {approvalStep ? (
-            <section className="card card-pad">
-              <div className="card-head" style={{ marginBottom: 8 }}>
-                <div>
-                  <h2 className="card-title">Approval wait</h2>
+            <Card className="card card-pad">
+              <CardHeader className="card-head" style={{ marginBottom: 8 }}>
+                <CardTitle className="card-title" role="heading" aria-level={2}>Approval wait</CardTitle>
+                <StatusPill status="waiting" tone="warning" label={<><Icon name="Clock3" size={11} /> {approvalStep.timing}</>} />
+              </CardHeader>
+              <CardContent>
+                <p style={{ fontSize: 12.5, color: "var(--kt-muted)" }}>{approvalStep.detail}</p>
+                <div style={{ marginTop: 10 }}>
+                  <Button type="button" size="sm" variant="outline" onClick={() => navigate("/approvals")}>
+                    <Icon name="ShieldCheck" size={14} /> Open Approvals
+                  </Button>
                 </div>
-                <Badge tone="warning">
-                  <Clock3 size={11} /> {approvalStep.timing}
-                </Badge>
-              </div>
-              <p style={{ fontSize: 12.5, color: "var(--ink-2)" }}>{approvalStep.detail}</p>
-              <div style={{ marginTop: 10 }}>
-                <Button size="sm" variant="secondary" onClick={() => navigate("/approvals")}>
-                  <ShieldCheck size={14} /> Open Approvals
-                </Button>
-              </div>
-            </section>
+              </CardContent>
+            </Card>
           ) : null}
 
           {run.status === "failed" && runtimeMode === "live" ? (
-            <section className="card card-pad">
-              <h2 className="card-title" style={{ marginBottom: 10 }}>Recovery</h2>
+            <Card className="card card-pad">
+              <CardHeader><CardTitle className="card-title" role="heading" aria-level={2}>Recovery</CardTitle></CardHeader>
+              <CardContent>
               <div className="row wrap">
-                <Button variant="secondary" onClick={() => navigate("/approvals")}>
-                  <ShieldCheck size={14} /> Open Approvals
+                <Button type="button" variant="outline" onClick={() => navigate("/approvals")}>
+                  <Icon name="ShieldCheck" size={14} /> Open Approvals
                 </Button>
-                <Button variant="secondary" onClick={() => navigate(`/agents/${run.agentId}/chat`)}>
-                  <Play size={14} /> Test in Playground
+                <Button type="button" variant="outline" onClick={() => navigate(`/agents/${run.agentId}/chat`)}>
+                  <Icon name="Play" size={14} /> Test in Playground
                 </Button>
-                <Button variant="ghost" onClick={() => navigate("/operations")}>
+                <Button type="button" variant="ghost" onClick={() => navigate("/operations")}>
                   Operations
                 </Button>
               </div>
-            </section>
+              </CardContent>
+            </Card>
           ) : run.status === "failed" ? (
-            <section className="card card-pad">
-              <h2 className="card-title" style={{ marginBottom: 10 }}>Recovery</h2>
+            <Card className="card card-pad">
+              <CardHeader><CardTitle className="card-title" role="heading" aria-level={2}>Recovery</CardTitle></CardHeader>
+              <CardContent>
               {blockingApp ? (
-                <div className="callout callout-danger" style={{ marginBottom: 12 }}>
-                  <AlertTriangle size={16} />
-                  <div>
-                    <strong>{blockingApp.name} credential expired.</strong> Reconnect to retry.
-                  </div>
-                </div>
+                <Notice tone="error" style={{ marginBottom: 12 }}>
+                  <strong>{blockingApp.name} credential expired.</strong> Reconnect to retry.
+                </Notice>
               ) : (
-                <div className="callout callout-success" style={{ marginBottom: 12 }}>
-                  <CheckCircle2 size={16} />
-                  <div>
-                    <strong>Connection ready.</strong>
-                  </div>
-                </div>
+                <Notice tone="success" style={{ marginBottom: 12 }}>
+                  <strong>Connection ready.</strong>
+                </Notice>
               )}
               <div className="row wrap">
                 {blockingApp ? (
-                  <Button variant="primary" onClick={() => navigate(`/applications/${blockingApp.id}`)}>
-                    <Wrench size={14} /> Review {blockingApp.name}
+                  <Button type="button" onClick={() => navigate(`/applications/${blockingApp.id}`)}>
+                    <Icon name="Wrench" size={14} /> Review {blockingApp.name}
                   </Button>
                 ) : (
                   <Button
-                    variant="primary"
+                    type="button"
                     disabled={retryQueued}
                     onClick={() => {
                       setRetryQueued(true);
@@ -689,40 +698,42 @@ export function RunInspector({ runId }: { runId: string }) {
                       );
                     }}
                   >
-                    <RotateCcw size={14} /> {retryQueued ? "Retry queued" : "Retry run"}
+                    <Icon name="RefreshCw" size={14} /> {retryQueued ? "Retry queued" : "Retry run"}
                   </Button>
                 )}
                 <Button
-                  variant="secondary"
+                  type="button"
+                  variant="outline"
                   onClick={() => navigate(`/agents/${run.agentId}/chat`)}
                 >
-                  <Play size={14} /> Test in Playground
+                  <Icon name="Play" size={14} /> Test in Playground
                 </Button>
               </div>
-            </section>
+              </CardContent>
+            </Card>
           ) : (
-            <section className="card card-pad">
-              <h2 className="card-title" style={{ marginBottom: 10 }}>Next steps</h2>
+            <Card className="card card-pad">
+              <CardHeader><CardTitle className="card-title" role="heading" aria-level={2}>Next steps</CardTitle></CardHeader>
+              <CardContent>
               <div className="row wrap">
                 <Button
-                  variant="secondary"
+                  type="button"
+                  variant="outline"
                   onClick={() => navigate(`/agents/${run.agentId}/chat`)}
                 >
-                  <Play size={14} /> Open Playground
+                  <Icon name="Play" size={14} /> Open Playground
                 </Button>
-                <Button variant="ghost" onClick={() => navigate(`/agents/${run.agentId}/activity`)}>
-                  Agent activity <ExternalLink size={13} />
+                <Button type="button" variant="ghost" onClick={() => navigate(`/agents/${run.agentId}/activity`)}>
+                  Agent activity <Icon name="ExternalLink" size={13} />
                 </Button>
               </div>
-            </section>
+              </CardContent>
+            </Card>
           )}
 
-          <div className="callout callout-info">
-            <ShieldCheck size={16} />
-            <div>
-              <strong>Tool arguments are redacted.</strong> Review policy in Settings → Governance.
-            </div>
-          </div>
+          <Notice tone="info">
+            <strong>Tool arguments are redacted.</strong> Review policy in Settings → Governance.
+          </Notice>
         </div>
       </div>
     </>
@@ -808,24 +819,23 @@ function LiveOperationsScreen() {
 
   return (
     <>
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Operations</h1>
-        </div>
-        <div className="page-actions">
-          <Button variant="secondary" onClick={() => navigate("/activity")}>Open runs</Button>
-          <Button variant="secondary" onClick={load}>Refresh</Button>
-        </div>
-      </div>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Operations</PageHeaderTitle>
+        </PageHeaderContent>
+        <PageHeaderActions>
+          <Button type="button" variant="outline" onClick={() => navigate("/activity")}>Open runs</Button>
+          <Button type="button" variant="outline" onClick={load}>Refresh</Button>
+        </PageHeaderActions>
+      </PageHeader>
       <ActivityOperationsTabs active="operations" />
       {error ? (
-        <div className="callout callout-warning" style={{ marginBottom: 14 }}>
-          <AlertTriangle size={16} />
-          <div>Operations data could not be fully loaded: {error}</div>
-        </div>
+        <Notice tone="warning" style={{ marginBottom: 14 }}>
+          Operations data could not be fully loaded: {error}
+        </Notice>
       ) : null}
       {loading && !health ? (
-        <div className="empty-state" role="status"><h3>Loading operations…</h3></div>
+        <div role="status"><EmptyState title="Loading operations…" /></div>
       ) : (
         <div className="stack">
           <div className="stat-row">
@@ -848,35 +858,38 @@ function LiveOperationsScreen() {
             </div>
           </div>
 
-          <section className="card card-pad">
+          <Card className="card card-pad">
             <div className="card-head">
               <div>
                 <h2 className="card-title">Dead jobs</h2>
               </div>
-              <Badge tone={deadJobs.length > 0 ? "warning" : "success"}>
-                {deadJobs.length > 0 ? `${deadJobs.length} waiting` : "Queue clear"}
-              </Badge>
+              <StatusPill
+                status={deadJobs.length > 0 ? "warning" : "success"}
+                tone={deadJobs.length > 0 ? "warning" : "success"}
+                label={deadJobs.length > 0 ? `${deadJobs.length} waiting` : "Queue clear"}
+              />
             </div>
             {deadJobs.length === 0 ? (
               <div className="muted-box"><p className="muted" style={{ fontSize: 12.5 }}>No dead jobs need attention.</p></div>
             ) : (
               <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th>Job</th><th>Attempts</th><th>Last error</th><th aria-label="Retry" /></tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Job</TableHead><TableHead>Attempts</TableHead><TableHead>Last error</TableHead><TableHead aria-label="Retry" /></TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {deadJobs.map((job) => {
                       const id = String(job.id ?? "");
                       return (
-                        <tr key={id}>
-                          <td><div className="cell-title mono">{id}</div><div className="cell-sub mono">{String(job.kind ?? job.job_type ?? "job")}</div></td>
-                          <td>{String(job.attempts ?? 0)}</td>
-                          <td>{String(job.last_error ?? job.lastError ?? "—")}</td>
-                          <td style={{ textAlign: "right" }}>
+                        <TableRow key={id}>
+                          <TableCell><div className="cell-title mono">{id}</div><div className="cell-sub mono">{String(job.kind ?? job.job_type ?? "job")}</div></TableCell>
+                          <TableCell>{String(job.attempts ?? 0)}</TableCell>
+                          <TableCell>{String(job.last_error ?? job.lastError ?? "—")}</TableCell>
+                          <TableCell style={{ textAlign: "right" }}>
                             <Button
+                              type="button"
                               size="sm"
-                              variant="secondary"
+                              variant="outline"
                               onClick={() => {
                                 void apiV1("POST", `/v1/outbox/${encodeURIComponent(id)}/replay`, {})
                                   .then(() => {
@@ -886,20 +899,20 @@ function LiveOperationsScreen() {
                                   .catch((cause) => pushToast(errorMessage(cause), "danger"));
                               }}
                             >
-                              <RefreshCw size={13} /> Replay job
+                              <Icon name="RefreshCw" size={13} /> Replay job
                             </Button>
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
-          </section>
+          </Card>
 
           <div className="section-grid">
-            <section className="card card-pad">
+            <Card className="card card-pad">
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Correlation lookup</h2>
@@ -913,7 +926,7 @@ function LiveOperationsScreen() {
                 }}
               >
                 <div className="search-field" style={{ maxWidth: "none", flex: "1 1 220px" }}>
-                  <input
+                  <Input
                     className="search-input"
                     aria-label="Correlation ID"
                     placeholder="Run, session or request ID"
@@ -921,17 +934,17 @@ function LiveOperationsScreen() {
                     onChange={(event) => setCorrelation(event.target.value)}
                   />
                 </div>
-                <Button type="submit" variant="secondary">Look up</Button>
+                <Button type="submit" variant="outline">Look up</Button>
               </form>
               {lookupResult ? (
                 <div className="muted-box" style={{ marginTop: 10 }}>
                   <div className="field-label" style={{ marginBottom: 4 }}>Lookup result</div>
-                  <pre className="code-block" style={{ marginTop: 0 }}>{JSON.stringify(lookupResult, null, 2)}</pre>
+                  <CodeBlock code={JSON.stringify(lookupResult, null, 2)} className="code-block" />
                 </div>
               ) : null}
-            </section>
+            </Card>
 
-            <section className="card card-pad">
+            <Card className="card card-pad">
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Incidents</h2>
@@ -951,13 +964,15 @@ function LiveOperationsScreen() {
                         {typeof incident.runId === "string" ? (
                           <>
                             {" "}·{" "}
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="sm"
                               className="chip-btn"
                               onClick={() => navigate(`/activity/${incident.runId as string}`)}
                             >
                               Open run
-                            </button>
+                            </Button>
                           </>
                         ) : null}
                       </div>
@@ -965,7 +980,7 @@ function LiveOperationsScreen() {
                   ))}
                 </div>
               )}
-            </section>
+            </Card>
           </div>
         </div>
       )}
@@ -996,21 +1011,21 @@ function FixtureOperationsScreen() {
 
   return (
     <>
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Operations</h1>
-        </div>
-      </div>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Operations</PageHeaderTitle>
+        </PageHeaderContent>
+      </PageHeader>
 
       <ActivityOperationsTabs active="operations" />
 
       {fixtureMode === "empty" ? (
         <EmptyState
-          icon={<Server size={20} />}
+          icon={<Icon name="Server" size={20} />}
           title="No operations data"
           description="Connect the backend to see queue health."
-          action={
-            <Button variant="secondary" onClick={() => navigate("/activity")}>
+          actions={
+            <Button type="button" variant="outline" onClick={() => navigate("/activity")}>
               Open runs
             </Button>
           }
@@ -1021,14 +1036,14 @@ function FixtureOperationsScreen() {
             <div className="stat-card">
               <div className="stat-label">API</div>
               <div className="stat-value" style={{ fontSize: 16 }}>
-                <StatusPill label="Healthy" tone="success" />
+                <StatusPill status="healthy" tone="success" label="Healthy" />
               </div>
               <div className="stat-sub">Responding · fixture preview</div>
             </div>
             <div className="stat-card">
               <div className="stat-label">Worker queue</div>
               <div className="stat-value" style={{ fontSize: 16 }}>
-                <StatusPill label="2 online" tone="success" />
+                <StatusPill status="online" tone="success" label="2 online" />
               </div>
               <div className="stat-sub">Last heartbeat 8s ago · 3 queued</div>
             </div>
@@ -1039,14 +1054,16 @@ function FixtureOperationsScreen() {
             </div>
           </div>
 
-          <section className="card card-pad">
+          <Card className="card card-pad">
             <div className="card-head">
               <div>
                 <h2 className="card-title">Dead jobs</h2>
               </div>
-              <Badge tone={deadJobs.length > 0 ? "warning" : "success"}>
-                {deadJobs.length > 0 ? `${deadJobs.length} waiting` : "Queue clear"}
-              </Badge>
+              <StatusPill
+                status={deadJobs.length > 0 ? "warning" : "success"}
+                tone={deadJobs.length > 0 ? "warning" : "success"}
+                label={deadJobs.length > 0 ? `${deadJobs.length} waiting` : "Queue clear"}
+              />
             </div>
             {deadJobs.length === 0 ? (
               <div className="muted-box">
@@ -1054,56 +1071,59 @@ function FixtureOperationsScreen() {
               </div>
             ) : (
               <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Job</th>
-                      <th>Attempts</th>
-                      <th>Last error</th>
-                      <th>Related run</th>
-                      <th aria-label="Retry" />
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Job</TableHead>
+                      <TableHead>Attempts</TableHead>
+                      <TableHead>Last error</TableHead>
+                      <TableHead>Related run</TableHead>
+                      <TableHead aria-label="Retry" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {deadJobs.map((job) => (
-                      <tr key={job.id}>
-                        <td>
+                      <TableRow key={job.id}>
+                        <TableCell>
                           <div className="cell-title mono">{job.id}</div>
                           <div className="cell-sub mono">{job.kind}</div>
-                        </td>
-                        <td>{job.attempts}</td>
-                        <td>{job.lastError}</td>
-                        <td>
-                          <button
+                        </TableCell>
+                        <TableCell>{job.attempts}</TableCell>
+                        <TableCell>{job.lastError}</TableCell>
+                        <TableCell>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             className="chip-btn mono"
                             onClick={() => navigate(`/activity/${job.runId}`)}
                           >
                             {job.runId}
-                          </button>
-                        </td>
-                        <td style={{ textAlign: "right" }}>
+                          </Button>
+                        </TableCell>
+                        <TableCell style={{ textAlign: "right" }}>
                           <Button
+                            type="button"
                             size="sm"
-                            variant="secondary"
+                            variant="outline"
                             onClick={() => {
                               setDeadJobs((current) => current.filter((item) => item.id !== job.id));
                               pushToast(`${job.id} requeued. An audit entry recorded the manual retry.`);
                             }}
                           >
-                            <RefreshCw size={13} /> Retry job
+                            <Icon name="RefreshCw" size={13} /> Retry job
                           </Button>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
-          </section>
+          </Card>
 
           <div className="section-grid">
-            <section className="card card-pad">
+            <Card className="card card-pad">
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Correlation lookup</h2>
@@ -1117,7 +1137,7 @@ function FixtureOperationsScreen() {
                 }}
               >
                 <div className="search-field" style={{ maxWidth: "none", flex: "1 1 220px" }}>
-                  <input
+                  <Input
                     className="search-input"
                     aria-label="Correlation ID"
                     placeholder="run_8492"
@@ -1125,13 +1145,13 @@ function FixtureOperationsScreen() {
                     onChange={(event) => setCorrelation(event.target.value)}
                   />
                 </div>
-                <Button type="submit" variant="secondary">
+                <Button type="submit" variant="outline">
                   Find run
                 </Button>
               </form>
-            </section>
+            </Card>
 
-            <section className="card card-pad">
+            <Card className="card card-pad">
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Incidents</h2>
@@ -1144,16 +1164,19 @@ function FixtureOperationsScreen() {
                     {incidentOpen ? "Open · reconnect credential, then retry." : "Resolved · credential reconnected."}
                   </div>
                 </div>
-                <Badge tone={incidentOpen ? "warning" : "success"}>
-                  {incidentOpen ? "Open" : "Resolved"}
-                </Badge>
+                <StatusPill
+                  status={incidentOpen ? "open" : "resolved"}
+                  tone={incidentOpen ? "warning" : "success"}
+                  label={incidentOpen ? "Open" : "Resolved"}
+                />
               </div>
               <div className="row wrap" style={{ marginTop: 12 }}>
-                <Button size="sm" variant="secondary" onClick={() => navigate("/activity/run_8492")}>
+                <Button type="button" size="sm" variant="outline" onClick={() => navigate("/activity/run_8492")}>
                   View failing run
                 </Button>
                 {incidentOpen ? (
                   <Button
+                    type="button"
                     size="sm"
                     variant="ghost"
                     onClick={() => navigate("/applications/app_google_workspace")}
@@ -1162,20 +1185,11 @@ function FixtureOperationsScreen() {
                   </Button>
                 ) : null}
               </div>
-            </section>
+            </Card>
           </div>
 
         </div>
       )}
     </>
-  );
-}
-
-function StatusPill({ label, tone }: { label: string; tone: "success" | "warning" | "danger" }) {
-  return (
-    <span className="row" style={{ gap: 7 }}>
-      <span className={cx("status-dot", `status-dot-${tone}`)} aria-hidden="true" />
-      {label}
-    </span>
   );
 }

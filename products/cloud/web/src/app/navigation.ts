@@ -1,4 +1,4 @@
-import { House, Rocket, Server, Settings } from "lucide-react";
+import { House, Rocket, Server, Settings } from "@kasitek-labs/ui/icons";
 import { buildWorkspaceNavGroups, WORKSPACE_NAV_GROUPS } from "../nexus-ui/workspaceNav";
 import type { ShellNavGroup } from "../nexus-ui/shell";
 import { nexusHelpNavItem } from "./nav";

@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card, CardContent } from "@kasitek-labs/ui/card";
 import {
-  AlertTriangle,
-  Copy,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Plus,
-  RefreshCw,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field, PasswordField, TextField } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import { Skeleton } from "@kasitek-labs/ui/skeleton";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
-import { Badge, Button, Field, Modal, PasswordField } from "../primitives";
 import {
   maskClientId,
   oauthAppFormWarning,
@@ -158,27 +161,34 @@ export function OAuthAppsPanel() {
 
   if (loading && apps.length === 0) {
     return (
-      <div className="card card-pad stack" role="status" aria-label="Loading OAuth apps">
-        <div className="ov-skeleton-line is-value" />
-        <div className="ov-skeleton-line is-wide" />
-        <div className="ov-skeleton-line is-short" />
-      </div>
+      <Card role="status" aria-label="Loading OAuth apps">
+        <CardContent>
+          <div className="stack" style={{ gap: 10 }}>
+            <Skeleton height={16} width="40%" />
+            <Skeleton height={16} width="85%" />
+            <Skeleton height={16} width="60%" />
+          </div>
+        </CardContent>
+      </Card>
     );
   }
 
   if (error && apps.length === 0) {
     return (
-      <div className="card card-pad stack">
-        <div className="callout callout-danger" role="alert">
-          <AlertTriangle size={16} />
-          <div>{error}</div>
-        </div>
-        <div>
-          <Button variant="secondary" onClick={() => void load()}>
-            <RefreshCw size={14} /> Retry
-          </Button>
-        </div>
-      </div>
+      <Card>
+        <CardContent>
+          <div className="stack" style={{ gap: 12 }}>
+            <Notice tone="error" role="alert">
+              {error}
+            </Notice>
+            <div>
+              <Button type="button" variant="outline" onClick={() => void load()}>
+                <Icon name="RefreshCw" size={14} /> Retry
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -194,10 +204,9 @@ export function OAuthAppsPanel() {
   return (
     <>
       {error ? (
-        <div className="callout callout-danger" role="alert">
-          <AlertTriangle size={16} />
-          <div>{error}</div>
-        </div>
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
       ) : null}
       <div className="stack">
         {apps.map((app) => {
@@ -206,202 +215,237 @@ export function OAuthAppsPanel() {
           const statusTone =
             app.source === "workspace" ? "success" : app.source === "deployment" ? "info" : "neutral";
           return (
-            <section key={app.family} className="card card-pad">
-              <div className="row-between wrap" style={{ alignItems: "flex-start", gap: 12 }}>
-                <div className="row" style={{ gap: 12, alignItems: "flex-start", minWidth: 0 }}>
-                  <span className="provider-brand-tile" aria-hidden="true">
-                    <KeyRound size={19} />
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="card-title">{app.name}</div>
-                    <div className="cell-sub">{app.providers.map((provider) => provider.name).join(" · ")}</div>
+            <Card key={app.family}>
+              <CardContent>
+                <div className="row-between wrap" style={{ alignItems: "flex-start", gap: 12 }}>
+                  <div className="row" style={{ gap: 12, alignItems: "flex-start", minWidth: 0 }}>
+                    <span className="provider-brand-tile" aria-hidden="true">
+                      <Icon name="KeyRound" size={19} />
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="card-title">{app.name}</div>
+                      <div className="cell-sub">{app.providers.map((provider) => provider.name).join(" · ")}</div>
+                    </div>
                   </div>
+                  <StatusPill status={app.source} tone={statusTone} label={oauthAppStatusLabel(app)} />
                 </div>
-                <Badge tone={statusTone}>{oauthAppStatusLabel(app)}</Badge>
-              </div>
 
-              <p className="muted" style={{ fontSize: 12.5, margin: "12px 0 0" }}>
-                {app.description}
-              </p>
+                <p className="muted" style={{ fontSize: 12.5, margin: "12px 0 0" }}>
+                  {app.description}
+                </p>
 
-              <div className="stack" style={{ gap: 12, marginTop: 14 }}>
-                <div>
-                  <div className="field-label">Client ID</div>
-                  {app.configured && clientIdValue ? (
-                    <div className="row wrap" style={{ gap: 8, marginTop: 6 }}>
-                      <input
-                        className="text-input mono"
-                        value={showClientId ? clientIdValue : maskClientId(clientIdValue)}
+                <div className="stack" style={{ gap: 12, marginTop: 14 }}>
+                  <div>
+                    <div className="field-label">Client ID</div>
+                    {app.configured && clientIdValue ? (
+                      <div className="row wrap" style={{ gap: 8, marginTop: 6 }}>
+                        <Input
+                          className="mono"
+                          value={showClientId ? clientIdValue : maskClientId(clientIdValue)}
+                          readOnly
+                          aria-label={`${app.name} OAuth client ID`}
+                        />
+                        <Button type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => toggleReveal(app.family)}
+                          aria-label={showClientId ? `Hide ${app.name} client ID` : `Reveal ${app.name} client ID`}
+                          aria-pressed={showClientId}
+                        >
+                          <Icon name={showClientId ? "EyeOff" : "Eye"} size={14} />
+                        </Button>
+                        <Button type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => copyText(clientIdValue, "Client ID copied.")}
+                          aria-label={`Copy ${app.name} client ID`}
+                        >
+                          <Icon name="Copy" size={14} />
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="cell-sub" style={{ marginTop: 6 }}>Not configured</div>
+                    )}
+                  </div>
+
+                  <Field
+                    label="Callback URL"
+                    hint="Register this exact redirect URI with the provider."
+                    htmlFor={`oauth-callback-${app.family}`}
+                  >
+                    <div className="row wrap" style={{ gap: 8 }}>
+                      <Input
+                        id={`oauth-callback-${app.family}`}
+                        className="mono"
+                        value={app.callbackUrl}
                         readOnly
-                        aria-label={`${app.name} OAuth client ID`}
                       />
-                      <Button
+                      <Button type="button"
                         size="sm"
-                        variant="ghost"
-                        onClick={() => toggleReveal(app.family)}
-                        aria-label={showClientId ? `Hide ${app.name} client ID` : `Reveal ${app.name} client ID`}
-                        aria-pressed={showClientId}
+                        variant="outline"
+                        onClick={() => copyText(app.callbackUrl, "Callback URL copied.")}
                       >
-                        {showClientId ? <EyeOff size={14} /> : <Eye size={14} />}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => copyText(clientIdValue, "Client ID copied.")}
-                        aria-label={`Copy ${app.name} client ID`}
-                      >
-                        <Copy size={14} />
+                        <Icon name="Copy" size={13} /> Copy
                       </Button>
                     </div>
+                  </Field>
+
+                  <div>
+                    <div className="field-label">Scopes</div>
+                    <div className="cell-sub" style={{ marginTop: 6 }}>
+                      {app.scopes.length > 0
+                        ? app.scopes.join(" ")
+                        : "Scopes are defined by the provider connector"}
+                    </div>
+                  </div>
+
+                  <Notice tone="info">
+                    <span className="inline-flex items-start gap-2">
+                      <Icon name="ShieldCheck" size={16} />
+                      <span>
+                        {app.setupNote}{" "}
+                        {app.docsUrl ? (
+                          <a href={app.docsUrl} target="_blank" rel="noreferrer">
+                            Provider setup guide
+                          </a>
+                        ) : null}
+                      </span>
+                    </span>
+                  </Notice>
+                </div>
+
+                <div className="row wrap" style={{ gap: 8, marginTop: 14 }}>
+                  {app.source === "workspace" ? (
+                    <>
+                      <Button type="button" size="sm" variant="outline" onClick={() => openForm("edit", app)}>
+                        Edit
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => openForm("replace-secret", app)}>
+                        Replace secret
+                      </Button>
+                      <Button type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setRemoveError(null);
+                          setRemoveTarget(app);
+                        }}
+                      >
+                        <Icon name="Trash2" size={13} /> Remove
+                      </Button>
+                    </>
                   ) : (
-                    <div className="cell-sub" style={{ marginTop: 6 }}>Not configured</div>
+                    <Button type="button" size="sm" variant="default" onClick={() => openForm("configure", app)}>
+                      <Icon name="Plus" size={13} /> {app.source === "deployment" ? "Override" : "Configure"}
+                    </Button>
                   )}
                 </div>
-
-                <Field label="Callback URL" hint="Register this exact redirect URI with the provider.">
-                  <div className="row wrap" style={{ gap: 8 }}>
-                    <input className="text-input mono" value={app.callbackUrl} readOnly />
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => copyText(app.callbackUrl, "Callback URL copied.")}
-                    >
-                      <Copy size={13} /> Copy
-                    </Button>
-                  </div>
-                </Field>
-
-                <div>
-                  <div className="field-label">Scopes</div>
-                  <div className="cell-sub" style={{ marginTop: 6 }}>
-                    {app.scopes.length > 0
-                      ? app.scopes.join(" ")
-                      : "Scopes are defined by the provider connector"}
-                  </div>
-                </div>
-
-                <div className="callout callout-info">
-                  <ShieldCheck size={16} />
-                  <div>
-                    {app.setupNote}{" "}
-                    {app.docsUrl ? (
-                      <a href={app.docsUrl} target="_blank" rel="noreferrer">
-                        Provider setup guide
-                      </a>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-
-              <div className="row wrap" style={{ gap: 8, marginTop: 14 }}>
-                {app.source === "workspace" ? (
-                  <>
-                    <Button size="sm" variant="secondary" onClick={() => openForm("edit", app)}>
-                      Edit
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => openForm("replace-secret", app)}>
-                      Replace secret
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setRemoveError(null);
-                        setRemoveTarget(app);
-                      }}
-                    >
-                      <Trash2 size={13} /> Remove
-                    </Button>
-                  </>
-                ) : (
-                  <Button size="sm" variant="primary" onClick={() => openForm("configure", app)}>
-                    <Plus size={13} /> {app.source === "deployment" ? "Override" : "Configure"}
-                  </Button>
-                )}
-              </div>
-            </section>
+              </CardContent>
+            </Card>
           );
         })}
       </div>
 
-      <Modal
+      <Dialog
         open={form !== null}
-        title={
-          form?.mode === "replace-secret"
-            ? `Replace ${form.target.name} secret`
-            : form?.mode === "edit"
-              ? `Edit ${form.target.name} OAuth app`
-              : `Configure ${form?.target.name ?? ""} OAuth app`
-        }
-        description="The client secret is stored encrypted and never shown again."
-        onClose={closeForm}
-        footer={
-          <>
-            <Button variant="secondary" onClick={closeForm} disabled={saving}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={() => void saveOAuthApp()} disabled={saving}>
-              {saving ? "Saving…" : "Save"}
-            </Button>
-          </>
-        }
+        onOpenChange={(next) => {
+          if (!next) closeForm();
+        }}
       >
-        {formError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{formError}</div>
-          </div>
-        ) : null}
-        {formWarning ? (
-          <div className="callout callout-warning" role="status" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{formWarning}</div>
-          </div>
-        ) : null}
-        {form?.mode === "replace-secret" ? (
-          <div className="callout callout-info" style={{ marginBottom: 12 }}>
-            <ShieldCheck size={16} />
-            <div>Existing connections continue using the new secret while the client ID is unchanged.</div>
-          </div>
-        ) : null}
-        <div className="stack" style={{ gap: 12 }}>
-          <Field label="Client ID">
-            <input
-              className="text-input"
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {form?.mode === "replace-secret"
+                ? `Replace ${form.target.name} secret`
+                : form?.mode === "edit"
+                  ? `Edit ${form.target.name} OAuth app`
+                  : `Configure ${form?.target.name ?? ""} OAuth app`}
+            </DialogTitle>
+            <DialogDescription>
+              The client secret is stored encrypted and never shown again.
+            </DialogDescription>
+          </DialogHeader>
+          {formError ? (
+            <Notice tone="error" role="alert">
+              {formError}
+            </Notice>
+          ) : null}
+          {formWarning ? (
+            <Notice tone="warning" role="status">
+              {formWarning}
+            </Notice>
+          ) : null}
+          {form?.mode === "replace-secret" ? (
+            <Notice tone="info">
+              Existing connections continue using the new secret while the client ID is unchanged.
+            </Notice>
+          ) : null}
+          <div className="stack" style={{ gap: 12 }}>
+            <TextField
+              id="oauth-app-client-id"
+              label="Client ID"
               value={clientId}
               onChange={(event) => setClientId(event.target.value)}
               readOnly={form?.mode === "replace-secret"}
               autoFocus={form?.mode !== "replace-secret"}
               placeholder="client_id"
             />
-          </Field>
-          <PasswordField
-            id="oauth-app-client-secret"
-            label={form?.mode === "replace-secret" ? "New client secret" : "Client secret"}
-            value={clientSecret}
-            onChange={setClientSecret}
-            autoComplete="new-password"
-            placeholder={form?.mode === "replace-secret" ? "New secret" : "client secret"}
-            {...(form?.mode === "edit"
-              ? { hint: "Leave blank to keep the current secret. Required if the client ID changes." }
-              : {})}
-          />
-        </div>
-      </Modal>
+            <PasswordField
+              id="oauth-app-client-secret"
+              label={form?.mode === "replace-secret" ? "New client secret" : "Client secret"}
+              value={clientSecret}
+              onChange={(event) => setClientSecret(event.target.value)}
+              autoComplete="new-password"
+              placeholder={form?.mode === "replace-secret" ? "New secret" : "client secret"}
+              hint={
+                form?.mode === "edit"
+                  ? "Leave blank to keep the current secret. Required if the client ID changes."
+                  : undefined
+              }
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={closeForm} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="button" variant="default" onClick={() => void saveOAuthApp()} disabled={saving}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={removeTarget !== null}
-        title={removeTarget ? `Remove ${removeTarget.name} override?` : "Remove OAuth app"}
-        description="This removes the workspace OAuth app only. Connections and tokens are kept."
-        onClose={() => {
-          if (removing) return;
-          setRemoveTarget(null);
-          setRemoveError(null);
+        onOpenChange={(next) => {
+          if (!next) {
+            if (removing) return;
+            setRemoveTarget(null);
+            setRemoveError(null);
+          }
         }}
-        footer={
-          <>
-            <Button
-              variant="secondary"
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {removeTarget ? `Remove ${removeTarget.name} override?` : "Remove OAuth app"}
+            </DialogTitle>
+            <DialogDescription>
+              This removes the workspace OAuth app only. Connections and tokens are kept.
+            </DialogDescription>
+          </DialogHeader>
+          {removeError ? (
+            <Notice tone="error" role="alert">
+              {removeError}
+            </Notice>
+          ) : removeTarget ? (
+            <Notice tone="warning" role="status">
+              {oauthAppRemoveWarning(removeTarget)}
+            </Notice>
+          ) : null}
+          <DialogFooter>
+            <Button type="button"
+              variant="outline"
               onClick={() => {
                 setRemoveTarget(null);
                 setRemoveError(null);
@@ -410,24 +454,12 @@ export function OAuthAppsPanel() {
             >
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => void confirmRemove()} disabled={removing}>
+            <Button type="button" variant="destructive" onClick={() => void confirmRemove()} disabled={removing}>
               {removing ? "Removing…" : "Remove"}
             </Button>
-          </>
-        }
-      >
-        {removeError ? (
-          <div className="callout callout-danger" role="alert">
-            <AlertTriangle size={16} />
-            <div>{removeError}</div>
-          </div>
-        ) : removeTarget ? (
-          <div className="callout callout-warning" role="status">
-            <AlertTriangle size={16} />
-            <div>{oauthAppRemoveWarning(removeTarget)}</div>
-          </div>
-        ) : null}
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, RefreshCw, Wrench } from "lucide-react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Label } from "@kasitek-labs/ui/label";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
-import { Badge, Button } from "../primitives";
 import { useTransportEpoch } from "../providerConnections";
 import { ToolIcon } from "../ToolIcon";
 import { WebSearchConfigModal } from "./WebSearchSection";
@@ -143,125 +146,147 @@ export function ToolBindingPicker({
     choices.otherTools.length > 0 ||
     choices.unknownAttachedIds.length > 0;
 
+  const controlId = (prefix: string, value: string) =>
+    `${prefix}-${value.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+
   return (
     <div className="stack" style={{ gap: compact ? 10 : 14 }}>
       <div className="tool-picker-section">
         <div className="row-between" style={{ gap: 8 }}>
           <span className="tool-picker-section-label">Connected tools</span>
           {onNavigate && hasAnyExternal ? (
-            <button
+            <Button
               type="button"
-              className="chip-btn"
+              size="sm"
+              variant="ghost"
               onClick={() => onNavigate("/tools")}
               disabled={disabled}
             >
               Manage tools
-            </button>
+            </Button>
           ) : null}
         </div>
 
         {catalog.loading ? (
-          <div className="muted" style={{ fontSize: 12.5 }}>Loading tools…</div>
+          <Loading label="Loading tools…" />
         ) : catalog.error ? (
-          <div className="callout callout-warning" role="alert">
-            <AlertTriangle size={15} />
+          <Notice tone="warning" role="alert">
             <div className="row-between wrap" style={{ gap: 8, width: "100%" }}>
               <span>{catalog.error}</span>
-              <Button size="sm" variant="secondary" onClick={catalog.reload}>
-                <RefreshCw size={12} /> Retry
+              <Button type="button" size="sm" variant="outline" onClick={catalog.reload}>
+                <Icon name="RefreshCw" size={12} /> Retry
               </Button>
             </div>
-          </div>
+          </Notice>
         ) : !hasAnyExternal ? (
           <div className="tool-picker-empty">
             <span>No external tools connected.</span>
             {onNavigate ? (
-              <Button size="sm" variant="secondary" onClick={() => onNavigate("/tools")} disabled={disabled}>
+              <Button type="button" size="sm" variant="outline" onClick={() => onNavigate("/tools")} disabled={disabled}>
                 Connect tool
               </Button>
             ) : null}
           </div>
         ) : (
           <div className="tool-picker-list">
-            {choices.mcpReady.map((item) => (
-              <label
-                key={item.toolId}
-                className={`tool-picker-row${disabled ? " is-disabled" : ""}`}
-              >
-                <span className="tool-picker-row-main">
-                  <input
-                    type="checkbox"
-                    checked={toolIds.includes(item.toolId)}
-                    onChange={() => toggleToolId(item.toolId)}
-                    disabled={disabled}
-                  />
-                  <ToolIcon id={item.catalogueId} name={item.name} iconData={item.iconData} size={16} />
-                  <span className="tool-picker-row-title">{item.name}</span>
-                </span>
-                <span className="tool-picker-row-meta">
-                  {item.toolCount > 0 ? `${item.toolCount} tools` : item.host || "MCP"}
-                </span>
-              </label>
-            ))}
+            {choices.mcpReady.map((item) => {
+              const id = controlId("tool-binding", item.toolId);
+              return (
+                <label
+                  key={item.toolId}
+                  htmlFor={id}
+                  className={`tool-picker-row${disabled ? " is-disabled" : ""}`}
+                >
+                  <span className="tool-picker-row-main">
+                    <Checkbox
+                      id={id}
+                      checked={toolIds.includes(item.toolId)}
+                      onCheckedChange={() => toggleToolId(item.toolId)}
+                      disabled={disabled}
+                    />
+                    <ToolIcon id={item.catalogueId} name={item.name} iconData={item.iconData} size={16} />
+                    <span className="tool-picker-row-title">{item.name}</span>
+                  </span>
+                  <span className="tool-picker-row-meta">
+                    {item.toolCount > 0 ? `${item.toolCount} tools` : item.host || "MCP"}
+                  </span>
+                </label>
+              );
+            })}
 
-            {choices.otherTools.map((item) => (
-              <label
-                key={item.toolId}
-                className={`tool-picker-row${disabled ? " is-disabled" : ""}`}
-              >
-                <span className="tool-picker-row-main">
-                  <input
-                    type="checkbox"
-                    checked={toolIds.includes(item.toolId)}
-                    onChange={() => toggleToolId(item.toolId)}
-                    disabled={disabled}
-                  />
-                  <Wrench size={14} color="var(--muted)" aria-hidden="true" />
-                  <span className="tool-picker-row-title">{item.name}</span>
-                </span>
-                <Badge tone="neutral">{item.kind}</Badge>
-              </label>
-            ))}
+            {choices.otherTools.map((item) => {
+              const id = controlId("tool-binding", item.toolId);
+              return (
+                <label
+                  key={item.toolId}
+                  htmlFor={id}
+                  className={`tool-picker-row${disabled ? " is-disabled" : ""}`}
+                >
+                  <span className="tool-picker-row-main">
+                    <Checkbox
+                      id={id}
+                      checked={toolIds.includes(item.toolId)}
+                      onCheckedChange={() => toggleToolId(item.toolId)}
+                      disabled={disabled}
+                    />
+                    <Icon name="Wrench" size={14} style={{ color: "var(--kt-muted)" }} aria-hidden="true" />
+                    <span className="tool-picker-row-title">{item.name}</span>
+                  </span>
+                  <StatusPill status="kind" tone="neutral" label={item.kind} />
+                </label>
+              );
+            })}
 
-            {choices.mcpPending.map((connection) => (
-              <div key={connection.id} className="tool-picker-row is-disabled">
-                <span className="tool-picker-row-main">
-                  <input type="checkbox" checked={false} disabled readOnly />
-                  <ToolIcon
-                    id={connection.catalogueId}
-                    name={connection.name}
-                    iconData={connection.iconData}
-                    size={16}
-                  />
-                  <span className="tool-picker-row-title">{connection.name}</span>
-                </span>
-                <span className="row" style={{ gap: 6 }}>
-                  <Badge tone="warning">
-                    {connection.status === "needs_auth"
-                      ? mcpStatusLabel(connection.status)
-                      : "Discover tools"}
-                  </Badge>
-                </span>
-              </div>
-            ))}
+            {choices.mcpPending.map((connection) => {
+              const id = controlId("tool-binding-pending", connection.id);
+              return (
+                <div key={connection.id} className="tool-picker-row is-disabled">
+                  <span className="tool-picker-row-main">
+                    <Checkbox id={id} checked={false} disabled />
+                    <ToolIcon
+                      id={connection.catalogueId}
+                      name={connection.name}
+                      iconData={connection.iconData}
+                      size={16}
+                    />
+                    <Label htmlFor={id} className="tool-picker-row-title">{connection.name}</Label>
+                  </span>
+                  <span className="row" style={{ gap: 6 }}>
+                    <StatusPill
+                      status={connection.status}
+                      tone="warning"
+                      label={
+                        connection.status === "needs_auth"
+                          ? mcpStatusLabel(connection.status)
+                          : "Discover tools"
+                      }
+                    />
+                  </span>
+                </div>
+              );
+            })}
 
-            {choices.unknownAttachedIds.map((id) => (
-              <label
-                key={id}
-                className={`tool-picker-row${disabled ? " is-disabled" : ""}`}
-              >
-                <span className="tool-picker-row-main">
-                  <input
-                    type="checkbox"
-                    checked={toolIds.includes(id)}
-                    onChange={() => toggleToolId(id)}
-                    disabled={disabled}
-                  />
-                  <span className="tool-picker-row-title mono">{id}</span>
-                </span>
-                <Badge tone="warning">Unavailable</Badge>
-              </label>
-            ))}
+            {choices.unknownAttachedIds.map((id) => {
+              const control = controlId("tool-binding-unknown", id);
+              return (
+                <label
+                  key={id}
+                  htmlFor={control}
+                  className={`tool-picker-row${disabled ? " is-disabled" : ""}`}
+                >
+                  <span className="tool-picker-row-main">
+                    <Checkbox
+                      id={control}
+                      checked={toolIds.includes(id)}
+                      onCheckedChange={() => toggleToolId(id)}
+                      disabled={disabled}
+                    />
+                    <span className="tool-picker-row-title mono">{id}</span>
+                  </span>
+                  <StatusPill status="unavailable" tone="warning" label="Unavailable" />
+                </label>
+              );
+            })}
           </div>
         )}
       </div>
@@ -273,62 +298,58 @@ export function ToolBindingPicker({
             const checked = builtinTools.includes(item.id);
             const unconfigured = item.configured === false;
             const rowDisabled = disabled || (unconfigured && !checked);
+            const id = controlId("tool-binding-builtin", item.id);
             return (
-              <label
+              <div
                 key={item.id}
                 className={`tool-picker-row${rowDisabled ? " is-disabled" : ""}`}
               >
                 <span className="tool-picker-row-main">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    id={id}
                     checked={checked}
-                    onChange={() => toggleBuiltin(item.id)}
+                    onCheckedChange={() => toggleBuiltin(item.id)}
                     disabled={rowDisabled}
                   />
-                  <span className="tool-picker-row-title">{item.label}</span>
+                  <Label htmlFor={id} className="tool-picker-row-title">{item.label}</Label>
                 </span>
                 {unconfigured ? (
                   <span className="row" style={{ gap: 6 }}>
-                    <Badge tone="warning">Not configured</Badge>
+                    <StatusPill status="not-configured" tone="warning" label="Not configured" />
                     {isWebSearchBuiltinTool(item.id) ? (
                       canSetupWebSearch ? (
-                        <button
+                        <Button
                           type="button"
-                          className="chip-btn"
-                          onClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
                             setPendingWebToolId(item.id);
                             setWebSearchModalOpen(true);
                           }}
                         >
                           Set up
-                        </button>
+                        </Button>
                       ) : null
                     ) : onNavigate ? (
-                      <button
+                      <Button
                         type="button"
-                        className="chip-btn"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          onNavigate("/providers");
-                        }}
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onNavigate("/providers")}
                       >
                         Set up
-                      </button>
+                      </Button>
                     ) : null}
                   </span>
                 ) : !compact ? (
                   <span className="tool-picker-row-meta">{item.description}</span>
                 ) : null}
-              </label>
+              </div>
             );
           })}
         </div>
         {catalog.builtinTools.some((item) => item.configured === false && builtinTools.includes(item.id)) ? (
-          <div className="callout callout-warning" role="alert" style={{ marginTop: 8 }}>
-            <AlertTriangle size={15} />
+          <Notice tone="warning" role="alert">
             <div className="stack" style={{ gap: 6 }}>
               <span>
                 Web search is not configured on this server. Uncheck Web search / Web fetch or configure a web search
@@ -336,9 +357,9 @@ export function ToolBindingPicker({
               </span>
               {canSetupWebSearch ? (
                 <div>
-                  <Button
+                  <Button type="button"
                     size="sm"
-                    variant="secondary"
+                    variant="outline"
                     onClick={() => {
                       setPendingWebToolId(null);
                       setWebSearchModalOpen(true);
@@ -349,7 +370,7 @@ export function ToolBindingPicker({
                 </div>
               ) : null}
             </div>
-          </div>
+          </Notice>
         ) : null}
       </div>
       {canSetupWebSearch ? (

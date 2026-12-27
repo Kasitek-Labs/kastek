@@ -84,7 +84,7 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 
 ## OAuth2 clients
 
-`hydra/clients.json` defines the product and service clients.
+`hydra/clients.json` defines local development product and service clients; `hydra/clients.production.json` defines their production origins, including the Console public client.
 
 | Client | Grant | Type |
 |---|---|---|
@@ -94,7 +94,14 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 | `agency-partner` | authorization code + refresh | browser |
 | `spectra` | authorization code + refresh | browser |
 | `nexus` | authorization code + refresh | browser |
+| `kasitek-console-public` | authorization code + refresh | browser (public PKCE, no secret) |
 | `agents-execution` | client credentials | service |
+
+`kasitek-console-public` is the Console browser client. It uses
+`token_endpoint_auth_method: none` with PKCE S256, redirect URI
+`https://console.kasitek.co.za/callback` and post-logout redirect URI
+`https://console.kasitek.co.za`. Its production definition is in
+`hydra/clients.production.json`; never set a client secret for it.
 
 `spectra` uses `SPECTRA_ORY_CLIENT_ID=spectra` and a dedicated
 `SPECTRA_ORY_CLIENT_SECRET` (`HYDRA_CLIENT_SECRET_SPECTRA` when registering).

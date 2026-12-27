@@ -1,12 +1,22 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { Button } from "@kasitek-labs/ui/button";
 import {
-  AlertTriangle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  ShieldCheck,
-} from "lucide-react";
-import { Button, Field, Modal, PasswordField } from "../primitives";
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { Notice } from "@kasitek-labs/ui/feedback";
+import { Field, PasswordField, TextField } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import {
   clearProviderModelCache,
   createProviderConnection,
@@ -305,58 +315,54 @@ export function ConnectionFormDialog({
 
   const title = mode === "edit" ? `Edit ${connection?.name ?? "connection"}` : `Connect ${brand?.name ?? preset?.brandName ?? "provider"}`;
   return (
-    <Modal
+    <Dialog
       open
-      title={title}
-      onClose={closeSafely}
-      size="md"
-      footer={
-        <>
-          <Button variant="secondary" onClick={closeSafely} disabled={saving}>
-            Cancel
-          </Button>
-          <Button variant="secondary" onClick={() => void runTest()} disabled={saving || testState.status === "testing"}>
-            {testState.status === "testing" ? "Testing…" : "Test connection"}
-          </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={saving}>
-            {saving ? "Saving…" : mode === "edit" ? "Save changes" : "Connect"}
-          </Button>
-        </>
-      }
+      onOpenChange={(next) => {
+        if (!next) closeSafely();
+      }}
     >
-      <div className="stack" style={{ gap: 12 }} onKeyDown={handleBodyKeyDown}>
-        {mode === "connect" && presets.length > 1 ? (
-          <Field label="Protocol variant">
-            <select
-              className="select-input"
-              aria-label="Protocol variant"
-              value={presetId}
-              onChange={(event) => changePreset(event.target.value)}
-              disabled={saving}
-            >
-              {presets.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.variantName || entry.displayName} — {entry.protocol}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <div className="stack" style={{ gap: 12 }} onKeyDown={handleBodyKeyDown}>
+          {mode === "connect" && presets.length > 1 ? (
+            <Field label="Protocol variant" htmlFor={`${idPrefix}-protocol-variant`}>
+              <Select value={presetId} onValueChange={changePreset} disabled={saving}>
+                <SelectTrigger
+                  id={`${idPrefix}-protocol-variant`}
+                  aria-label="Protocol variant"
+                  className="w-full"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {presets.map((entry) => (
+                    <SelectItem key={entry.id} value={entry.id}>
+                      {entry.variantName || entry.displayName} — {entry.protocol}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
 
-        {isLocalOrCustom ? (
-          <div className="callout callout-info">
-            <ShieldCheck size={16} />
-            <div>
-              Localhost refers to the Agent Server.
-              {!localEndpointsApproved ? <> Enable <span className="mono">PROVIDER_ALLOW_LOCAL_ENDPOINTS=true</span> for private endpoints.</> : null}
-            </div>
-          </div>
-        ) : null}
+          {isLocalOrCustom ? (
+            <Notice tone="info">
+              <span className="inline-flex items-start gap-2">
+                <Icon name="ShieldCheck" size={16} />
+                <span>
+                  Localhost refers to the Agent Server.
+                  {!localEndpointsApproved ? <> Enable <span className="mono">PROVIDER_ALLOW_LOCAL_ENDPOINTS=true</span> for private endpoints.</> : null}
+                </span>
+              </span>
+            </Notice>
+          ) : null}
 
-        <Field label="Connection name">
-          <input
+          <TextField
             ref={nameInputRef}
-            className="text-input"
+            id={`${idPrefix}-connection-name`}
+            label="Connection name"
             aria-label="Connection name"
             value={name}
             onChange={(event) => {
@@ -365,69 +371,61 @@ export function ConnectionFormDialog({
             }}
             placeholder={brand?.name ?? "e.g. Production account"}
             autoFocus
-            data-dialog-autofocus="true"
             disabled={saving}
           />
-        </Field>
 
-        {primaryExtraFields.map((field) => renderExtraField(field, settings[field.key] ?? "", setSetting, `${idPrefix}-${field.key}`, saving, testState.status === "testing"))}
+          {primaryExtraFields.map((field) => renderExtraField(field, settings[field.key] ?? "", setSetting, `${idPrefix}-${field.key}`, saving, testState.status === "testing"))}
 
-        {apiKeyField ? (
-          <PasswordField
-            key={`${presetId}-${connection?.id ?? "new"}-${apiKeyField.key}`}
-            id={`${idPrefix}-api-key`}
-            label={apiKeyField.label || "API key"}
-            value={apiKey}
-            onChange={(value) => {
-              setApiKey(value);
-              if (formError) setFormError(null);
-            }}
-            autoComplete="off"
-            optional={preset?.apiKeyOptional}
-            placeholder={
-              mode === "edit" && connection?.hasApiKey
-                ? destinationChanged
-                  ? "Destination changed — enter a new key"
-                  : "Saved key — leave blank to keep it"
-                : mode === "edit" && connection?.hasSecretReference
-                  ? "Saved secret reference — enter a new key to replace it"
-                  : preset?.apiKeyOptional
-                    ? "Optional for this provider"
-                    : "Paste the provider API key"
-            }
-            hint={mode === "edit" && destinationChanged ? "Enter a new key for this endpoint." : undefined}
-          />
-        ) : null}
+          {apiKeyField ? (
+            <PasswordField
+              key={`${presetId}-${connection?.id ?? "new"}-${apiKeyField.key}`}
+              id={`${idPrefix}-api-key`}
+              label={apiKeyField.label || "API key"}
+              value={apiKey}
+              onChange={(event) => {
+                setApiKey(event.target.value);
+                if (formError) setFormError(null);
+              }}
+              autoComplete="off"
+              placeholder={
+                mode === "edit" && connection?.hasApiKey
+                  ? destinationChanged
+                    ? "Destination changed — enter a new key"
+                    : "Saved key — leave blank to keep it"
+                  : mode === "edit" && connection?.hasSecretReference
+                    ? "Saved secret reference — enter a new key to replace it"
+                    : preset?.apiKeyOptional
+                      ? "Optional for this provider"
+                      : "Paste the provider API key"
+              }
+              hint={
+                [
+                  mode === "edit" && destinationChanged ? "Enter a new key for this endpoint." : null,
+                  preset?.apiKeyOptional ? "Optional" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+            />
+          ) : null}
 
-        <div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            aria-expanded={advancedOpen}
-            onClick={() => setAdvancedOpen((value) => !value)}
-          >
-            {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Advanced
-          </button>
-        </div>
-        {advancedOpen ? (
-          <div className="stack" style={{ gap: 12 }}>
-            {baseUrlField ? (
-              <Field
-                label={baseUrlField.label || "Endpoint URL"}
-                optional={!baseUrlField.required && Boolean(preset?.defaultBaseUrl)}
-                hint={
-                  preset?.defaultBaseUrl
-                    ? `Leave blank to use ${preset.defaultBaseUrl}.`
-                    : baseUrlField.description
-                }
-                error={
-                  baseUrlField.required && !baseUrl.trim() && !presetDefaultBase
-                    ? baseUrlField.description ?? "Endpoint URL is required."
-                    : undefined
-                }
-              >
-                <input
-                  className="text-input"
+          <div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((value) => !value)}
+            >
+              <Icon name={advancedOpen ? "ChevronDown" : "ChevronRight"} size={14} /> Advanced
+            </Button>
+          </div>
+          {advancedOpen ? (
+            <div className="stack" style={{ gap: 12 }}>
+              {baseUrlField ? (
+                <TextField
+                  id={`${idPrefix}-base-url`}
+                  label={baseUrlField.label || "Endpoint URL"}
                   aria-label={baseUrlField.label || "Endpoint URL"}
                   value={baseUrl}
                   onChange={(event) => {
@@ -437,53 +435,82 @@ export function ConnectionFormDialog({
                   }}
                   placeholder={preset?.defaultBaseUrl || "https://gateway.example.com/v1"}
                   disabled={saving}
+                  hint={
+                    [
+                      preset?.defaultBaseUrl
+                        ? `Leave blank to use ${preset.defaultBaseUrl}.`
+                        : baseUrlField.description,
+                      !baseUrlField.required && Boolean(preset?.defaultBaseUrl) ? "Optional" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
+                  error={
+                    baseUrlField.required && !baseUrl.trim() && !presetDefaultBase
+                      ? baseUrlField.description ?? "Endpoint URL is required."
+                      : undefined
+                  }
                 />
-              </Field>
-            ) : null}
-            {advancedExtraFields.map((field) =>
-              renderExtraField(field, settings[field.key] ?? "", setSetting, `${idPrefix}-${field.key}`, saving, testState.status === "testing"),
-            )}
-            {mode === "connect" && !hasDefaultBinding ? (
-              <Field
-                label="Default model"
-                optional
-              >
-                <input
-                  className="text-input"
+              ) : null}
+              {advancedExtraFields.map((field) =>
+                renderExtraField(field, settings[field.key] ?? "", setSetting, `${idPrefix}-${field.key}`, saving, testState.status === "testing"),
+              )}
+              {mode === "connect" && !hasDefaultBinding ? (
+                <TextField
+                  id={`${idPrefix}-default-model`}
+                  label="Default model"
                   aria-label="Default model"
                   value={model}
                   onChange={(event) => setModel(event.target.value)}
                   placeholder="Model ID"
                   disabled={saving}
+                  hint="Optional"
                 />
-              </Field>
-            ) : null}
-          </div>
-        ) : null}
-
-        {testState.status === "success" ? (
-          <div className="callout callout-info" role="status">
-            <CheckCircle2 size={16} />
-            <div>
-              Connection verified · {testState.result.models} model{testState.result.models === 1 ? "" : "s"}
-              {testState.result.truncated ? " (list truncated)" : ""} · {testState.result.latencyMs} ms
+              ) : null}
             </div>
-          </div>
-        ) : testState.status === "error" ? (
-          <div className="callout callout-warning" role="alert">
-            <AlertTriangle size={16} />
-            <div>{testState.message}</div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {formError ? (
-          <div className="callout callout-warning" role="alert">
-            <AlertTriangle size={16} />
-            <div>{formError}</div>
-          </div>
-        ) : null}
-      </div>
-    </Modal>
+          {testState.status === "success" ? (
+            <Notice tone="info" role="status">
+              <span className="inline-flex items-start gap-2">
+                <Icon name="CheckCircle2" size={16} />
+                <span>
+                  Connection verified · {testState.result.models} model{testState.result.models === 1 ? "" : "s"}
+                  {testState.result.truncated ? " (list truncated)" : ""} · {testState.result.latencyMs} ms
+                </span>
+              </span>
+            </Notice>
+          ) : testState.status === "error" ? (
+            <Notice tone="warning" role="alert">
+              <span className="inline-flex items-start gap-2">
+                <Icon name="AlertTriangle" size={16} />
+                <span>{testState.message}</span>
+              </span>
+            </Notice>
+          ) : null}
+
+          {formError ? (
+            <Notice tone="warning" role="alert">
+              <span className="inline-flex items-start gap-2">
+                <Icon name="AlertTriangle" size={16} />
+                <span>{formError}</span>
+              </span>
+            </Notice>
+          ) : null}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={closeSafely} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="button" variant="outline" onClick={() => void runTest()} disabled={saving || testState.status === "testing"}>
+            {testState.status === "testing" ? "Testing…" : "Test connection"}
+          </Button>
+          <Button type="button" variant="default" onClick={() => void submit()} disabled={saving}>
+            {saving ? "Saving…" : mode === "edit" ? "Save changes" : "Connect"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -496,20 +523,15 @@ function renderExtraField(
   testing: boolean,
 ) {
   return (
-    <Field
+    <TextField
       key={field.key}
+      id={id}
       label={field.label}
-      optional={!field.required}
-      hint={field.description}
-    >
-      <input
-        id={id}
-        className="text-input"
-        value={value}
-        onChange={(event) => setSetting(field.key, event.target.value)}
-        placeholder={field.placeholder}
-        disabled={saving || testing}
-      />
-    </Field>
+      hint={[field.description, !field.required ? "Optional" : null].filter(Boolean).join(" ") || undefined}
+      value={value}
+      onChange={(event) => setSetting(field.key, event.target.value)}
+      placeholder={field.placeholder}
+      disabled={saving || testing}
+    />
   );
 }

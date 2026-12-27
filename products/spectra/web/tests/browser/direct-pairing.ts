@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { signIn } from "./auth";
 import type { DirectFixture } from "./direct-fixture";
 
 export async function signInForDirect(
@@ -7,21 +8,10 @@ export async function signInForDirect(
 ): Promise<{ workspaceId: string; email: string }> {
   const email = options.email ?? `direct.pairing.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@example.com`;
   const name = options.name ?? "Direct Pairing User";
-  await page.goto("/login");
-  const emailField = page.getByLabel("Email");
-  await emailField.waitFor();
-  await emailField.fill(email);
-  await page.getByLabel("Display name").fill(name);
-  await page.getByRole("button", { name: "Continue to workspace" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
-  await page.locator("h1").first().waitFor();
+  await signIn(page, email, name, "/servers");
   const session = await page.evaluate(async () => {
-    const identity = localStorage.getItem("spectra.devIdentity.v1");
-    const parsed = identity ? (JSON.parse(identity) as { email?: string; name?: string }) : null;
-    const headers: Record<string, string> = { accept: "application/json" };
-    if (parsed?.email) headers["x-spectra-account-email"] = parsed.email;
-    if (parsed?.name) headers["x-spectra-account-name"] = parsed.name;
-    const response = await fetch("/api/session", { credentials: "include", headers });
+    const response = await fetch("/api/session", { credentials: "include" });
+    if (!response.ok) throw new Error(`Session request failed with HTTP ${response.status}`);
     return (await response.json()) as { account?: { email?: string }; workspaces?: Array<{ id: string }> };
   });
   const workspaceId = session.workspaces?.[0]?.id;

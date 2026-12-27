@@ -28,6 +28,69 @@ test("sanitizeReturnTo keeps safe relative paths and falls back to /overview", (
   assert.equal(sanitizeReturnTo(undefined), "/overview");
 });
 
+test("loopback login aliases canonicalize to the configured callback host before setting OIDC cookies", async () => {
+  const issuer = "http://localhost:4444";
+  const frontendUrl = "http://localhost:3180";
+  const redirectUri = `${frontendUrl}/api/auth/callback`;
+  const fetchImpl = (async (input: any) => {
+    if (String(input) === `${issuer}/.well-known/openid-configuration`) {
+      return new Response(
+        JSON.stringify({
+          issuer,
+          authorization_endpoint: `${issuer}/oauth2/auth`,
+          token_endpoint: `${issuer}/oauth2/token`,
+          jwks_uri: `${issuer}/.well-known/jwks.json`,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    throw new Error(`unexpected fetch ${String(input)}`);
+  }) as typeof fetch;
+  const dir = await mkdtemp(join(tmpdir(), "spectra-ory-loopback-test-"));
+  const config = loadSpectraConfig({
+    NODE_ENV: "development",
+    SPECTRA_STORE: "memory",
+    SPECTRA_FRONTEND_URL: frontendUrl,
+    SPECTRA_ARTIFACT_DIR: dir,
+    SPECTRA_SESSION_SECRET: "session-secret-value-that-is-long-enough-1234",
+    SPECTRA_SECRET_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    SPECTRA_ORY_ISSUER: issuer,
+    SPECTRA_ORY_CLIENT_ID: "spectra",
+    SPECTRA_ORY_CLIENT_SECRET: "client-secret-value",
+    SPECTRA_ORY_REDIRECT_URI: redirectUri,
+  });
+  const app = await buildSpectraApp({ config, store: new MemorySpectraStore(), fetchImpl });
+  await app.ready();
+
+  const alias = await app.inject({
+    method: "GET",
+    url: "/api/auth/login?returnTo=%2Fruns%3Fview%3Dmine",
+    headers: { host: "127.0.0.1:3180" },
+  });
+  assert.equal(alias.statusCode, 302);
+  assert.equal(alias.headers.location, `${frontendUrl}/api/auth/login?returnTo=%2Fruns%3Fview%3Dmine`);
+  assert.equal(alias.headers["set-cookie"], undefined);
+  assert.equal(alias.headers["cache-control"], "no-store");
+
+  const canonical = await app.inject({
+    method: "GET",
+    url: "/api/auth/login?returnTo=%2Fruns%3Fview%3Dmine",
+    headers: { host: "localhost:3180" },
+  });
+  assert.equal(canonical.statusCode, 302);
+  const authorize = new URL(canonical.headers.location as string);
+  assert.equal(authorize.origin + authorize.pathname, `${issuer}/oauth2/auth`);
+  assert.equal(authorize.searchParams.get("redirect_uri"), redirectUri);
+  assert.equal(authorize.searchParams.get("code_challenge_method"), "S256");
+  const txCookie = String(canonical.headers["set-cookie"]);
+  assert.match(txCookie, /^kasitek_spectra_oidc=v1\./);
+  assert.match(txCookie, /Path=\/api\/auth/);
+  assert.match(txCookie, /SameSite=Lax/);
+  assert.doesNotMatch(txCookie, /Domain=/i);
+  assert.doesNotMatch(txCookie, /Secure/i);
+  await app.close();
+});
+
 test("Spectra configuration fails closed unless the shared KasiTek Ory client is configured", () => {
   const base = {
     NODE_ENV: "test",

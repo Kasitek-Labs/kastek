@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { apiJson, artifactPath, shot } from "./artifacts";
 import { signIn } from "./auth";
+import { readSharedOptions, selectSharedOption } from "./shared-controls";
 
 interface ManagedContext {
   workspaceId: string;
@@ -77,7 +78,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await palette.getByRole("option", { name: /Regression plans/ }).first().click();
     await page.waitForURL("**/plans");
     await page.reload();
-    await page.getByRole("heading", { name: "Regression plans" }).waitFor();
+    await page.getByRole("heading", { name: "Regression plans", exact: true }).waitFor();
 
     await page.keyboard.press("Control+k");
     const resourcePalette = page.getByRole("dialog", { name: "Search Spectra" });
@@ -96,7 +97,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
   await test.step("managed suites: validate, publish revision, history, revert and stale edit conflict", async () => {
     await page.getByRole("link", { name: "Suites", exact: true }).click();
     await page.waitForURL("**/suites");
-    await page.getByRole("heading", { name: "Suites", level: 1 }).waitFor();
+    await page.getByRole("heading", { name: "Suites", level: 1, exact: true }).waitFor();
     await page.getByText(context.suiteName).first().waitFor();
     await shot(page, "managed-01a-suites-list");
     await page.getByRole("link", { name: new RegExp(context.suiteName) }).click();
@@ -108,7 +109,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
 
     await page.getByLabel("Description", { exact: true }).fill("Managed browser suite revision");
     await page.getByRole("button", { name: "Publish revision" }).click();
-    const publishDialog = page.getByRole("dialog", { name: "Publish suite revision?" });
+    const publishDialog = page.getByRole("alertdialog", { name: "Publish suite revision?" });
     await publishDialog.waitFor();
     await publishDialog.getByRole("button", { name: "Publish revision" }).click();
     await page.getByText("Suite published at version 2.").waitFor();
@@ -119,7 +120,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
 
     const v1Row = page.locator("section.panel", { hasText: "Revision history" }).locator("li", { hasText: "v1" }).last();
     await v1Row.getByRole("button", { name: "Restore this revision" }).click();
-    const revertDialog = page.getByRole("dialog", { name: "Restore this revision?" });
+    const revertDialog = page.getByRole("alertdialog", { name: "Restore this revision?" });
     await revertDialog.waitFor();
     await revertDialog.getByRole("button", { name: "Restore revision" }).click();
     await page.getByText(/Restored revision v1\./).waitFor();
@@ -141,7 +142,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(serverEdit.status).toBe(200);
     await page.getByLabel("Description", { exact: true }).fill("Stale browser edit");
     await page.getByRole("button", { name: "Publish revision" }).click();
-    const staleDialog = page.getByRole("dialog", { name: "Publish suite revision?" });
+    const staleDialog = page.getByRole("alertdialog", { name: "Publish suite revision?" });
     await staleDialog.waitFor();
     await staleDialog.getByRole("button", { name: "Publish revision" }).click();
     await page.getByText(/Suite changed since it was loaded/).waitFor();
@@ -157,13 +158,13 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
   await test.step("managed targets: create fixture, test, use-in-run and persist", async () => {
     await page.getByRole("link", { name: "Targets", exact: true }).click();
     await page.waitForURL("**/targets");
-    await page.getByRole("heading", { name: "Targets", level: 1 }).waitFor();
+    await page.getByRole("heading", { name: "Targets", level: 1, exact: true }).waitFor();
     await page.getByRole("link", { name: "New target" }).click();
     await page.waitForURL("**/targets/new");
     await page.getByRole("heading", { name: "Connect an HTTP agent" }).waitFor();
     await page.getByLabel("Name", { exact: true }).fill("Browser fixture target");
-    await page.getByLabel("Target type").selectOption("fixture");
-    await page.getByLabel("Fixture variant").selectOption("good");
+    await selectSharedOption(page, "Target type", /Deterministic fixture/);
+    await selectSharedOption(page, "Fixture variant", /^good —/);
     await page.getByRole("button", { name: "Create target" }).click();
     await page.waitForURL(/\/targets\/[0-9a-f-]+$/);
     await page.getByRole("heading", { name: "Browser fixture target" }).waitFor();
@@ -176,7 +177,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.waitForURL("**/runs?target=*");
     const runDialog = page.getByRole("dialog", { name: "New run" });
     await runDialog.waitFor();
-    await expect(runDialog.getByLabel("Run target")).toHaveValue(createdTargetId);
+    await expect(runDialog.getByLabel("Run target")).toContainText("Browser fixture target");
     await runDialog.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
     await shot(page, "managed-01f-run-target-preselected");
     await runDialog.getByRole("button", { name: "Close" }).click();
@@ -251,7 +252,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
       ),
     );
     await page.getByRole("link", { name: "Regression plans" }).click();
-    const discardNav = page.getByRole("dialog", { name: "Discard unsaved edits?" });
+    const discardNav = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
     await discardNav.waitFor();
     await discardNav.getByRole("button", { name: "Cancel" }).click();
     expect(page.url()).toContain(`/profiles/${profileId}`);
@@ -276,7 +277,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.waitForURL(new RegExp(`/profiles/${profileId}-copy$`));
     await page.getByRole("heading", { name: /Browser support agent/ }).waitFor();
     await page.getByRole("button", { name: "Archive", exact: true }).click();
-    const archiveDialog = page.getByRole("dialog", { name: "Archive profile?" });
+    const archiveDialog = page.getByRole("alertdialog", { name: "Archive profile?" });
     await archiveDialog.getByRole("button", { name: "Archive", exact: true }).click();
     await page.getByText("Profile archived.").waitFor();
     await page.getByRole("button", { name: "Unarchive", exact: true }).click();
@@ -309,7 +310,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     const builder = page.getByTestId("plan-builder");
     await builder.getByLabel("Plan max regressed").fill("1");
     await builder.getByLabel("Plan max trials").fill("40");
-    await builder.getByLabel("Plan baseline mode").selectOption("none");
+    await selectSharedOption(builder, "Plan baseline mode", { label: "No baseline", exact: true });
     const builderJson = JSON.parse(await page.getByLabel("Plan definition JSON").inputValue()) as Record<string, any>;
     expect(builderJson.thresholds.maxRegressed).toBe(1);
     expect(builderJson.trialBudget.maxTrials).toBe(40);
@@ -320,7 +321,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(resetJson.trialBudget.maxTrials).toBe(25);
     await builder.getByLabel("Plan max trials").fill("40");
     await page.getByRole("button", { name: "Save plan revision" }).click();
-    const saveBuilderDialog = page.getByRole("dialog", { name: "Save plan revision?" });
+    const saveBuilderDialog = page.getByRole("alertdialog", { name: "Save plan revision?" });
     await saveBuilderDialog.waitFor();
     await saveBuilderDialog.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("Plan revision saved.").waitFor();
@@ -362,15 +363,15 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
 
     await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
     await page.waitForURL("**/profiles");
-    await page.getByLabel("Plan filter").selectOption(planId);
-    await page.getByLabel("Suite filter").selectOption(context.suiteId);
-    await page.getByLabel("Baseline filter").selectOption("active");
+    await selectSharedOption(page, "Plan filter", new RegExp(`\\(${planId}\\)`));
+    await selectSharedOption(page, "Suite filter", new RegExp(`\\(${context.suiteId}\\)`));
+    await selectSharedOption(page, "Baseline filter", { label: "Active", exact: true });
     await page.locator(".data-table tbody tr", { hasText: "Browser support agent" }).waitFor();
-    await page.getByLabel("Baseline filter").selectOption("none");
+    await selectSharedOption(page, "Baseline filter", { label: "Missing", exact: true });
     await expect.poll(async () => page.locator(".data-table tbody tr", { hasText: "Browser support agent" }).count()).toBe(0);
-    await page.getByLabel("Baseline filter").selectOption("");
-    await page.getByLabel("Plan filter").selectOption("");
-    await page.getByLabel("Suite filter").selectOption("");
+    await selectSharedOption(page, "Baseline filter", { label: "Any baseline", exact: true });
+    await selectSharedOption(page, "Plan filter", { label: "Any plan", exact: true });
+    await selectSharedOption(page, "Suite filter", { label: "Any suite", exact: true });
   });
 
   let brokenRunId = "";
@@ -378,7 +379,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     // Reopen the baseline run and rerun the same suite against the broken variant.
     await page.getByRole("link", { name: "Runs", exact: true }).click();
     await page.waitForURL("**/runs");
-    await page.getByRole("heading", { name: "Runs", level: 1 }).waitFor();
+    await page.getByRole("heading", { name: "Runs", level: 1, exact: true }).waitFor();
     await page.getByRole("button", { name: "New run" }).click();
     const runDialog = page.getByRole("dialog", { name: "New run" });
     await runDialog.waitFor();
@@ -391,7 +392,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.getByRole("button", { name: "Rerun" }).click();
     const rerunDialog = page.getByRole("dialog", { name: "Rerun suite" });
     await rerunDialog.waitFor();
-    await rerunDialog.getByLabel("Rerun target").selectOption({ label: brokenTargetName });
+    await selectSharedOption(rerunDialog, "Rerun target", { label: brokenTargetName, exact: true });
     const previousUrl = page.url();
     await rerunDialog.getByRole("button", { name: "Rerun with selected target" }).click();
     await page.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && url.toString() !== previousUrl, { timeout: 20_000 });
@@ -475,7 +476,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.getByRole("heading", { name: "Record a transition" }).waitFor();
 
     const transition = async (action: string, extras: { assignee?: string; reason?: string; note?: string }) => {
-      await page.getByLabel("Action").selectOption({ label: action });
+      await selectSharedOption(page, "Action", { label: action, exact: true });
       if (extras.assignee !== undefined) await page.getByLabel("Assignee / owner ID").fill(extras.assignee);
       if (extras.reason !== undefined) await page.locator("label.field", { hasText: /^Reason/ }).locator("textarea").fill(extras.reason);
       if (extras.note !== undefined) await page.getByLabel("Note (optional)").fill(extras.note);
@@ -489,7 +490,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.locator(".status-pill", { hasText: "confirmed" }).first().waitFor();
     await transition("Add note", { note: "Reproduced in browser rehearsal" });
     await page.getByText("Reproduced in browser rehearsal").first().waitFor();
-    await page.getByLabel("Action").selectOption({ label: "Waive (reason required)" });
+    await selectSharedOption(page, "Action", { label: "Waive (reason required)", exact: true });
     await expect(page.getByRole("button", { name: "Apply transition" })).toBeDisabled();
     await transition("Waive (reason required)", { reason: "Accepted known regression in browser rehearsal" });
     await page.getByText("This regression has a recorded waiver.").waitFor();
@@ -537,7 +538,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await captureDialog.getByRole("button", { name: "Create draft case" }).click();
     await captureDialog.getByRole("button", { name: "Publish to suite…" }).waitFor();
     await captureDialog.getByRole("button", { name: "Publish to suite…" }).click();
-    const publishDialog = page.getByRole("dialog", { name: "Publish captured case to suite?" });
+    const publishDialog = page.getByRole("alertdialog", { name: "Publish captured case to suite?" });
     await publishDialog.waitFor();
     await publishDialog.getByRole("button", { name: "Publish case" }).click();
     await captureDialog.getByRole("heading", { name: "Published case" }).waitFor();
@@ -570,7 +571,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     const datasetRow = page.locator(".data-table tbody tr", { hasText: "browser-support-dataset" }).first();
     await datasetRow.waitFor();
     await datasetRow.getByRole("button", { name: "Pin" }).click();
-    const pinDialog = page.getByRole("dialog", { name: "Pin dataset revision?" });
+    const pinDialog = page.getByRole("alertdialog", { name: "Pin dataset revision?" });
     await pinDialog.getByRole("button", { name: "Pin", exact: true }).click();
     await page.getByText("Dataset pinned.").waitFor();
     const [datasetDownload] = await Promise.all([
@@ -584,7 +585,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.getByRole("button", { name: "New grader" }).click();
     const graderDialog = page.getByRole("dialog", { name: "New grader" });
     await graderDialog.getByLabel("Name", { exact: true }).fill("Refund 30 days");
-    await graderDialog.getByLabel("Type").selectOption("contains");
+    await selectSharedOption(graderDialog, "Type", { label: "contains", exact: true });
     await graderDialog.getByLabel("Description").fill("Checks the refund window text");
     await graderDialog.getByLabel("Value").fill("30 days");
     await graderDialog
@@ -611,22 +612,22 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.getByRole("link", { name: "Connections & runners" }).click();
     await page.waitForURL("**/connections");
     await page.getByRole("heading", { name: "Spectra server" }).waitFor();
-    await page.getByRole("heading", { name: "Agent targets" }).waitFor();
+    await page.getByRole("heading", { name: "Agent targets", exact: true }).waitFor();
     await page.getByRole("heading", { name: "Agent servers & OAuth" }).waitFor();
     await page.getByRole("heading", { name: "Connect with OAuth" }).waitFor();
-    await page.getByRole("heading", { name: "Private runners" }).waitFor();
+    await page.getByRole("heading", { name: "Private runners", exact: true }).waitFor();
     await page.getByRole("heading", { name: "Tools, MCP & web search" }).waitFor();
     await page.getByRole("heading", { name: "Tools", exact: true }).waitFor();
     await page.getByRole("heading", { name: "Web search", exact: true }).waitFor();
-    await page.getByRole("heading", { name: "MCP connections" }).waitFor();
+    await page.getByRole("heading", { name: "MCP connections", exact: true }).waitFor();
 
     await page.getByRole("button", { name: "Add provider" }).click();
     const providerDialog = page.getByRole("dialog", { name: "Add provider connection" });
     await providerDialog.getByLabel("Connection ID (optional)").fill("browser-local-provider");
     await providerDialog.getByLabel("Name", { exact: true }).fill("Browser local provider");
-    await providerDialog.getByLabel("Preset").selectOption("local");
+    await selectSharedOption(providerDialog, "Preset", /Local development endpoint/);
     await providerDialog.getByLabel("Base URL").fill("http://127.0.0.1:4180");
-    await providerDialog.getByLabel("Auth mode").selectOption("none");
+    await selectSharedOption(providerDialog, "Auth mode", /None \(local\/development endpoint\)/);
     await providerDialog.getByRole("button", { name: "Save provider" }).click();
     await page.getByText("Provider connection saved.").waitFor();
     const providerRow = page.locator(".data-table tbody tr", { hasText: "Browser local provider" });
@@ -696,7 +697,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.goto(`/runs/${brokenRunId}`);
     await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.getByLabel("Compare baseline run").waitFor();
-    expect(await page.getByLabel("Compare baseline run").locator("option").count()).toBeGreaterThan(1);
+    expect((await readSharedOptions(page, "Compare baseline run")).length).toBeGreaterThan(1);
 
     const disposable = await apiJson<{ run: { id: string } }>(page, `/api/workspaces/${context.workspaceId}/runs`, {
       method: "POST",
@@ -718,7 +719,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
       .toBe("completed");
     await page.goto(`/runs/${disposableRunId}`);
     await page.getByRole("button", { name: "Delete run" }).click();
-    const deleteDialog = page.getByRole("dialog", { name: "Delete this run?" });
+    const deleteDialog = page.getByRole("alertdialog", { name: "Delete this run?" });
     await deleteDialog.waitFor();
     await deleteDialog.getByRole("button", { name: "Delete run" }).click();
     await page.waitForURL("**/runs");
@@ -733,7 +734,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.waitForURL("**/settings");
     await page.getByRole("tab", { name: "Audit" }).click();
-    await page.getByRole("heading", { name: "Audit events" }).waitFor();
+    await page.getByRole("heading", { name: "Audit events", exact: true }).waitFor();
     await page.locator(".data-table tbody tr").first().waitFor();
     const audit = await page.locator(".data-table").innerText();
     expect(audit).toMatch(/run|profile|plan|baseline|regression|capture|connection|runner/i);
@@ -755,7 +756,7 @@ test("managed UI enforces viewer read-only permissions and surfaces server rejec
     await owner.goto("/settings");
     await owner.getByRole("tab", { name: "Members & invitations" }).click();
     await owner.getByLabel("Email").fill(viewerEmail);
-    await owner.locator("section.panel", { hasText: "Invite a teammate" }).locator("select").selectOption("viewer");
+    await selectSharedOption(owner.locator("section.panel", { hasText: "Invite a teammate" }), "Role", { label: "viewer", exact: true });
     await owner.getByRole("button", { name: "Create invitation" }).click();
     await owner.getByText(`Invitation created for ${viewerEmail}`).waitFor();
     const token = await owner.locator(".invite-result .copy-field code").first().innerText();
@@ -929,9 +930,9 @@ test("managed UI connects agent servers with API key and OAuth, lists provider m
       const providerDialog = page.getByRole("dialog", { name: "Add provider connection" });
       await providerDialog.getByLabel("Connection ID (optional)").fill("browser-stub-provider");
       await providerDialog.getByLabel("Name", { exact: true }).fill("Browser stub provider");
-      await providerDialog.getByLabel("Preset").selectOption("openai-compatible");
+      await selectSharedOption(providerDialog, "Preset", /OpenAI-compatible endpoint/);
       await providerDialog.getByLabel("Base URL").fill(origin);
-      await providerDialog.getByLabel("Auth mode").selectOption("none");
+      await selectSharedOption(providerDialog, "Auth mode", /None \(local\/development endpoint\)/);
       await providerDialog.getByRole("button", { name: "Save provider" }).click();
       await page.getByText("Provider connection saved.").waitFor();
       const providerRow = page.locator(".data-table tbody tr", { hasText: "Browser stub provider" });
@@ -981,7 +982,7 @@ test("managed UI connects agent servers with API key and OAuth, lists provider m
       await toolsSection.getByRole("button", { name: "New tool" }).click();
       const toolDialog = page.getByRole("dialog", { name: "New tool config" });
       await toolDialog.getByLabel("Tool name").fill("browser_tool");
-      await toolDialog.getByLabel("Kind").selectOption("http");
+      await selectSharedOption(toolDialog, "Kind", { label: "http", exact: true });
       await toolDialog.getByLabel("Description").fill("Browser integration tool");
       await toolDialog.getByLabel("URL").fill("https://tools.example.test/search");
       await toolDialog.getByLabel("Config template JSON").fill('{"authorization":"Bearer {{credentials.apiKey}}"}');

@@ -4,7 +4,7 @@ import * as React from "react"
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
 import { buttonVariants } from "./button.js"
-import { useDesignPilotKit } from "./pilot-kit.js"
+import { useDesignPilotKit, useSharedDesignPortalContainer } from "./pilot-kit.js"
 import { cn } from "./utils.js"
 
 function AlertDialog({ ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
@@ -15,8 +15,15 @@ function AlertDialogTrigger({ ...props }: React.ComponentProps<typeof AlertDialo
   return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
 }
 
-function AlertDialogPortal({ ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Portal>) {
-  return <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />
+function AlertDialogPortal({ container, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Portal>) {
+  const sharedContainer = useSharedDesignPortalContainer()
+  return (
+    <AlertDialogPrimitive.Portal
+      data-slot="alert-dialog-portal"
+      container={container ?? sharedContainer}
+      {...props}
+    />
+  )
 }
 
 function AlertDialogOverlay({ className, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Overlay>) {
@@ -108,7 +115,15 @@ function AlertDialogDescription({ className, ...props }: React.ComponentProps<ty
   )
 }
 
-function AlertDialogAction({ className, asChild, type, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Action>) {
+function AlertDialogAction({
+  className,
+  asChild,
+  type,
+  tone = "default",
+  ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Action> & {
+  tone?: "default" | "danger"
+}) {
   const kit = useDesignPilotKit()
   if (kit && !asChild) {
     return (
@@ -118,7 +133,7 @@ function AlertDialogAction({ className, asChild, type, ...props }: React.Compone
           {...props}
           type={type ?? "button"}
           variant="primary"
-          className={className}
+          className={cn(tone === "danger" && "kt-danger", className)}
         />
       </AlertDialogPrimitive.Action>
     )
@@ -127,7 +142,10 @@ function AlertDialogAction({ className, asChild, type, ...props }: React.Compone
     <AlertDialogPrimitive.Action
       asChild={asChild}
       {...(type !== undefined ? { type } : {})}
-      className={cn(buttonVariants(), className)}
+      className={cn(
+        buttonVariants({ variant: tone === "danger" ? "destructive" : "default" }),
+        className,
+      )}
       {...props}
     />
   )

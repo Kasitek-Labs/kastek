@@ -16,10 +16,19 @@ import { decodeSecretKey, type SpectraConfig } from "./config.js";
 import { decryptSecret, encryptSecret } from "./crypto.js";
 import { SpectraError, badRequest, conflict, forbidden, notFound } from "./errors.js";
 import type { SpectraStore } from "./store/types.js";
-import type { PairingPermission, PairingSigningKeyRecord, ServerPairingRecord, WorkspaceRole } from "./types.js";
+import type {
+  PairingPermission,
+  PairingSigningKeyRecord,
+  ServerEnrollmentRecord,
+  ServerPairingRecord,
+  WorkspaceRole,
+} from "./types.js";
 import { headerValue, requireWorkspace, type PrincipalResolver } from "./accounts/session.js";
 
 export const PAIRING_PROTOCOL_VERSION = "1.0";
+export const ENROLLMENT_PROTOCOL_VERSION = "1.0";
+export const ENROLLMENT_TOKEN_PREFIX = "spe_";
+export const ENROLLMENT_TOKEN_TTL_SECONDS = 300;
 export const PAIRING_DISCOVERY_PATH = "/.well-known/spectra-server-pairing";
 export const PAIRING_JWKS_PATH = "/.well-known/spectra-server-pairing/jwks";
 export const PAIRING_PERMISSIONS: readonly PairingPermission[] = ["read", "run", "write", "manage"];
@@ -36,6 +45,57 @@ const ROLE_PERMISSIONS: Record<WorkspaceRole, PairingPermission[]> = {
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SERVER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function enrollmentApprovalUrl(config: SpectraConfig, enrollmentId: string): string {
+  const base = (config.frontendUrl || config.pairingIssuer).replace(/\/+$/, "");
+  return `${base}/servers?enrollment=${encodeURIComponent(enrollmentId)}`;
+}
+
+function enrollmentCommands(config: SpectraConfig, expectedServerUrl: string | null) {
+  const issuer = config.pairingIssuer;
+  const serverArg = expectedServerUrl ? ` --server-url ${shellQuote(expectedServerUrl)}` : "";
+  return {
+    env: `read -r -s EVALS_ENROLL_TOKEN && export EVALS_ENROLL_TOKEN`,
+    cli: `printf '%s\\n' "$EVALS_ENROLL_TOKEN" | evals pairing enroll --issuer ${shellQuote(issuer)}${serverArg} --token-stdin`,
+    docker: `printf '%s\\n' "$EVALS_ENROLL_TOKEN" | docker run --rm -i -v "$PWD/spectra-workspace:/data" ghcr.io/kasitek/evals:latest pairing enroll --issuer ${shellQuote(issuer)}${serverArg} --data-dir /data --token-stdin`,
+  };
+}
+
+function publicEnrollment(record: ServerEnrollmentRecord) {
+  const expired =
+    (record.status === "pending" || record.status === "awaiting_confirmation")
+    && Date.parse(record.expiresAt) <= Date.now();
+  return {
+    id: record.id,
+    product: record.product,
+    workspaceId: record.workspaceId,
+    accountId: record.accountId,
+    issuer: record.issuer,
+    name: record.name,
+    expectedServerUrl: record.expectedServerUrl,
+    requestedPermissions: [...record.requestedPermissions],
+    status: expired ? "expired" : record.status,
+    claimedServerId: record.claimedServerId,
+    claimedServerName: record.claimedServerName,
+    claimedServerUrl: record.claimedServerUrl,
+    claimedServerKeyThumbprint: record.claimedServerKeyThumbprint,
+    approvedPermissions: [...record.approvedPermissions],
+    serverVersion: record.serverVersion,
+    capabilities: record.capabilities,
+    claimedAt: record.claimedAt,
+    pairingId: record.pairingId,
+    confirmedAt: record.confirmedAt,
+    cancelledAt: record.cancelledAt,
+    expiresAt: record.expiresAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
 
 function permissionCeiling(value: unknown): PairingPermission[] {
   if (!Array.isArray(value) || value.length === 0) return [];
@@ -380,11 +440,16 @@ export function createPairingService(options: { config: SpectraConfig; store: Sp
     discoveryDocument: () => ({
       schemaVersion: "1.0",
       protocolVersion: PAIRING_PROTOCOL_VERSION,
+      product: "spectra",
       issuer: config.pairingIssuer,
       jwks_uri: `${config.pairingIssuer}${PAIRING_JWKS_PATH}`,
       algorithms: ["ES256"],
       access_token_ttl_seconds: config.pairingAccessTokenTtlSeconds,
       max_token_ttl_seconds: MAX_PAIRING_TOKEN_TTL_SECONDS,
+      enrollment_protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+      enrollment_inspect_url: `${config.pairingIssuer}/api/server-enrollments/inspect`,
+      enrollment_claim_url: `${config.pairingIssuer}/api/server-enrollments/claim`,
+      enrollment_token_ttl_seconds: ENROLLMENT_TOKEN_TTL_SECONDS,
     }),
     rotateSigningKey,
     signJwt,
@@ -426,13 +491,18 @@ function pairingIdParam(value: unknown): string {
   return value;
 }
 
+function enrollmentIdParam(value: unknown): string {
+  if (typeof value !== "string" || !UUID_PATTERN.test(value)) throw notFound("Server enrollment");
+  return value;
+}
+
 function requestPathname(request: FastifyRequest): string {
   return (request.url.split("?")[0] ?? request.url) || "/";
 }
 
 const createRequestSchema = z.object({
   serverUrl: z.string().min(1).max(2048),
-  serverId: z.string().trim().min(3).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/),
+  serverId: z.string().trim().min(3).max(128).regex(SERVER_ID_PATTERN),
   serverName: z.string().trim().min(1).max(120).optional(),
   serverPublicKeyJwk: z.unknown(),
   dpopPublicJwk: z.unknown(),
@@ -449,6 +519,27 @@ const rotateKeySchema = z.object({
 
 const rotateServerKeySchema = z.object({
   rotationProof: z.string().min(20).max(16_000),
+});
+
+const createEnrollmentSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  expectedServerUrl: z.string().trim().min(1).max(2048).optional().nullable(),
+  requestedPermissions: z.array(z.enum(["read", "run", "write", "manage"])).min(1).max(4).optional(),
+});
+
+const inspectEnrollmentSchema = z.object({
+  token: z.string().min(1).max(512),
+});
+
+const claimEnrollmentSchema = z.object({
+  token: z.string().min(1).max(512),
+  claimJwt: z.string().min(20).max(16_000),
+});
+
+const confirmEnrollmentSchema = z.object({
+  dpopPublicJwk: z.unknown(),
+  name: z.string().trim().min(1).max(120).optional(),
+  permissions: z.array(z.enum(["read", "run", "write", "manage"])).min(1).max(4).optional(),
 });
 
 export function registerPairingRoutes(app: FastifyInstance, options: PairingRouteOptions): void {
@@ -485,13 +576,574 @@ export function registerPairingRoutes(app: FastifyInstance, options: PairingRout
     reply.header("cache-control", "no-store");
     return {
       protocolVersion: PAIRING_PROTOCOL_VERSION,
+      product: "spectra",
       issuer: config.pairingIssuer,
       discoveryUrl: `${config.pairingIssuer}${PAIRING_DISCOVERY_PATH}`,
       jwksUrl: `${config.pairingIssuer}${PAIRING_JWKS_PATH}`,
       accessTokenTtlSeconds: config.pairingAccessTokenTtlSeconds,
       maxTokenTtlSeconds: MAX_PAIRING_TOKEN_TTL_SECONDS,
       permissions: [...PAIRING_PERMISSIONS],
+      enrollment_protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+      enrollment_inspect_url: `${config.pairingIssuer}/api/server-enrollments/inspect`,
+      enrollment_claim_url: `${config.pairingIssuer}/api/server-enrollments/claim`,
+      enrollment_token_ttl_seconds: ENROLLMENT_TOKEN_TTL_SECONDS,
     };
+  });
+
+  async function auditEnrollment(
+    workspaceId: string,
+    accountId: string | null,
+    action: string,
+    targetId: string,
+    metadata: Record<string, unknown>,
+  ): Promise<void> {
+    await store.recordAudit({
+      workspaceId,
+      accountId,
+      action,
+      targetType: "server_enrollment",
+      targetId,
+      metadata,
+    });
+  }
+
+  async function expireEnrollmentIfPast(record: ServerEnrollmentRecord): Promise<ServerEnrollmentRecord> {
+    if (
+      (record.status === "pending" || record.status === "awaiting_confirmation")
+      && Date.parse(record.expiresAt) <= Date.now()
+    ) {
+      const updated = await store.updateServerEnrollment(record.id, {
+        status: "expired",
+        updatedAt: new Date().toISOString(),
+      });
+      return updated ?? { ...record, status: "expired" };
+    }
+    return record;
+  }
+
+  // Server-to-server enrollment inspection (no Origin header required).
+  app.post("/api/server-enrollments/inspect", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const body = inspectEnrollmentSchema.parse(request.body ?? {});
+    if (!body.token.startsWith(ENROLLMENT_TOKEN_PREFIX)) {
+      throw new SpectraError(404, "ENROLLMENT_NOT_FOUND", "Enrollment token not found");
+    }
+    const existing = await store.getServerEnrollmentByTokenHash(sha256Hex(body.token));
+    if (!existing || existing.product !== "spectra") {
+      throw new SpectraError(404, "ENROLLMENT_NOT_FOUND", "Enrollment token not found");
+    }
+    const enrollment = await expireEnrollmentIfPast(existing);
+    if (enrollment.status === "cancelled") {
+      throw conflict("ENROLLMENT_CANCELLED", "Enrollment has been cancelled");
+    }
+    if (enrollment.status === "connected") {
+      throw conflict("ENROLLMENT_ALREADY_COMPLETED", "Enrollment is already connected");
+    }
+    if (enrollment.status === "expired") {
+      throw new SpectraError(410, "ENROLLMENT_EXPIRED", "Enrollment token has expired");
+    }
+    const workspace = await store.getWorkspace(enrollment.workspaceId);
+    return {
+      enrollmentId: enrollment.id,
+      product: "spectra",
+      issuer: enrollment.issuer,
+      workspaceId: enrollment.workspaceId,
+      workspaceName: workspace?.name ?? "Workspace",
+      name: enrollment.name,
+      expectedServerUrl: enrollment.expectedServerUrl,
+      requestedPermissions: [...enrollment.requestedPermissions],
+      expiresAt: enrollment.expiresAt,
+      approvalUrl: enrollmentApprovalUrl(config, enrollment.id),
+    };
+  });
+
+  // Server-to-server enrollment claim (no Origin header required).
+  app.post("/api/server-enrollments/claim", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const body = claimEnrollmentSchema.parse(request.body ?? {});
+    if (!body.token.startsWith(ENROLLMENT_TOKEN_PREFIX)) {
+      throw new SpectraError(404, "ENROLLMENT_NOT_FOUND", "Enrollment token not found");
+    }
+    const existing = await store.getServerEnrollmentByTokenHash(sha256Hex(body.token));
+    if (!existing || existing.product !== "spectra") {
+      throw new SpectraError(404, "ENROLLMENT_NOT_FOUND", "Enrollment token not found");
+    }
+    const enrollment = await expireEnrollmentIfPast(existing);
+    if (enrollment.status === "cancelled") {
+      throw conflict("ENROLLMENT_CANCELLED", "Enrollment has been cancelled");
+    }
+    if (enrollment.status === "connected") {
+      throw conflict("ENROLLMENT_ALREADY_COMPLETED", "Enrollment is already connected");
+    }
+    if (enrollment.status === "expired") {
+      throw new SpectraError(410, "ENROLLMENT_EXPIRED", "Enrollment token has expired");
+    }
+
+    let claimHeader: Record<string, unknown>;
+    try {
+      claimHeader = decodeProtectedHeader(body.claimJwt) as Record<string, unknown>;
+    } catch {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim JWT header is invalid");
+    }
+    if (claimHeader.alg !== "ES256" || claimHeader.typ !== "spectra-enrollment-claim+jwt") {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim JWT header type or algorithm is invalid");
+    }
+    if (typeof claimHeader.kid !== "string" || !claimHeader.kid.trim()) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim JWT kid is required");
+    }
+    let serverPublicJwk: JWK;
+    try {
+      serverPublicJwk = normalizePublicJwk(claimHeader.jwk);
+    } catch {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim JWT JWK must be an EC P-256 public key");
+    }
+    const keyThumbprint = await publicThumbprint(serverPublicJwk);
+    let claims: Record<string, unknown>;
+    try {
+      const verifyKey = await importJWK(serverPublicJwk, "ES256");
+      const verified = await jwtVerify(body.claimJwt, verifyKey, {
+        algorithms: ["ES256"],
+        audience: config.pairingIssuer,
+        clockTolerance: PAIRING_DPOP_CLOCK_SKEW_SECONDS,
+      });
+      claims = verified.payload as Record<string, unknown>;
+    } catch {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim JWT signature or claims are invalid");
+    }
+
+    if (claims.type !== "spectra-enrollment-claim") {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim type must be spectra-enrollment-claim");
+    }
+    if (claims.product !== "spectra") {
+      throw new SpectraError(403, "ENROLLMENT_PRODUCT_MISMATCH", "Enrollment claim product must be spectra");
+    }
+    const serverId = typeof claims.server_id === "string" ? claims.server_id.trim() : "";
+    if (serverId.length < 3 || serverId.length > 128 || !SERVER_ID_PATTERN.test(serverId)) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim server_id is invalid");
+    }
+    if (claims.iss !== serverId) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim issuer must match server_id");
+    }
+    if (claims.sub !== enrollment.id) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim subject does not match enrollment");
+    }
+    const serverName = typeof claims.server_name === "string" ? claims.server_name.trim() : "";
+    if (!serverName || serverName.length > 120) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim server_name is invalid");
+    }
+    let serverUrl: string;
+    try {
+      serverUrl = normalizeServerUrl(claims.server_url);
+    } catch {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim server_url is invalid");
+    }
+    if (claims.key_thumbprint !== keyThumbprint) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim key_thumbprint does not match embedded JWK");
+    }
+    if (enrollment.expectedServerUrl) {
+      if (new URL(serverUrl).origin !== new URL(enrollment.expectedServerUrl).origin) {
+        throw conflict("ENROLLMENT_SERVER_MISMATCH", "Claimed server URL origin does not match expectedServerUrl");
+      }
+    }
+    if (
+      typeof claims.iat !== "number"
+      || !Number.isFinite(claims.iat)
+      || typeof claims.exp !== "number"
+      || !Number.isFinite(claims.exp)
+      || claims.exp <= claims.iat
+      || claims.exp - claims.iat > ENROLLMENT_TOKEN_TTL_SECONDS + 1
+      || claims.iat > nowSeconds() + PAIRING_DPOP_CLOCK_SKEW_SECONDS
+    ) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim timestamps are invalid");
+    }
+    if (typeof claims.jti !== "string" || !claims.jti.trim() || claims.jti.length > 200) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim jti is required");
+    }
+    const approvedPermissions = permissionCeiling(claims.approved_permissions);
+    if (approvedPermissions.length === 0) {
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim approved_permissions must be valid Spectra permissions");
+    }
+    const serverVersion = (() => {
+      if (claims.server_version === undefined || claims.server_version === null) return null;
+      if (typeof claims.server_version !== "string" || claims.server_version.length > 80) {
+        throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim server_version is invalid");
+      }
+      return claims.server_version.trim() || null;
+    })();
+    const capabilities = (() => {
+      if (claims.capabilities === undefined || claims.capabilities === null) return null;
+      if (
+        Array.isArray(claims.capabilities)
+        && claims.capabilities.length <= 100
+        && claims.capabilities.every((entry) => typeof entry === "string" && entry.length <= 100)
+      ) {
+        return [...new Set(claims.capabilities as string[])];
+      }
+      if (typeof claims.capabilities === "object" && !Array.isArray(claims.capabilities)) {
+        const serialized = JSON.stringify(claims.capabilities);
+        if (serialized && serialized.length <= 8_000) return claims.capabilities as Record<string, unknown>;
+      }
+      throw new SpectraError(401, "ENROLLMENT_CLAIM_INVALID", "Enrollment claim capabilities are invalid");
+    })();
+
+    const now = new Date().toISOString();
+    const result = await store.claimServerEnrollment({
+      id: enrollment.id,
+      claimedServerId: serverId,
+      claimedServerName: serverName,
+      claimedServerUrl: serverUrl,
+      claimedServerPublicJwk: serverPublicJwk as unknown as Record<string, unknown>,
+      claimedServerKeyThumbprint: keyThumbprint,
+      approvedPermissions,
+      serverVersion,
+      capabilities,
+      claimedAt: now,
+      updatedAt: now,
+    });
+    if (result.outcome === "not_found") throw new SpectraError(404, "ENROLLMENT_NOT_FOUND", "Enrollment token not found");
+    if (result.outcome === "cancelled") throw conflict("ENROLLMENT_CANCELLED", "Enrollment has been cancelled");
+    if (result.outcome === "already_completed") throw conflict("ENROLLMENT_ALREADY_COMPLETED", "Enrollment is already connected");
+    if (result.outcome === "expired") throw new SpectraError(410, "ENROLLMENT_EXPIRED", "Enrollment token has expired");
+    if (result.outcome === "already_claimed") {
+      throw conflict("ENROLLMENT_ALREADY_CLAIMED", "Enrollment token has already been claimed by another server or key");
+    }
+    if (result.outcome === "claimed") {
+      await auditEnrollment(enrollment.workspaceId, enrollment.accountId, "server_enrollment.claimed", enrollment.id, {
+        serverId,
+        serverUrl,
+        serverKeyThumbprint: keyThumbprint,
+        approvedPermissions,
+      });
+    }
+    return {
+      enrollmentId: result.record.id,
+      status: "awaiting_confirmation",
+      approvalUrl: enrollmentApprovalUrl(config, result.record.id),
+      expiresAt: result.record.expiresAt,
+    };
+  });
+
+  app.post("/api/workspaces/:workspaceId/server-enrollments", async (request, reply) => {
+    assertSameOrigin(request, config);
+    reply.header("cache-control", "no-store");
+    const workspaceId = workspaceIdParam((request.params as Record<string, unknown>).workspaceId);
+    const ctx = await requireWorkspace(store, request, principalFor, workspaceId, "editor");
+    const body = createEnrollmentSchema.parse(request.body ?? {});
+    const roleCeiling = rolePermissions(ctx.role);
+    const requestedPermissions = body.requestedPermissions
+      ? permissionCeiling(body.requestedPermissions)
+      : roleCeiling;
+    if (requestedPermissions.length === 0) {
+      throw badRequest("At least one valid Spectra permission is required", "ENROLLMENT_PERMISSIONS_INVALID");
+    }
+    if (requestedPermissions.some((permission) => !roleCeiling.includes(permission))) {
+      throw forbidden("Requested permissions exceed your workspace role");
+    }
+    const expectedServerUrl = body.expectedServerUrl ? normalizeServerUrl(body.expectedServerUrl) : null;
+    const enrollmentId = randomUUID();
+    const token = `${ENROLLMENT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+    const tokenHash = sha256Hex(token);
+    const now = new Date();
+    const createdAt = now.toISOString();
+    const expiresAt = new Date(now.getTime() + ENROLLMENT_TOKEN_TTL_SECONDS * 1000).toISOString();
+    const record: ServerEnrollmentRecord = {
+      id: enrollmentId,
+      product: "spectra",
+      workspaceId,
+      accountId: ctx.account.id,
+      issuer: config.pairingIssuer,
+      name: body.name ?? "Spectra evaluation server",
+      expectedServerUrl,
+      tokenHash,
+      requestedPermissions,
+      status: "pending",
+      claimedServerId: null,
+      claimedServerName: null,
+      claimedServerUrl: null,
+      claimedServerPublicJwk: null,
+      claimedServerKeyThumbprint: null,
+      approvedPermissions: [],
+      serverVersion: null,
+      capabilities: null,
+      claimedAt: null,
+      pairingId: null,
+      confirmedAt: null,
+      cancelledAt: null,
+      expiresAt,
+      createdAt,
+      updatedAt: createdAt,
+    };
+    await store.createServerEnrollment(record);
+    await auditEnrollment(workspaceId, ctx.account.id, "server_enrollment.created", enrollmentId, {
+      name: record.name,
+      expectedServerUrl: record.expectedServerUrl,
+      requestedPermissions,
+      expiresAt,
+    });
+    return reply.code(201).send({
+      enrollment: publicEnrollment(record),
+      token,
+      expiresAt,
+      commands: enrollmentCommands(config, expectedServerUrl),
+      approvalUrl: enrollmentApprovalUrl(config, enrollmentId),
+    });
+  });
+
+  app.get("/api/workspaces/:workspaceId/server-enrollments/:enrollmentId", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = workspaceIdParam(params.workspaceId);
+    const enrollmentId = enrollmentIdParam(params.enrollmentId);
+    const ctx = await requireWorkspace(store, request, principalFor, workspaceId, "editor");
+    const existing = await store.getServerEnrollmentById(enrollmentId);
+    if (!existing || existing.product !== "spectra" || existing.workspaceId !== workspaceId) {
+      throw notFound("Server enrollment");
+    }
+    if (existing.accountId !== ctx.account.id && ctx.role !== "owner") {
+      throw notFound("Server enrollment");
+    }
+    const enrollment = await expireEnrollmentIfPast(existing);
+    return { enrollment: publicEnrollment(enrollment) };
+  });
+
+  app.post("/api/workspaces/:workspaceId/server-enrollments/:enrollmentId/confirm", async (request, reply) => {
+    assertSameOrigin(request, config);
+    reply.header("cache-control", "no-store");
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = workspaceIdParam(params.workspaceId);
+    const enrollmentId = enrollmentIdParam(params.enrollmentId);
+    const ctx = await requireWorkspace(store, request, principalFor, workspaceId, "editor");
+    const existing = await store.getServerEnrollmentById(enrollmentId);
+    if (!existing || existing.product !== "spectra" || existing.workspaceId !== workspaceId) {
+      throw notFound("Server enrollment");
+    }
+    if (existing.accountId !== ctx.account.id) {
+      throw forbidden("Only the workspace member who created this enrollment can confirm it");
+    }
+    const enrollment = await expireEnrollmentIfPast(existing);
+    if (enrollment.status === "cancelled") {
+      throw conflict("ENROLLMENT_CANCELLED", "Enrollment has been cancelled");
+    }
+    if (enrollment.status === "connected") {
+      throw conflict("ENROLLMENT_ALREADY_COMPLETED", "Enrollment is already connected");
+    }
+    if (enrollment.status === "expired") {
+      throw new SpectraError(410, "ENROLLMENT_EXPIRED", "Enrollment token has expired");
+    }
+    if (
+      enrollment.status !== "awaiting_confirmation"
+      || !enrollment.claimedServerId
+      || !enrollment.claimedServerUrl
+      || !enrollment.claimedServerPublicJwk
+      || !enrollment.claimedServerKeyThumbprint
+    ) {
+      throw conflict("ENROLLMENT_NOT_CLAIMED", "Evaluation server has not claimed this enrollment yet");
+    }
+    const body = confirmEnrollmentSchema.parse(request.body ?? {});
+    const dpopPublicJwk = normalizePublicJwk(body.dpopPublicJwk);
+    const dpopThumbprint = await publicThumbprint(dpopPublicJwk);
+    await pairing.verifyDpop({
+      proof: headerValue(request.headers.dpop) ?? undefined,
+      method: "POST",
+      pathname: requestPathname(request),
+      expectedJkt: dpopThumbprint,
+      scope: `enrollment-confirm:${enrollment.id}`,
+    });
+
+    const roleCeiling = rolePermissions(ctx.role);
+    const approvedPermissions = permissionCeiling(enrollment.approvedPermissions);
+    if (approvedPermissions.length === 0) {
+      throw conflict("ENROLLMENT_PERMISSIONS_INVALID", "Enrollment has no valid approved server permissions");
+    }
+    let effectivePermissions: PairingPermission[];
+    if (body.permissions) {
+      const requested = permissionCeiling(body.permissions);
+      if (requested.length === 0) {
+        throw badRequest("At least one valid permission is required", "ENROLLMENT_PERMISSIONS_INVALID");
+      }
+      if (requested.some((permission) => !approvedPermissions.includes(permission) || !roleCeiling.includes(permission))) {
+        throw forbidden("Requested permissions exceed the approved server permissions or your workspace role");
+      }
+      effectivePermissions = requested;
+    } else {
+      effectivePermissions = intersectPermissions(
+        approvedPermissions,
+        intersectPermissions(enrollment.requestedPermissions, roleCeiling),
+      );
+    }
+    if (effectivePermissions.length === 0) {
+      throw forbidden("No effective permissions remain after applying server and workspace role ceilings");
+    }
+
+    if (enrollment.pairingId) {
+      const previousPairing = await store.getServerPairing(enrollment.pairingId);
+      if (previousPairing?.status === "active") {
+        throw conflict("ENROLLMENT_ALREADY_COMPLETED", "Enrollment is already connected");
+      }
+      if (previousPairing?.status === "pending") {
+        const replacedAt = new Date().toISOString();
+        await store.updateServerPairing(previousPairing.id, {
+          status: "revoked",
+          revokedAt: replacedAt,
+          revokedBy: ctx.account.id,
+          challenge: null,
+          tokenJti: null,
+          updatedAt: replacedAt,
+        });
+      }
+    }
+
+    const existingPairings = await store.listServerPairings(workspaceId);
+    const activeConflict = existingPairings.find((record) =>
+      record.status === "active"
+      && record.serverId === enrollment.claimedServerId
+      && record.serverUrl === enrollment.claimedServerUrl);
+    if (activeConflict) {
+      if (activeConflict.accountId !== ctx.account.id) {
+        throw conflict("PAIRING_EXISTS", "This evaluation server is already paired to the workspace. Revoke the existing pairing first.");
+      }
+      const replacedAt = new Date().toISOString();
+      await store.updateServerPairing(activeConflict.id, {
+        status: "revoked",
+        revokedAt: replacedAt,
+        revokedBy: ctx.account.id,
+        challenge: null,
+        tokenJti: null,
+        updatedAt: replacedAt,
+      });
+      await audit(workspaceId, ctx.account.id, "server_pairing.replaced", activeConflict.id, {
+        serverId: activeConflict.serverId,
+        replacedByRequestAccountId: ctx.account.id,
+      });
+    }
+
+    const identity = await store.getAccountIdentity(ctx.account.id);
+    const pairingId = randomUUID();
+    const challenge = randomBytes(32).toString("base64url");
+    const tokenJti = randomUUID();
+    const iat = nowSeconds();
+    const expiresAt = new Date((iat + PAIRING_REQUEST_TTL_SECONDS) * 1000).toISOString();
+    const pairingToken = await pairing.signJwt({
+      aud: [enrollment.claimedServerId, enrollment.claimedServerUrl],
+      sub: ctx.account.id,
+      account_id: ctx.account.id,
+      ory_issuer: identity?.issuer ?? "",
+      ory_subject: identity?.subject ?? ctx.account.email,
+      email: ctx.account.email,
+      name: ctx.account.displayName,
+      workspace: workspaceId,
+      product: "spectra",
+      token_use: "pairing",
+      pairing: pairingId,
+      enrollment_id: enrollment.id,
+      nonce: challenge,
+      server_id: enrollment.claimedServerId,
+      server_url: enrollment.claimedServerUrl,
+      server_key_thumbprint: enrollment.claimedServerKeyThumbprint,
+      permissions: effectivePermissions,
+      cnf: { jkt: dpopThumbprint, jwk: dpopPublicJwk },
+      jti: tokenJti,
+      iat,
+      exp: iat + PAIRING_REQUEST_TTL_SECONDS,
+      iss: config.pairingIssuer,
+    });
+    const createdAt = new Date().toISOString();
+    const pairingRecord: ServerPairingRecord = {
+      id: pairingId,
+      workspaceId,
+      accountId: ctx.account.id,
+      issuer: config.pairingIssuer,
+      oryIssuer: identity?.issuer ?? "",
+      orySubject: identity?.subject ?? ctx.account.email,
+      email: ctx.account.email,
+      displayName: ctx.account.displayName,
+      serverId: enrollment.claimedServerId,
+      serverUrl: enrollment.claimedServerUrl,
+      serverName: body.name ?? enrollment.claimedServerName ?? enrollment.name,
+      serverPublicJwk: enrollment.claimedServerPublicJwk,
+      serverKeyThumbprint: enrollment.claimedServerKeyThumbprint,
+      dpopJwk: dpopPublicJwk as unknown as Record<string, unknown>,
+      dpopJkt: dpopThumbprint,
+      localPermissions: approvedPermissions,
+      effectivePermissions,
+      status: "pending",
+      challenge,
+      tokenJti,
+      expiresAt,
+      pairedAt: null,
+      activatedAt: null,
+      revokedAt: null,
+      revokedBy: null,
+      lastTokenIssuedAt: null,
+      createdAt,
+      updatedAt: createdAt,
+    };
+    await store.createServerPairing(pairingRecord);
+    const updatedEnrollment = await store.updateServerEnrollment(enrollment.id, {
+      pairingId,
+      updatedAt: createdAt,
+    });
+    await auditEnrollment(workspaceId, ctx.account.id, "server_enrollment.confirmed", enrollment.id, {
+      pairingId,
+      serverId: pairingRecord.serverId,
+      serverUrl: pairingRecord.serverUrl,
+      effectivePermissions,
+    });
+    return {
+      enrollment: publicEnrollment(updatedEnrollment ?? { ...enrollment, pairingId, updatedAt: createdAt }),
+      pairing: publicPairing(pairingRecord),
+      pairingToken,
+      claimUrl: `${enrollment.claimedServerUrl}/api/pairing/claim`,
+    };
+  });
+
+  app.post("/api/workspaces/:workspaceId/server-enrollments/:enrollmentId/cancel", async (request, reply) => {
+    assertSameOrigin(request, config);
+    reply.header("cache-control", "no-store");
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = workspaceIdParam(params.workspaceId);
+    const enrollmentId = enrollmentIdParam(params.enrollmentId);
+    const ctx = await requireWorkspace(store, request, principalFor, workspaceId, "editor");
+    const existing = await store.getServerEnrollmentById(enrollmentId);
+    if (!existing || existing.product !== "spectra" || existing.workspaceId !== workspaceId) {
+      throw notFound("Server enrollment");
+    }
+    if (existing.accountId !== ctx.account.id && ctx.role !== "owner") {
+      throw forbidden("Only the workspace member who created this enrollment or a workspace owner can cancel it");
+    }
+    const enrollment = await expireEnrollmentIfPast(existing);
+    if (enrollment.status === "cancelled") {
+      return { enrollment: publicEnrollment(enrollment) };
+    }
+    if (enrollment.status === "connected") {
+      throw conflict("ENROLLMENT_ALREADY_COMPLETED", "Enrollment is already connected");
+    }
+    if (enrollment.status === "expired") {
+      throw new SpectraError(410, "ENROLLMENT_EXPIRED", "Enrollment token has expired");
+    }
+    const now = new Date().toISOString();
+    if (enrollment.pairingId) {
+      const pendingPairing = await store.getServerPairing(enrollment.pairingId);
+      if (pendingPairing?.status === "pending") {
+        await store.updateServerPairing(pendingPairing.id, {
+          status: "revoked",
+          revokedAt: now,
+          revokedBy: ctx.account.id,
+          challenge: null,
+          tokenJti: null,
+          updatedAt: now,
+        });
+      }
+    }
+    const updated = await store.updateServerEnrollment(enrollment.id, {
+      status: "cancelled",
+      cancelledAt: now,
+      updatedAt: now,
+    });
+    await auditEnrollment(workspaceId, ctx.account.id, "server_enrollment.cancelled", enrollment.id, {
+      previousStatus: enrollment.status,
+    });
+    return { enrollment: publicEnrollment(updated ?? { ...enrollment, status: "cancelled", cancelledAt: now, updatedAt: now }) };
   });
 
   app.get("/api/workspaces/:workspaceId/server-pairings", async (request) => {
@@ -697,6 +1349,22 @@ export function registerPairingRoutes(app: FastifyInstance, options: PairingRout
     if (effectivePermissions.length === 0) {
       throw forbidden("The evaluation server permission ceiling does not allow this workspace role to use it");
     }
+    const linkedEnrollment = await store.getServerEnrollmentByPairingId(pairingId);
+    if (linkedEnrollment) {
+      if (linkedEnrollment.product !== "spectra" || linkedEnrollment.workspaceId !== workspaceId) {
+        throw conflict("PAIRING_INVALID", "Linked enrollment does not match this pairing");
+      }
+      if (linkedEnrollment.status === "cancelled") {
+        throw conflict("ENROLLMENT_CANCELLED", "Enrollment has been cancelled");
+      }
+      if (linkedEnrollment.status === "connected") {
+        throw conflict("ENROLLMENT_ALREADY_COMPLETED", "Enrollment is already connected");
+      }
+      if (linkedEnrollment.status === "expired" || Date.parse(linkedEnrollment.expiresAt) <= Date.now()) {
+        await expireEnrollmentIfPast(linkedEnrollment);
+        throw new SpectraError(410, "ENROLLMENT_EXPIRED", "Enrollment token has expired");
+      }
+    }
     const now = new Date().toISOString();
     const updated = await store.updateServerPairing(pairingId, {
       status: "active",
@@ -709,6 +1377,19 @@ export function registerPairingRoutes(app: FastifyInstance, options: PairingRout
       updatedAt: now,
     });
     if (!updated) throw notFound("Server pairing");
+    if (linkedEnrollment && linkedEnrollment.status === "awaiting_confirmation") {
+      await store.updateServerEnrollment(linkedEnrollment.id, {
+        status: "connected",
+        confirmedAt: now,
+        updatedAt: now,
+      });
+      await auditEnrollment(workspaceId, ctx.account.id, "server_enrollment.connected", linkedEnrollment.id, {
+        pairingId,
+        serverId: updated.serverId,
+        serverUrl: updated.serverUrl,
+        effectivePermissions,
+      });
+    }
     await audit(workspaceId, ctx.account.id, "server_pairing.activated", pairingId, {
       serverId: updated.serverId,
       serverUrl: updated.serverUrl,

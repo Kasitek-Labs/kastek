@@ -1,3 +1,5 @@
+import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import type { VerifierAssertionResult } from "../lib/types";
 import { verificationCounts, verificationStatusLabel } from "../lib/verification";
 import { Notice } from "./ui";
@@ -24,13 +26,19 @@ export function TrialVerificationList({ verifications }: { verifications: Verifi
     .map(([category, count]) => `${category.replaceAll("_", " ")} ${count}`)
     .join(" · ");
   return (
-    <details className="run-log verification-details" data-testid="trial-verification-details">
-      <summary className="muted small">
-        Verification assertions · {counts.total} total · {counts.passed} passed · {counts.failed} failed
-        {counts.inconclusive > 0 ? ` · ${counts.inconclusive} inconclusive` : ""}
-        {counts.error > 0 ? ` · ${counts.error} error` : ""}
-        {categorySummary ? ` · ${categorySummary}` : ""}
-      </summary>
+    <Disclosure
+      className="run-log verification-details"
+      data-testid="trial-verification-details"
+      summaryClassName="muted small"
+      summary={
+        <>
+          Verification assertions · {counts.total} total · {counts.passed} passed · {counts.failed} failed
+          {counts.inconclusive > 0 ? ` · ${counts.inconclusive} inconclusive` : ""}
+          {counts.error > 0 ? ` · ${counts.error} error` : ""}
+          {categorySummary ? ` · ${categorySummary}` : ""}
+        </>
+      }
+    >
       <div className="verification-list">
         {verifications.map((verification) => (
           <article
@@ -70,12 +78,17 @@ export function TrialVerificationList({ verifications }: { verifications: Verifi
                 <dd>{verification.actual}</dd>
               </div>
             </dl>
-            <details className="run-log">
-              <summary className="muted small">
-                Verifier provenance · {verification.evidenceRefs.length} evidence reference
-                {verification.evidenceRefs.length === 1 ? "" : "s"}
-                {verification.recordedAt ? ` · ${verification.recordedAt}` : ""}
-              </summary>
+            <Disclosure
+              className="run-log"
+              summaryClassName="muted small"
+              summary={
+                <>
+                  Verifier provenance · {verification.evidenceRefs.length} evidence reference
+                  {verification.evidenceRefs.length === 1 ? "" : "s"}
+                  {verification.recordedAt ? ` · ${verification.recordedAt}` : ""}
+                </>
+              }
+            >
               <div className="stack">
                 <div className="muted small">
                   spec digest <code>{verification.verifier.specDigest ? `${verification.verifier.specDigest.slice(0, 16)}…` : "unknown"}</code>
@@ -100,15 +113,14 @@ export function TrialVerificationList({ verifications }: { verifications: Verifi
                 ) : (
                   <p className="muted small">No evidence reference was recorded for this assertion.</p>
                 )}
-                <details className="run-log">
-                  <summary className="muted small">Raw assertion result</summary>
-                  <pre className="code-block">{formatValue(verification)}</pre>
-                </details>
+                <Disclosure className="run-log" summaryClassName="muted small" summary="Raw assertion result">
+                  <CodeBlock code={formatValue(verification)} copyable={false} />
+                </Disclosure>
               </div>
-            </details>
+            </Disclosure>
           </article>
         ))}
       </div>
-    </details>
+    </Disclosure>
   );
 }

@@ -1,9 +1,27 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Modal, Notice, StatusPill } from "./ui";
+import { CommandPalette, type CommandPaletteItem } from "@kasitek-labs/ui/command-palette";
+import { ConfirmDialog as SharedConfirmDialog } from "@kasitek-labs/ui/confirm-dialog";
+import { JsonEditor as SharedJsonEditor, JsonPreview as SharedJsonPreview } from "@kasitek-labs/ui/code";
+import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
+import { UnsupportedPanel as SharedUnsupportedPanel } from "@kasitek-labs/ui/feedback";
+import {
+  PageHeader,
+  PageHeaderActions,
+  PageHeaderContent,
+  PageHeaderDescription,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
+import { ErrorBanner, Modal, Notice, StatusPill } from "./ui";
 import { isUnsupportedError, workflowErrorMessage, type WorkflowUnsupportedError } from "../lib/workflow";
 import { useWorkflow } from "../state/workflow";
 import type { JsonObject } from "../lib/types";
+
+/*
+ * P3 shared workflow wrappers over public @kasitek-labs/ui adapters.
+ * Domain behavior (capability-gated palette loading, JSON parsing helpers,
+ * dirty/action hooks and pending guards) stays product-owned here.
+ */
 
 export function PageIntro({
   eyebrow,
@@ -17,14 +35,14 @@ export function PageIntro({
   actions?: ReactNode;
 }) {
   return (
-    <header className="page-head">
-      <div>
+    <PageHeader className="page-head">
+      <PageHeaderContent>
         <span className="eyebrow">{eyebrow}</span>
-        <h1>{title}</h1>
-        {children ? <p className="muted">{children}</p> : null}
-      </div>
-      {actions ? <div className="page-actions">{actions}</div> : null}
-    </header>
+        <PageHeaderTitle>{title}</PageHeaderTitle>
+        {children ? <PageHeaderDescription className="muted">{children}</PageHeaderDescription> : null}
+      </PageHeaderContent>
+      {actions ? <PageHeaderActions className="page-actions">{actions}</PageHeaderActions> : null}
+    </PageHeader>
   );
 }
 
@@ -44,14 +62,7 @@ export function ActionFeedback({
         isUnsupportedError(error) ? (
           <UnsupportedPanel error={error} />
         ) : (
-          <div className="banner banner-error" role="alert">
-            <span>{workflowErrorMessage(error)}</span>
-            {onRetry ? (
-              <button type="button" className="btn btn-small" onClick={onRetry}>
-                Retry
-              </button>
-            ) : null}
-          </div>
+          <ErrorBanner error={workflowErrorMessage(error)} onRetry={onRetry} />
         )
       ) : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
@@ -60,19 +71,7 @@ export function ActionFeedback({
 }
 
 export function UnsupportedPanel({ error }: { error: WorkflowUnsupportedError }) {
-  return (
-    <div className="banner banner-warning" role="status">
-      <div>
-        <strong>Not supported in this mode.</strong> {error.message}
-        {error.replacement ? (
-          <div className="small" style={{ marginTop: 4 }}>
-            <span className="muted">What to use instead: </span>
-            {error.replacement}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
+  return <SharedUnsupportedPanel message={error.message} replacement={error.replacement} />;
 }
 
 export interface ActionController {
@@ -143,29 +142,21 @@ export function JsonEditor({
   hint?: ReactNode;
   mono?: boolean;
 }) {
-  const parsed = parseJsonObject(value);
   return (
-    <label className="field json-editor">
-      <span>{label}</span>
-      <textarea
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        rows={rows}
-        disabled={disabled}
-        spellCheck={false}
-        className={mono ? "mono" : undefined}
-        aria-label={label}
-      />
-      {hint ? <small>{hint}</small> : null}
-      {!parsed.ok ? (
-        <small style={{ color: "#ffb3ab" }} role="alert">
-          Invalid JSON: {parsed.error}
-        </small>
-      ) : null}
-    </label>
+    <SharedJsonEditor
+      label={label}
+      value={value}
+      onChange={onChange}
+      rows={rows}
+      disabled={disabled}
+      hint={hint}
+      mono={mono}
+    />
   );
 }
 
+// Shared AlertDialog confirmation wrapper with busy/danger semantics and
+// topmost-only Escape/overlay handling. Callers keep their async guards.
 export function ConfirmDialog({
   title,
   children,
@@ -186,32 +177,33 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   return (
-    <Modal title={title} onClose={onCancel}>
-      <div className="stack">
-        <div>{children}</div>
-        <div className="form-actions" style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-          <button type="button" className="btn" onClick={onCancel} disabled={busy}>
-            {cancelLabel}
-          </button>
-          <button type="button" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} onClick={onConfirm} disabled={busy}>
-            {busy ? "Working…" : confirmLabel}
-          </button>
-        </div>
-      </div>
-    </Modal>
+    <SharedConfirmDialog
+      open
+      title={title}
+      description={children}
+      confirmLabel={confirmLabel}
+      cancelLabel={cancelLabel}
+      danger={danger}
+      busy={busy}
+      busyLabel="Working…"
+      closeOnConfirm={false}
+      onOpenChange={(open) => {
+        if (!open && !busy) onCancel();
+      }}
+      onConfirm={onConfirm}
+    />
   );
 }
 
 export function MetaGrid({ entries }: { entries: Array<[string, ReactNode]> }) {
   return (
-    <dl className="meta-grid">
+    <DescriptionList>
       {entries.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
+        <DescriptionListItem key={label} term={label}>
+          {value}
+        </DescriptionListItem>
       ))}
-    </dl>
+    </DescriptionList>
   );
 }
 
@@ -268,29 +260,10 @@ export function SearchPalette({
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [entities, setEntities] = useState<PaletteLink[]>([]);
-  const [highlight, setHighlight] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCloseRef.current();
-      }
-    };
-    document.addEventListener("keydown", onKey);
     setQuery("");
-    setHighlight(0);
-    const timer = setTimeout(() => inputRef.current?.focus(), 0);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("keydown", onKey);
-      if (previous && document.contains(previous)) previous.focus();
-    };
   }, [open]);
 
   useEffect(() => {
@@ -363,85 +336,44 @@ export function SearchPalette({
     };
   }, [open, client, base]);
 
-  if (!open) return null;
   const q = query.trim().toLowerCase();
-  const all = [...links, ...entities];
-  const filtered = q
-    ? all.filter((item) => `${item.label} ${item.group} ${item.to}`.toLowerCase().includes(q)).slice(0, 30)
-    : all.slice(0, 24);
-
-  const choose = (index: number) => {
-    const item = filtered[index];
-    if (!item) return;
-    onClose();
-    navigate(item.to);
-  };
+  const all = useMemo(() => [...links, ...entities], [links, entities]);
+  const filtered = useMemo(
+    () =>
+      q
+        ? all.filter((item) => `${item.label} ${item.group} ${item.to}`.toLowerCase().includes(q)).slice(0, 30)
+        : all.slice(0, 24),
+    [all, q],
+  );
+  const items = useMemo<CommandPaletteItem[]>(
+    () =>
+      filtered.map((item) => ({
+        id: `${item.group}-${item.to}-${item.label}`,
+        label: item.label,
+        group: item.group,
+        meta: item.group,
+        onSelect: () => {
+          onClose();
+          navigate(item.to);
+        },
+      })),
+    [filtered, navigate, onClose],
+  );
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div
-        className="modal palette-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Search Spectra"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          }
-        }}
-      >
-        <div className="modal-body stack">
-          <input
-            ref={inputRef}
-            className="palette-input"
-            aria-label="Search pages, profiles, plans, suites, targets, datasets, connections and regressions"
-            placeholder="Jump to a page, profile, plan, dataset, or regression…"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setHighlight(0);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") onClose();
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setHighlight((value) => Math.min(filtered.length - 1, value + 1));
-              }
-              if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setHighlight((value) => Math.max(0, value - 1));
-              }
-              if (event.key === "Enter") {
-                event.preventDefault();
-                choose(highlight);
-              }
-            }}
-          />
-          <div className="palette-results" role="listbox">
-            {filtered.length === 0 ? <p className="muted small">No matches.</p> : null}
-            {filtered.map((item, index) => (
-              <button
-                type="button"
-                key={`${item.group}-${item.to}-${item.label}`}
-                className={`palette-item ${index === highlight ? "active" : ""}`}
-                role="option"
-                aria-selected={index === highlight}
-                onMouseEnter={() => setHighlight(index)}
-                onClick={() => {
-                  onClose();
-                  navigate(item.to);
-                }}
-              >
-                <span>{item.label}</span>
-                <small className="muted">{item.group}</small>
-              </button>
-            ))}
-          </div>
-          <p className="muted small">Press ↑ ↓ to move, Enter to open, Esc to close.</p>
-        </div>
-      </div>
-    </div>
+    <CommandPalette
+      open={open}
+      onClose={onClose}
+      items={items}
+      label="Search Spectra"
+      inputLabel="Search pages, profiles, plans, suites, targets, datasets, connections and regressions"
+      placeholder="Jump to a page, profile, plan, dataset, or regression…"
+      emptyMessage="No matches."
+      query={query}
+      onQueryChange={setQuery}
+      filter={() => true}
+      returnFocus
+    />
   );
 }
 
@@ -465,12 +397,5 @@ export function useTabQuery(defaultTab: string, allowed: string[]): [string, (ta
 }
 
 export function JsonPreview({ value }: { value: unknown }) {
-  const text = useMemo(() => {
-    try {
-      return JSON.stringify(value, null, 2);
-    } catch {
-      return String(value);
-    }
-  }, [value]);
-  return <pre className="code-block">{text}</pre>;
+  return <SharedJsonPreview value={value} copyable={false} />;
 }

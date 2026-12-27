@@ -11,15 +11,18 @@ import {
   type DpopPublicJwk,
 } from "./dpop";
 import type {
+  ConfirmServerEnrollmentResponse,
   DirectBaseline,
   DirectCapabilities,
   DirectCompareOutput,
   DirectConnection,
   DirectResultDetail,
   DirectResultEntry,
+  DirectServerIdentity,
   DirectSuiteDetail,
   DirectSuiteEntry,
   DirectTargetEntry,
+  PairingPermission,
 } from "./types";
 
 export const PAIRINGS_KEY = "spectra.pairings.v1";
@@ -604,6 +607,186 @@ export interface DirectPairingResult {
   connection: DirectConnection;
   accessToken: string;
   permissions: string[];
+}
+
+export async function probeDirectServerIdentity(
+  baseUrl: string,
+  options: DirectPairingOptions = {},
+): Promise<DirectServerIdentity> {
+  const normalized = normalizeServerUrl(baseUrl);
+  const identity = await directPublicRequest<DirectServerIdentity>(normalized, "/api/pairing/identity", {}, options);
+  const hasServerId = typeof identity?.serverId === "string" && identity.serverId.trim().length > 0;
+  const isUninitializedEnrollable =
+    Boolean(identity) &&
+    typeof identity === "object" &&
+    identity.serverId === null &&
+    typeof identity.protocolVersion === "string" &&
+    identity.protocolVersion.trim().length > 0 &&
+    (identity.enrollmentSupported === true || (Array.isArray(identity.modes) && identity.modes.includes("enrollment")));
+  if (!identity || typeof identity !== "object" || (!hasServerId && !isUninitializedEnrollable)) {
+    throw new DirectError("invalid_server", "Evaluation server did not return a valid pairing identity");
+  }
+  return {
+    ...identity,
+    serverId: hasServerId ? identity.serverId!.trim() : null,
+    serverUrl: identity.serverUrl || normalized,
+  };
+}
+
+export async function claimDirectServerEnrollment(
+  input: {
+    enrollmentId: string;
+    workspaceId: string;
+    name?: string;
+    permissions?: PairingPermission[];
+    expectedServerUrl?: string | null;
+  },
+  options: DirectPairingOptions = {},
+): Promise<DirectPairingResult> {
+  const signal = session.signal;
+  const workspaceId = input.workspaceId;
+  if (!workspaceId) throw new DirectError("invalid_workspace", "Select a Spectra workspace before connecting a server");
+  const enrollmentId = input.enrollmentId.trim();
+  if (!enrollmentId) throw new DirectError("invalid_enrollment", "Enrollment ID is required");
+  try {
+    const keyPair = await generateDpopKey();
+    const dpopPublicJwk = keyPair.publicJwk;
+    const confirmEnrollPath = `/api/workspaces/${encodeURIComponent(workspaceId)}/server-enrollments/${encodeURIComponent(enrollmentId)}/confirm`;
+    const confirmEnrollProof = await createDpopProof({
+      privateKey: keyPair.privateKey,
+      publicJwk: dpopPublicJwk,
+      method: "POST",
+      url: `${currentOrigin(options)}${confirmEnrollPath}`,
+    });
+    const confirmed = await spectraApiRequest<ConfirmServerEnrollmentResponse>(confirmEnrollPath, {
+      method: "POST",
+      headers: { dpop: confirmEnrollProof },
+      body: {
+        dpopPublicJwk,
+        ...(input.name?.trim() ? { name: input.name.trim().slice(0, 120) } : {}),
+        ...(input.permissions?.length ? { permissions: input.permissions } : {}),
+      },
+    });
+    if (!confirmed?.pairing?.id || !confirmed.pairingToken || !confirmed.pairing.serverUrl) {
+      throw new DirectError("invalid_response", "Spectra did not return a pairing token for this enrollment");
+    }
+    const serverUrl = normalizeServerUrl(confirmed.pairing.serverUrl);
+    if (input.expectedServerUrl) {
+      const expected = normalizeServerUrl(input.expectedServerUrl);
+      if (new URL(serverUrl).origin !== new URL(expected).origin) {
+        throw new DirectError("server_mismatch", "Claimed evaluation server origin does not match the expected server URL");
+      }
+    }
+    if (confirmed.claimUrl) {
+      let parsedClaim: URL;
+      try {
+        parsedClaim = new URL(confirmed.claimUrl);
+      } catch {
+        throw new DirectError("invalid_response", "Spectra returned an invalid claim URL");
+      }
+      if (parsedClaim.origin !== new URL(serverUrl).origin || !parsedClaim.pathname.endsWith("/api/pairing/claim")) {
+        throw new DirectError("invalid_response", "Claim URL does not match the enrolled evaluation server");
+      }
+    }
+    const claimUrl = `${serverUrl}/api/pairing/claim`;
+    const pairingId = confirmed.pairing.id;
+    signal.throwIfAborted();
+    const claimProof = await createDpopProof({
+      privateKey: keyPair.privateKey,
+      publicJwk: dpopPublicJwk,
+      method: "POST",
+      url: claimUrl,
+      accessToken: confirmed.pairingToken,
+    });
+    const fetchImpl = options.fetchImpl ?? fetch;
+    let claimResponse: Response;
+    try {
+      claimResponse = await fetchImpl(claimUrl, {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          authorization: `DPoP ${confirmed.pairingToken}`,
+          dpop: claimProof,
+        },
+        body: JSON.stringify({
+          enrollmentId,
+          pairingToken: confirmed.pairingToken,
+        }),
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+      });
+    } catch (error) {
+      throw networkError(error);
+    }
+    let claimBody: unknown;
+    try { claimBody = await claimResponse.json(); } catch { claimBody = undefined; }
+    if (!claimResponse.ok) {
+      const parsed = parseErrorPayload(claimBody);
+      const codeValue = parsed.code ?? `HTTP_${claimResponse.status}`;
+      throw new DirectError(codeValue.toLowerCase(), parsed.message ?? `Evaluation server rejected the enrollment claim (${claimResponse.status})`, {
+        status: claimResponse.status,
+        ...(parsed.payload ? { payload: parsed.payload } : {}),
+      });
+    }
+    const claimed = claimBody as { receipt?: string };
+    if (!claimed?.receipt) {
+      throw new DirectError("invalid_response", "Evaluation server did not return a pairing receipt");
+    }
+    const confirmPairingPath = `/api/workspaces/${encodeURIComponent(workspaceId)}/server-pairings/${encodeURIComponent(pairingId)}/confirm`;
+    const confirmPairingProof = await createDpopProof({
+      privateKey: keyPair.privateKey,
+      publicJwk: dpopPublicJwk,
+      method: "POST",
+      url: `${currentOrigin(options)}${confirmPairingPath}`,
+    });
+    signal.throwIfAborted();
+    const activated = await spectraApiRequest<{ pairing: SpectraPairingPublic }>(confirmPairingPath, {
+      method: "POST",
+      headers: { dpop: confirmPairingProof },
+      body: { receipt: claimed.receipt },
+    });
+    const now = (options.now ? options.now() : new Date()).toISOString();
+    await storeDpopKey({ pairingId, privateKey: keyPair.privateKey, publicJwk: dpopPublicJwk, createdAt: now });
+    const capabilities = await directPublicRequest<DirectCapabilities>(serverUrl, "/api/capabilities", {}, options).catch(() => null);
+    const serverName = input.name?.trim().slice(0, 80) || activated.pairing.serverName || confirmed.pairing.serverName || directServerLabel(serverUrl);
+    const connection: DirectConnection = {
+      id: pairingId,
+      pairingId,
+      workspaceId,
+      name: serverName,
+      baseUrl: serverUrl,
+      apiVersion: typeof capabilities?.apiVersion === "string" ? capabilities.apiVersion : SUPPORTED_DIRECT_API_VERSION,
+      serverVersion: typeof capabilities?.serverVersion === "string"
+        ? capabilities.serverVersion
+        : (confirmed.enrollment.serverVersion ?? ""),
+      workspaceName: "Local workspace",
+      serverId: activated.pairing.serverId,
+      serverName: activated.pairing.serverName,
+      serverKeyThumbprint: activated.pairing.serverKeyThumbprint,
+      issuer: activated.pairing.issuer,
+      capabilities: Array.isArray(capabilities?.capabilities) ? [...new Set(capabilities.capabilities)].sort() : [],
+      permissions: activated.pairing.effectivePermissions ?? activated.pairing.localPermissions ?? [],
+      lastConnectedAt: now,
+    };
+    signal.throwIfAborted();
+    const tokenEntry = await ensureAccessToken(connection, options);
+    try {
+      const workspace = await pairedRequest<{ workspace?: { name?: string } }>(connection, "/api/workspace", {}, options);
+      if (typeof workspace?.workspace?.name === "string") connection.workspaceName = workspace.workspace.name;
+    } catch (error) {
+      if (error instanceof DirectError && error.code === "revoked") {
+        await deleteDpopKey(pairingId);
+      }
+      throw error;
+    }
+    signal.throwIfAborted();
+    connection.permissions = tokenEntry.permissions;
+    return { connection, accessToken: tokenEntry.accessToken, permissions: tokenEntry.permissions };
+  } catch (error) {
+    throw pairingErrorMessage(error);
+  }
 }
 
 export async function pairDirectConnection(

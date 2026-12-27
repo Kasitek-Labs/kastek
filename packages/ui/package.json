@@ -22,6 +22,74 @@
       "types": "./dist/design-provider.d.ts",
       "default": "./dist/design-provider.js"
     },
+    "./design-appearance": {
+      "types": "./dist/design-appearance.d.ts",
+      "default": "./dist/design-appearance.js"
+    },
+    "./brand": {
+      "types": "./dist/brand.d.ts",
+      "default": "./dist/brand.js"
+    },
+    "./icons": {
+      "types": "./dist/icons.d.ts",
+      "default": "./dist/icons.js"
+    },
+    "./shell": {
+      "types": "./dist/shell.d.ts",
+      "default": "./dist/shell.js"
+    },
+    "./fields": {
+      "types": "./dist/fields.d.ts",
+      "default": "./dist/fields.js"
+    },
+    "./code": {
+      "types": "./dist/code.d.ts",
+      "default": "./dist/code.js"
+    },
+    "./editor": {
+      "types": "./dist/code.d.ts",
+      "default": "./dist/code.js"
+    },
+    "./feedback": {
+      "types": "./dist/feedback.d.ts",
+      "default": "./dist/feedback.js"
+    },
+    "./popover": {
+      "types": "./dist/popover.d.ts",
+      "default": "./dist/popover.js"
+    },
+    "./pagination": {
+      "types": "./dist/pagination.d.ts",
+      "default": "./dist/pagination.js"
+    },
+    "./command-palette": {
+      "types": "./dist/command-palette.d.ts",
+      "default": "./dist/command-palette.js"
+    },
+    "./confirm-dialog": {
+      "types": "./dist/confirm-dialog.d.ts",
+      "default": "./dist/confirm-dialog.js"
+    },
+    "./copy-field": {
+      "types": "./dist/copy-field.d.ts",
+      "default": "./dist/copy-field.js"
+    },
+    "./disclosure": {
+      "types": "./dist/disclosure.d.ts",
+      "default": "./dist/disclosure.js"
+    },
+    "./description-list": {
+      "types": "./dist/description-list.d.ts",
+      "default": "./dist/description-list.js"
+    },
+    "./appearance-settings": {
+      "types": "./dist/appearance-settings.d.ts",
+      "default": "./dist/appearance-settings.js"
+    },
+    "./data-table": {
+      "types": "./dist/data-table.d.ts",
+      "default": "./dist/data-table.js"
+    },
     "./design.css": "./src/design.css",
     "./theme.css": "./src/theme.css",
     "./agent.css": "./src/agent.css",

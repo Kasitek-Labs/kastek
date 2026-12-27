@@ -1,74 +1,69 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { Icon, type IconName } from "@kasitek-labs/ui/icons";
 import {
-  Activity,
-  BarChart3,
-  Blocks,
-  BookOpen,
-  Bot,
-  Brain,
-  CheckCircle2,
-  CodeXml,
-  Headphones,
-  House,
-  ListChecks,
-  Megaphone,
-  MessagesSquare,
-  Moon,
-  Pause,
-  PenLine,
-  Play,
-  Rocket,
-  Server,
-  Settings,
-  ShieldCheck,
-  Sun,
-  Telescope,
-  Wallet,
-  Workflow,
-  type LucideIcon,
-} from "lucide-react";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import "../styles/nexus-preview.css";
 
-const groups: [string, [LucideIcon, string][]][] = [
+type PreviewIcon = { shared: IconName };
+const sharedIcon = (name: IconName): PreviewIcon => ({ shared: name });
+
+function PreviewGlyph({
+  icon,
+  size = 15,
+}: {
+  icon: PreviewIcon;
+  size?: number;
+}) {
+  return <Icon name={icon.shared} size={size} />;
+}
+
+const groups: [string, [PreviewIcon, string][]][] = [
   [
     "Agent Server",
     [
-      [House, "Overview"],
-      [Bot, "Agents"],
+      [sharedIcon("House"), "Overview"],
+      [sharedIcon("Bot"), "Agents"],
     ],
   ],
   [
     "Workspace",
     [
-      [Blocks, "Applications"],
-      [BookOpen, "Knowledge"],
-      [Brain, "Memory"],
-      [Workflow, "Workflows"],
-      [ShieldCheck, "Approvals"],
+      [sharedIcon("Blocks"), "Applications"],
+      [sharedIcon("BookOpen"), "Knowledge"],
+      [sharedIcon("Brain"), "Memory"],
+      [sharedIcon("Workflow"), "Workflows"],
+      [sharedIcon("ShieldCheck"), "Approvals"],
     ],
   ],
   [
     "Monitor",
     [
-      [Activity, "Activity"],
-      [ListChecks, "Evaluations"],
-      [BarChart3, "Usage"],
+      [sharedIcon("Activity"), "Activity"],
+      [sharedIcon("ListChecks"), "Evaluations"],
+      [sharedIcon("BarChart3"), "Usage"],
     ],
   ],
   [
     "Manage",
     [
-      [CodeXml, "Developers"],
-      [Settings, "Settings"],
+      [sharedIcon("CodeXml"), "Developers"],
+      [sharedIcon("Settings"), "Settings"],
     ],
   ],
   [
     "Nexus",
     [
-      [House, "Nexus overview"],
-      [Rocket, "Deployments"],
-      [BarChart3, "Nexus usage"],
-      [Settings, "Nexus settings"],
+      [sharedIcon("House"), "Nexus overview"],
+      [sharedIcon("Rocket"), "Deployments"],
+      [sharedIcon("BarChart3"), "Nexus usage"],
+      [sharedIcon("Settings"), "Nexus settings"],
     ],
   ],
 ];
@@ -76,7 +71,7 @@ const groups: [string, [LucideIcon, string][]][] = [
 const agents = [
   {
     name: "Support Assistant",
-    icon: Headphones,
+    icon: sharedIcon("Headphones"),
     model: "GPT-4.1 mini",
     task: "Check refund eligibility",
     tool: "orders.lookup",
@@ -84,7 +79,7 @@ const agents = [
   },
   {
     name: "Campaign Strategist",
-    icon: Megaphone,
+    icon: sharedIcon("Megaphone"),
     model: "Claude Sonnet 4",
     task: "Schedule product launch",
     tool: "campaign.schedule",
@@ -92,7 +87,7 @@ const agents = [
   },
   {
     name: "Content Writer",
-    icon: PenLine,
+    icon: sharedIcon("PenLine"),
     model: "GPT-4.1",
     task: "Prepare newsletter",
     tool: "draft.save",
@@ -100,7 +95,7 @@ const agents = [
   },
   {
     name: "Research Analyst",
-    icon: Telescope,
+    icon: sharedIcon("Telescope"),
     model: "Gemini 2.5 Pro",
     task: "Compare lead sources",
     tool: "analytics.query",
@@ -194,10 +189,9 @@ function Chart({
 }
 
 function SymbolIcon({ index }: { index: number }) {
-  const Icon = agents[index].icon;
   return (
     <span className="nx-symbol" style={{ color: tones[index] }}>
-      <Icon size={15} />
+      <PreviewGlyph icon={agents[index].icon} size={15} />
     </span>
   );
 }
@@ -242,17 +236,17 @@ export function NexusPreview() {
     if (index === 3) failures++;
   }
   const completed = total - failures - 1; // One campaign awaits approval.
-  const metrics: [LucideIcon, string, string, string, number[]?][] = [
-    [Activity, "Agent runs", fmt(total), fmt(failures) + " failed", runs],
-    [MessagesSquare, "Agents", "4", "4 live"],
+  const metrics: [PreviewIcon, string, string, string, number[]?][] = [
+    [sharedIcon("Activity"), "Agent runs", fmt(total), fmt(failures) + " failed", runs],
+    [sharedIcon("MessagesSquare"), "Agents", "4", "4 live"],
     [
-      CheckCircle2,
+      sharedIcon("CheckCircle2"),
       "Success rate",
       ((completed * 100) / (total - 1)).toFixed(1) + "%",
       fmt(completed) + " completed",
     ],
     [
-      Wallet,
+      sharedIcon("Wallet"),
       "Model cost",
       "$" + cost.toFixed(2),
       fmt(total * 1840) + " tokens",
@@ -274,9 +268,9 @@ export function NexusPreview() {
         {groups.map(([title, items]) => (
           <div key={title}>
             <div className="nx-group">{title}</div>
-            {items.map(([Icon, label]) => (
+            {items.map(([icon, label]) => (
               <div key={label} className="nx-item">
-                <Icon size={15} />
+                <PreviewGlyph icon={icon} size={15} />
                 {label}
                 {label === "Approvals" && <span>1</span>}
               </div>
@@ -286,43 +280,58 @@ export function NexusPreview() {
       </div>
       <div className="nx-main">
         <div className="nx-top">
-          <Server size={16} />
+          <Icon name="Server" size={16} />
           <strong>Production</strong>
           <span className="nx-dot" /> <span>Sample data</span>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-sm"
             aria-label={
               paused ? "Play sample activity" : "Pause sample activity"
             }
             onClick={() => setPaused(!paused)}
           >
-            {paused ? <Play /> : <Pause />}
-          </button>
-          <button
+            {paused ? (
+              <Icon name="Play" size={16} />
+            ) : (
+              <Icon name="Pause" size={16} />
+            )}
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-sm"
             aria-label={light ? "Use dark preview" : "Use light preview"}
             onClick={() => setLight(!light)}
           >
-            {light ? <Moon /> : <Sun />}
-          </button>
+            <Icon name={light ? "Moon" : "Sun"} size={16} />
+          </Button>
         </div>
         <div className="nx-body">
           <div className="nx-heading">
             <strong>Overview</strong>
-            <select
-              aria-label="Date range"
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value))}
+            <Select
+              value={String(days)}
+              onValueChange={(value) => setDays(Number(value))}
             >
-              <option value={7}>Last 7 days</option>
-              <option value={30}>Last 30 days</option>
-            </select>
+              <SelectTrigger aria-label="Date range" className="nx-range-select">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent
+                position="popper"
+                className={`nexus-demo nx-select-content${light ? " nx-select-light" : ""}`}
+              >
+                <SelectItem value="7">Last 7 days</SelectItem>
+                <SelectItem value="30">Last 30 days</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="nx-kpis">
-            {metrics.map(([Icon, name, value, note, series], i) => (
+            {metrics.map(([icon, name, value, note, series], i) => (
               <div className="nx-box" key={name}>
                 <div className="nx-label">
-                  <Icon size={15} />
+                  <PreviewGlyph icon={icon} size={15} />
                   {name}
                 </div>
                 <div className="nx-value">{value}</div>
@@ -394,36 +403,39 @@ export function NexusPreview() {
               const duration = ["1.8s", "—", "4.2s", "8.0s"][index];
               const time = i ? i * 6 + "s ago" : "Just now";
               return (
-                <details
+                <Disclosure
                   key={tick - i}
+                  summaryClassName="nx-row"
                   onToggle={() =>
                     setInspecting(
                       Boolean(root.current?.querySelector("details[open]")),
                     )
                   }
+                  summary={
+                    <>
+                      <span>
+                        <SymbolIcon index={index} />
+                        {agent.name}
+                      </span>
+                      <span
+                        style={{
+                          color:
+                            index === 1
+                              ? tones[3]
+                              : index === 3
+                                ? "var(--nx-red)"
+                                : tones[0],
+                        }}
+                      >
+                        <i className="nx-dot" />
+                        {status}
+                      </span>
+                      <span>{agent.model}</span>
+                      <span>{duration}</span>
+                      <span>{time}</span>
+                    </>
+                  }
                 >
-                  <summary className="nx-row">
-                    <span>
-                      <SymbolIcon index={index} />
-                      {agent.name}
-                    </span>
-                    <span
-                      style={{
-                        color:
-                          index === 1
-                            ? tones[3]
-                            : index === 3
-                              ? "var(--nx-red)"
-                              : tones[0],
-                      }}
-                    >
-                      <i className="nx-dot" />
-                      {status}
-                    </span>
-                    <span>{agent.model}</span>
-                    <span>{duration}</span>
-                    <span>{time}</span>
-                  </summary>
                   <div className="nx-trace">
                     <strong>{agent.task}</strong>
                     <span>
@@ -433,7 +445,7 @@ export function NexusPreview() {
                       <code>{agent.tool}</code> {agent.result}
                     </div>
                   </div>
-                </details>
+                </Disclosure>
               );
             })}
           </div>

@@ -353,7 +353,7 @@ if (skip) {
         assert.equal(await page.getByRole("button", { name: "Cancel plan", exact: true }).count(), 0);
 
         await page.getByRole("button", { name: "Buy credits", exact: true }).click();
-        const buyDialog = page.locator("dialog[open]");
+        const buyDialog = page.getByRole("dialog");
         await buyDialog.getByText("$10 AI credits", { exact: true }).waitFor();
         await buyDialog.getByText("R249.00", { exact: true }).waitFor();
         assert.equal(await buyDialog.getByText(/VAT/).count(), 0);
@@ -367,10 +367,11 @@ if (skip) {
 
         // Invoice detail dialog hides VAT row when taxRateBps is 0.
         await page.getByRole("button", { name: /KS-2026-000002/ }).click();
-        const invoiceDialog = page.locator("dialog[open]");
+        const invoiceDialog = page.getByRole("dialog");
         assert.equal(await invoiceDialog.getByText(/VAT/).count(), 0);
         await invoiceDialog.getByText("$10 AI credits — AI credit top-up", { exact: true }).waitFor();
         await invoiceDialog.getByRole("button", { name: "Close", exact: true }).last().click();
+        await invoiceDialog.waitFor({ state: "detached" });
 
         // Tablet and mobile layouts stay within the viewport.
         for (const viewport of [

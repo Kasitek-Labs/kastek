@@ -797,9 +797,9 @@ importers:
       '@kasitek-labs/docs-help':
         specifier: workspace:*
         version: link:../../../packages/docs-help
-      lucide-react:
-        specifier: ^0.577.0
-        version: 0.577.0(react@19.2.3)
+      '@kasitek-labs/ui':
+        specifier: workspace:*
+        version: link:../../../packages/ui
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -815,7 +815,13 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
+      tw-animate-css:
+        specifier: ^1.4.0
+        version: 1.4.0
     devDependencies:
+      '@tailwindcss/vite':
+        specifier: ^4.0.0
+        version: 4.3.3(vite@7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
       '@types/node':
         specifier: ^20.19.22
         version: 20.19.43
@@ -831,6 +837,9 @@ importers:
       playwright:
         specifier: 1.62.1
         version: 1.62.1
+      tailwindcss:
+        specifier: ^4
+        version: 4.3.3
       tsx:
         specifier: ^4.20.6
         version: 4.23.15
@@ -1183,6 +1192,9 @@ importers:
 
   products/spectra/web:
     dependencies:
+      '@kasitek-labs/ui':
+        specifier: workspace:*
+        version: link:../../../packages/ui
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -1192,10 +1204,16 @@ importers:
       react-router-dom:
         specifier: ^7.0.0
         version: 7.18.4(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      tw-animate-css:
+        specifier: ^1.4.0
+        version: 1.4.0
     devDependencies:
       '@playwright/test':
         specifier: 1.62.1
         version: 1.62.1
+      '@tailwindcss/vite':
+        specifier: ^4.0.0
+        version: 4.3.3(vite@7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
       '@types/node':
         specifier: ^20.19.22
         version: 20.19.43
@@ -1208,6 +1226,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^5.0.0
         version: 5.2.0(vite@7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
+      tailwindcss:
+        specifier: ^4
+        version: 4.3.3
       tsx:
         specifier: ^4.20.6
         version: 4.23.15
@@ -13600,6 +13621,13 @@ snapshots:
       '@tailwindcss/oxide': 4.3.3
       tailwindcss: 4.3.3
       vite: 7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.12)(yaml@2.9.1)
+
+  '@tailwindcss/vite@4.3.3(vite@7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))':
+    dependencies:
+      '@tailwindcss/node': 4.3.3
+      '@tailwindcss/oxide': 4.3.3
+      tailwindcss: 4.3.3
+      vite: 7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1)
 
   '@tailwindcss/vite@4.3.3(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:

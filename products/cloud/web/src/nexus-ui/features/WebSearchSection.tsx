@@ -1,17 +1,32 @@
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import {
-  AlertTriangle,
-  CheckCircle2,
-  KeyRound,
-  Pencil,
-  Plus,
-  Power,
-  RefreshCw,
-  Search,
-} from "lucide-react";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import {
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import { Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field, PasswordField } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Label } from "@kasitek-labs/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
-import { Badge, Button, Field, Modal, PasswordField } from "../primitives";
 import { notifyWorkspaceToolCatalogChanged } from "../toolBindings";
 
 export interface WebSearchProviderInfo {
@@ -85,6 +100,154 @@ export interface WebSearchModalDialogProps {
   onTest: () => void;
 }
 
+export type WebSearchModalBodyProps = Omit<WebSearchModalDialogProps, "open">;
+
+export function WebSearchModalBody({
+  mode,
+  webSearch,
+  loading = false,
+  loadError = null,
+  draft,
+  busy,
+  error,
+  status,
+  onRetryLoad,
+  onClose,
+  onProviderChange,
+  onEnabledChange,
+  onApiKeyChange,
+  onStartReplaceKey,
+  onSave,
+  onTest,
+}: WebSearchModalBodyProps) {
+  const selectedProvider = webSearch?.providers.find((provider) => provider.id === draft.provider);
+  const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
+  const isBusy = busy !== null;
+  const needsKey = !selectedHasSavedKey || draft.replacingKey;
+  const canSave = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
+  const canTest = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
+
+  return (
+    <>
+      {loading ? (
+        <Loading label="Loading web search settings…" />
+      ) : loadError ? (
+        <Notice tone="error" role="alert">
+          <div className="row-between wrap" style={{ gap: 8 }}>
+            <span>Web search unavailable: {loadError}</span>
+            {onRetryLoad ? (
+              <Button type="button" size="sm" variant="outline" onClick={onRetryLoad}>
+                <Icon name="RefreshCw" size={12} /> Retry
+              </Button>
+            ) : null}
+          </div>
+        </Notice>
+      ) : !webSearch ? (
+        <p className="muted" style={{ fontSize: 12.5 }}>
+          Web search settings unavailable.
+        </p>
+      ) : (
+        <div className="stack" style={{ gap: 12 }}>
+          {error ? (
+            <Notice tone="error" role="alert">
+              {error}
+            </Notice>
+          ) : null}
+          {status && status !== "Testing…" ? (
+            <Notice tone="success" role="status">
+              {status}
+            </Notice>
+          ) : null}
+
+          <div className="section-grid">
+            <Field label="Provider" htmlFor="web-search-provider">
+              <Select value={draft.provider} onValueChange={onProviderChange} disabled={isBusy}>
+                <SelectTrigger id="web-search-provider" aria-label="Provider" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {webSearch.providers.map((provider) => (
+                    <SelectItem key={provider.id} value={provider.id}>
+                      {provider.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <div className="field">
+              <span className="field-label">Status</span>
+              <div className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13 }}>
+                <Checkbox
+                  id="web-search-enabled"
+                  checked={draft.enabled}
+                  onCheckedChange={(checked) => onEnabledChange(checked === true)}
+                  disabled={isBusy}
+                />
+                <Label htmlFor="web-search-enabled">Enabled</Label>
+              </div>
+            </div>
+          </div>
+
+          {selectedHasSavedKey && !draft.replacingKey ? (
+            <div className="muted-box row-between wrap" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <Icon name="KeyRound" size={15} />
+                <div>
+                  <div className="cell-title">API key saved</div>
+                  <div className="cell-sub">
+                    You can save other changes without replacing it.
+                  </div>
+                </div>
+              </div>
+              <Button type="button"
+                size="sm"
+                variant="outline"
+                onClick={onStartReplaceKey}
+                disabled={isBusy}
+              >
+                <Icon name="KeyRound" size={13} /> Replace key
+              </Button>
+            </div>
+          ) : (
+            <PasswordField
+              key={`web-search-${draft.provider}-${draft.replacingKey ? "replace" : "new"}`}
+              id="web-search-api-key"
+              label="API key"
+              value={draft.apiKey}
+              onChange={(event) => onApiKeyChange(event.target.value)}
+              autoComplete="off"
+              placeholder={
+                selectedHasSavedKey
+                  ? "Enter a new key to replace the saved key"
+                  : `Paste ${selectedProvider?.name ?? "provider"} API key`
+              }
+            />
+          )}
+        </div>
+      )}
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={isBusy}>
+          Cancel
+        </Button>
+        {webSearch && !loading && !loadError ? (
+          <>
+            <Button type="button" variant="outline" onClick={onTest} disabled={!canTest}>
+              <Icon name="RefreshCw" size={13} /> {busy === "test" ? "Testing…" : "Test connection"}
+            </Button>
+            <Button type="button" variant="default" onClick={onSave} disabled={!canSave}>
+              {busy === "save"
+                ? "Saving…"
+                : mode === "connect"
+                  ? "Save & connect"
+                  : "Save changes"}
+            </Button>
+          </>
+        ) : null}
+      </DialogFooter>
+    </>
+  );
+}
+
 export function WebSearchModalDialog({
   open,
   mode,
@@ -106,146 +269,40 @@ export function WebSearchModalDialog({
 }: WebSearchModalDialogProps) {
   if (!open) return null;
 
-  const selectedProvider = webSearch?.providers.find((provider) => provider.id === draft.provider);
-  const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
   const isBusy = busy !== null;
-  const needsKey = !selectedHasSavedKey || draft.replacingKey;
-  const canSave = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
-  const canTest = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
 
   return (
-    <Modal
-      open={true}
-      title={MODAL_TITLES[mode]}
-      description="Choose a provider and enter its API key."
-      onClose={() => {
-        if (!isBusy) onClose();
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !isBusy) onClose();
       }}
-      footer={
-        <div className="row wrap" style={{ justifyContent: "flex-end", width: "100%" }}>
-          <Button variant="ghost" onClick={onClose} disabled={isBusy}>
-            Cancel
-          </Button>
-          {webSearch && !loading && !loadError ? (
-            <>
-              <Button variant="secondary" onClick={onTest} disabled={!canTest}>
-                <RefreshCw size={13} /> {busy === "test" ? "Testing…" : "Test connection"}
-              </Button>
-              <Button variant="primary" onClick={onSave} disabled={!canSave}>
-                {busy === "save"
-                  ? "Saving…"
-                  : mode === "connect"
-                    ? "Save & connect"
-                    : "Save changes"}
-              </Button>
-            </>
-          ) : null}
-        </div>
-      }
     >
-      {loading ? (
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          Loading web search settings…
-        </p>
-      ) : loadError ? (
-        <div className="callout callout-danger" role="alert">
-          <AlertTriangle size={16} />
-          <div className="row-between wrap" style={{ gap: 8, width: "100%" }}>
-            <span>Web search unavailable: {loadError}</span>
-            {onRetryLoad ? (
-              <Button size="sm" variant="secondary" onClick={onRetryLoad}>
-                <RefreshCw size={12} /> Retry
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      ) : !webSearch ? (
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          Web search settings unavailable.
-        </p>
-      ) : (
-        <div className="stack" style={{ gap: 12 }}>
-          {error ? (
-            <div className="callout callout-danger" role="alert">
-              <AlertTriangle size={16} />
-              <div>{error}</div>
-            </div>
-          ) : null}
-          {status && status !== "Testing…" ? (
-            <div className="callout callout-success" role="status">
-              <CheckCircle2 size={16} />
-              <div>{status}</div>
-            </div>
-          ) : null}
-
-          <div className="section-grid">
-            <Field label="Provider">
-              <select
-                className="select-input"
-                style={{ width: "100%" }}
-                value={draft.provider}
-                onChange={(event) => onProviderChange(event.target.value)}
-                disabled={isBusy}
-              >
-                {webSearch.providers.map((provider) => (
-                  <option key={provider.id} value={provider.id}>
-                    {provider.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="field">
-              <span className="field-label">Status</span>
-              <label className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={draft.enabled}
-                  onChange={(event) => onEnabledChange(event.target.checked)}
-                  disabled={isBusy}
-                />
-                Enabled
-              </label>
-            </div>
-          </div>
-
-          {selectedHasSavedKey && !draft.replacingKey ? (
-            <div className="muted-box row-between wrap" style={{ gap: 10 }}>
-              <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                <KeyRound size={15} />
-                <div>
-                  <div className="cell-title">API key saved</div>
-                  <div className="cell-sub">
-                    You can save other changes without replacing it.
-                  </div>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={onStartReplaceKey}
-                disabled={isBusy}
-              >
-                <KeyRound size={13} /> Replace key
-              </Button>
-            </div>
-          ) : (
-            <PasswordField
-              key={`web-search-${draft.provider}-${draft.replacingKey ? "replace" : "new"}`}
-              id="web-search-api-key"
-              label="API key"
-              value={draft.apiKey}
-              onChange={onApiKeyChange}
-              autoComplete="off"
-              placeholder={
-                selectedHasSavedKey
-                  ? "Enter a new key to replace the saved key"
-                  : `Paste ${selectedProvider?.name ?? "provider"} API key`
-              }
-            />
-          )}
-        </div>
-      )}
-    </Modal>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{MODAL_TITLES[mode]}</DialogTitle>
+          <DialogDescription>Choose a provider and enter its API key.</DialogDescription>
+        </DialogHeader>
+        <WebSearchModalBody
+          mode={mode}
+          webSearch={webSearch}
+          loading={loading}
+          loadError={loadError}
+          draft={draft}
+          busy={busy}
+          error={error}
+          status={status}
+          onRetryLoad={onRetryLoad}
+          onClose={onClose}
+          onProviderChange={onProviderChange}
+          onEnabledChange={onEnabledChange}
+          onApiKeyChange={onApiKeyChange}
+          onStartReplaceKey={onStartReplaceKey}
+          onSave={onSave}
+          onTest={onTest}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -491,124 +548,131 @@ export function WebSearchView({
   const hasBody = !webSearch || Boolean(cardError) || hasVisibleStatus || hasSavedCredential;
 
   return (
-    <section className="card card-pad">
-      <div
-        className="row-between wrap"
-        style={{ alignItems: "center", gap: 10, marginBottom: hasBody ? 14 : 0 }}
-      >
-        <div>
-          <h2 className="card-title">Web search</h2>
-          <div className="card-subtitle">Give agents live web results and page fetch.</div>
+    <Card>
+      <CardHeader>
+        <div
+          className="row-between wrap"
+          style={{ alignItems: "center", gap: 10 }}
+        >
+          <div>
+            <CardTitle role="heading" aria-level={2}>Web search</CardTitle>
+            <CardDescription>Give agents live web results and page fetch.</CardDescription>
+          </div>
+          {webSearch ? (
+            hasSavedCredential ? (
+              <StatusPill
+                status={webSearch.enabled ? "enabled" : "disabled"}
+                tone={webSearch.enabled ? "success" : "warning"}
+                label={webSearch.enabled ? "Connected" : "Disabled"}
+              />
+            ) : (
+              <Button type="button"
+                size="sm"
+                variant="default"
+                onClick={() => onOpenModal("connect")}
+                disabled={isBusy}
+              >
+                <Icon name="Plus" size={14} /> Connect web search
+              </Button>
+            )
+          ) : null}
         </div>
-        {webSearch ? (
-          hasSavedCredential ? (
-            <Badge tone={webSearch.enabled ? "success" : "warning"}>
-              {webSearch.enabled ? "Connected" : "Disabled"}
-            </Badge>
-          ) : (
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => onOpenModal("connect")}
-              disabled={isBusy}
-            >
-              <Plus size={14} /> Connect web search
-            </Button>
-          )
-        ) : null}
-      </div>
+      </CardHeader>
+      <CardContent>
+        {!webSearch ? (
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            {cardError ? `Web search unavailable: ${cardError}` : "Loading…"}
+          </p>
+        ) : hasBody ? (
+          <div className="stack" style={{ gap: 12 }}>
+            {cardError ? (
+              <Notice tone="error" role="alert">
+                {cardError}
+              </Notice>
+            ) : null}
+            {hasVisibleStatus ? (
+              <Notice tone="success" role="status">
+                {cardStatus}
+              </Notice>
+            ) : null}
 
-      {!webSearch ? (
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          {cardError ? `Web search unavailable: ${cardError}` : "Loading…"}
-        </p>
-      ) : hasBody ? (
-        <div className="stack" style={{ gap: 12 }}>
-          {cardError ? (
-            <div className="callout callout-danger" role="alert">
-              <AlertTriangle size={16} />
-              <div>{cardError}</div>
-            </div>
-          ) : null}
-          {hasVisibleStatus ? (
-            <div className="callout callout-success" role="status">
-              <CheckCircle2 size={16} />
-              <div>{cardStatus}</div>
-            </div>
-          ) : null}
-
-          {hasSavedCredential ? (
-            <div className="provider-connection-card">
-              <div className="provider-connection-head">
-                <div className="row" style={{ gap: 10, minWidth: 0 }}>
-                  <span className="web-search-provider-icon" aria-hidden="true">
-                    <Search size={18} />
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="cell-title">{savedProvider?.name ?? webSearch.provider}</div>
-                    <div className="cell-sub">Web search provider</div>
+            {hasSavedCredential ? (
+              <div className="provider-connection-card">
+                <div className="provider-connection-head">
+                  <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                    <span className="web-search-provider-icon" aria-hidden="true">
+                      <Icon name="Search" size={18} />
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="cell-title">{savedProvider?.name ?? webSearch.provider}</div>
+                      <div className="cell-sub">Web search provider</div>
+                    </div>
+                  </div>
+                  <div className="provider-badge-row">
+                    <StatusPill
+                      status={webSearch.enabled ? "enabled" : "disabled"}
+                      tone={webSearch.enabled ? "success" : "warning"}
+                      label={webSearch.enabled ? "Enabled" : "Disabled"}
+                    />
+                    <StatusPill
+                      status="saved"
+                      tone="success"
+                      label={
+                        <span className="inline-flex items-center gap-1">
+                          <Icon name="CheckCircle2" size={11} /> API key saved
+                        </span>
+                      }
+                    />
                   </div>
                 </div>
-                <div className="provider-badge-row">
-                  <Badge tone={webSearch.enabled ? "success" : "warning"}>
-                    {webSearch.enabled ? "Enabled" : "Disabled"}
-                  </Badge>
-                  <Badge tone="success">
-                    <CheckCircle2 size={11} /> API key saved
-                  </Badge>
-                </div>
-              </div>
-              <div className="kv-list provider-connection-meta">
-                <div className="kv-row">
-                  <span className="kv-key">API key</span>
-                  <span className="kv-val">
+                <DescriptionList className="provider-connection-meta">
+                  <DescriptionListItem term="API key">
                     <span className="mono" aria-label="Saved API key">••••••••••••••••</span>
-                  </span>
-                </div>
-                <div className="kv-row">
-                  <span className="kv-key">Available to agents</span>
-                  <span className="kv-val">{webSearch.enabled ? "Yes" : "No"}</span>
+                  </DescriptionListItem>
+                  <DescriptionListItem term="Available to agents">
+                    {webSearch.enabled ? "Yes" : "No"}
+                  </DescriptionListItem>
+                </DescriptionList>
+                <div className="row wrap provider-connection-actions">
+                  <Button type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={onTestCard}
+                    disabled={isBusy}
+                  >
+                    <Icon name="RefreshCw" size={13} /> {cardBusy === "test" ? "Testing…" : "Test connection"}
+                  </Button>
+                  <Button type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onOpenModal("edit")}
+                    disabled={isBusy}
+                  >
+                    <Icon name="Pencil" size={13} /> Edit
+                  </Button>
+                  <Button type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onOpenModal("replace")}
+                    disabled={isBusy}
+                  >
+                    <Icon name="KeyRound" size={13} /> Replace key
+                  </Button>
+                  <Button type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={onToggleEnabled}
+                    disabled={isBusy}
+                  >
+                    <Icon name={webSearch.enabled ? "CircleX" : "CircleCheck"} size={13} />{" "}
+                    {cardBusy === "toggle" ? "Updating…" : webSearch.enabled ? "Disable" : "Enable"}
+                  </Button>
                 </div>
               </div>
-              <div className="row wrap provider-connection-actions">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={onTestCard}
-                  disabled={isBusy}
-                >
-                  <RefreshCw size={13} /> {cardBusy === "test" ? "Testing…" : "Test connection"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => onOpenModal("edit")}
-                  disabled={isBusy}
-                >
-                  <Pencil size={13} /> Edit
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => onOpenModal("replace")}
-                  disabled={isBusy}
-                >
-                  <KeyRound size={13} /> Replace key
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={onToggleEnabled}
-                  disabled={isBusy}
-                >
-                  <Power size={13} />{" "}
-                  {cardBusy === "toggle" ? "Updating…" : webSearch.enabled ? "Disable" : "Enable"}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+            ) : null}
+          </div>
+        ) : null}
+      </CardContent>
 
       <WebSearchModalDialog
         open={Boolean(webSearch && modalMode !== null)}
@@ -626,7 +690,7 @@ export function WebSearchView({
         onSave={onSave}
         onTest={onTestModal}
       />
-    </section>
+    </Card>
   );
 }
 

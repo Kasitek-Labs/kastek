@@ -1,13 +1,33 @@
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
-import { Button, Field } from "@/nexus-ui";
+import { AppearanceSettings } from "@kasitek-labs/ui/appearance-settings";
+import { Button } from "@kasitek-labs/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@kasitek-labs/ui/card";
+import {
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { Notice } from "@kasitek-labs/ui/feedback";
+import { TextField } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  PageHeader,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
 import { cloudApi, errorMessage, type ProductTelemetryStatus } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { SettingsTabs } from "./SettingsTabs";
 
 export function SettingsPage({ serverId }: { serverId?: string }) {
-  const { account, workspaces, activeWorkspace, createWorkspace, refresh, theme, setTheme, logout } =
+  const { account, workspaces, activeWorkspace, createWorkspace, refresh, logout } =
     useCloud();
   const [params, setParams] = useSearchParams();
   const nameInput = useRef<HTMLInputElement>(null);
@@ -19,6 +39,7 @@ export function SettingsPage({ serverId }: { serverId?: string }) {
     setParams(next, { replace: true });
   }, [params, setParams]);
   const [name, setName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -36,12 +57,13 @@ export function SettingsPage({ serverId }: { serverId?: string }) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!name.trim()) {
-      setError("Workspace name is required");
+      setNameError("Workspace name is required");
       return;
     }
     setSubmitting(true);
     setError(null);
     setNotice(null);
+    setNameError(null);
     try {
       const workspace = await createWorkspace(name.trim());
       setName("");
@@ -56,98 +78,110 @@ export function SettingsPage({ serverId }: { serverId?: string }) {
 
   return (
     <div className="cloud-stack">
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Settings</h1>
-        </div>
-      </div>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Settings</PageHeaderTitle>
+        </PageHeaderContent>
+      </PageHeader>
 
       <SettingsTabs serverId={serverId} />
 
-      <div className="section-grid">
-        <div className="card card-pad">
-          <h2 className="card-title" style={{ marginBottom: 12 }}>
-            Account
-          </h2>
-          <div className="kv-list">
-            <div className="kv-row">
-              <span className="kv-key">Name</span>
-              <span className="kv-val">{account?.displayName ?? "Unknown"}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Email</span>
-              <span className="kv-val">{account?.email ?? "Unknown"}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Workspaces</span>
-              <span className="kv-val">{workspaces.length}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Theme</span>
-              <span className="kv-val">
-                <Button variant="secondary" size="sm" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-                  {theme === "dark" ? "Dark" : "Light"}
-                </Button>
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Session</span>
-              <span className="kv-val">
-                <Button variant="secondary" size="sm" onClick={() => void logout()}>
-                  Sign out
-                </Button>
-              </span>
-            </div>
-          </div>
-          <div className="callout callout-info" style={{ marginTop: 14 }}>
-            <div>Signed in with KasiTek Identity.</div>
-          </div>
-        </div>
-
-        <div className="card card-pad">
-          <h2 className="card-title" style={{ marginBottom: 12 }}>
-            New workspace
-          </h2>
-          <form className="cloud-form" onSubmit={submit}>
-            <Field label="Workspace name">
-              <input ref={nameInput} value={name} onChange={(event) => setName(event.target.value)} placeholder="Acme Support" maxLength={80} />
-            </Field>
-            {error ? (
-              <div className="callout callout-danger">
-                <AlertTriangle size={16} />
-                <div>{error}</div>
-              </div>
-            ) : null}
-            {notice ? (
-              <div className="callout callout-success">
-                <CheckCircle2 size={16} />
-                <div>{notice}</div>
-              </div>
-            ) : null}
-            <div>
-              <Button variant="primary" type="submit" disabled={submitting}>
-                <Plus size={14} />
-                {submitting ? "Creating…" : "Create workspace"}
+      <div className="cloud-settings-grid">
+        <Card>
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>
+              Account
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="cloud-form">
+            <DescriptionList>
+              <DescriptionListItem term="Name">
+                {account?.displayName ?? "Unknown"}
+              </DescriptionListItem>
+              <DescriptionListItem term="Email">
+                {account?.email ?? "Unknown"}
+              </DescriptionListItem>
+              <DescriptionListItem term="Workspaces">
+                {workspaces.length}
+              </DescriptionListItem>
+            </DescriptionList>
+            <Notice tone="info">Signed in with KasiTek Identity.</Notice>
+            <div className="cloud-inline-actions">
+              <Button type="button" variant="outline" size="sm" onClick={() => void logout()}>
+                Sign out
               </Button>
             </div>
-          </form>
-          {activeWorkspace ? (
-            <p className="muted" style={{ marginTop: 12, fontSize: 12 }}>
-              Active: {activeWorkspace.name} ({activeWorkspace.slug})
-            </p>
-          ) : null}
-        </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>
+              New workspace
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form className="cloud-form" onSubmit={submit}>
+              <TextField
+                ref={nameInput}
+                id="new-workspace-name"
+                label="Workspace name"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  if (nameError) setNameError(null);
+                }}
+                placeholder="Acme Support"
+                maxLength={80}
+                error={nameError ?? undefined}
+              />
+              {error ? <Notice tone="error">{error}</Notice> : null}
+              {notice ? <Notice tone="success">{notice}</Notice> : null}
+              <div>
+                <Button
+                  type="submit"
+                  loading={submitting}
+                  loadingLabel="Creating…"
+                  disabled={submitting}
+                >
+                  <Icon name="Plus" size={14} />
+                  Create workspace
+                </Button>
+              </div>
+            </form>
+            {activeWorkspace ? (
+              <p className="cloud-muted cloud-top-gap">
+                Active: {activeWorkspace.name} ({activeWorkspace.slug})
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
       </div>
 
-      <div className="card card-pad">
-        <h2 className="card-title" style={{ marginBottom: 12 }}>
-          Product telemetry &amp; privacy
-        </h2>
-        {telemetry ? (
-          <div className="kv-list" style={{ marginBottom: 12 }}>
-            <div className="kv-row">
-              <span className="kv-key">Status</span>
-              <span className="kv-val">
+      <Card>
+        <CardHeader>
+          <CardTitle role="heading" aria-level={2}>
+            Appearance
+          </CardTitle>
+          <CardDescription>
+            Theme, accent, density, text size and motion.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <AppearanceSettings />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle role="heading" aria-level={2}>
+            Telemetry &amp; privacy
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="cloud-form">
+          {telemetry ? (
+            <DescriptionList>
+              <DescriptionListItem term="Status">
                 {telemetry.active
                   ? telemetry.debug
                     ? "Active (debug mode — local stderr only)"
@@ -155,26 +189,32 @@ export function SettingsPage({ serverId }: { serverId?: string }) {
                   : telemetry.enabled
                     ? "Inactive (no endpoint configured)"
                     : `Disabled (${telemetry.reason ?? "opt-out"})`}
-              </span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Opt-out</span>
-              <span className="kv-val">
-                <code>{telemetry.optOutEnvVars.join(", ")}</code>
-              </span>
-            </div>
-          </div>
-        ) : null}
-        <p className="muted" style={{ fontSize: 13 }}>
-          Anonymous product telemetry collects only coarse usage, feature flags, token/cost totals, and scrubbed error
-          diagnostics — never prompts, outputs, secrets, workspace names, raw local paths, or IP addresses. Self-hosted
-          operators can audit payloads locally with <code>KASITEK_TELEMETRY_DEBUG=1</code> or opt out with{" "}
-          <code>KASITEK_TELEMETRY=0</code> / <code>DO_NOT_TRACK=1</code>.{" "}
-          <a href={telemetry?.docsUrl ?? "https://docs.kasitek.co.za/platform/telemetry/"} target="_blank" rel="noreferrer">
-            Schema &amp; privacy docs
-          </a>
-        </p>
-      </div>
+              </DescriptionListItem>
+              <DescriptionListItem term="Opt-out">
+                {telemetry.optOutEnvVars.join(", ")}
+              </DescriptionListItem>
+            </DescriptionList>
+          ) : null}
+          <Disclosure summary="Privacy details">
+            <p className="cloud-muted cloud-top-gap">
+              Anonymous product telemetry collects only coarse usage, feature flags, token/cost
+              totals, and scrubbed error diagnostics — never prompts, outputs, secrets, workspace
+              names, raw local paths, or IP addresses. Self-hosted operators can audit payloads
+              locally with <code className="font-mono">KASITEK_TELEMETRY_DEBUG=1</code> or opt out
+              with <code className="font-mono">KASITEK_TELEMETRY=0</code> /{" "}
+              <code className="font-mono">DO_NOT_TRACK=1</code>.{" "}
+              <a
+                className="cloud-link"
+                href={telemetry?.docsUrl ?? "https://docs.kasitek.co.za/platform/telemetry/"}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Schema &amp; privacy docs
+              </a>
+            </p>
+          </Disclosure>
+        </CardContent>
+      </Card>
     </div>
   );
 }

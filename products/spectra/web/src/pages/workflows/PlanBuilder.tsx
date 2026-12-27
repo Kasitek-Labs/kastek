@@ -1,7 +1,48 @@
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { MultiSelect } from "@kasitek-labs/ui/fields";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { useWorkflow } from "../../state/workflow";
 import { useQuery } from "../../lib/useQuery";
 import type { JsonObject } from "../../lib/types";
 import type { WorkflowMode } from "../../lib/workflow";
+
+const ANY_FILTER = "__spectra_any__";
+
+function MultiSelectField({
+  label,
+  ariaLabel,
+  options,
+  selected,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  ariaLabel: string;
+  options: Array<{ value: string; label: string }>;
+  selected: string[];
+  disabled?: boolean;
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <div className="field field-grow">
+      <span>{label}</span>
+      <MultiSelect
+        aria-label={ariaLabel}
+        options={options}
+        value={selected}
+        disabled={disabled}
+        onChange={(next) =>
+          onChange(options.map((option) => option.value).filter((item) => next.includes(item)))
+        }
+        placeholder="Select…"
+        showChips={false}
+      />
+    </div>
+  );
+}
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value ?? {})) as T;
@@ -95,28 +136,32 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
           saving or launching.
         </p>
         <div className="field-row">
-          <label className="field field-grow">
-            <span>Profile</span>
-            <select
-              value={String(current.profileId ?? "")}
+          <div className="field field-grow">
+            <Label htmlFor="plan-builder-profile">Profile</Label>
+            <Select
+              value={String(current.profileId ?? "") || ANY_FILTER}
               disabled={disabled}
-              onChange={(event) => update((draft) => { draft.profileId = event.target.value; })}
-              aria-label="Plan profile"
+              onValueChange={(value) => update((draft) => { draft.profileId = value === ANY_FILTER ? "" : value; })}
             >
-              <option value="">Select profile…</option>
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name} ({profile.id}) · r{profile.currentRevision}
-                </option>
-              ))}
-              {current.profileId && !profiles.some((profile) => profile.id === current.profileId) ? (
-                <option value={String(current.profileId)}>{String(current.profileId)}</option>
-              ) : null}
-            </select>
-          </label>
-          <label className="field" style={{ minWidth: 150 }}>
+              <SelectTrigger id="plan-builder-profile" aria-label="Plan profile">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>Select profile…</SelectItem>
+                {profiles.map((profile) => (
+                  <SelectItem key={profile.id} value={profile.id}>
+                    {profile.name} ({profile.id}) · r{profile.currentRevision}
+                  </SelectItem>
+                ))}
+                {current.profileId && !profiles.some((profile) => profile.id === current.profileId) ? (
+                  <SelectItem value={String(current.profileId)}>{String(current.profileId)}</SelectItem>
+                ) : null}
+              </SelectContent>
+            </Select>
+          </div>
+          <Label className="field" style={{ minWidth: 150 }}>
             <span>Profile revision</span>
-            <input
+            <Input
               type="number"
               min={1}
               step={1}
@@ -129,125 +174,88 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
               })}
               aria-label="Plan profile revision"
             />
-          </label>
-          <label className="field" style={{ minWidth: 170 }}>
-            <span>Baseline</span>
-            <select
+          </Label>
+          <div className="field" style={{ minWidth: 170 }}>
+            <Label htmlFor="plan-builder-baseline">Baseline</Label>
+            <Select
               value={String(current.baselineMode ?? "active")}
               disabled={disabled}
-              onChange={(event) => update((draft) => { draft.baselineMode = event.target.value; })}
-              aria-label="Plan baseline mode"
+              onValueChange={(value) => update((draft) => { draft.baselineMode = value; })}
             >
-              <option value="active">Current active baseline</option>
-              <option value="none">No baseline</option>
-            </select>
-          </label>
+              <SelectTrigger id="plan-builder-baseline" aria-label="Plan baseline mode">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="active">Current active baseline</SelectItem>
+                <SelectItem value="none">No baseline</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         <div className="field-row">
-          <label className="field field-grow">
-            <span>Suites</span>
-            <select
-              multiple
-              size={Math.min(4, Math.max(2, suites.length))}
-              value={suiteIds}
-              disabled={disabled}
-              onChange={(event) =>
-                update((draft) => {
-                  draft.suiteIds = Array.from(event.target.selectedOptions).map((option) => option.value);
-                })
-              }
-              aria-label="Plan suites"
-            >
-              {suites.map((suite) => (
-                <option key={suite.id} value={suite.id}>
-                  {suite.name} ({suite.id})
-                </option>
-              ))}
-              {suiteIds
+          <MultiSelectField
+            label="Suites"
+            ariaLabel="Plan suites"
+            options={[
+              ...suites.map((suite) => ({ value: suite.id, label: `${suite.name} (${suite.id})` })),
+              ...suiteIds
                 .filter((id) => !suites.some((suite) => suite.id === id))
-                .map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label className="field field-grow">
-            <span>Datasets</span>
-            <select
-              multiple
-              size={Math.min(4, Math.max(2, datasets.length))}
-              value={datasetIds}
-              disabled={disabled}
-              onChange={(event) =>
-                update((draft) => {
-                  draft.datasetIds = Array.from(event.target.selectedOptions).map((option) => option.value);
-                })
-              }
-              aria-label="Plan datasets"
-            >
-              {datasets.map((dataset) => (
-                <option key={dataset.id} value={dataset.id}>
-                  {dataset.name} ({dataset.id})
-                </option>
-              ))}
-              {datasetIds
+                .map((id) => ({ value: id, label: id })),
+            ]}
+            selected={suiteIds}
+            disabled={disabled}
+            onChange={(next) => update((draft) => { draft.suiteIds = next; })}
+          />
+          <MultiSelectField
+            label="Datasets"
+            ariaLabel="Plan datasets"
+            options={[
+              ...datasets.map((dataset) => ({ value: dataset.id, label: `${dataset.name} (${dataset.id})` })),
+              ...datasetIds
                 .filter((id) => !datasets.some((dataset) => dataset.id === id))
-                .map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label className="field field-grow">
-            <span>Graders</span>
-            <select
-              multiple
-              size={Math.min(4, Math.max(2, graders.length))}
-              value={graderIds}
-              disabled={disabled}
-              onChange={(event) =>
-                update((draft) => {
-                  draft.graderIds = Array.from(event.target.selectedOptions).map((option) => option.value);
-                })
-              }
-              aria-label="Plan graders"
-            >
-              {graders.map((grader) => (
-                <option key={grader.id} value={grader.id}>
-                  {grader.name} ({grader.id})
-                </option>
-              ))}
-              {graderIds
+                .map((id) => ({ value: id, label: id })),
+            ]}
+            selected={datasetIds}
+            disabled={disabled}
+            onChange={(next) => update((draft) => { draft.datasetIds = next; })}
+          />
+          <MultiSelectField
+            label="Graders"
+            ariaLabel="Plan graders"
+            options={[
+              ...graders.map((grader) => ({ value: grader.id, label: `${grader.name} (${grader.id})` })),
+              ...graderIds
                 .filter((id) => !graders.some((grader) => grader.id === id))
-                .map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-            </select>
-          </label>
+                .map((id) => ({ value: id, label: id })),
+            ]}
+            selected={graderIds}
+            disabled={disabled}
+            onChange={(next) => update((draft) => { draft.graderIds = next; })}
+          />
         </div>
         <div className="field-row">
-          <label className="field field-grow">
-            <span>Target</span>
-            <select
-              value={String(current.targetId ?? "")}
+          <div className="field field-grow">
+            <Label htmlFor="plan-builder-target">Target</Label>
+            <Select
+              value={String(current.targetId ?? "") || ANY_FILTER}
               disabled={disabled}
-              onChange={(event) => update((draft) => { draft.targetId = event.target.value; })}
-              aria-label="Plan target"
+              onValueChange={(value) => update((draft) => { draft.targetId = value === ANY_FILTER ? "" : value; })}
             >
-              <option value="">Select target…</option>
-              {targets.map((target) => (
-                <option key={target.id} value={target.id}>
-                  {planTargetLabel(target as unknown as Record<string, unknown>)}
-                </option>
-              ))}
-              {current.targetId && !targets.some((target) => target.id === current.targetId) ? (
-                <option value={String(current.targetId)}>{String(current.targetId)}</option>
-              ) : null}
-            </select>
+              <SelectTrigger id="plan-builder-target" aria-label="Plan target">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>Select target…</SelectItem>
+                {targets.map((target) => (
+                  <SelectItem key={target.id} value={target.id}>
+                    {planTargetLabel(target as unknown as Record<string, unknown>)}
+                  </SelectItem>
+                ))}
+                {current.targetId && !targets.some((target) => target.id === current.targetId) ? (
+                  <SelectItem value={String(current.targetId)}>{String(current.targetId)}</SelectItem>
+                ) : null}
+              </SelectContent>
+            </Select>
             {(() => {
               const selected = targets.find((target) => target.id === String(current.targetId ?? ""));
               if (!selected || selected.kind !== "nexus") return null;
@@ -261,10 +269,10 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
                 </small>
               );
             })()}
-          </label>
-          <label className="field" style={{ minWidth: 150 }}>
+          </div>
+          <Label className="field" style={{ minWidth: 150 }}>
             <span>Max regressed cases</span>
-            <input
+            <Input
               type="number"
               min={0}
               step={1}
@@ -277,10 +285,10 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
               }
               aria-label="Plan max regressed"
             />
-          </label>
-          <label className="field" style={{ minWidth: 170 }}>
+          </Label>
+          <Label className="field" style={{ minWidth: 170 }}>
             <span>Required pass rate (0–1)</span>
-            <input
+            <Input
               type="number"
               min={0}
               max={1}
@@ -294,12 +302,12 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
               }
               aria-label="Plan required pass rate"
             />
-          </label>
+          </Label>
         </div>
         <div className="field-row">
-          <label className="field" style={{ minWidth: 160 }}>
+          <Label className="field" style={{ minWidth: 160 }}>
             <span>Max trials</span>
-            <input
+            <Input
               type="number"
               min={0}
               step={1}
@@ -315,10 +323,10 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
               }
               aria-label="Plan max trials"
             />
-          </label>
-          <label className="field" style={{ minWidth: 160 }}>
+          </Label>
+          <Label className="field" style={{ minWidth: 160 }}>
             <span>Max cost (USD)</span>
-            <input
+            <Input
               type="number"
               min={0}
               step={0.01}
@@ -334,18 +342,17 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
               }
               aria-label="Plan max cost"
             />
-          </label>
+          </Label>
         </div>
         <div className="field-row">
-          <label className="field field-grow">
-            <span>Evaluation environment (optional)</span>
-            <select
-              value={String(asRecord(current.environment).id ?? "")}
+          <div className="field field-grow">
+            <Label htmlFor="plan-builder-environment">Evaluation environment (optional)</Label>
+            <Select
+              value={String(asRecord(current.environment).id ?? "") || ANY_FILTER}
               disabled={disabled}
-              onChange={(event) =>
+              onValueChange={(value) =>
                 update((draft) => {
-                  const value = event.target.value;
-                  if (!value) {
+                  if (value === ANY_FILTER) {
                     delete draft.environment;
                     return;
                   }
@@ -356,22 +363,26 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
                   };
                 })
               }
-              aria-label="Plan environment"
             >
-              <option value="">None · legacy target only</option>
-              {environments.map((environment) => (
-                <option key={environment.id} value={environment.id}>
-                  {environment.name} ({environment.id}) · r{environment.revision} · {environment.lifecycle} / {environment.adapterId}
-                </option>
-              ))}
-              {asRecord(current.environment).id && !environments.some((item) => item.id === String(asRecord(current.environment).id)) ? (
-                <option value={String(asRecord(current.environment).id)}>{String(asRecord(current.environment).id)}</option>
-              ) : null}
-            </select>
-          </label>
-          <label className="field" style={{ minWidth: 150 }}>
+              <SelectTrigger id="plan-builder-environment" aria-label="Plan environment">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>None · legacy target only</SelectItem>
+                {environments.map((environment) => (
+                  <SelectItem key={environment.id} value={environment.id}>
+                    {environment.name} ({environment.id}) · r{environment.revision} · {environment.lifecycle} / {environment.adapterId}
+                  </SelectItem>
+                ))}
+                {asRecord(current.environment).id && !environments.some((item) => item.id === String(asRecord(current.environment).id)) ? (
+                  <SelectItem value={String(asRecord(current.environment).id)}>{String(asRecord(current.environment).id)}</SelectItem>
+                ) : null}
+              </SelectContent>
+            </Select>
+          </div>
+          <Label className="field" style={{ minWidth: 150 }}>
             <span>Environment revision</span>
-            <input
+            <Input
               type="number"
               min={1}
               step={1}
@@ -389,7 +400,7 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
               }
               aria-label="Plan environment revision"
             />
-          </label>
+          </Label>
         </div>
         {(() => {
           const selected = environments.find((item) => item.id === String(asRecord(current.environment).id ?? ""));
@@ -444,28 +455,34 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
           const entrySuites = asStringList(entry.suites);
           return (
             <div className="field-row" key={index}>
-              <label className="field field-grow">
-                <span>Profile {index + 1}</span>
-                <select
-                  value={String(entry.profileId ?? "")}
+              <div className="field field-grow">
+                <Label htmlFor={`plan-builder-profile-${index}`}>Profile {index + 1}</Label>
+                <Select
+                  value={String(entry.profileId ?? "") || ANY_FILTER}
                   disabled={disabled}
-                  onChange={(event) => updateProfileEntry(index, (draft) => { draft.profileId = event.target.value; })}
-                  aria-label={`Plan profile ${index + 1}`}
+                  onValueChange={(value) =>
+                    updateProfileEntry(index, (draft) => { draft.profileId = value === ANY_FILTER ? "" : value; })
+                  }
                 >
-                  <option value="">Select profile…</option>
-                  {profiles.map((profile) => (
-                    <option key={profile.id} value={profile.id}>
-                      {profile.name} ({profile.id}) · r{profile.currentRevision}
-                    </option>
-                  ))}
-                  {entry.profileId && !profiles.some((profile) => profile.id === entry.profileId) ? (
-                    <option value={String(entry.profileId)}>{String(entry.profileId)}</option>
-                  ) : null}
-                </select>
-              </label>
-              <label className="field" style={{ minWidth: 150 }}>
+                  <SelectTrigger id={`plan-builder-profile-${index}`} aria-label={`Plan profile ${index + 1}`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY_FILTER}>Select profile…</SelectItem>
+                    {profiles.map((profile) => (
+                      <SelectItem key={profile.id} value={profile.id}>
+                        {profile.name} ({profile.id}) · r{profile.currentRevision}
+                      </SelectItem>
+                    ))}
+                    {entry.profileId && !profiles.some((profile) => profile.id === entry.profileId) ? (
+                      <SelectItem value={String(entry.profileId)}>{String(entry.profileId)}</SelectItem>
+                    ) : null}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Label className="field" style={{ minWidth: 150 }}>
                 <span>Profile revision</span>
-                <input
+                <Input
                   type="number"
                   min={1}
                   step={1}
@@ -480,71 +497,63 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
                   }
                   aria-label={`Plan profile revision ${index + 1}`}
                 />
-              </label>
-              <label className="field field-grow">
-                <span>Suites</span>
-                <select
-                  multiple
-                  size={Math.min(4, Math.max(2, suites.length))}
-                  value={entrySuites}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    updateProfileEntry(index, (draft) => {
-                      draft.suites = Array.from(event.target.selectedOptions).map((option) => option.value);
-                    })
-                  }
-                  aria-label={`Plan profile ${index + 1} suites`}
-                >
-                  {suites.map((suite) => (
-                    <option key={suite.id} value={suite.id}>
-                      {suite.name} ({suite.id})
-                    </option>
-                  ))}
-                  {entrySuites
+              </Label>
+              <MultiSelectField
+                label="Suites"
+                ariaLabel={`Plan profile ${index + 1} suites`}
+                options={[
+                  ...suites.map((suite) => ({ value: suite.id, label: `${suite.name} (${suite.id})` })),
+                  ...entrySuites
                     .filter((id) => !suites.some((suite) => suite.id === id))
-                    .map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                    .map((id) => ({ value: id, label: id })),
+                ]}
+                selected={entrySuites}
+                disabled={disabled}
+                onChange={(next) =>
+                  updateProfileEntry(index, (draft) => {
+                    draft.suites = next;
+                  })
+                }
+              />
             </div>
           );
         })
       )}
       <div className="field-row">
-        <label className="field field-grow">
-          <span>Target</span>
-          <select
-            value={String(target.targetId ?? "")}
+        <div className="field field-grow">
+          <Label htmlFor="direct-plan-target">Target</Label>
+          <Select
+            value={String(target.targetId ?? "") || ANY_FILTER}
             disabled={disabled}
-            onChange={(event) =>
+            onValueChange={(value) =>
               updateDirect((draft) => {
-                draft.target = { ...asRecord(draft.target), targetId: event.target.value };
+                draft.target = { ...asRecord(draft.target), targetId: value === ANY_FILTER ? "" : value };
               })
             }
-            aria-label="Direct plan target"
           >
-            <option value="">Select target…</option>
-            {targets.map((item) => (
-              <option key={item.id} value={item.id}>
-                {planTargetLabel(item as unknown as Record<string, unknown>)}
-              </option>
-            ))}
-            {target.targetId && !targets.some((item) => item.id === target.targetId) ? (
-              <option value={String(target.targetId)}>{String(target.targetId)}</option>
-            ) : null}
-          </select>
-        </label>
-        <label className="field" style={{ minWidth: 200 }}>
-          <span>Baseline source</span>
-          <select
+            <SelectTrigger id="direct-plan-target" aria-label="Direct plan target">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY_FILTER}>Select target…</SelectItem>
+              {targets.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {planTargetLabel(item as unknown as Record<string, unknown>)}
+                </SelectItem>
+              ))}
+              {target.targetId && !targets.some((item) => item.id === target.targetId) ? (
+                <SelectItem value={String(target.targetId)}>{String(target.targetId)}</SelectItem>
+              ) : null}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="field" style={{ minWidth: 200 }}>
+          <Label htmlFor="direct-plan-baseline-source">Baseline source</Label>
+          <Select
             value={String(baselineSource.mode ?? "approved")}
             disabled={disabled}
-            onChange={(event) =>
+            onValueChange={(mode) =>
               updateDirect((draft) => {
-                const mode = event.target.value;
                 draft.baselineSource = {
                   mode,
                   ...(mode === "known-good-run" ? { knownGoodRunId: asRecord(draft.baselineSource).knownGoodRunId ?? "" } : {}),
@@ -552,17 +561,21 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
                 if (mode !== "known-good-run") delete draft.baselineSource.knownGoodRunId;
               })
             }
-            aria-label="Direct plan baseline source"
           >
-            <option value="approved">Approved baseline</option>
-            <option value="known-good-run">Known-good run</option>
-            <option value="none">No baseline</option>
-          </select>
-        </label>
+            <SelectTrigger id="direct-plan-baseline-source" aria-label="Direct plan baseline source">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="approved">Approved baseline</SelectItem>
+              <SelectItem value="known-good-run">Known-good run</SelectItem>
+              <SelectItem value="none">No baseline</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         {baselineSource.mode === "known-good-run" ? (
-          <label className="field field-grow">
+          <Label className="field field-grow">
             <span>Known-good run ID</span>
-            <input
+            <Input
               value={String(baselineSource.knownGoodRunId ?? "")}
               disabled={disabled}
               onChange={(event) =>
@@ -572,13 +585,13 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
               }
               aria-label="Direct plan known-good run"
             />
-          </label>
+          </Label>
         ) : null}
       </div>
       <div className="field-row">
-        <label className="field" style={{ minWidth: 150 }}>
+        <Label className="field" style={{ minWidth: 150 }}>
           <span>Max pass-rate drop (pp)</span>
-          <input
+          <Input
             type="number"
             min={0}
             step={0.1}
@@ -587,10 +600,10 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             onChange={(event) => updateGate("maxPassRateDropPp", parseOptionalNumber(event.target.value) ?? 0)}
             aria-label="Direct plan max pass-rate drop"
           />
-        </label>
-        <label className="field" style={{ minWidth: 150 }}>
+        </Label>
+        <Label className="field" style={{ minWidth: 150 }}>
           <span>Max score drop</span>
-          <input
+          <Input
             type="number"
             min={0}
             step={0.01}
@@ -599,10 +612,10 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             onChange={(event) => updateGate("maxScoreDrop", parseOptionalNumber(event.target.value) ?? 0)}
             aria-label="Direct plan max score drop"
           />
-        </label>
-        <label className="field" style={{ minWidth: 150 }}>
+        </Label>
+        <Label className="field" style={{ minWidth: 150 }}>
           <span>Min gradable coverage</span>
-          <input
+          <Input
             type="number"
             min={0}
             max={1}
@@ -612,41 +625,41 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             onChange={(event) => updateGate("minGradableCoverage", parseOptionalNumber(event.target.value) ?? 0)}
             aria-label="Direct plan min gradable coverage"
           />
-        </label>
+        </Label>
       </div>
       <div className="field-row">
-        <label className="field field-grow">
+        <Label className="field field-grow">
           <span>Mandatory tags (comma-separated)</span>
-          <input
+          <Input
             value={asStringList(gateRules.mandatoryTags).join(", ")}
             disabled={disabled}
             onChange={(event) => updateGate("mandatoryTags", splitList(event.target.value))}
             aria-label="Direct plan mandatory tags"
           />
-        </label>
-        <label className="field field-grow">
+        </Label>
+        <Label className="field field-grow">
           <span>Mandatory cases (comma-separated)</span>
-          <input
+          <Input
             value={asStringList(gateRules.mandatoryCases).join(", ")}
             disabled={disabled}
             onChange={(event) => updateGate("mandatoryCases", splitList(event.target.value))}
             aria-label="Direct plan mandatory cases"
           />
-        </label>
-        <label className="field-check">
-          <input
-            type="checkbox"
+        </Label>
+        <div className="field-check">
+          <Checkbox
+            id="direct-plan-confirm-flaky"
             checked={gateRules.requireConfirmationForFlaky !== false}
             disabled={disabled}
-            onChange={(event) => updateGate("requireConfirmationForFlaky", event.target.checked)}
+            onCheckedChange={(checked) => updateGate("requireConfirmationForFlaky", checked === true)}
           />
-          <span>Confirm flaky cases</span>
-        </label>
+          <Label htmlFor="direct-plan-confirm-flaky">Confirm flaky cases</Label>
+        </div>
       </div>
       <div className="field-row">
-        <label className="field" style={{ minWidth: 150 }}>
+        <Label className="field" style={{ minWidth: 150 }}>
           <span>Max cost (USD)</span>
-          <input
+          <Input
             type="number"
             min={0}
             step={0.01}
@@ -661,10 +674,10 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             }
             aria-label="Direct plan max cost"
           />
-        </label>
-        <label className="field" style={{ minWidth: 130 }}>
+        </Label>
+        <Label className="field" style={{ minWidth: 130 }}>
           <span>Concurrency</span>
-          <input
+          <Input
             type="number"
             min={1}
             max={32}
@@ -678,10 +691,10 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             }
             aria-label="Direct plan concurrency"
           />
-        </label>
-        <label className="field" style={{ minWidth: 130 }}>
+        </Label>
+        <Label className="field" style={{ minWidth: 130 }}>
           <span>Repetitions</span>
-          <input
+          <Input
             type="number"
             min={1}
             max={50}
@@ -695,12 +708,11 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             }
             aria-label="Direct plan repetitions"
           />
-        </label>
+        </Label>
       </div>
       <div>
-        <button
+        <Button variant="outline" size="sm"
           type="button"
-          className="btn btn-small"
           disabled={disabled}
           onClick={() =>
             updateDirect((draft) => {
@@ -713,7 +725,7 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
           }
         >
           Add profile entry
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import {
-  AlertTriangle,
-  BarChart3,
-  CheckCircle2,
-  CreditCard,
-  RefreshCw,
-} from "lucide-react";
 import type {
   BillingCreditPackSummary,
   BillingInvoiceSummary,
@@ -14,7 +7,40 @@ import type {
   CloudEntitlementSummary,
   CloudUsageSummary,
 } from "@kasitek-labs/contracts";
-import { Badge, Button, EmptyState, Modal } from "@/nexus-ui";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@kasitek-labs/ui/card";
+import {
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import {
+  EmptyState,
+  Loading,
+  Notice,
+  StatusPill,
+} from "@kasitek-labs/ui/feedback";
+import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  PageHeader,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { formatDate, formatShortDate } from "./common";
@@ -35,7 +61,7 @@ import {
 
 const CONSOLE_BILLING_URL = `${(import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "")}/#subscriptions`;
 
-type Notice = { tone: "success" | "warning" | "danger" | "info"; message: string };
+type PageNotice = { tone: "success" | "warning" | "danger" | "info"; message: string };
 
 function createIdempotencyKey(prefix: string): string {
   const random =
@@ -57,7 +83,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     useState<CloudEntitlementSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<PageNotice | null>(null);
   const [buyOpen, setBuyOpen] = useState(false);
   const [packBusy, setPackBusy] = useState<string | null>(null);
   const [selectedInvoice, setSelectedInvoice] =
@@ -136,21 +162,20 @@ export function UsagePage({ serverId }: { serverId?: string }) {
   if (error && !overview) {
     return (
       <div className="cloud-stack">
-        <div className="page-head">
-          <div className="page-title-block">
-            <h1 className="page-title">Billing &amp; usage</h1>
-          </div>
-        </div>
+        <PageHeader>
+          <PageHeaderContent>
+            <PageHeaderTitle>Billing &amp; usage</PageHeaderTitle>
+          </PageHeaderContent>
+        </PageHeader>
         <SettingsTabs serverId={serverId} />
-        <div className="callout callout-danger" role="alert">
-          <AlertTriangle size={16} />
+        <Notice tone="error" role="alert">
           <div className="cloud-inline-actions">
             <span>{error}</span>
-            <Button size="sm" variant="secondary" onClick={() => void load()}>
-              <RefreshCw size={13} /> Retry
+            <Button type="button" size="sm" variant="outline" onClick={() => void load()}>
+              <Icon name="RefreshCw" size={13} /> Retry
             </Button>
           </div>
-        </div>
+        </Notice>
       </div>
     );
   }
@@ -189,85 +214,79 @@ export function UsagePage({ serverId }: { serverId?: string }) {
 
   return (
     <div className="cloud-stack">
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Billing &amp; usage</h1>
-        </div>
-      </div>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Billing &amp; usage</PageHeaderTitle>
+        </PageHeaderContent>
+      </PageHeader>
       <SettingsTabs serverId={serverId} />
 
       {notice ? (
-        <div
-          className={
-            notice.tone === "danger"
-              ? "callout callout-danger"
-              : notice.tone === "warning"
-                ? "callout callout-warning"
-                : notice.tone === "success"
-                  ? "callout callout-success"
-                  : "callout callout-info"
-          }
-          role="status"
-        >
-          {notice.tone === "success" ? (
-            <CheckCircle2 size={16} />
-          ) : notice.tone === "info" ? (
-            <CreditCard size={16} />
-          ) : (
-            <AlertTriangle size={16} />
-          )}
-          <div>{notice.message}</div>
-        </div>
+        <Notice tone={notice.tone === "danger" ? "error" : notice.tone}>
+          {notice.message}
+        </Notice>
       ) : null}
 
       {loading && !billing ? (
-        <div className="cloud-empty-loading">Loading billing…</div>
+        <div className="cloud-loading">
+          <Loading label="Loading billing…" />
+        </div>
       ) : null}
 
       {billing && !configured ? (
         <div className="cloud-detail-grid">
-          <div className="list-panel">
-            <div className="list-panel-head">This period</div>
-            {legacyMetrics.length === 0 ? (
-              <EmptyState
-                icon={<BarChart3 size={20} />}
-                title="No usage recorded yet"
-                description={
-                  legacyUsage
-                    ? `Period starting ${formatDate(legacyUsage.periodStart)}.`
-                    : "Usage appears here once recorded."
-                }
-              />
-            ) : (
-              legacyMetrics.map((metric) => (
-                <div key={`${metric.metric}:${metric.unit}`} className="list-row">
-                  <div className="list-row-title">
-                    <span>{usageMetricLabel(metric.metric)}</span>
-                    <Badge tone="neutral">
-                      {metric.total.toLocaleString()} {metric.unit}
-                    </Badge>
-                  </div>
+          <Card role="region" aria-label="This period">
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>
+                This period
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {legacyMetrics.length === 0 ? (
+                <EmptyState
+                  icon={<Icon name="ChartNoAxesColumn" size={20} />}
+                  title="No usage recorded yet"
+                  description={
+                    legacyUsage
+                      ? `Period starting ${formatDate(legacyUsage.periodStart)}.`
+                      : "Usage appears here once recorded."
+                  }
+                />
+              ) : (
+                <div className="cloud-list">
+                  {legacyMetrics.map((metric) => (
+                    <div key={`${metric.metric}:${metric.unit}`} className="cloud-list-row">
+                      <div className="cloud-list-main">
+                        <div className="cloud-row-title">
+                          <span className="cloud-row-name">
+                            {usageMetricLabel(metric.metric)}
+                          </span>
+                          <Badge variant="secondary">
+                            {metric.total.toLocaleString()} {metric.unit}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))
-            )}
-          </div>
-          <div className="card card-pad">
-            <h2 className="card-title" style={{ marginBottom: 12 }}>
-              Plan
-            </h2>
-            <div className="callout callout-info">
-              <AlertTriangle size={16} />
-              <div>Billing not configured</div>
-            </div>
-            <div className="kv-list" style={{ marginTop: 12 }}>
-              <div className="kv-row">
-                <span className="kv-key">Plan</span>
-                <span className="kv-val">
+              )}
+            </CardContent>
+          </Card>
+          <Card role="region" aria-label="Plan">
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>
+                Plan
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="cloud-form">
+              <Notice tone="info">Billing not configured</Notice>
+              <DescriptionList>
+                <DescriptionListItem term="Plan">
                   {legacyEntitlements?.planName ?? "None"}
-                </span>
-              </div>
-            </div>
-          </div>
+                </DescriptionListItem>
+              </DescriptionList>
+            </CardContent>
+          </Card>
         </div>
       ) : null}
 
@@ -275,300 +294,337 @@ export function UsagePage({ serverId }: { serverId?: string }) {
         <>
           <div className="cloud-detail-grid">
             <div className="cloud-stack">
-              <section className="card card-pad" aria-label="Plan">
-                <div className="card-head">
-                  <div>
-                    <h2 className="card-title">{billing.plan?.name ?? "No plan"}</h2>
-                    <p className="card-subtitle">
-                      {billing.subscription?.currentPeriodEnd
-                        ? billing.subscription.cancelAtPeriodEnd
-                          ? `Cancels ${formatShortDate(billing.subscription.currentPeriodEnd)}`
-                          : `Renews ${formatShortDate(billing.subscription.currentPeriodEnd)}`
-                        : accessLabel(billing.access)}
-                    </p>
-                  </div>
-                  <div className="provider-badge-row">
-                    <Badge tone={accessTone(billing.access)}>
-                      {accessLabel(billing.access)}
-                    </Badge>
-                    {billing.subscription?.scheduledPlanKey ? (
-                      <Badge tone="warning">
-                        Switches to {billing.subscription.scheduledPlanName ?? billing.subscription.scheduledPlanKey}
-                      </Badge>
-                    ) : billing.subscription?.cancelAtPeriodEnd ? (
-                      <Badge tone="warning">Cancels at period end</Badge>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="kv-list">
-                  <div className="kv-row">
-                    <span className="kv-key">AI models</span>
-                    <span className="kv-val">
+              <Card role="region" aria-label="Plan">
+                <CardHeader>
+                  <CardTitle role="heading" aria-level={2}>
+                    {billing.plan?.name ?? "No plan"}
+                  </CardTitle>
+                  <CardDescription>
+                    {billing.subscription?.currentPeriodEnd
+                      ? billing.subscription.cancelAtPeriodEnd
+                        ? `Cancels ${formatShortDate(billing.subscription.currentPeriodEnd)}`
+                        : `Renews ${formatShortDate(billing.subscription.currentPeriodEnd)}`
+                      : accessLabel(billing.access)}
+                  </CardDescription>
+                  <CardAction>
+                    <div className="cloud-inline-actions">
+                      <StatusPill
+                        status={billing.access ?? "none"}
+                        tone={accessTone(billing.access)}
+                        label={accessLabel(billing.access)}
+                      />
+                      {billing.subscription?.scheduledPlanKey ? (
+                        <StatusPill
+                          status="warning"
+                          tone="warning"
+                          label={`Switches to ${billing.subscription.scheduledPlanName ?? billing.subscription.scheduledPlanKey}`}
+                        />
+                      ) : billing.subscription?.cancelAtPeriodEnd ? (
+                        <StatusPill
+                          status="warning"
+                          tone="warning"
+                          label="Cancels at period end"
+                        />
+                      ) : null}
+                    </div>
+                  </CardAction>
+                </CardHeader>
+                <CardContent className="cloud-form">
+                  <DescriptionList>
+                    <DescriptionListItem term="AI models">
                       {isFreePlan ? "Free + starter credits" : "Paid catalog"}
-                    </span>
-                  </div>
-                  <div className="kv-row">
-                    <span className="kv-key">Web search</span>
-                    <span className="kv-val">
+                    </DescriptionListItem>
+                    <DescriptionListItem term="Web search">
                       {webSearchIncluded
                         ? webSearchMeter?.limit && Number(webSearchMeter.limit) > 0
                           ? `${webSearchMeter.used} / ${webSearchMeter.limit} this month`
                           : "Included"
                         : "Not included"}
-                    </span>
-                  </div>
-                </div>
+                    </DescriptionListItem>
+                  </DescriptionList>
 
-                <div className="billing-plan-actions" style={{ marginTop: 14 }}>
-                  <a
-                    href={CONSOLE_BILLING_URL}
-                    className="btn btn-secondary btn-sm"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Manage plan →
-                  </a>
-                </div>
-              </section>
+                  <div className="billing-plan-actions">
+                    <Button variant="outline" size="sm" asChild>
+                      <a href={CONSOLE_BILLING_URL} target="_blank" rel="noreferrer">
+                        Manage plan →
+                      </a>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
 
-              <section className="card card-pad" aria-label="Usage this month">
-                <div className="card-head">
-                  <div>
-                    <h2 className="card-title">Usage this month</h2>
-                  </div>
-                </div>
-                {breakdown ? (
-                  <div className="kv-list">
-                    <div className="kv-row">
-                      <span className="kv-key">AI models</span>
-                      <span className="kv-val">{formatCredits(breakdown.models)}</span>
-                    </div>
-                    <div className="kv-row">
-                      <span className="kv-key">Web search</span>
-                      <span className="kv-val">{formatCredits(breakdown.search)}</span>
-                    </div>
-                    {BigInt(breakdown.other || "0") !== 0n ? (
-                      <div className="kv-row">
-                        <span className="kv-key">Other</span>
-                        <span className="kv-val">{formatCredits(breakdown.other)}</span>
-                      </div>
-                    ) : null}
-                    <div className="kv-row">
-                      <span className="kv-key">Total</span>
-                      <span className="kv-val">{formatCredits(breakdown.total)}</span>
-                    </div>
-                  </div>
-                ) : legacyMetrics.length > 0 ? (
-                  <div className="kv-list">
-                    {legacyMetrics.map((metric) => (
-                      <div key={`${metric.metric}:${metric.unit}`} className="kv-row">
-                        <span className="kv-key">{usageMetricLabel(metric.metric)}</span>
-                        <span className="kv-val">
+              <Card role="region" aria-label="Usage this month">
+                <CardHeader>
+                  <CardTitle role="heading" aria-level={2}>
+                    Usage this month
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {breakdown ? (
+                    <DescriptionList>
+                      <DescriptionListItem term="AI models">
+                        {formatCredits(breakdown.models)}
+                      </DescriptionListItem>
+                      <DescriptionListItem term="Web search">
+                        {formatCredits(breakdown.search)}
+                      </DescriptionListItem>
+                      {BigInt(breakdown.other || "0") !== 0n ? (
+                        <DescriptionListItem term="Other">
+                          {formatCredits(breakdown.other)}
+                        </DescriptionListItem>
+                      ) : null}
+                      <DescriptionListItem term="Total">
+                        {formatCredits(breakdown.total)}
+                      </DescriptionListItem>
+                    </DescriptionList>
+                  ) : legacyMetrics.length > 0 ? (
+                    <DescriptionList>
+                      {legacyMetrics.map((metric) => (
+                        <DescriptionListItem
+                          key={`${metric.metric}:${metric.unit}`}
+                          term={usageMetricLabel(metric.metric)}
+                        >
                           {metric.total.toLocaleString()} {metric.unit}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="muted">No usage recorded yet</div>
-                )}
-              </section>
+                        </DescriptionListItem>
+                      ))}
+                    </DescriptionList>
+                  ) : (
+                    <EmptyState title="No usage recorded yet" />
+                  )}
+                </CardContent>
+              </Card>
             </div>
 
             <div className="cloud-stack">
-              <section className="card card-pad" aria-label="AI wallet">
-                <div className="card-head">
-                  <div>
-                    <h2 className="card-title">AI wallet</h2>
-                    <p className="card-subtitle">
-                      {credits ? `${formatCredits(credits.totalAvailable)} available` : "Unavailable"}
-                    </p>
-                  </div>
+              <Card role="region" aria-label="AI wallet">
+                <CardHeader>
+                  <CardTitle role="heading" aria-level={2}>
+                    AI wallet
+                  </CardTitle>
+                  <CardDescription>
+                    {credits ? `${formatCredits(credits.totalAvailable)} available` : "Unavailable"}
+                  </CardDescription>
                   {canManage && activePurchasePacks.length > 0 ? (
-                    <Button size="sm" variant="primary" onClick={() => setBuyOpen(true)}>
-                      Buy credits
-                    </Button>
-                  ) : null}
-                </div>
-                {credits ? (
-                  <div className="provider-allowance-grid">
-                    <div className="provider-allowance-item">
-                      <span className="kv-key">Included</span>
-                      <span className="kv-val">
-                        {formatCredits(credits.expiringAvailable)}
-                      </span>
-                    </div>
-                    <div className="provider-allowance-item">
-                      <span className="kv-key">Top-up</span>
-                      <span className="kv-val">
-                        {formatCredits(credits.purchasedAvailable)}
-                      </span>
-                    </div>
-                    {BigInt(credits.reserved || "0") > 0n ? (
-                      <div className="provider-allowance-item">
-                        <span className="kv-key">Reserved</span>
-                        <span className="kv-val">{formatCredits(credits.reserved)}</span>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div className="muted">Wallet unavailable</div>
-                )}
-              </section>
-
-              <section className="card card-pad" aria-label="Invoices">
-                <div className="card-head">
-                  <div>
-                    <h2 className="card-title">Invoices</h2>
-                  </div>
-                </div>
-                {billing.invoices.length === 0 ? (
-                  <div className="muted">No invoices yet</div>
-                ) : (
-                  <div className="billing-invoice-list">
-                    {billing.invoices.map((invoice) => (
-                      <button
-                        key={invoice.id}
+                    <CardAction>
+                      <Button
                         type="button"
-                        className="billing-invoice-row"
-                        onClick={() => setSelectedInvoice(invoice)}
+                        size="sm"
+                        onClick={() => setBuyOpen(true)}
                       >
-                        <span className="billing-invoice-main">
-                          <span className="billing-invoice-number">
-                            {invoice.invoiceNumber}
+                        Buy credits
+                      </Button>
+                    </CardAction>
+                  ) : null}
+                </CardHeader>
+                <CardContent>
+                  {credits ? (
+                    <DescriptionList>
+                      <DescriptionListItem term="Included">
+                        {formatCredits(credits.expiringAvailable)}
+                      </DescriptionListItem>
+                      <DescriptionListItem term="Top-up">
+                        {formatCredits(credits.purchasedAvailable)}
+                      </DescriptionListItem>
+                      {BigInt(credits.reserved || "0") > 0n ? (
+                        <DescriptionListItem term="Reserved">
+                          {formatCredits(credits.reserved)}
+                        </DescriptionListItem>
+                      ) : null}
+                    </DescriptionList>
+                  ) : (
+                    <EmptyState title="Wallet unavailable" />
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card role="region" aria-label="Invoices">
+                <CardHeader>
+                  <CardTitle role="heading" aria-level={2}>
+                    Invoices
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {billing.invoices.length === 0 ? (
+                    <EmptyState title="No invoices yet" />
+                  ) : (
+                    <div className="billing-invoice-list">
+                      {billing.invoices.map((invoice) => (
+                        <Button
+                          key={invoice.id}
+                          type="button"
+                          variant="ghost"
+                          className="billing-invoice-row h-auto w-full flex-col items-stretch gap-2 whitespace-normal rounded-none border-x-0 border-t-0 border-b border-border px-0 py-3 text-left last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                          onClick={() => setSelectedInvoice(invoice)}
+                        >
+                          <span className="billing-invoice-main">
+                            <span className="billing-invoice-number">
+                              {invoice.invoiceNumber}
+                            </span>
+                            <span className="billing-invoice-date">
+                              {formatShortDate(invoice.issuedAt)}
+                            </span>
                           </span>
-                          <span className="billing-invoice-date">
-                            {formatShortDate(invoice.issuedAt)}
+                          <span className="billing-invoice-side">
+                            <span>{formatZarMinor(invoice.totalMinor)}</span>
+                            <StatusPill
+                              status={invoice.status}
+                              tone={invoiceStatusTone(invoice.status)}
+                              label={invoice.status.replaceAll("_", " ")}
+                            />
                           </span>
-                        </span>
-                        <span className="billing-invoice-side">
-                          <span>{formatZarMinor(invoice.totalMinor)}</span>
-                          <Badge tone={invoiceStatusTone(invoice.status)}>
-                            {invoice.status.replaceAll("_", " ")}
-                          </Badge>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
             </div>
           </div>
 
-          <section className="list-panel" aria-label="Credit ledger">
-            <div className="list-panel-head">Credit ledger</div>
-            {ledger.length === 0 ? (
-              <div className="cloud-empty-loading">No credit activity yet</div>
-            ) : (
-              ledger.slice(0, 20).map((entry) => (
-                <div className="list-row" key={entry.id}>
-                  <div className="list-row-title">
-                    <span>{ledgerTypeLabel(entry.type)}</span>
-                    <Badge tone={entry.amount.startsWith("-") ? "neutral" : "success"}>
-                      {formatSignedCredits(entry.amount)}
-                    </Badge>
-                  </div>
-                  <div className="billing-ledger-meta">
-                    <span>Balance {formatCredits(entry.balanceAfter)}</span>
-                    {entry.createdAt ? (
-                      <span>{formatShortDate(entry.createdAt)}</span>
-                    ) : null}
-                  </div>
+          <Card role="region" aria-label="Credit ledger">
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>
+                Credit ledger
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {ledger.length === 0 ? (
+                <EmptyState title="No credit activity yet" />
+              ) : (
+                <div className="cloud-list">
+                  {ledger.slice(0, 20).map((entry) => (
+                    <div className="cloud-list-row" key={entry.id}>
+                      <div className="cloud-list-main">
+                        <div className="cloud-row-title">
+                          <span className="cloud-row-name">
+                            {ledgerTypeLabel(entry.type)}
+                          </span>
+                          <StatusPill
+                            status={entry.amount.startsWith("-") ? "debit" : "credit"}
+                            tone={entry.amount.startsWith("-") ? "neutral" : "success"}
+                            label={formatSignedCredits(entry.amount)}
+                          />
+                        </div>
+                        <span className="cloud-row-meta">
+                          Balance {formatCredits(entry.balanceAfter)}
+                          {entry.createdAt
+                            ? ` · ${formatShortDate(entry.createdAt)}`
+                            : ""}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))
-            )}
-          </section>
+              )}
+            </CardContent>
+          </Card>
         </>
       ) : null}
 
-      <Modal
+      <Dialog
         open={buyOpen}
-        title="Buy credits"
-        onClose={() => {
-          if (packBusy) return;
-          setBuyOpen(false);
+        onOpenChange={(next) => {
+          if (!next && packBusy) return;
+          setBuyOpen(next);
         }}
       >
-        {activePurchasePacks.length === 0 ? (
-          <div className="muted">No credit packs available</div>
-        ) : (
-          <div className="billing-plan-list">
-            {activePurchasePacks.map((pack) => (
-              <div className="billing-plan-row" key={pack.key}>
-                <div className="billing-plan-copy">
-                  <span className="billing-plan-name">{pack.name}</span>
-                  <span className="billing-plan-meta">
-                    {formatZarMinor(pack.grossAmountMinor)}
-                    {pack.taxRateBps > 0 ? (pack.taxInclusive ? " incl. VAT" : " + VAT") : ""}
-                  </span>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Buy credits</DialogTitle>
+            <DialogDescription className="sr-only">Credit packs</DialogDescription>
+          </DialogHeader>
+          {activePurchasePacks.length === 0 ? (
+            <EmptyState title="No credit packs available" />
+          ) : (
+            <div className="billing-plan-list">
+              {activePurchasePacks.map((pack) => (
+                <div className="billing-plan-row" key={pack.key}>
+                  <div className="billing-plan-copy">
+                    <span className="billing-plan-name">{pack.name}</span>
+                    <span className="billing-plan-meta">
+                      {formatZarMinor(pack.grossAmountMinor)}
+                      {pack.taxRateBps > 0
+                        ? pack.taxInclusive
+                          ? " incl. VAT"
+                          : " + VAT"
+                        : ""}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={packBusy !== null}
+                    loading={packBusy === pack.key}
+                    loadingLabel="Opening…"
+                    onClick={() => void buyCredits(pack)}
+                  >
+                    Buy
+                  </Button>
                 </div>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={packBusy !== null}
-                  onClick={() => void buyCredits(pack)}
-                >
-                  {packBusy === pack.key ? "Opening…" : "Buy"}
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </Modal>
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={selectedInvoice !== null}
-        title={selectedInvoice?.invoiceNumber ?? "Invoice"}
-        onClose={() => setSelectedInvoice(null)}
-        footer={
-          <Button variant="secondary" onClick={() => setSelectedInvoice(null)}>
-            Close
-          </Button>
-        }
+        onOpenChange={(next) => {
+          if (!next) setSelectedInvoice(null);
+        }}
       >
-        {selectedInvoice ? (
-          <div className="billing-invoice-detail">
-            <div className="kv-list">
-              <div className="kv-row">
-                <span className="kv-key">Status</span>
-                <span className="kv-val">
-                  <Badge tone={invoiceStatusTone(selectedInvoice.status)}>
-                    {selectedInvoice.status.replaceAll("_", " ")}
-                  </Badge>
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Issued</span>
-                <span className="kv-val">{formatDate(selectedInvoice.issuedAt)}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-key">Total</span>
-                <span className="kv-val">
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{selectedInvoice?.invoiceNumber ?? "Invoice"}</DialogTitle>
+            <DialogDescription className="sr-only">Invoice details</DialogDescription>
+          </DialogHeader>
+          {selectedInvoice ? (
+            <div className="billing-invoice-detail">
+              <DescriptionList>
+                <DescriptionListItem term="Status">
+                  <StatusPill
+                    status={selectedInvoice.status}
+                    tone={invoiceStatusTone(selectedInvoice.status)}
+                    label={selectedInvoice.status.replaceAll("_", " ")}
+                  />
+                </DescriptionListItem>
+                <DescriptionListItem term="Issued">
+                  {formatDate(selectedInvoice.issuedAt)}
+                </DescriptionListItem>
+                <DescriptionListItem term="Total">
                   {formatZarMinor(selectedInvoice.totalMinor)}
-                </span>
-              </div>
-              {selectedInvoice.taxRateBps > 0 ? (
-                <div className="kv-row">
-                  <span className="kv-key">VAT ({formatPercent(selectedInvoice.taxRateBps)})</span>
-                  <span className="kv-val">
+                </DescriptionListItem>
+                {selectedInvoice.taxRateBps > 0 ? (
+                  <DescriptionListItem
+                    term={`VAT (${formatPercent(selectedInvoice.taxRateBps)})`}
+                  >
                     {formatZarMinor(selectedInvoice.taxMinor)}
-                  </span>
+                  </DescriptionListItem>
+                ) : null}
+              </DescriptionList>
+              {selectedInvoice.lines.length > 0 ? (
+                <div className="billing-invoice-lines">
+                  {selectedInvoice.lines.map((line) => (
+                    <div className="billing-invoice-line" key={line.id}>
+                      <span>{line.description}</span>
+                      <span>{formatZarMinor(line.amountMinor)}</span>
+                    </div>
+                  ))}
                 </div>
               ) : null}
             </div>
-            {selectedInvoice.lines.length > 0 ? (
-              <div className="billing-invoice-lines">
-                {selectedInvoice.lines.map((line) => (
-                  <div className="billing-invoice-line" key={line.id}>
-                    <span>{line.description}</span>
-                    <span>{formatZarMinor(line.amountMinor)}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </Modal>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSelectedInvoice(null)}
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

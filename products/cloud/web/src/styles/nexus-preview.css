@@ -27,7 +27,8 @@
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.nexus-demo[data-light="true"] {
+.nexus-demo[data-light="true"],
+.nexus-demo.nx-select-content.nx-select-light {
   color-scheme: light;
   --nx-bg: #f4f5f6;
   --nx-panel: white;
@@ -113,11 +114,14 @@
 .nx-top button {
   display: grid;
   place-items: center;
+  min-width: 0;
+  min-height: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   padding: 8px;
   color: inherit;
+  box-shadow: none;
 }
 .nx-top button:first-of-type {
   margin-left: auto;
@@ -153,7 +157,9 @@
   font-weight: 580;
   letter-spacing: -0.04em;
 }
-.nx-heading select {
+.nexus-demo .nx-heading .nx-range-select {
+  min-height: 0;
+  height: auto;
   border: 1px solid var(--nx-line);
   padding: 7px 10px;
   background: var(--nx-card);
@@ -163,7 +169,60 @@
     450 12px "Geist Cloud",
     Arial,
     sans-serif;
+  line-height: normal;
+  gap: 6px;
   cursor: pointer;
+  box-shadow: none;
+}
+.nexus-demo .nx-heading .nx-range-select:hover:enabled {
+  border-color: var(--nx-line);
+}
+.nexus-demo .nx-heading .nx-range-select svg {
+  width: 14px;
+  height: 14px;
+  color: var(--nx-sub);
+}
+.nexus-demo.nx-select-content {
+  display: block;
+  grid-template-columns: none;
+  min-width: var(--radix-select-trigger-width, 8rem);
+  max-width: none;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+  background: var(--nx-card);
+  color: var(--nx-text);
+  box-shadow: 0 12px 32px -12px #19221e66;
+  font:
+    450 12px/1.4 "Geist Cloud",
+    Arial,
+    sans-serif;
+  color-scheme: dark;
+}
+.nexus-demo.nx-select-content .kt-form-select-viewport {
+  padding: 0;
+}
+.nexus-demo.nx-select-content [data-slot="select-item"] {
+  min-height: 0;
+  padding: 7px 26px 7px 10px;
+  border-radius: 6px;
+  color: var(--nx-text);
+  font: inherit;
+  line-height: 1.4;
+}
+.nexus-demo.nx-select-content [data-slot="select-item"][data-highlighted] {
+  background: var(--nx-line);
+  color: var(--nx-text);
+}
+.nexus-demo.nx-select-content [data-slot="select-item"][data-state="checked"] {
+  font-weight: 550;
+}
+.nexus-demo.nx-select-content [data-slot="select-item-indicator"] {
+  right: 8px;
+}
+.nexus-demo.nx-select-content .kt-form-select-check {
+  color: var(--nx-green);
 }
 .nx-kpis {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -311,6 +370,13 @@
   padding: 0;
   overflow: hidden;
 }
+.nexus-demo .nx-table details {
+  min-width: 0;
+  color: var(--nx-text);
+}
+.nexus-demo .nx-table details > summary {
+  overflow-wrap: normal;
+}
 .nx-table > .nx-heading {
   padding: 15px 16px;
 }
@@ -359,6 +425,7 @@ summary.nx-row span:first-child {
 .nexus-demo :focus-visible {
   outline: 2px solid var(--nx-green);
   outline-offset: -2px;
+  box-shadow: none;
 }
 @media (max-width: 1170px) {
   .nexus-demo {

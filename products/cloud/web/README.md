@@ -4,11 +4,19 @@ Commercial Nexus client for connecting self-hosted Agent Servers and managing Ka
 deployments. In-app Help links resolve through `@kasitek-labs/docs-help` to
 `https://docs.kasitek.co.za/nexus/`.
 
-Shared primitives, styles, feature screens, API/stream helpers and view types now live in `src/nexus-ui/` (migrated from the retired Apache-2.0 `@kasitek/agents-ui` package; see `src/nexus-ui/LICENSE`). Cloud-specific layout and styling live in `src/styles/cloud.css`.
+Shared primitives, styles, feature screens, API/stream helpers and view types live in `src/nexus-ui/` (migrated from the retired Apache-2.0 `@kasitek/agents-ui` package; see `src/nexus-ui/LICENSE`). Cloud-specific layout and styling live in `src/styles/cloud.css`.
 
 Hosted Nexus uses the shared KasiTek identity (Ory) through the Cloud API `/api/auth/*` routes. Existing local or remote Nexus Agent Servers are connected per workspace with either browser-direct transport (credentials kept in tab memory only) or the cloud proxy (public HTTPS servers only, credential encrypted by the control plane).
 
 The Nexus landing page uses a standalone dashboard preview with simulated activity. It makes no Agent Server requests.
+
+## Appearance and shared design system
+
+Every Nexus surface renders inside one `SharedDesignProvider` from `@kasitek-labs/ui`. The provider owns the shared appearance state, persistence and portal root; Nexus defaults to the system theme with the `nexus` accent, and **Settings → Appearance** exposes the shared theme, accent, density, text/code size, contrast, reduced-motion and reset controls. The shell theme toggle updates the same provider. Appearance is stored under the shared `kasitek-nexus-theme` namespace; an existing `kasitek-cloud:theme` value is migrated before first paint and the legacy key is removed. Workspace selection, pairing/device keys and chat/filter storage remain unchanged.
+
+Console styles load through the layered `src/styles/nexus.css` entry (`theme, base, nexus-legacy, nexus-domain, components, utilities`), with `cloud.css` and `playground-chat.css` scoped to `nexus-domain`. Live Nexus layout rules in `src/nexus-ui/styles/app.css` are in `nexus-legacy` and resolve shared `--kt-*` tokens; there are no local token declarations, console `@font-face` rules or legacy primitive styles. Public landing/auth/preview CSS stays unlayered, scoped and light-only, with its approved cream/ink canvas, Geist Cloud typography and `--nx-*` preview variables.
+
+Controls, overlays, icons and brand marks come from public `@kasitek-labs/ui` exports; product code does not import `@kasitek/design`, `@kasitek/product-lab` or `lucide-react` directly. Retained native semantics, trusted static provider/tool SVG assets and the public boundary are recorded in [`docs/operations/nexus-design-exceptions.md`](../../../docs/operations/nexus-design-exceptions.md). Test fixtures share the same foundation through `tests/fixtures/foundation.tsx`.
 
 ## Run
 

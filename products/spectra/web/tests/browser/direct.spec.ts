@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { artifactPath, shot } from "./artifacts";
 import { startDirectFixture, type DirectFixture } from "./direct-fixture";
 import { assertDpopKeyNonextractable, assertNoBrowserSecrets, createFixturePairingCode, reconnectSavedPairing, signInForDirect } from "./direct-pairing";
+import { readSharedOptions, selectSharedMultiOption, selectSharedOption } from "./shared-controls";
 
 async function saveDownload(download: Download, filename: string): Promise<string> {
   const target = artifactPath(filename);
@@ -74,7 +75,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
       await page.getByLabel("Baseline label on your server").fill("direct good baseline");
       await page.getByRole("button", { name: "Promote to baseline" }).click();
-      const runPromoteDialog = page.getByRole("dialog", { name: "Promote run to active baseline?" });
+      const runPromoteDialog = page.getByRole("alertdialog", { name: "Promote run to active baseline?" });
       await runPromoteDialog.waitFor();
       await runPromoteDialog.getByRole("button", { name: "Promote to baseline" }).click();
       await expect(page.getByText(/Baseline saved on your server for run/)).toBeVisible();
@@ -103,7 +104,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
     });
 
     await test.step("run wrong target, compare regressed case, download bundle, promote wrong baseline", async () => {
-      await page.getByLabel("Direct target").selectOption("targets/wrong-agent.yaml");
+      await selectSharedOption(page, "Direct target", /targets\/wrong-agent\.yaml/);
       await page.getByRole("button", { name: "Run suite on this server" }).click();
       const resultPanel = page.locator(".direct-run-result");
       await resultPanel.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
@@ -112,16 +113,13 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.waitForURL("**/direct/results?bundle=*");
       await page.getByRole("heading", { name: "Results & compare" }).waitFor();
 
-      const options = await page
-        .getByLabel("Baseline bundle")
-        .locator("option")
-        .evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value));
-      const goodBundle = options.find((value) => value.includes("direct-run-1"));
-      const wrongBundle = options.find((value) => value.includes("direct-run-2"));
+      const bundleOptions = await readSharedOptions(page, "Baseline bundle");
+      const goodBundle = bundleOptions.find((value) => value.includes("direct-run-1"));
+      const wrongBundle = bundleOptions.find((value) => value.includes("direct-run-2"));
       expect(goodBundle).toBeTruthy();
       expect(wrongBundle).toBeTruthy();
-      await page.getByLabel("Baseline bundle").selectOption(goodBundle!);
-      await page.getByLabel("Candidate bundle").selectOption(wrongBundle!);
+      await selectSharedOption(page, "Baseline bundle", { label: goodBundle!, exact: true });
+      await selectSharedOption(page, "Candidate bundle", { label: wrongBundle!, exact: true });
       await page.getByRole("button", { name: "Compare on server" }).click();
       const regressedRow = page.locator(".compare-case.cmp-regressed");
       await regressedRow.waitFor();
@@ -155,11 +153,11 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await expect(page.locator(".trial-card.trial-failed").getByText("Input", { exact: true })).toBeVisible();
       await expect(page.locator(".trial-card.trial-failed").getByText("Attempt 1")).toBeVisible();
       await page.getByRole("heading", { name: "Manifest & checksums" }).waitFor();
-      await expect(page.locator("pre.code-block", { hasText: "summary.json" }).last()).toBeVisible();
+      await expect(page.locator(".kt-codeblock", { hasText: "summary.json" }).last()).toBeVisible();
       await page.getByRole("heading", { name: "Linked regressions" }).waitFor();
       await page.getByPlaceholder("e.g. good agent baseline").fill("direct wrong baseline");
       await page.locator(".promote-row").getByRole("button", { name: "Promote to baseline" }).click();
-      const bundlePromoteDialog = page.getByRole("dialog", { name: "Promote bundle to active baseline?" });
+      const bundlePromoteDialog = page.getByRole("alertdialog", { name: "Promote bundle to active baseline?" });
       await bundlePromoteDialog.waitFor();
       await bundlePromoteDialog.getByRole("button", { name: "Promote to baseline" }).click();
       await expect(page.getByText(/is now the active baseline for support on your server/)).toBeVisible();
@@ -247,7 +245,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.getByRole("button", { name: "Add assertion" }).click();
       await page.locator(".assert-pill", { hasText: "calendar days" }).waitFor();
 
-      await page.getByLabel("Grader binding").selectOption("regex");
+      await selectSharedOption(page, "Grader binding", /Matches regular expression/);
       await page.getByRole("textbox", { name: "Regular expression", exact: true }).fill("[");
       await page.getByRole("button", { name: "Validate", exact: true }).click();
       await page.getByText("Server validation issues:").waitFor();
@@ -255,12 +253,12 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.locator(".validation-row.bad").first().waitFor();
       await shot(page, "direct-06c-suite-validation-error");
 
-      await page.getByLabel("Grader binding").selectOption("contains");
+      await selectSharedOption(page, "Grader binding", /Contains substring/);
       await page.getByRole("textbox", { name: "Required substring", exact: true }).fill("30 days");
       await page.getByRole("button", { name: "Validate", exact: true }).click();
       await page.getByText(/Validation passed · 1 planned trial/).waitFor();
       await page.getByRole("button", { name: "Create suite" }).click();
-      const createDialog = page.getByRole("dialog", { name: "Create suite?" });
+      const createDialog = page.getByRole("alertdialog", { name: "Create suite?" });
       await createDialog.waitFor();
       await createDialog.getByRole("button", { name: "Create suite" }).click();
       await page.waitForURL("**/direct/suites/refund-check");
@@ -285,7 +283,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       expect(createdRecord).toBeTruthy();
       createdRecord!.hash = "stale-hash-from-another-writer";
       await page.getByRole("button", { name: "Publish revision" }).click();
-      const publishDialog = page.getByRole("dialog", { name: "Publish suite revision?" });
+      const publishDialog = page.getByRole("alertdialog", { name: "Publish suite revision?" });
       await publishDialog.waitFor();
       await publishDialog.getByRole("button", { name: "Publish revision" }).click();
       await page.getByText(/Suite changed on disk since it was loaded/).waitFor();
@@ -295,7 +293,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
 
       await page.getByLabel("Description", { exact: true }).fill("Updated direct suite description");
       await page.getByRole("button", { name: "Publish revision" }).click();
-      const publishDialog2 = page.getByRole("dialog", { name: "Publish suite revision?" });
+      const publishDialog2 = page.getByRole("alertdialog", { name: "Publish suite revision?" });
       await publishDialog2.waitFor();
       await publishDialog2.getByRole("button", { name: "Publish revision" }).click();
       await page.getByText(/Suite published · digest/).waitFor();
@@ -390,7 +388,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.waitForURL(new RegExp(`/direct/profiles/${profileId}-copy$`));
       await page.getByRole("heading", { name: /Direct Browser Agent copy/ }).waitFor();
       await page.getByRole("button", { name: "Archive", exact: true }).click();
-      const archiveDialog = page.getByRole("dialog", { name: "Archive profile?" });
+      const archiveDialog = page.getByRole("alertdialog", { name: "Archive profile?" });
       await archiveDialog.getByRole("button", { name: "Archive", exact: true }).click();
       await page.getByText("Profile archived.").waitFor();
       await page.locator(".status-pill.status-archived").first().waitFor();
@@ -434,7 +432,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
         ),
       );
       await page.getByRole("link", { name: "Regression plans", exact: true }).click();
-      const guard = page.getByRole("dialog", { name: "Discard unsaved edits?" });
+      const guard = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
       await guard.waitFor();
       await guard.getByRole("button", { name: "Cancel" }).click();
       expect(page.url()).toContain(`/direct/profiles/${profileId}`);
@@ -443,23 +441,23 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await shot(page, "direct-08-profile-detail");
       await page.getByRole("link", { name: "Agent profiles", exact: true }).click();
       await page.waitForURL("**/direct/profiles");
-      await page.getByLabel("Suite filter").selectOption("support");
-      await page.getByLabel("Baseline filter").selectOption("active");
+      await selectSharedOption(page, "Suite filter", /\(support\)/);
+      await selectSharedOption(page, "Baseline filter", { label: "Active", exact: true });
       await page.locator(".data-table tbody tr", { hasText: /Direct Browser/ }).first().waitFor();
-      await page.getByLabel("Baseline filter").selectOption("none");
+      await selectSharedOption(page, "Baseline filter", { label: "Missing", exact: true });
       await expect.poll(async () => page.locator(".data-table tbody tr", { hasText: /Direct Browser/ }).count()).toBe(0);
-      await page.getByLabel("Baseline filter").selectOption("");
-      await page.getByLabel("Suite filter").selectOption("");
+      await selectSharedOption(page, "Baseline filter", { label: "Any baseline", exact: true });
+      await selectSharedOption(page, "Suite filter", { label: "Any suite", exact: true });
     });
 
     await test.step("direct regression plan create from preset, preview, launch, execution detail, save revision, export and archive", async () => {
       await page.getByRole("link", { name: "Regression plans", exact: true }).click();
       await page.waitForURL("**/direct/plans");
-      await page.getByRole("heading", { name: "Regression plans" }).waitFor();
+      await page.getByRole("heading", { name: "Regression plans", exact: true }).waitFor();
       await page.getByText("Quick smoke").first().waitFor();
       await page.getByRole("button", { name: "New plan" }).click();
       const createDialog = page.getByRole("dialog", { name: "New regression plan" });
-      await createDialog.getByLabel("Preset").selectOption("quick-smoke");
+      await selectSharedOption(createDialog, "Preset", /Quick smoke/);
       await createDialog.getByLabel("Plan ID (optional)").fill(planId);
       await createDialog.getByLabel("Name", { exact: true }).fill("Direct browser plan");
       await createDialog.getByLabel("Description").fill("Direct browser journey plan");
@@ -473,8 +471,9 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.locator(".version-badge", { hasText: "r1" }).waitFor();
       const builder = page.getByTestId("plan-builder");
       await builder.getByLabel("Direct plan max cost").fill("7.5");
-      await builder.getByLabel("Plan profile 1 suites").selectOption(["support"]);
-      await builder.getByLabel("Direct plan baseline source").selectOption("approved");
+      await selectSharedMultiOption(builder, "Plan profile 1 suites", /\(support\)/);
+      await selectSharedOption(builder, "Direct plan baseline source", { label: "No baseline", exact: true });
+      await selectSharedOption(builder, "Direct plan baseline source", /Approved baseline/);
       const builderJson = JSON.parse(await page.getByLabel("Direct regression plan JSON").inputValue()) as Record<string, any>;
       expect(builderJson.maxCostUsd).toBe(7.5);
       expect(builderJson.profiles[0].suites).toEqual(["support"]);
@@ -503,7 +502,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       const current = JSON.parse(await editor.inputValue()) as Record<string, unknown>;
       await editor.fill(JSON.stringify({ ...current, description: "Updated direct plan description" }, null, 2));
       await page.getByRole("button", { name: "Save as new revision" }).click();
-      const saveDialog = page.getByRole("dialog", { name: "Save as new plan revision?" });
+      const saveDialog = page.getByRole("alertdialog", { name: "Save as new plan revision?" });
       await saveDialog.getByRole("button", { name: "Save", exact: true }).click();
       await page.getByText("Plan revision saved on the direct server.").waitFor();
       await page.locator(".version-badge", { hasText: "r2" }).waitFor();
@@ -518,7 +517,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       expect(exported.plan?.description).toBe("Updated direct plan description");
 
       await page.getByRole("button", { name: "Archive", exact: true }).click();
-      const archiveDialog = page.getByRole("dialog", { name: "Archive regression plan?" });
+      const archiveDialog = page.getByRole("alertdialog", { name: "Archive regression plan?" });
       await archiveDialog.getByRole("button", { name: "Archive", exact: true }).click();
       await page.getByText("Plan archived.").waitFor();
       await page.locator(".status-pill.status-archived").first().waitFor();
@@ -528,13 +527,13 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
     await test.step("direct target authoring, capability check, use-in-run and delete", async () => {
       await page.getByRole("link", { name: "Targets", exact: true }).click();
       await page.waitForURL("**/direct/targets");
-      await page.getByRole("heading", { name: "Targets", level: 1 }).waitFor();
+      await page.getByRole("heading", { name: "Targets", level: 1, exact: true }).waitFor();
       await page.getByRole("link", { name: "New target" }).click();
       await page.waitForURL("**/direct/targets/new");
       await page.getByRole("heading", { name: "Connect a target on your server" }).waitFor();
       await page.getByLabel("Target ID").fill("support-http");
       await page.getByLabel("Name", { exact: true }).fill("Browser HTTP target");
-      await page.getByLabel("Target type").selectOption("http-json");
+      await selectSharedOption(page, "Target type", /HTTP JSON endpoint/);
       await page.getByRole("textbox", { name: "Endpoint URL", exact: true }).fill("https://agent.example.test/respond");
       await page.getByRole("button", { name: "Create target" }).click();
       await page.waitForURL("**/direct/targets/support-http");
@@ -550,13 +549,13 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await shot(page, "direct-10a-target-authored");
       await page.getByRole("link", { name: "Use in run" }).first().click();
       await page.waitForURL("**/direct?target=*");
-      await expect(page.getByLabel("Direct target")).toHaveValue("targets/support-http.yaml");
+      await expect(page.getByLabel("Direct target")).toContainText("targets/support-http.yaml");
       await page.getByRole("link", { name: "Targets", exact: true }).click();
       await page.waitForURL("**/direct/targets");
       await page.getByRole("link", { name: /Browser HTTP target edited/ }).click();
       await page.waitForURL("**/direct/targets/support-http");
       await page.getByRole("button", { name: "Delete target" }).click();
-      const deleteTargetDialog = page.getByRole("dialog", { name: 'Delete target "Browser HTTP target edited"?' });
+      const deleteTargetDialog = page.getByRole("alertdialog", { name: 'Delete target "Browser HTTP target edited"?' });
       await deleteTargetDialog.waitFor();
       await deleteTargetDialog.getByRole("button", { name: "Delete target" }).click();
       await page.waitForURL("**/direct/targets");
@@ -613,7 +612,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await toolsSection.getByRole("button", { name: "New tool" }).click();
       const toolDialog = page.getByRole("dialog", { name: "New tool config" });
       await toolDialog.getByLabel("Tool name").fill("direct_tool");
-      await toolDialog.getByLabel("Kind").selectOption("http");
+      await selectSharedOption(toolDialog, "Kind", { label: "http", exact: true });
       await toolDialog.getByLabel("Description").fill("Direct browser tool");
       await toolDialog.getByLabel("URL").fill("https://tools.example.test/direct");
       await toolDialog.getByLabel(/Credentials JSON/).fill('{"token":"direct-tool-secret"}');
@@ -641,7 +640,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       const mcpDialog = page.getByRole("dialog", { name: "New MCP connection" });
       await mcpDialog.getByLabel("Name", { exact: true }).fill("Direct MCP");
       await mcpDialog.getByLabel("Server URL").fill("https://mcp.example.test/mcp");
-      await mcpDialog.getByLabel("Auth type").selectOption("bearer");
+      await selectSharedOption(mcpDialog, "Auth type", /bearer token/);
       await mcpDialog.getByLabel(/Token \/ API key/).fill("direct-mcp-secret");
       await mcpDialog.getByRole("button", { name: "Create MCP connection" }).click();
       await page.getByText("MCP connection created.").waitFor();
@@ -666,7 +665,15 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.getByRole("heading", { name: "Record a transition" }).waitFor();
 
       const apply = async (action: string) => {
-        await page.getByLabel("Action").selectOption(action);
+        const labels: Record<string, string> = {
+          assign: "Assign owner",
+          confirm: "Confirm regression",
+          note: "Add note",
+          resolve: "Resolve (reason required)",
+          waive: "Waive (reason required)",
+          reopen: "Reopen",
+        };
+        await selectSharedOption(page, "Action", { label: labels[action] ?? action, exact: true });
       };
       const submit = async (action: string, message: string) => {
         await apply(action);
@@ -786,7 +793,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.locator(".revision-row", { hasText: "Agent server OAuth" }).waitFor();
 
       await existingRow.getByRole("button", { name: "Remove" }).click();
-      const removeDialog = page.getByRole("dialog", { name: "Remove Existing agent server?" });
+      const removeDialog = page.getByRole("alertdialog", { name: "Remove Existing agent server?" });
       await removeDialog.getByRole("button", { name: "Remove connection" }).click();
       await page.getByText("Agent server connection removed.").waitFor();
       await expect(page.locator(".revision-row", { hasText: "Existing agent server" })).toHaveCount(0);
@@ -812,12 +819,12 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.getByRole("button", { name: "Test connection" }).click();
       await expect(page.getByText(/Connection OK/)).toBeVisible();
       await assertDpopKeyNonextractable(page);
-      await shot(page, "direct-16-connection-meta", ".meta-grid");
+      await shot(page, "direct-16-connection-meta", ".kt-description-list");
 
       const activeBefore = (fixture.pairingState().active as { status: string } | null);
       expect(activeBefore?.status).toBe("active");
       await page.getByRole("button", { name: "Revoke pairing" }).click();
-      const dialog = page.getByRole("dialog", { name: `Revoke pairing "${connectionName}"?` });
+      const dialog = page.getByRole("alertdialog", { name: `Revoke pairing "${connectionName}"?` });
       await dialog.waitFor();
       await dialog.getByRole("button", { name: "Revoke pairing" }).click();
       await page.waitForURL("**/servers");
@@ -828,12 +835,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       expect(storedAfterRevoke).not.toContain(connectionName);
       expect(storedAfterRevoke).not.toContain(fixture.token);
       const serverPairings = await page.evaluate(async (workspace) => {
-        const identity = localStorage.getItem("spectra.devIdentity.v1");
-        const parsed = identity ? (JSON.parse(identity) as { email?: string; name?: string }) : null;
-        const headers: Record<string, string> = { accept: "application/json" };
-        if (parsed?.email) headers["x-spectra-account-email"] = parsed.email;
-        if (parsed?.name) headers["x-spectra-account-name"] = parsed.name;
-        const response = await fetch(`/api/workspaces/${workspace}/server-pairings`, { credentials: "include", headers });
+        const response = await fetch(`/api/workspaces/${workspace}/server-pairings`, { credentials: "include" });
         return (await response.json()) as { pairings?: Array<{ status: string }> };
       }, workspaceId);
       expect(serverPairings.pairings?.some((entry) => entry.status === "revoked")).toBe(true);

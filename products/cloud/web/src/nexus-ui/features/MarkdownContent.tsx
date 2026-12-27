@@ -7,7 +7,17 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { Check, Copy, Image as ImageIcon } from "lucide-react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -117,15 +127,17 @@ function MarkdownCodeBlock({ code, language }: { code: string; language: string 
     <div className="pg-code-block">
       <div className="pg-code-head">
         <span className="pg-code-lang">{language || "Code"}</span>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           className="pg-code-copy"
           onClick={() => void onCopy()}
           aria-label={copied ? "Copied code" : "Copy code"}
         >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
+          {copied ? <Icon name="Check" size={13} /> : <Icon name="Copy" size={13} />}
           <span>{copied ? "Copied" : "Copy"}</span>
-        </button>
+        </Button>
       </div>
       <pre>
         <code className={language ? `language-${language}` : undefined}>{code}</code>
@@ -192,23 +204,25 @@ function MarkdownImage({ src, alt }: ComponentProps<"img">) {
     );
   }
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="sm"
       className="pg-image-prompt"
       onClick={() => setState("loaded")}
       aria-label={alt ? `Load image: ${alt}` : "Load image"}
     >
-      <ImageIcon size={14} />
+      <Icon name="Eye" size={14} />
       <span>{state === "failed" ? "Image unavailable · Retry" : "Load image"}</span>
       {host ? <span className="pg-image-host">{host}</span> : null}
-    </button>
+    </Button>
   );
 }
 
 function MarkdownTable({ children }: ComponentProps<"table">) {
   return (
     <div className="pg-table-scroll" tabIndex={0} role="region" aria-label="Scrollable table">
-      <table>{children}</table>
+      <Table>{children}</Table>
     </div>
   );
 }
@@ -219,8 +233,18 @@ const markdownComponents: Components = {
   a: MarkdownLink,
   img: MarkdownImage,
   table: MarkdownTable,
-  input: ({ checked, type }) => (
-    <input type="checkbox" checked={Boolean(checked)} disabled readOnly className="pg-task-checkbox" aria-label="Task item" />
+  thead: ({ node: _node, ...props }) => <TableHeader {...props} />,
+  tbody: ({ node: _node, ...props }) => <TableBody {...props} />,
+  tr: ({ node: _node, ...props }) => <TableRow {...props} />,
+  th: ({ node: _node, ...props }) => <TableHead {...props} />,
+  td: ({ node: _node, ...props }) => <TableCell {...props} />,
+  input: ({ checked }) => (
+    <Checkbox
+      checked={Boolean(checked)}
+      disabled
+      className="pg-task-checkbox"
+      aria-label="Task item"
+    />
   ),
 };
 

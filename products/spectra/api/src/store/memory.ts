@@ -18,6 +18,7 @@ import type {
   RunEventRecord,
   RunRecord,
   SecretRecord,
+  ServerEnrollmentRecord,
   ServerPairingRecord,
   SpectraAccount,
   SpectraWorkspace,
@@ -33,7 +34,14 @@ import type {
   WorkspaceRole,
   WorkflowRecord,
 } from "../types.js";
-import type { CoreMembershipInput, CreateArtifactInput, CreateInvitationInput, SpectraStore } from "./types.js";
+import type {
+  ClaimServerEnrollmentInput,
+  ClaimServerEnrollmentResult,
+  CoreMembershipInput,
+  CreateArtifactInput,
+  CreateInvitationInput,
+  SpectraStore,
+} from "./types.js";
 
 const nowIso = () => new Date().toISOString();
 
@@ -72,6 +80,7 @@ export class MemorySpectraStore implements SpectraStore {
   private audit: Array<AuditRecord & { workspaceId: string }> = [];
   private workflows = new Map<string, WorkflowRecord>();
   private serverPairings = new Map<string, ServerPairingRecord>();
+  private serverEnrollments = new Map<string, ServerEnrollmentRecord>();
   private pairingReplay = new Map<string, string>();
   private pairingSigningKeys = new Map<string, PairingSigningKeyRecord>();
   private auditId = 0;
@@ -1103,6 +1112,85 @@ export class MemorySpectraStore implements SpectraStore {
     if (!existing) return null;
     const next = clone({ ...existing, ...patch, kid: existing.kid });
     this.pairingSigningKeys.set(kid, next);
+    return clone(next);
+  }
+
+  async createServerEnrollment(record: ServerEnrollmentRecord): Promise<ServerEnrollmentRecord> {
+    this.serverEnrollments.set(record.id, clone(record));
+    return clone(record);
+  }
+
+  async getServerEnrollmentById(id: string): Promise<ServerEnrollmentRecord | null> {
+    const record = this.serverEnrollments.get(id);
+    return record ? clone(record) : null;
+  }
+
+  async getServerEnrollmentByTokenHash(tokenHash: string): Promise<ServerEnrollmentRecord | null> {
+    for (const record of this.serverEnrollments.values()) {
+      if (record.tokenHash === tokenHash) return clone(record);
+    }
+    return null;
+  }
+
+  async getServerEnrollmentByPairingId(pairingId: string): Promise<ServerEnrollmentRecord | null> {
+    for (const record of this.serverEnrollments.values()) {
+      if (record.pairingId === pairingId) return clone(record);
+    }
+    return null;
+  }
+
+  async claimServerEnrollment(input: ClaimServerEnrollmentInput): Promise<ClaimServerEnrollmentResult> {
+    const existing = this.serverEnrollments.get(input.id);
+    if (!existing || existing.product !== "spectra") return { outcome: "not_found" };
+    if (existing.status === "cancelled") return { outcome: "cancelled", record: clone(existing) };
+    if (existing.status === "connected") return { outcome: "already_completed", record: clone(existing) };
+    if (existing.status === "expired" || Date.parse(existing.expiresAt) <= Date.parse(input.claimedAt)) {
+      if (existing.status === "pending" || existing.status === "awaiting_confirmation") {
+        existing.status = "expired";
+        existing.updatedAt = input.updatedAt;
+      }
+      return { outcome: "expired", record: clone(existing) };
+    }
+    if (existing.status === "awaiting_confirmation") {
+      if (
+        existing.claimedServerId === input.claimedServerId
+        && existing.claimedServerKeyThumbprint === input.claimedServerKeyThumbprint
+        && existing.claimedServerUrl === input.claimedServerUrl
+      ) {
+        return { outcome: "idempotent", record: clone(existing) };
+      }
+      return { outcome: "already_claimed", record: clone(existing) };
+    }
+    const next: ServerEnrollmentRecord = clone({
+      ...existing,
+      status: "awaiting_confirmation",
+      claimedServerId: input.claimedServerId,
+      claimedServerName: input.claimedServerName,
+      claimedServerUrl: input.claimedServerUrl,
+      claimedServerPublicJwk: input.claimedServerPublicJwk,
+      claimedServerKeyThumbprint: input.claimedServerKeyThumbprint,
+      approvedPermissions: input.approvedPermissions,
+      serverVersion: input.serverVersion,
+      capabilities: input.capabilities,
+      claimedAt: input.claimedAt,
+      updatedAt: input.updatedAt,
+    });
+    this.serverEnrollments.set(existing.id, next);
+    return { outcome: "claimed", record: clone(next) };
+  }
+
+  async updateServerEnrollment(id: string, patch: Partial<ServerEnrollmentRecord>): Promise<ServerEnrollmentRecord | null> {
+    const existing = this.serverEnrollments.get(id);
+    if (!existing) return null;
+    const next = clone({
+      ...existing,
+      ...patch,
+      id: existing.id,
+      product: existing.product,
+      workspaceId: existing.workspaceId,
+      tokenHash: existing.tokenHash,
+    });
+    this.serverEnrollments.set(id, next);
     return clone(next);
   }
 

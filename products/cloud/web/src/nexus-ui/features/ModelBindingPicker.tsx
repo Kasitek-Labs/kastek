@@ -1,7 +1,18 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { createPortal } from "react-dom";
-import { AlertTriangle, Check, ChevronDown, Plug, Plus, RefreshCw, Search } from "lucide-react";
-import { Badge, Button, Field } from "../primitives";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field, TextField } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import { Popover } from "@kasitek-labs/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useAgentsUi } from "../context";
 import {
   capabilityLabel,
@@ -104,63 +115,6 @@ function dedupeModels(models: ProviderConnectionModel[]): ProviderConnectionMode
   return result;
 }
 
-function useAnchoredPopover(
-  open: boolean,
-  anchorRef: RefObject<HTMLElement | null>,
-  maxHeightLimit = 380,
-): CSSProperties {
-  const [style, setStyle] = useState<CSSProperties>({});
-  useLayoutEffect(() => {
-    if (!open) {
-      setStyle({});
-      return;
-    }
-    const update = () => {
-      const anchor = anchorRef.current;
-      if (!anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      const margin = 8;
-      const gap = 4;
-      const viewportWidth = window.innerWidth;
-      const viewportHeight = window.innerHeight;
-      const width = Math.max(220, Math.min(Math.max(rect.width, 320), viewportWidth - margin * 2));
-      const left = Math.min(Math.max(margin, rect.left), Math.max(margin, viewportWidth - margin - width));
-      const maxHeight = Math.min(maxHeightLimit, viewportHeight - margin * 2);
-      const spaceBelow = viewportHeight - rect.bottom - margin - gap;
-      const spaceAbove = rect.top - margin - gap;
-      if (spaceBelow >= 220 || spaceBelow >= spaceAbove) {
-        setStyle({
-          position: "fixed",
-          left,
-          right: "auto",
-          width,
-          top: rect.bottom + gap,
-          bottom: "auto",
-          maxHeight: Math.max(160, Math.min(maxHeight, spaceBelow)),
-        });
-      } else {
-        setStyle({
-          position: "fixed",
-          left,
-          right: "auto",
-          width,
-          top: "auto",
-          bottom: viewportHeight - rect.top + gap,
-          maxHeight: Math.max(160, Math.min(maxHeight, spaceAbove)),
-        });
-      }
-    };
-    update();
-    window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
-    return () => {
-      window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
-    };
-  }, [anchorRef, maxHeightLimit, open]);
-  return style;
-}
-
 export function ModelBindingPicker({
   value,
   onChange,
@@ -219,30 +173,26 @@ export function ModelBindingPicker({
   const providerSearchRef = useRef<HTMLInputElement>(null);
   const loadMoreRequestRef = useRef<{ connectionId: string; controller: AbortController } | null>(null);
   const previousConnectionRef = useRef<string>("");
-  const providerPopoverStyle = useAnchoredPopover(
-    runtimeMode === "live" && providerSelectorOpen,
-    providerTriggerRef,
-    400,
-  );
-  const modelPopoverStyle = useAnchoredPopover(runtimeMode === "live" && selectorOpen, triggerRef, 360);
 
   // Fixture mode keeps the deterministic prototype selector.
   if (runtimeMode === "fixture") {
     const options = Array.from(new Set([value.model, ...FIXTURE_MODELS].filter(Boolean)));
     return (
-      <Field label="Model" hint="Fixture preview model. Live mode lists models from connected providers.">
-        <select
-          className="select-input"
-          aria-label="Model"
+      <Field label="Model" hint="Fixture preview model. Live mode lists models from connected providers." htmlFor={`${idPrefix}-fixture-model`}>
+        <Select
           value={value.model}
-          onChange={(event) => onChange({ connectionId: value.connectionId ?? null, model: event.target.value })}
+          onValueChange={(model) => onChange({ connectionId: value.connectionId ?? null, model })}
           disabled={disabled}
-          style={{ width: "100%" }}
         >
-          {options.map((model) => (
-            <option key={model} value={model}>{model}</option>
-          ))}
-        </select>
+          <SelectTrigger id={`${idPrefix}-fixture-model`} aria-label="Model" className="w-full">
+            <SelectValue placeholder="Select model" />
+          </SelectTrigger>
+          <SelectContent>
+            {options.map((model) => (
+              <SelectItem key={model} value={model}>{model}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </Field>
     );
   }
@@ -684,22 +634,6 @@ export function ModelBindingPicker({
 
   useEffect(() => {
     if (!selectorOpen) return;
-    searchRef.current?.focus();
-  }, [selectorOpen]);
-
-  useEffect(() => {
-    if (!selectorOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        closeSelector();
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [selectorOpen]);
-
-  useEffect(() => {
-    if (!selectorOpen) return;
     setActiveIndex((current) => {
       if (filteredModels.length === 0) return -1;
       if (current < 0 || current >= filteredModels.length) return 0;
@@ -713,22 +647,6 @@ export function ModelBindingPicker({
       .getElementById(`${idPrefix}-model-option-${activeIndex}`)
       ?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, idPrefix, selectorOpen]);
-
-  useEffect(() => {
-    if (!providerSelectorOpen) return;
-    providerSearchRef.current?.focus();
-  }, [providerSelectorOpen]);
-
-  useEffect(() => {
-    if (!providerSelectorOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (providerContainerRef.current && !providerContainerRef.current.contains(event.target as Node)) {
-        closeProviderSelector();
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [providerSelectorOpen]);
 
   useEffect(() => {
     if (!providerSelectorOpen) return;
@@ -788,22 +706,20 @@ export function ModelBindingPicker({
 
   const capabilitySummary = selectedPreset ? (
     <div className="provider-capability-row">
-      <Badge tone="neutral">Tools: {capabilityLabel(selectedPreset.supportsTools)}</Badge>
-      <Badge tone="neutral">Structured: {capabilityLabel(selectedPreset.supportsStructuredOutput)}</Badge>
+      <StatusPill status="tools" tone="neutral" label={`Tools: ${capabilityLabel(selectedPreset.supportsTools)}`} />
+      <StatusPill status="structured" tone="neutral" label={`Structured: ${capabilityLabel(selectedPreset.supportsStructuredOutput)}`} />
       {selectedPreset.capabilities.contextWindow ? (
-        <Badge tone="neutral">{formatContextLength(selectedPreset.capabilities.contextWindow)}</Badge>
+        <StatusPill status="context" tone="neutral" label={formatContextLength(selectedPreset.capabilities.contextWindow)} />
       ) : null}
-      {selectedPreset.apiKeyOptional ? <Badge tone="info">Key optional</Badge> : null}
-      {selectedPreset.isCustom ? <Badge tone="info">Custom</Badge> : null}
+      {selectedPreset.apiKeyOptional ? <StatusPill status="key-optional" tone="info" label="Key optional" /> : null}
+      {selectedPreset.isCustom ? <StatusPill status="custom" tone="info" label="Custom" /> : null}
     </div>
   ) : null;
 
   if (catalogueState === "loading" || (catalogueState === "ready" && connectionsLoading && connections.length === 0)) {
     return (
       <Field label="Provider">
-        <p className="muted" role="status" style={{ fontSize: 12.5 }}>
-          Loading providers…
-        </p>
+        <Loading label="Loading providers…" />
       </Field>
     );
   }
@@ -811,17 +727,16 @@ export function ModelBindingPicker({
   if (catalogueState === "error") {
     return (
       <Field label="Provider">
-        <div className="callout callout-warning" role="alert">
-          <AlertTriangle size={16} />
+        <Notice tone="warning" role="alert">
           <div className="stack" style={{ gap: 8 }}>
             <div>Couldn’t load providers: {connectionsError}</div>
             <div className="row wrap">
-              <Button size="sm" variant="secondary" onClick={() => setReloadKey((value) => value + 1)}>
-                <RefreshCw size={13} /> Retry
+              <Button type="button" size="sm" variant="outline" onClick={() => setReloadKey((value) => value + 1)}>
+                <Icon name="RefreshCw" size={13} /> Retry
               </Button>
             </div>
           </div>
-        </div>
+        </Notice>
       </Field>
     );
   }
@@ -829,13 +744,13 @@ export function ModelBindingPicker({
   if (catalogueState === "unsupported") {
     return (
       <>
-        <div className="callout callout-info" style={{ marginBottom: 10 }}>
-          <AlertTriangle size={16} />
-          <div>This server does not expose provider connections. The legacy model field is used.</div>
-        </div>
-        <Field label="Model" hint="Legacy model field.">
-          <input
-            className="text-input mono"
+        <Notice tone="info">
+          This server does not expose provider connections. The legacy model field is used.
+        </Notice>
+        <Field label="Model" hint="Legacy model field." htmlFor={`${idPrefix}-legacy-model`}>
+          <Input
+            id={`${idPrefix}-legacy-model`}
+            className="mono"
             aria-label="Model"
             list={`${idPrefix}-legacy-models`}
             value={value.model}
@@ -856,17 +771,16 @@ export function ModelBindingPicker({
   if (connectionsError) {
     return (
       <Field label="Provider">
-        <div className="callout callout-warning" role="alert">
-          <AlertTriangle size={16} />
+        <Notice tone="warning" role="alert">
           <div className="stack" style={{ gap: 8 }}>
             <div>{connectionsError}</div>
             <div className="row wrap">
-              <Button size="sm" variant="secondary" onClick={() => setReloadKey((value) => value + 1)}>
-                <RefreshCw size={13} /> Retry
+              <Button type="button" size="sm" variant="outline" onClick={() => setReloadKey((value) => value + 1)}>
+                <Icon name="RefreshCw" size={13} /> Retry
               </Button>
             </div>
           </div>
-        </div>
+        </Notice>
       </Field>
     );
   }
@@ -915,78 +829,88 @@ export function ModelBindingPicker({
       <div className="field provider-field">
         <span className="field-label">Provider</span>
         <div className="model-select provider-select" ref={providerContainerRef}>
-          <button
-            ref={providerTriggerRef}
-            type="button"
-            className="model-select-trigger provider-select-trigger"
-            role="combobox"
-            aria-label="Provider"
-            aria-haspopup="listbox"
-            aria-expanded={providerSelectorOpen}
-            aria-controls={providerSelectorOpen ? providerListId : undefined}
-            aria-activedescendant={providerSelectorOpen ? providerActiveOptionId : undefined}
-            disabled={disabled || connectionsLoading}
-            onClick={() => {
-              if (providerSelectorOpen) closeProviderSelector();
-              else openProviderSelector();
+          <Popover
+            open={providerSelectorOpen && !disabled}
+            onOpenChange={(next) => {
+              if (!next) closeProviderSelector();
             }}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                if (providerSelectorOpen) {
-                  moveProviderActive(event.key === "ArrowDown" ? 1 : -1);
-                } else {
-                  openProviderSelector();
-                }
-              } else if (event.key === "Escape" && providerSelectorOpen) {
-                event.preventDefault();
-                event.stopPropagation();
-                closeProviderSelector(true);
-              }
-            }}
+            placement="bottom-start"
+            offset={4}
+            role="dialog"
+            label="Select provider"
+            className="model-select-popover provider-select-popover"
+            style={{ width: "min(360px, calc(100vw - 16px))", maxHeight: "min(400px, calc(100dvh - 2rem))" }}
+            initialFocusRef={providerSearchRef}
+            anchorStyle={{ display: "flex" }}
+            trigger={
+              <Button
+                ref={providerTriggerRef}
+                type="button"
+                variant="ghost"
+                className="model-select-trigger provider-select-trigger"
+                role="combobox"
+                aria-label="Provider"
+                aria-haspopup="listbox"
+                aria-expanded={providerSelectorOpen}
+                aria-controls={providerSelectorOpen ? providerListId : undefined}
+                aria-activedescendant={providerSelectorOpen ? providerActiveOptionId : undefined}
+                disabled={disabled || connectionsLoading}
+                onClick={() => {
+                  if (providerSelectorOpen) closeProviderSelector();
+                  else openProviderSelector();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    if (providerSelectorOpen) {
+                      moveProviderActive(event.key === "ArrowDown" ? 1 : -1);
+                    } else {
+                      openProviderSelector();
+                    }
+                  } else if (event.key === "Escape" && providerSelectorOpen) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    closeProviderSelector(true);
+                  }
+                }}
+              >
+                <span
+                  className={`model-select-value${selectedConnection || unboundSelected ? "" : " placeholder"}`}
+                >
+                  {selectedConnection ? (
+                    <>
+                      <ProviderIcon
+                        brandId={selectedBrandId}
+                        name={selectedConnection.brandName}
+                        size={18}
+                      />
+                      <span className="provider-select-trigger-name">
+                        {connectionName(selectedConnection)}
+                      </span>
+                      {selectedConnection.isDefault ? (
+                        <span className="cell-sub">Default</span>
+                      ) : null}
+                      {selectedConnection.status === "disabled" ? (
+                        <StatusPill status="disabled" tone="warning" label="Disabled" />
+                      ) : null}
+                    </>
+                  ) : unboundSelected ? (
+                    <>
+                      <Icon name="Plug" size={16} aria-hidden="true" />
+                      <span>Legacy unbound</span>
+                    </>
+                  ) : (
+                    <span>Select provider…</span>
+                  )}
+                </span>
+                <Icon name="ChevronDown" size={14} aria-hidden="true" />
+              </Button>
+            }
           >
-            <span
-              className={`model-select-value${selectedConnection || unboundSelected ? "" : " placeholder"}`}
-            >
-              {selectedConnection ? (
-                <>
-                  <ProviderIcon
-                    brandId={selectedBrandId}
-                    name={selectedConnection.brandName}
-                    size={18}
-                  />
-                  <span className="provider-select-trigger-name">
-                    {connectionName(selectedConnection)}
-                  </span>
-                  {selectedConnection.isDefault ? (
-                    <span className="cell-sub">Default</span>
-                  ) : null}
-                  {selectedConnection.status === "disabled" ? (
-                    <Badge tone="warning">Disabled</Badge>
-                  ) : null}
-                </>
-              ) : unboundSelected ? (
-                <>
-                  <Plug size={16} aria-hidden="true" />
-                  <span>Legacy unbound</span>
-                </>
-              ) : (
-                <span>Select provider…</span>
-              )}
-            </span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </button>
-
-          {providerSelectorOpen ? (
-            <div
-              className="model-select-popover provider-select-popover"
-              style={providerPopoverStyle}
-            >
               <div className="search-field model-select-search">
-                <Search size={14} aria-hidden="true" />
-                <input
+                <Icon name="Search" size={14} aria-hidden="true" />
+                <Input
                   ref={providerSearchRef}
-                  className="search-input"
                   type="search"
                   name="provider-account-search"
                   role="searchbox"
@@ -1029,7 +953,9 @@ export function ModelBindingPicker({
                   className="provider-account-list"
                 >
                   {showUnboundOption ? (
-                    <div
+                    <Button
+                      type="button"
+                      variant="ghost"
                       id={`${idPrefix}-provider-option-0`}
                       role="option"
                       aria-selected={!connectionId}
@@ -1042,7 +968,7 @@ export function ModelBindingPicker({
                       }}
                     >
                       <span className="provider-account-main">
-                        <Plug size={16} aria-hidden="true" />
+                        <Icon name="Plug" size={16} aria-hidden="true" />
                         <span className="provider-account-copy">
                           <span className="provider-account-name">Legacy unbound</span>
                           <span className="cell-sub provider-account-sub">
@@ -1051,9 +977,9 @@ export function ModelBindingPicker({
                         </span>
                       </span>
                       <span className="provider-account-meta">
-                        {!connectionId ? <Check size={14} aria-hidden="true" /> : null}
+                        {!connectionId ? <Icon name="Check" size={14} aria-hidden="true" /> : null}
                       </span>
-                    </div>
+                    </Button>
                   ) : null}
                   {pickerSections.groups.map((group) => (
                     <div
@@ -1066,15 +992,17 @@ export function ModelBindingPicker({
                         <ProviderIcon brandId={group.brandId} name={group.brandName} size={15} />
                         <span className="provider-account-group-name">{group.brandName}</span>
                         {canConnectBrand(group.brandId) ? (
-                          <button
+                          <Button
                             type="button"
+                            size="sm"
+                            variant="ghost"
                             className="provider-inline-link"
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => openConnectForBrand(group.brandId)}
                             aria-label={`Connect another ${group.brandName} account`}
                           >
-                            <Plus size={12} aria-hidden="true" /> Connect
-                          </button>
+                            <Icon name="Plus" size={12} aria-hidden="true" /> Connect
+                          </Button>
                         ) : null}
                       </div>
                       {group.accounts.map((connection) => {
@@ -1082,8 +1010,10 @@ export function ModelBindingPicker({
                         const isSelected = connectionId === connection.id;
                         const subtitle = connectionOptionSubtitle(connection);
                         return (
-                          <div
+                          <Button
                             key={connection.id}
+                            type="button"
+                            variant="ghost"
                             id={`${idPrefix}-provider-option-${optionIndex}`}
                             role="option"
                             aria-selected={isSelected}
@@ -1111,13 +1041,13 @@ export function ModelBindingPicker({
                               </span>
                             </span>
                             <span className="provider-account-meta">
-                              {connection.isDefault ? <Badge tone="accent">Default</Badge> : null}
+                              {connection.isDefault ? <StatusPill status="default" tone="accent" label="Default" /> : null}
                               {connection.status === "disabled" ? (
-                                <Badge tone="warning">Disabled</Badge>
+                                <StatusPill status="disabled" tone="warning" label="Disabled" />
                               ) : null}
-                              {isSelected ? <Check size={14} aria-hidden="true" /> : null}
+                              {isSelected ? <Icon name="Check" size={14} aria-hidden="true" /> : null}
                             </span>
-                          </div>
+                          </Button>
                         );
                       })}
                     </div>
@@ -1141,14 +1071,15 @@ export function ModelBindingPicker({
                           </div>
                           {serverCanManage ? (
                             <Button
+                              type="button"
                               size="sm"
-                              variant="secondary"
+                              variant="outline"
                               className="provider-connect-btn"
                               aria-label={`Connect ${brand.name}`}
                               onClick={() => openConnectForBrand(brand.id)}
                               disabled={disabled || connectionsLoading}
                             >
-                              <Plus size={12} aria-hidden="true" /> Connect
+                              <Icon name="Plus" size={12} aria-hidden="true" /> Connect
                             </Button>
                           ) : null}
                         </div>
@@ -1169,140 +1100,134 @@ export function ModelBindingPicker({
               {serverCanManage && catalogue ? (
                 <div className="provider-select-footer">
                   <Button
+                    type="button"
                     size="sm"
-                    variant="secondary"
+                    variant="outline"
                     onClick={openConnectPicker}
                     disabled={disabled || connectionsLoading}
                   >
-                    <Plus size={12} aria-hidden="true" /> Connect provider
+                    <Icon name="Plus" size={12} aria-hidden="true" /> Connect provider
                   </Button>
                 </div>
               ) : null}
-            </div>
-          ) : null}
+          </Popover>
         </div>
         {providerHint ? (
           <div className="row wrap provider-field-hint" style={{ gap: 8, alignItems: "center" }}>
             <span className="field-hint">{providerHint}</span>
             {serverCanManage && catalogueState === "ready" && connections.length === 0 && !disabled ? (
-              <button
+              <Button
                 type="button"
-                className="chip-btn"
+                size="sm"
+                variant="ghost"
                 onClick={openConnectPicker}
                 disabled={connectionsLoading}
               >
-                <Plus size={12} aria-hidden="true" /> Connect provider
-              </button>
+                <Icon name="Plus" size={12} aria-hidden="true" /> Connect provider
+              </Button>
             ) : null}
           </div>
         ) : null}
       </div>
 
       {selectedConnection && capabilitySummary ? (
-        <details>
-          <summary className="muted" style={{ cursor: "pointer", fontSize: 12 }}>Provider details</summary>
+        <Disclosure summary="Provider details" summaryClassName="muted">
           {capabilitySummary}
-        </details>
+        </Disclosure>
       ) : null}
       {selectedMissing ? (
-        <div className="callout callout-warning" role="alert">
-          <AlertTriangle size={16} />
+        <Notice tone="warning" role="alert">
           <div>
             This agent references a provider that is no longer available. Choose another provider
             {serverCanManage && catalogue ? " or connect one." : "."}
             {serverCanManage && catalogue ? (
               <>
                 {" "}
-                <button type="button" className="chip-btn" onClick={openConnectPicker} disabled={disabled}>
+                <Button type="button" size="sm" variant="ghost" onClick={openConnectPicker} disabled={disabled}>
                   Connect provider
-                </button>
+                </Button>
               </>
             ) : null}
           </div>
-        </div>
+        </Notice>
       ) : null}
       {disabledNotice ? (
-        <div className="callout callout-warning" role="alert">
-          <AlertTriangle size={16} />
+        <Notice tone="warning" role="alert">
           <div>
             Provider “{connectionName(selectedConnection!)}” is disabled. Re-enable it in Providers or choose another
             provider.
             {serverCanManage && catalogue ? (
               <>
                 {" "}
-                <button type="button" className="chip-btn" onClick={openConnectPicker} disabled={disabled}>
+                <Button type="button" size="sm" variant="ghost" onClick={openConnectPicker} disabled={disabled}>
                   Connect another provider
-                </button>
+                </Button>
               </>
             ) : null}
           </div>
-        </div>
+        </Notice>
       ) : null}
       {selectedConnection?.reviewReason ? (
-        <div className="callout callout-warning">
-          <AlertTriangle size={16} />
-          <div>
-            This legacy provider is flagged for review ({selectedConnection.reviewReason}). Confirm its endpoint and
-            credential in Providers.
-          </div>
-        </div>
+        <Notice tone="warning">
+          This legacy provider is flagged for review ({selectedConnection.reviewReason}). Confirm its endpoint and
+          credential in Providers.
+        </Notice>
       ) : null}
 
       {!connectionId ? (
         allowUnbound ? (
-          <Field label="Legacy model" hint="Unbound legacy model.">
-            <input
-              className="text-input"
-              aria-label="Model"
-              value={value.model}
-              onChange={(event) => onChange({ connectionId: null, model: event.target.value })}
-              disabled={disabled}
-              placeholder="deterministic"
-            />
-          </Field>
+          <TextField
+            id={`${idPrefix}-legacy-model`}
+            label="Legacy model"
+            aria-label="Model"
+            hint="Unbound legacy model."
+            value={value.model}
+            onChange={(event) => onChange({ connectionId: null, model: event.target.value })}
+            disabled={disabled}
+            placeholder="deterministic"
+          />
         ) : null
       ) : manualView ? (
         <div className="stack" style={{ gap: 8 }}>
           {modelsError && !modelsUnsupported ? (
-            <div className="callout callout-warning" role="alert">
-              <AlertTriangle size={16} />
+            <Notice tone="warning" role="alert">
               <div className="stack" style={{ gap: 8 }}>
                 <div>
                   Model list unavailable{modelsErrorCode ? ` (${modelsErrorCode})` : ""}: {modelsError}
                 </div>
                 <div className="row wrap">
                   <Button
+                    type="button"
                     size="sm"
-                    variant="secondary"
+                    variant="outline"
                     onClick={refreshModels}
                     disabled={disabled || modelsLoading}
                   >
-                    <RefreshCw size={13} /> Retry discovery
+                    <Icon name="RefreshCw" size={13} /> Retry discovery
                   </Button>
                 </div>
               </div>
-            </div>
+            </Notice>
           ) : null}
-          <Field
+          <TextField
+            id={`${idPrefix}-manual-model`}
             label="Model ID"
+            aria-label="Model"
             hint={
               modelsUnsupported
                 ? "Discovery unavailable. Enter the exact model ID."
                 : "Exact model ID."
             }
-          >
-            <input
-              className="text-input mono"
-              aria-label="Model"
-              value={currentModel}
-              onChange={(event) => onChange({ connectionId, model: event.target.value })}
-              disabled={disabled}
-              placeholder={models[0]?.id ?? "model-id"}
-            />
-          </Field>
+            className="mono"
+            value={currentModel}
+            onChange={(event) => onChange({ connectionId, model: event.target.value })}
+            disabled={disabled}
+            placeholder={models[0]?.id ?? "model-id"}
+          />
           {!modelsUnsupported && models.length > 0 ? (
             <div className="row wrap">
               <Button
+                type="button"
                 size="sm"
                 variant="ghost"
                 onClick={() => setManualMode(false)}
@@ -1317,59 +1242,72 @@ export function ModelBindingPicker({
         <div className="field">
           <span className="field-label" id={modelLabelId}>Model</span>
           <div className="model-select" ref={containerRef}>
-            <button
-              ref={triggerRef}
-              type="button"
-              className="model-select-trigger"
-              role="combobox"
-              aria-label="Model"
-              aria-haspopup="listbox"
-              aria-expanded={selectorOpen}
-              aria-controls={selectorOpen ? modelListId : undefined}
-              aria-activedescendant={selectorOpen ? activeOptionId : undefined}
-              disabled={disabled}
-              onClick={() => {
-                if (selectorOpen) closeSelector();
-                else openSelector();
+            <Popover
+              open={selectorOpen && !disabled}
+              onOpenChange={(next) => {
+                if (!next) closeSelector();
               }}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  if (selectorOpen) {
-                    moveActive(event.key === "ArrowDown" ? 1 : -1);
-                  } else {
-                    openSelector();
-                  }
-                } else if (event.key === "Escape" && selectorOpen) {
-                  event.preventDefault();
-                  closeSelector();
-                }
-              }}
+              placement="bottom-start"
+              offset={4}
+              role="dialog"
+              label="Select model"
+              className="model-select-popover"
+              style={{ width: "min(360px, calc(100vw - 16px))", maxHeight: "min(360px, calc(100dvh - 2rem))" }}
+              initialFocusRef={searchRef}
+              anchorStyle={{ display: "flex" }}
+              trigger={
+                <Button
+                  ref={triggerRef}
+                  type="button"
+                  variant="ghost"
+                  className="model-select-trigger"
+                  role="combobox"
+                  aria-label="Model"
+                  aria-haspopup="listbox"
+                  aria-expanded={selectorOpen}
+                  aria-controls={selectorOpen ? modelListId : undefined}
+                  aria-activedescendant={selectorOpen ? activeOptionId : undefined}
+                  disabled={disabled}
+                  onClick={() => {
+                    if (selectorOpen) closeSelector();
+                    else openSelector();
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault();
+                      if (selectorOpen) {
+                        moveActive(event.key === "ArrowDown" ? 1 : -1);
+                      } else {
+                        openSelector();
+                      }
+                    } else if (event.key === "Escape" && selectorOpen) {
+                      event.preventDefault();
+                      closeSelector();
+                    }
+                  }}
+                >
+                  <span className={`model-select-value${currentModel ? "" : " placeholder"}`}>
+                    {currentModel ? (
+                      <>
+                        <span className="mono">{currentModel}</span>
+                        {selectedModelSecondary ? (
+                          <span className="cell-sub">{selectedModelSecondary}</span>
+                        ) : null}
+                      </>
+                    ) : modelsLoading ? (
+                      "Loading models…"
+                    ) : (
+                      "Select model"
+                    )}
+                  </span>
+                  <Icon name="ChevronDown" size={14} aria-hidden="true" />
+                </Button>
+              }
             >
-              <span className={`model-select-value${currentModel ? "" : " placeholder"}`}>
-                {currentModel ? (
-                  <>
-                    <span className="mono">{currentModel}</span>
-                    {selectedModelSecondary ? (
-                      <span className="cell-sub">{selectedModelSecondary}</span>
-                    ) : null}
-                  </>
-                ) : modelsLoading ? (
-                  "Loading models…"
-                ) : (
-                  "Select model"
-                )}
-              </span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-
-            {selectorOpen ? (
-              <div className="model-select-popover" style={modelPopoverStyle}>
                 <div className="search-field model-select-search">
-                  <Search size={14} aria-hidden="true" />
-                  <input
+                  <Icon name="Search" size={14} aria-hidden="true" />
+                  <Input
                     ref={searchRef}
-                    className="search-input"
                     type="search"
                     name="provider-model-search"
                     role="searchbox"
@@ -1407,21 +1345,20 @@ export function ModelBindingPicker({
                 </div>
 
                 {modelsLoading ? (
-                  <p className="model-select-empty muted" role="status">
-                    Loading models from {selectedConnection ? connectionName(selectedConnection) : "provider"}…
-                  </p>
+                  <Loading
+                    label={`Loading models from ${selectedConnection ? connectionName(selectedConnection) : "provider"}…`}
+                  />
                 ) : modelsError ? (
-                  <div className="callout callout-warning" role="alert">
-                    <AlertTriangle size={15} />
+                  <Notice tone="warning" role="alert">
                     <div className="stack" style={{ gap: 8 }}>
                       <div>
                         Model list unavailable{modelsErrorCode ? ` (${modelsErrorCode})` : ""}: {modelsError}
                       </div>
-                      <Button size="sm" variant="secondary" onClick={refreshModels} disabled={disabled}>
-                        <RefreshCw size={13} /> Retry
+                      <Button type="button" size="sm" variant="outline" onClick={refreshModels} disabled={disabled}>
+                        <Icon name="RefreshCw" size={13} /> Retry
                       </Button>
                     </div>
-                  </div>
+                  </Notice>
                 ) : filteredModels.length === 0 ? (
                   <div className="model-select-empty muted">
                     {models.length === 0
@@ -1450,8 +1387,10 @@ export function ModelBindingPicker({
                       const isSelected = currentModel === model.id;
                       const secondaryName = modelSecondaryName(model.id, model.name);
                       return (
-                        <div
+                        <Button
                           key={model.id}
+                          type="button"
+                          variant="ghost"
                           id={`${idPrefix}-model-option-${index}`}
                           role="option"
                           aria-selected={isSelected}
@@ -1462,7 +1401,7 @@ export function ModelBindingPicker({
                           aria-disabled={disabled}
                         >
                           <span className="provider-model-main">
-                            {isSelected ? <Check size={13} aria-hidden="true" /> : null}
+                            {isSelected ? <Icon name="Check" size={13} aria-hidden="true" /> : null}
                             <span className="mono">{model.id}</span>
                             {secondaryName ? (
                               <span className="cell-sub">{secondaryName}</span>
@@ -1470,20 +1409,20 @@ export function ModelBindingPicker({
                           </span>
                           <span className="provider-model-meta">
                             {managedSelected && model.id === MANAGED_INFERENCE_MODEL ? (
-                              <Badge tone="accent">Default</Badge>
+                              <StatusPill status="default" tone="accent" label="Default" />
                             ) : null}
                             {model.tier === "free" || (!model.tier && model.free) ? (
-                              <Badge tone="success">Free</Badge>
+                              <StatusPill status="free" tone="success" label="Free" />
                             ) : model.tier === "free_credit" ? (
-                              <Badge tone="info">Starter credit</Badge>
+                              <StatusPill status="free-credit" tone="info" label="Starter credit" />
                             ) : model.tier === "paid" ? (
-                              <Badge tone="accent">Starter+</Badge>
+                              <StatusPill status="paid" tone="accent" label="Starter+" />
                             ) : null}
                             {model.contextLength ? (
                               <span className="cell-sub">{formatContextLength(model.contextLength)}</span>
                             ) : null}
                           </span>
-                        </div>
+                        </Button>
                       );
                     })}
                   </div>
@@ -1492,7 +1431,7 @@ export function ModelBindingPicker({
                 {loadMoreError ? (
                   <div className="model-select-load-error" role="alert">
                     <span className="cell-sub">{loadMoreError}</span>
-                    <Button size="sm" variant="ghost" onClick={loadMoreModels} disabled={disabled || loadingMore}>
+                    <Button type="button" size="sm" variant="ghost" onClick={loadMoreModels} disabled={disabled || loadingMore}>
                       Retry
                     </Button>
                   </div>
@@ -1507,8 +1446,9 @@ export function ModelBindingPicker({
                   <div className="model-select-footer-actions">
                     {nextCursor ? (
                       <Button
+                        type="button"
                         size="sm"
-                        variant="secondary"
+                        variant="outline"
                         onClick={loadMoreModels}
                         disabled={disabled || loadingMore || modelsLoading}
                       >
@@ -1516,16 +1456,18 @@ export function ModelBindingPicker({
                       </Button>
                     ) : null}
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
                       aria-label="Refresh models"
                       onClick={refreshModels}
                       disabled={disabled || modelsLoading}
                     >
-                      <RefreshCw size={12} /> Refresh
+                      <Icon name="RefreshCw" size={12} /> Refresh
                     </Button>
                     {manualEntryAvailable && !managedSelected ? (
                       <Button
+                        type="button"
                         size="sm"
                         variant="ghost"
                         onClick={() => {
@@ -1541,8 +1483,7 @@ export function ModelBindingPicker({
                     ) : null}
                   </div>
                 </div>
-              </div>
-            ) : null}
+            </Popover>
           </div>
         </div>
       )}
@@ -1551,42 +1492,48 @@ export function ModelBindingPicker({
           {platform?.status ? (
             <>
               <div className="provider-capability-row">
-                <Badge tone={platform.status.available ? "success" : "warning"}>
-                  {platform.status.available ? "Free" : inferenceFailureLabel(platform.status.error?.code)}
-                </Badge>
-                <Badge tone="neutral">
-                  Requests {platform.status.allowance.requests.used}/{platform.status.allowance.requests.limit}
-                </Badge>
-                <Badge tone="neutral">
-                  Tokens {platform.status.allowance.tokens.used}/{platform.status.allowance.tokens.limit}
-                </Badge>
+                <StatusPill
+                  status={platform.status.available ? "free" : "unavailable"}
+                  tone={platform.status.available ? "success" : "warning"}
+                  label={platform.status.available ? "Free" : inferenceFailureLabel(platform.status.error?.code)}
+                />
+                <StatusPill
+                  status="requests"
+                  tone="neutral"
+                  label={`Requests ${platform.status.allowance.requests.used}/${platform.status.allowance.requests.limit}`}
+                />
+                <StatusPill
+                  status="tokens"
+                  tone="neutral"
+                  label={`Tokens ${platform.status.allowance.tokens.used}/${platform.status.allowance.tokens.limit}`}
+                />
                 {platform.status.lastRequest?.actualModel ? (
-                  <Badge tone="info">Served: {platform.status.lastRequest.actualModel}</Badge>
+                  <StatusPill
+                    status="served"
+                    tone="info"
+                    label={`Served: ${platform.status.lastRequest.actualModel}`}
+                  />
                 ) : null}
               </div>
               {platform.status.available && platform.status.lastRequest &&
               (platform.status.lastRequest.status !== "completed" || platform.status.lastRequest.errorCode) ? (
-                <div className="callout callout-warning" role="alert">
-                  <AlertTriangle size={15} />
-                  <div>
-                    {inferenceFailureLabel(
-                      platform.status.lastRequest.errorCode ?? platform.status.lastRequest.status,
-                    )}
-                  </div>
-                </div>
+                <Notice tone="warning" role="alert">
+                  {inferenceFailureLabel(
+                    platform.status.lastRequest.errorCode ?? platform.status.lastRequest.status,
+                  )}
+                </Notice>
               ) : null}
             </>
           ) : null}
           {platform?.error || platform?.actionError ? (
-            <div className="callout callout-warning" role="alert">
-              <AlertTriangle size={15} />
-              <div>{platform.actionError ?? platform.error}</div>
-            </div>
+            <Notice tone="warning" role="alert">
+              {platform.actionError ?? platform.error}
+            </Notice>
           ) : null}
           {serverCanManage && catalogue ? (
             <div>
-              <Button size="sm" variant="secondary" onClick={openConnectPicker} disabled={disabled}>
-                <Plus size={12} aria-hidden="true" /> Connect provider
+              <Button type="button" size="sm" variant="outline" onClick={openConnectPicker} disabled={disabled}>
+                <Icon name="Plus" size={12} aria-hidden="true" /> Connect provider
               </Button>
             </div>
           ) : null}
@@ -1600,25 +1547,22 @@ export function ModelBindingPicker({
         onSelectBrand={handleConnectPickerSelect}
         returnFocusRef={providerTriggerRef}
       />
-      {connectDialog && connectBrand && connectPresets.length > 0
-        ? createPortal(
-            <ConnectionFormDialog
-              key={`${connectDialog.brandId}:${connectDialog.presetId}`}
-              mode="connect"
-              brand={connectBrand}
-              presets={connectPresets}
-              initialPresetId={connectDialog.presetId}
-              connection={null}
-              existingNames={connections.map((connection) => connection.name)}
-              hasDefaultBinding={Boolean(defaultBinding)}
-              localEndpointsApproved={localEndpointsApproved}
-              onClose={() => setConnectDialog(null)}
-              onSubmit={handleConnectSubmit}
-              returnFocusRef={providerTriggerRef}
-            />,
-            document.body,
-          )
-        : null}
+      {connectDialog && connectBrand && connectPresets.length > 0 ? (
+        <ConnectionFormDialog
+          key={`${connectDialog.brandId}:${connectDialog.presetId}`}
+          mode="connect"
+          brand={connectBrand}
+          presets={connectPresets}
+          initialPresetId={connectDialog.presetId}
+          connection={null}
+          existingNames={connections.map((connection) => connection.name)}
+          hasDefaultBinding={Boolean(defaultBinding)}
+          localEndpointsApproved={localEndpointsApproved}
+          onClose={() => setConnectDialog(null)}
+          onSubmit={handleConnectSubmit}
+          returnFocusRef={providerTriggerRef}
+        />
+      ) : null}
     </div>
   );
 }

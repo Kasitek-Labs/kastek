@@ -1,16 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
 import {
-  AlertTriangle,
-  Bot,
-  Check,
-  Clock3,
-  Plus,
-  Search,
-} from "lucide-react";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { EmptyState, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderTitle } from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
+import { Textarea } from "@kasitek-labs/ui/textarea";
+import { cn as cx } from "@kasitek-labs/ui/utils";
 import { useAgentsUi } from "../context";
 import { errorMessage } from "../api";
 import type { AgentFixture, AgentStatus } from "../types";
-import { Badge, Button, EmptyState, Field, Modal, cx } from "../primitives";
 import { ModelBindingPicker } from "./ModelBindingPicker";
 import { ToolBindingPicker } from "./ToolBindingPicker";
 import {
@@ -27,27 +50,27 @@ export function agentStatusMeta(agent: AgentFixture, role: string) {
   switch (agent.status) {
     case "live":
       return {
-        badge: <Badge tone="success">Live v{agent.liveVersion}</Badge>,
+        badge: <StatusPill status="live" tone="success" label={`Live v${agent.liveVersion}`} />,
         label: "Live",
       };
     case "live_with_changes":
       return {
-        badge: <Badge tone="info">Live v{agent.liveVersion} · draft changes</Badge>,
+        badge: <StatusPill status="live_with_changes" tone="info" label={`Live v${agent.liveVersion} · draft changes`} />,
         label: "Live with draft changes",
       };
     case "blocked":
       return {
-        badge: <Badge tone="danger">Blocked</Badge>,
+        badge: <StatusPill status="blocked" tone="danger" label="Blocked" />,
         label: "Blocked",
       };
     case "paused":
       return {
-        badge: <Badge tone="warning">Paused</Badge>,
+        badge: <StatusPill status="paused" tone="warning" label="Paused" />,
         label: "Paused",
       };
     default:
       return {
-        badge: <Badge tone="warning">{role === "member" ? "Draft" : "Draft only"}</Badge>,
+        badge: <StatusPill status="draft" tone="warning" label={role === "member" ? "Draft" : "Draft only"} />,
         label: "Draft only",
       };
   }
@@ -271,9 +294,8 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
 
   if (dataLoading && runtimeMode === "live" && agents.length === 0) {
     return (
-      <div className="empty-state" role="status">
-        <h3>Loading agents…</h3>
-        <p>Fetching the workspace inventory from the server.</p>
+      <div role="status">
+        <EmptyState title="Loading agents…" description="Fetching the workspace inventory from the server." />
       </div>
     );
   }
@@ -281,18 +303,19 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
   if (agents.length === 0 && (fixtureMode === "empty" || runtimeMode === "live")) {
     return (
       <>
-        <div className="agents-empty">
-          <div className="empty-icon"><Bot size={22} aria-hidden="true" /></div>
-          <h1 className="page-title">{canCreate ? "Create your first agent" : "No agents yet"}</h1>
-          {canCreate && (
-            <>
-              <p>Build, test and deploy an AI agent.</p>
-              <Button variant="primary" onClick={openNewAgent}>
-                <Plus size={16} /> Create agent
+        <EmptyState
+          className="agents-empty"
+          icon={<Icon name="Bot" size={22} aria-hidden="true" />}
+          title={canCreate ? "Create your first agent" : "No agents yet"}
+          description={canCreate ? "Build, test and deploy an AI agent." : undefined}
+          actions={
+            canCreate ? (
+              <Button type="button" onClick={openNewAgent}>
+                <Icon name="Plus" size={16} /> Create agent
               </Button>
-            </>
-          )}
-        </div>
+            ) : undefined
+          }
+        />
         <NewAgentDialog
           open={dialogOpen}
           onClose={closeNewAgent}
@@ -327,26 +350,26 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
 
   return (
     <>
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Agents</h1>
-        </div>
-        <div className="page-actions">
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Agents</PageHeaderTitle>
+        </PageHeaderContent>
+        <PageHeaderActions>
           <Button
-            variant="primary"
+            type="button"
             onClick={openNewAgent}
             disabled={!canCreate}
             title={!canCreate ? "Builder access is required to create agents" : undefined}
           >
-            <Plus size={15} /> New agent
+            <Icon name="Plus" size={15} /> New agent
           </Button>
-        </div>
-      </div>
+        </PageHeaderActions>
+      </PageHeader>
 
       <div className="filters-bar">
         <div className="search-field">
-          <Search size={15} />
-          <input
+          <Icon name="Search" size={15} />
+          <Input
             className="search-input"
             placeholder="Search agents, instructions or tools"
             value={query}
@@ -354,31 +377,40 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
             aria-label="Search agents"
           />
         </div>
-        <select className="select-input" aria-label="Project" value={projectFilter}
-          onChange={(event) => setProjectFilter(event.target.value)}>
-          <option value="all">All projects</option>
-          {projectNames.map((item) => <option key={item} value={item}>{item}</option>)}
-          <option value="ungrouped">Ungrouped</option>
-        </select>
-        <select className="select-input" aria-label="Status" value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}>
-          <option value="all">All statuses</option>
-          <option value="draft">Draft</option>
-          <option value="live">Live</option>
-          <option value="live_with_changes">Live with changes</option>
-          <option value="paused">Paused</option>
-          <option value="blocked">Blocked</option>
-        </select>
+        <Select value={projectFilter} onValueChange={setProjectFilter}>
+          <SelectTrigger className="select-input" aria-label="Project">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All projects</SelectItem>
+            {projectNames.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
+            <SelectItem value="ungrouped">Ungrouped</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="select-input" aria-label="Status">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="draft">Draft</SelectItem>
+            <SelectItem value="live">Live</SelectItem>
+            <SelectItem value="live_with_changes">Live with changes</SelectItem>
+            <SelectItem value="paused">Paused</SelectItem>
+            <SelectItem value="blocked">Blocked</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {filtered.length === 0 ? (
         <EmptyState
-          icon={<Search size={20} />}
+          icon={<Icon name="Search" size={20} />}
           title="No agents match this view"
           description="Try another search or clear the filters."
-          action={
+          actions={
             <Button
-              variant="secondary"
+              type="button"
+              variant="outline"
               onClick={() => {
                 setQuery("");
                 setProjectFilter("all");
@@ -391,18 +423,18 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
         />
       ) : (
         <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Agent</th>
-                <th className="hide-mobile">Project</th>
-                <th>State</th>
-                <th className="hide-mobile">Live version</th>
-                <th className="hide-mobile">Updated</th>
-                <th className="hide-mobile" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Agent</TableHead>
+                <TableHead className="hide-mobile">Project</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead className="hide-mobile">Live version</TableHead>
+                <TableHead className="hide-mobile">Updated</TableHead>
+                <TableHead className="hide-mobile" aria-label="Actions" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filtered.map((agent) => {
                 const meta = agentStatusMeta(agent, role);
                 const initials = agent.name
@@ -411,12 +443,12 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
                   .join("")
                   .slice(0, 2);
                 return (
-                  <tr
+                  <TableRow
                     key={agent.id}
                     className="clickable"
                     onClick={() => navigate(`/agents/${agent.id}/chat`)}
                   >
-                    <td>
+                    <TableCell>
                       <div className="agent-name-cell">
                         <span className="agent-icon" aria-hidden="true">{initials}</span>
                         <div>
@@ -426,11 +458,11 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
                           </div>
                         </div>
                       </div>
-                    </td>
-                    <td className="hide-mobile">
-                      {agent.project ? <Badge tone="neutral">{agent.project}</Badge> : <span className="faint">Ungrouped</span>}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell className="hide-mobile">
+                      {agent.project ? <Badge variant="secondary">{agent.project}</Badge> : <span className="faint">Ungrouped</span>}
+                    </TableCell>
+                    <TableCell>
                       <div className="row wrap" style={{ gap: 6 }}>
                         {meta.badge}
                         {agent.status === "live_with_changes" ? (
@@ -438,23 +470,24 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
                             {agent.draftChanges.length} pending changes
                           </span>
                         ) : null}
-                        {agent.status === "blocked" ? <AlertTriangle size={14} color="var(--danger)" /> : null}
+                        {agent.status === "blocked" ? <Icon name="AlertTriangle" size={14} color="var(--kt-red)" /> : null}
                       </div>
-                    </td>
-                    <td className="hide-mobile">
+                    </TableCell>
+                    <TableCell className="hide-mobile">
                       {agent.liveVersion ? (
                         <span className="mono">v{agent.liveVersion}</span>
                       ) : (
                         <span className="faint">Not deployed</span>
                       )}
-                    </td>
-                    <td className="hide-mobile">
-                      <span className="row" style={{ gap: 5, color: "var(--muted)", fontSize: 12 }}>
-                        <Clock3 size={13} /> {agent.updatedAt}
+                    </TableCell>
+                    <TableCell className="hide-mobile">
+                      <span className="row" style={{ gap: 5, color: "var(--kt-muted)", fontSize: 12 }}>
+                        <Icon name="Clock3" size={13} /> {agent.updatedAt}
                       </span>
-                    </td>
-                    <td className="hide-mobile" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    </TableCell>
+                    <TableCell className="hide-mobile" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       <Button
+                        type="button"
                         size="sm"
                         variant="ghost"
                         onClick={(event) => {
@@ -464,12 +497,12 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
                       >
                         Open Playground
                       </Button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
 
@@ -597,133 +630,138 @@ function NewAgentDialog({
   const nameError = step === 0 && stepError && !name.trim() ? stepError : undefined;
 
   return (
-    <Modal
-      open={open}
-      title="New agent"
-      onClose={onClose}
-      footer={
-        <div className="agent-step-foot">
-          {step > 0 ? (
-            <Button variant="ghost" onClick={() => goTo(step - 1)} disabled={submitting}>
-              Back
-            </Button>
-          ) : null}
-          <div className="row" style={{ gap: 8, marginLeft: "auto" }}>
-            <Button variant="secondary" onClick={onClose} disabled={submitting}>
-              Cancel
-            </Button>
-            {lastStep ? (
-              <Button variant="primary" onClick={onSubmit} disabled={submitting}>
-                {submitting ? "Creating…" : "Create draft"}
-              </Button>
-            ) : (
-              <Button variant="primary" onClick={next} disabled={submitting}>
-                Next
-              </Button>
-            )}
-          </div>
-        </div>
-      }
-    >
-      <ol className="agent-steps" aria-label="Steps">
-        {NEW_AGENT_STEPS.map((item, index) => {
-          const active = index === step;
-          const done = index < step;
-          return (
-            <li key={item.id}>
-              <button
-                type="button"
-                className={cx("agent-step", active && "is-active", done && "is-done")}
-                aria-current={active ? "step" : undefined}
-                disabled={index > maxStep || submitting}
-                onClick={() => goTo(index)}
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent showCloseButton={!submitting}>
+        <DialogHeader>
+          <DialogTitle>New agent</DialogTitle>
+          <DialogDescription>Create a draft agent.</DialogDescription>
+        </DialogHeader>
+        <ol className="agent-steps" aria-label="Steps">
+          {NEW_AGENT_STEPS.map((item, index) => {
+            const active = index === step;
+            const done = index < step;
+            return (
+              <li key={item.id}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className={cx("agent-step", active && "is-active", done && "is-done")}
+                  aria-current={active ? "step" : undefined}
+                  disabled={index > maxStep || submitting}
+                  onClick={() => goTo(index)}
+                >
+                  <span className="agent-step-index" aria-hidden="true">
+                    {done ? <Icon name="Check" size={11} /> : index + 1}
+                  </span>
+                  <span>{item.label}</span>
+                </Button>
+              </li>
+            );
+          })}
+        </ol>
+        {step === 0 ? (
+          <>
+            <Field label="Name" htmlFor="new-agent-name" error={nameError}>
+              <Input
+                id="new-agent-name"
+                className="text-input"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  if (stepError) setStepError("");
+                }}
+                placeholder="Agent name"
+                autoFocus
+              />
+            </Field>
+            <Field label="Project" htmlFor="new-agent-project" hint="Optional">
+              <Select
+                value={project || "__none__"}
+                onValueChange={(value) => setProject(value === "__none__" ? "" : value)}
               >
-                <span className="agent-step-index" aria-hidden="true">
-                  {done ? <Check size={11} /> : index + 1}
-                </span>
-                <span>{item.label}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      {step === 0 ? (
-        <>
-          <Field label="Name" error={nameError}>
-            <input
-              className="text-input"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                if (stepError) setStepError("");
-              }}
-              placeholder="Agent name"
-              autoFocus
-            />
-          </Field>
-          <Field label="Project" optional>
-            <select
-              className="select-input"
-              value={project}
-              onChange={(event) => setProject(event.target.value)}
-              style={{ width: "100%" }}
-            >
-              <option value="">No project</option>
-              {projectNames.map((item) => (
-                <option key={item} value={item}>{item}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Instructions" optional>
-            <textarea
-              className="textarea-input"
-              value={instructions}
-              onChange={(event) => setInstructions(event.target.value)}
-              placeholder="You are a careful assistant for…"
-              rows={4}
-            />
-          </Field>
-        </>
-      ) : null}
-      {step === 1 ? (
-        <ModelBindingPicker
-          value={{ connectionId: connectionId || null, model }}
-          onChange={(next) => {
-            setConnectionId(next.connectionId ?? "");
-            setModel(next.model);
-            if (stepError) setStepError("");
-          }}
-          runtimeMode={runtimeMode}
-          disabled={submitting}
-          allowUnbound={false}
-        />
-      ) : null}
-      {step === 2 ? (
-        <Field label="Tools" optional>
-          <ToolBindingPicker
-            compact
-            toolIds={toolIds}
-            builtinTools={builtinTools}
+                <SelectTrigger id="new-agent-project" className="select-input" style={{ width: "100%" }}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No project</SelectItem>
+                  {projectNames.map((item) => (
+                    <SelectItem key={item} value={item}>{item}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Instructions" htmlFor="new-agent-instructions" hint="Optional">
+              <Textarea
+                id="new-agent-instructions"
+                className="textarea-input"
+                value={instructions}
+                onChange={(event) => setInstructions(event.target.value)}
+                placeholder="You are a careful assistant for…"
+                rows={4}
+              />
+            </Field>
+          </>
+        ) : null}
+        {step === 1 ? (
+          <ModelBindingPicker
+            value={{ connectionId: connectionId || null, model }}
             onChange={(next) => {
-              setToolIds(next.toolIds);
-              setBuiltinTools(next.builtinTools);
+              setConnectionId(next.connectionId ?? "");
+              setModel(next.model);
+              if (stepError) setStepError("");
             }}
             runtimeMode={runtimeMode}
             disabled={submitting}
-            onNavigate={onNavigate}
+            allowUnbound={false}
           />
-        </Field>
-      ) : null}
-      {stepError && !nameError ? (
-        <div className="callout callout-danger" role="alert" style={{ marginTop: 10 }}>
-          {stepError}
-        </div>
-      ) : null}
-      {formError ? (
-        <div className="callout callout-danger" role="alert" style={{ marginTop: 10 }}>
-          {formError}
-        </div>
-      ) : null}
-    </Modal>
+        ) : null}
+        {step === 2 ? (
+          <Field label="Tools" hint="Optional">
+            <ToolBindingPicker
+              compact
+              toolIds={toolIds}
+              builtinTools={builtinTools}
+              onChange={(next) => {
+                setToolIds(next.toolIds);
+                setBuiltinTools(next.builtinTools);
+              }}
+              runtimeMode={runtimeMode}
+              disabled={submitting}
+              onNavigate={onNavigate}
+            />
+          </Field>
+        ) : null}
+        {stepError && !nameError ? (
+          <Notice tone="error" style={{ marginTop: 10 }}>{stepError}</Notice>
+        ) : null}
+        {formError ? (
+          <Notice tone="error" style={{ marginTop: 10 }}>{formError}</Notice>
+        ) : null}
+        <DialogFooter>
+          <div className="agent-step-foot">
+            {step > 0 ? (
+              <Button type="button" variant="ghost" onClick={() => goTo(step - 1)} disabled={submitting}>
+                Back
+              </Button>
+            ) : null}
+            <div className="row" style={{ gap: 8, marginLeft: "auto" }}>
+              <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+                Cancel
+              </Button>
+              {lastStep ? (
+                <Button type="button" onClick={onSubmit} disabled={submitting}>
+                  {submitting ? "Creating…" : "Create draft"}
+                </Button>
+              ) : (
+                <Button type="button" onClick={next} disabled={submitting}>
+                  Next
+                </Button>
+              )}
+            </div>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

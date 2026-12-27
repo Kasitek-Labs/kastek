@@ -50,7 +50,7 @@ Useful auth and portal settings:
 - `TENANT_PARTNER_OIDC_REDIRECT_URI` and `TENANT_PARTNER_APP_BASE_URL`
 - `TENANT_INVITE_TTL_HOURS`
 
-The optional partner OIDC flow needs a separately registered Hydra client and matching callback. For all-device logout, configure private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL`. Tenant staff and client accounts remain separate.
+The optional partner OIDC flow needs a separately registered Hydra client and matching callback. Partner sessions retain the provider ID token server-side so RP-initiated logout can send `id_token_hint` with `post_logout_redirect_uri`; the token is never returned by session APIs and is cleared when the session is revoked. Sessions created before the additive `agency_partner_sessions.id_token` migration fall back to the local partner login redirect instead of sending an invalid Hydra logout URL. For all-device logout, configure private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL`. Tenant staff and client accounts remain separate.
 
 Analytics publication is a separate worker process. To enable it, set these values in the Tenant
 service environment; the token must match the `tenant-platform` credential configured in the
@@ -102,6 +102,7 @@ implemented.
 
 - Workspace resolution depends on request host or `TENANT_DEFAULT_WORKSPACE_SLUG`.
 - Hosted tenant domains can be derived automatically from `{workspace_slug}.{TENANT_PLATFORM_BASE_DOMAIN}`.
+- `TENANT_PARTNER_APP_BASE_URL` is the canonical partner origin used for OIDC redirects and logout. Set `TENANT_PARTNER_LEGACY_APP_BASE_URLS` to comma-separated exact origins accepted for same-origin partner actions during a hostname transition.
 - For local development, set `TENANT_DEFAULT_WORKSPACE_SLUG` if you are not routing real tenant domains locally.
 - Domain verification compares tenant domains against `TENANT_PORTAL_HOST_TARGET`. In local development this can be `localhost`; in production it should be your shared portal host such as `portal.kasitek.com`.
 - Client-user invites send through Resend when `TENANT_APP_BASE_URL` and `TENANT_RESEND_API_KEY` or `AUTH_RESEND_KEY` are configured.

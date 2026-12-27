@@ -3,7 +3,7 @@
 import * as React from 'react'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 
-import { useDesignPilotKit } from './pilot-kit.js'
+import { useDesignPilotKit, useSharedDesignPortalContainer } from './pilot-kit.js'
 import { cn } from './utils.js'
 
 function TooltipProvider({
@@ -42,8 +42,9 @@ function TooltipContent({
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
   const kit = useDesignPilotKit()
+  const container = useSharedDesignPortalContainer()
   return (
-    <TooltipPrimitive.Portal>
+    <TooltipPrimitive.Portal container={container}>
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
         data-kt-pilot-nav={kit ? '' : undefined}

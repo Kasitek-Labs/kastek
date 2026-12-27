@@ -1109,6 +1109,91 @@ export interface EnvironmentLeaseRecord {
   raw: JsonObject;
 }
 
+export type PairingPermission = "read" | "run" | "write" | "manage";
+export type ServerEnrollmentStatus =
+  | "pending"
+  | "awaiting_confirmation"
+  | "connected"
+  | "cancelled"
+  | "expired";
+
+export interface ServerEnrollment {
+  id: string;
+  product: "spectra";
+  workspaceId: string;
+  accountId: string;
+  issuer: string;
+  name: string;
+  expectedServerUrl: string | null;
+  requestedPermissions: PairingPermission[];
+  status: ServerEnrollmentStatus;
+  claimedServerId: string | null;
+  claimedServerName: string | null;
+  claimedServerUrl: string | null;
+  claimedServerKeyThumbprint: string | null;
+  approvedPermissions: PairingPermission[];
+  serverVersion: string | null;
+  capabilities: string[] | Record<string, unknown> | null;
+  claimedAt: string | null;
+  pairingId: string | null;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServerEnrollmentCommands {
+  env: string;
+  cli: string;
+  docker: string;
+}
+
+export interface CreateServerEnrollmentResponse {
+  enrollment: ServerEnrollment;
+  token: string;
+  expiresAt: string;
+  commands: ServerEnrollmentCommands;
+  approvalUrl: string;
+}
+
+export interface ConfirmServerEnrollmentResponse {
+  enrollment: ServerEnrollment;
+  pairing: {
+    id: string;
+    workspaceId: string;
+    serverId: string;
+    serverUrl: string;
+    serverName: string;
+    serverKeyThumbprint: string;
+    dpopJkt: string;
+    localPermissions: PairingPermission[];
+    effectivePermissions: PairingPermission[];
+    issuer: string;
+    status: string;
+  };
+  pairingToken: string;
+  claimUrl: string;
+}
+
+export interface DirectServerIdentity {
+  protocolVersion?: string;
+  enabled?: boolean;
+  pairingEnabled?: boolean;
+  serverId: string | null;
+  serverName?: string;
+  serverUrl?: string | null;
+  keyThumbprint?: string | null;
+  apiVersion?: string;
+  serverVersion?: string | null;
+  enrollmentSupported?: boolean;
+  enrollmentProtocolVersion?: string;
+  modes?: string[];
+  interactiveApprovalSupported?: boolean;
+  permissions?: string[];
+  rotationProofs?: Array<{ proof: string; fromThumbprint: string; toThumbprint: string }>;
+}
+
 export interface EnvironmentQuarantineRecord {
   id: string;
   workspaceId: string;
