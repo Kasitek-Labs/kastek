@@ -35,9 +35,13 @@ export function isAliasPathname(pathname: string) {
   return PUBLIC_ALIASES.has(pathname) || pathname.startsWith("/invite/");
 }
 
+export function isPortalSlugPathname(pathname: string) {
+  return /^\/portal\/[^/]+\/?$/.test(pathname);
+}
+
 export function isPublicPathname(pathname: string) {
   if (pathname === "/" || pathname === "/catalog") return true;
-  if (isAliasPathname(pathname)) return true;
+  if (isAliasPathname(pathname) || isPortalSlugPathname(pathname)) return true;
   return ["/growth", "/agency"].some(
     (base) =>
       pathname === base ||

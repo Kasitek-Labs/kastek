@@ -93,6 +93,83 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+async function readDesignScope(page: Page) {
+  return page.evaluate(() => {
+    const html = document.documentElement;
+    const provider = document.querySelector<HTMLElement>(
+      ".kt-design[data-dashboard-root]:not([data-shared-design-portal-root])",
+    );
+    const portal = document.querySelector<HTMLElement>("[data-shared-design-portal-root]");
+    if (!provider || !portal) throw new Error("Missing design provider or portal root");
+    const probeColor = (scope: HTMLElement, variable: string) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${variable})`;
+      probe.style.position = "absolute";
+      probe.style.visibility = "hidden";
+      scope.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const providerStyle = getComputedStyle(provider);
+    const portalStyle = getComputedStyle(portal);
+    const token = (style: CSSStyleDeclaration, name: string) =>
+      style.getPropertyValue(name).trim();
+    return {
+      tenantInlinePrimary: html.style.getPropertyValue("--primary").trim(),
+      tenantPrimaryColor: probeColor(document.body, "--primary"),
+      provider: {
+        accent: provider.dataset.accent,
+        mode: provider.dataset.mode,
+        surface: provider.dataset.dashboardSurface,
+        publicClass: provider.classList.contains("kasitek-design-public"),
+        accentToken: token(providerStyle, "--kt-accent"),
+        accentColor: probeColor(provider, "--kt-accent"),
+        primaryColor: probeColor(provider, "--primary"),
+        ringToken: token(providerStyle, "--ring"),
+        sidebarPrimaryToken: token(providerStyle, "--sidebar-primary"),
+        chartOneToken: token(providerStyle, "--chart-1"),
+        uiToken: token(providerStyle, "--kt-ui"),
+        contentToken: token(providerStyle, "--kt-content"),
+        codeToken: token(providerStyle, "--kt-code"),
+      },
+      portal: {
+        className: portal.className,
+        hasDashboardRoot: portal.hasAttribute("data-dashboard-root"),
+        surface: portal.dataset.dashboardSurface,
+        accent: portal.dataset.accent,
+        mode: portal.dataset.mode,
+        accentToken: token(portalStyle, "--kt-accent"),
+        accentColor: probeColor(portal, "--kt-accent"),
+        primaryColor: probeColor(portal, "--primary"),
+        uiToken: token(portalStyle, "--kt-ui"),
+        contentToken: token(portalStyle, "--kt-content"),
+        codeToken: token(portalStyle, "--kt-code"),
+      },
+    };
+  });
+}
+
+function expectVesselPrecedence(scope: Awaited<ReturnType<typeof readDesignScope>>) {
+  expect(scope.tenantInlinePrimary).not.toBe("");
+  expect(scope.provider.accent).toBe("vessel");
+  expect(scope.provider.accentToken).not.toBe("");
+  expect(scope.provider.accentColor).toBe(scope.provider.primaryColor);
+  expect(scope.provider.primaryColor).not.toBe(scope.tenantPrimaryColor);
+  expect(scope.provider.ringToken).toBe(scope.provider.accentToken);
+  expect(scope.provider.sidebarPrimaryToken).toBe(scope.provider.accentToken);
+  expect(scope.provider.chartOneToken).toBe(scope.provider.accentToken);
+  expect(scope.portal.accent).toBe(scope.provider.accent);
+  expect(scope.portal.mode).toBe(scope.provider.mode);
+  expect(scope.portal.accentToken).toBe(scope.provider.accentToken);
+  expect(scope.portal.accentColor).toBe(scope.provider.accentColor);
+  expect(scope.portal.primaryColor).toBe(scope.provider.primaryColor);
+  expect(scope.portal.uiToken).toBe(scope.provider.uiToken);
+  expect(scope.portal.contentToken).toBe(scope.provider.contentToken);
+  expect(scope.portal.codeToken).toBe(scope.provider.codeToken);
+  expect(scope.portal.hasDashboardRoot).toBe(true);
+}
+
 async function switchWorkspace(page: Page, name: string) {
   const switcher = page.getByRole("button", { name: "Switch organisation" }).first();
   await switcher.click();
@@ -548,6 +625,88 @@ test("A07: signed-in client reviewer lands on Harbor and is redirected away from
 
   expect(requests.external).toEqual([]);
   expect(requests.api).toEqual([]);
+});
+
+test("Agency portal slug entry stays public, captures the tenant slug and mirrors Vessel tokens", async ({
+  page,
+}) => {
+  await mockStandaloneAuth(page, { agency: "signed-out" });
+  await page.addInitScript(() => {
+    const state = window as unknown as { __dashboardSurfaces?: string[] };
+    state.__dashboardSurfaces = [];
+    const capture = () => {
+      const root = document.querySelector<HTMLElement>(
+        ".kt-design[data-dashboard-root]:not([data-shared-design-portal-root])",
+      );
+      const surface = root?.getAttribute("data-dashboard-surface");
+      if (surface && !state.__dashboardSurfaces?.includes(surface)) {
+        state.__dashboardSurfaces?.push(surface);
+      }
+    };
+    new MutationObserver(capture).observe(document, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "data-dashboard-surface"],
+    });
+  });
+  const requests = watchRequests(page);
+
+  await page.goto(AGENCY + "/portal/e2e-workspace");
+  await expect(page).toHaveURL(AGENCY + "/agency/login?audience=tenant");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Sign in to E2E Workspace." }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      window.localStorage.getItem("kasitek.agency.selected-workspace-slug"),
+    ),
+  ).toBe("e2e-workspace");
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __dashboardSurfaces?: string[] }).__dashboardSurfaces ?? [],
+    ),
+  ).toEqual(["public"]);
+
+  const scope = await readDesignScope(page);
+  expect(scope.provider.surface).toBe("public");
+  expect(scope.provider.publicClass).toBe(true);
+  expect(scope.provider.mode).not.toBeUndefined();
+  expect(scope.portal.surface).toBe("public");
+  expect(scope.portal.className.split(/\s+/)).toEqual(
+    expect.arrayContaining(["kt-design", "kasitek-design-public"]),
+  );
+  expectVesselPrecedence(scope);
+
+  expect(requests.external).toEqual([]);
+  expect(requests.api.every((url) => url.startsWith(AGENCY))).toBe(true);
+});
+
+test("Agency signed-in portal entry keeps Vessel accent over tenant branding and mirrors app tokens", async ({
+  page,
+}) => {
+  await mockStandaloneAuth(page, { agency: "signed-in" });
+  const requests = watchRequests(page);
+
+  await page.goto(AGENCY + "/portal/e2e-workspace");
+  await expect(page).toHaveURL(AGENCY + "/agency/overview");
+  await expect(page.locator(".lab-content h1")).toHaveText("Vessel Overview");
+  expect(
+    await page.evaluate(() =>
+      window.localStorage.getItem("kasitek.agency.selected-workspace-slug"),
+    ),
+  ).toBe("e2e-workspace");
+
+  const scope = await readDesignScope(page);
+  expect(scope.provider.surface).toBe("app");
+  expect(scope.provider.publicClass).toBe(false);
+  expect(scope.portal.surface).toBe("app");
+  expect(scope.portal.className.split(/\s+/)).not.toContain("kasitek-design-public");
+  expectVesselPrecedence(scope);
+
+  expect(requests.external).toEqual([]);
+  expect(requests.api.every((url) => url.startsWith(AGENCY))).toBe(true);
 });
 
 test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and stay local", async ({
