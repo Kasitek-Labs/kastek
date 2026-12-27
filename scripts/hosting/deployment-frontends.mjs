@@ -59,6 +59,48 @@ export const frontendApps = {
       "/scripts/hosting/vercel-output.mjs",
     ],
   },
+  nexus: {
+    projectName: "kasitek-nexus",
+    projectEnv: "VERCEL_PROJECT_ID_NEXUS",
+    directory: "products/cloud/web",
+    watchPaths: [
+      "/products/cloud/web/**",
+      "/packages/**",
+      "/scripts/hosting/vercel-output.mjs",
+    ],
+  },
+  spectra: {
+    projectName: "kasitek-spectra",
+    projectEnv: "VERCEL_PROJECT_ID_SPECTRA",
+    directory: "products/spectra/web",
+    watchPaths: [
+      "/products/spectra/web/**",
+      "/packages/**",
+      "/scripts/hosting/vercel-output.mjs",
+    ],
+  },
+  console: {
+    projectName: "kasitek-console",
+    projectEnv: "VERCEL_PROJECT_ID_CONSOLE",
+    directory: "apps/console",
+    watchPaths: [
+      "/apps/console/**",
+      "/packages/**",
+      "/scripts/hosting/vercel-output.mjs",
+    ],
+  },
+  // Public Demo only. Demo Lab is built locally with `--mode lab` and is not
+  // exposed by the deployed Demo project.
+  demo: {
+    projectName: "kasitek-demo",
+    projectEnv: "VERCEL_PROJECT_ID_DEMO",
+    directory: "apps/demo",
+    watchPaths: [
+      "/apps/demo/**",
+      "/packages/**",
+      "/scripts/hosting/vercel-output.mjs",
+    ],
+  },
 };
 
 export const sharedFrontendPaths = [
