@@ -116,6 +116,90 @@ export interface PendingPairingRecord extends PendingPairingInput {
   createdAt: string;
 }
 
+export type HostEnrollmentStatus =
+  | "pending"
+  | "awaiting_confirmation"
+  | "connected"
+  | "cancelled"
+  | "expired"
+  | "failed";
+
+export interface HostEnrollmentInput {
+  id: string;
+  workspaceId: string;
+  createdByAccountId: string;
+  product: "nexus";
+  tokenHash: string;
+  name: string;
+  deviceId: string | null;
+  routingMode: CloudHostRoutingMode | null;
+  expectedServerUrl: string | null;
+  requestedPermissions: string[];
+  expiresAt: string;
+}
+
+export interface HostEnrollmentRecord extends HostEnrollmentInput {
+  status: HostEnrollmentStatus;
+  claimedServerId: string | null;
+  claimedServerOrigin: string | null;
+  claimedServerPublicJwk: Record<string, unknown> | null;
+  claimedServerKeyThumbprint: string | null;
+  claimedServerVersion: string | null;
+  claimedCapabilities: string[];
+  pairingId: string | null;
+  approvedPermissions: string[];
+  effectivePermissions: string[];
+  grantJti: string | null;
+  dpopJkt: string | null;
+  hostId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  claimedAt: string | null;
+  confirmedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClaimHostEnrollmentInput {
+  tokenHash: string;
+  claimedServerId: string;
+  claimedServerOrigin: string;
+  claimedServerPublicJwk: Record<string, unknown>;
+  claimedServerKeyThumbprint: string;
+  claimedServerVersion: string | null;
+  claimedCapabilities: string[];
+  pairingId: string;
+  approvedPermissions: string[];
+  routingMode: CloudHostRoutingMode;
+}
+
+export type ClaimHostEnrollmentResult =
+  | { outcome: "claimed"; enrollment: HostEnrollmentRecord }
+  | { outcome: "idempotent"; enrollment: HostEnrollmentRecord }
+  | { outcome: "not_found" }
+  | { outcome: "expired"; enrollment: HostEnrollmentRecord }
+  | { outcome: "cancelled"; enrollment: HostEnrollmentRecord }
+  | { outcome: "already_completed"; enrollment: HostEnrollmentRecord }
+  | { outcome: "already_claimed"; enrollment: HostEnrollmentRecord };
+
+export interface HostEnrollmentPatch {
+  status?: HostEnrollmentStatus;
+  name?: string;
+  deviceId?: string | null;
+  routingMode?: CloudHostRoutingMode | null;
+  effectivePermissions?: string[];
+  grantJti?: string | null;
+  dpopJkt?: string | null;
+  hostId?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  confirmedAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+}
+
 export interface CreateDeploymentInput {
   workspaceId: string;
   hostId: string | null;
@@ -150,6 +234,7 @@ export interface CloudStore {
   ensureDefaultWorkspace(accountId: string): Promise<CloudWorkspace>;
   listWorkspaces(accountId: string): Promise<CloudWorkspace[]>;
   getWorkspace(accountId: string, workspaceId: string): Promise<CloudWorkspace | null>;
+  getWorkspaceName(workspaceId: string): Promise<string | null>;
   getWorkspaceBillingContact(workspaceId: string): Promise<WorkspaceBillingContact | null>;
   createWorkspace(accountId: string, name: string, role?: CloudWorkspaceRole): Promise<CloudWorkspace>;
   addWorkspaceMember(workspaceId: string, accountId: string, role: CloudWorkspaceRole): Promise<void>;
@@ -158,6 +243,16 @@ export interface CloudStore {
   createPendingPairing(input: PendingPairingInput): Promise<PendingPairingRecord>;
   getPendingPairing(workspaceId: string, pendingId: string): Promise<PendingPairingRecord | null>;
   consumePendingPairing(workspaceId: string, pendingId: string, accountId: string): Promise<PendingPairingRecord | null>;
+  createHostEnrollment(input: HostEnrollmentInput): Promise<HostEnrollmentRecord>;
+  getHostEnrollmentById(workspaceId: string, enrollmentId: string): Promise<HostEnrollmentRecord | null>;
+  getHostEnrollmentByTokenHash(tokenHash: string): Promise<HostEnrollmentRecord | null>;
+  claimHostEnrollment(input: ClaimHostEnrollmentInput): Promise<ClaimHostEnrollmentResult>;
+  updateHostEnrollment(
+    workspaceId: string,
+    enrollmentId: string,
+    patch: HostEnrollmentPatch,
+    expectedStatus?: HostEnrollmentStatus,
+  ): Promise<HostEnrollmentRecord | null>;
   listHosts(workspaceId: string): Promise<HostRecord[]>;
   getHost(workspaceId: string, hostId: string): Promise<HostRecord | null>;
   findHostByEndpoint(workspaceId: string, ownerAccountId: string, endpointUrl: string): Promise<HostRecord | null>;

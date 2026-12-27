@@ -24,7 +24,13 @@ import type {
 } from "@kasitek-labs/contracts";
 import { getDeviceId } from "./nexusTransport";
 import type {
+  ConfirmHostEnrollmentResponse,
+  CreateHostEnrollmentResponse,
+  DiscoverHostResponse,
+  FinalizeHostEnrollmentResponse,
   FinalizeHostPairingResponse,
+  HostEnrollmentPreset,
+  HostEnrollmentView,
   HostRevokeTokenResponse,
   StartHostPairingResponse,
 } from "./pairingTypes";
@@ -139,6 +145,67 @@ export const cloudApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  discoverHost: (workspaceId: string, serverUrl: string) =>
+    request<DiscoverHostResponse>(`${workspacePath(workspaceId)}/hosts/discover`, {
+      method: "POST",
+      body: JSON.stringify({ serverUrl }),
+    }),
+  createHostEnrollment: (
+    workspaceId: string,
+    input: {
+      name?: string;
+      expectedServerUrl?: string;
+      routingMode?: "direct" | "proxy";
+      preset?: HostEnrollmentPreset;
+      requestedPermissions?: string[];
+      deviceId?: string;
+    },
+  ) =>
+    request<CreateHostEnrollmentResponse>(`${workspacePath(workspaceId)}/hosts/enrollments`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  getHostEnrollment: (workspaceId: string, enrollmentId: string) =>
+    request<{ enrollment: HostEnrollmentView }>(
+      `${workspacePath(workspaceId)}/hosts/enrollments/${encodeURIComponent(enrollmentId)}`,
+    ),
+  confirmHostEnrollment: (
+    workspaceId: string,
+    enrollmentId: string,
+    input: {
+      name?: string;
+      selectedPermissions?: string[];
+      deviceId?: string;
+    },
+    dpopProof?: string,
+  ) =>
+    request<ConfirmHostEnrollmentResponse>(
+      `${workspacePath(workspaceId)}/hosts/enrollments/${encodeURIComponent(enrollmentId)}/confirm`,
+      {
+        method: "POST",
+        headers: dpopProof ? { dpop: dpopProof } : {},
+        body: JSON.stringify(input),
+      },
+    ),
+  finalizeHostEnrollment: (
+    workspaceId: string,
+    enrollmentId: string,
+    input: { receipt: string },
+    dpopProof: string,
+  ) =>
+    request<FinalizeHostEnrollmentResponse>(
+      `${workspacePath(workspaceId)}/hosts/enrollments/${encodeURIComponent(enrollmentId)}/finalize`,
+      {
+        method: "POST",
+        headers: { dpop: dpopProof },
+        body: JSON.stringify(input),
+      },
+    ),
+  cancelHostEnrollment: (workspaceId: string, enrollmentId: string) =>
+    request<{ enrollment: HostEnrollmentView }>(
+      `${workspacePath(workspaceId)}/hosts/enrollments/${encodeURIComponent(enrollmentId)}/cancel`,
+      { method: "POST", body: "{}" },
+    ),
   hostRevokeToken: (workspaceId: string, hostId: string, dpopProof: string) =>
     request<HostRevokeTokenResponse>(`${hostPath(workspaceId, hostId)}/revoke-token`, {
       method: "POST",

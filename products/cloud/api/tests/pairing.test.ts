@@ -17,6 +17,8 @@ import { buildCloudApp } from "../src/app.js";
 import { MemoryCloudStore } from "../src/store/memory.js";
 import type { FetchLike } from "../src/hosts/verify.js";
 import { permissionsForRole } from "../src/pairing/tokens.js";
+import { attachProvisionedManagedHost } from "../src/pairing/enrollment.js";
+import { createCloudTokenAuthority, sha256Hex } from "../src/pairing/tokens.js";
 import { TEST_ISSUER, sessionHeaders, testConfig as baseTestConfig } from "./helpers.js";
 
 interface BrowserKey {
@@ -868,4 +870,761 @@ test("permissionsForRole grants provider and web search management only to owner
   assert.deepEqual(permissionsForRole("member", ["agents:read", "providers:manage"]), ["agents:read"]);
   assert.deepEqual(permissionsForRole("owner", []), []);
   assert.deepEqual(permissionsForRole("owner", ["providers:manage", "not-real:grant"]), ["providers:manage"]);
+});
+
+async function signEnrollmentClaim(
+  key: ServerKey,
+  input: {
+    serverId: string;
+    enrollmentId: string;
+    issuer: string;
+    serverOrigin: string;
+    pairingId?: string;
+    approvedPermissions?: string[];
+    product?: string;
+    keyThumbprint?: string;
+    jwk?: JWK;
+    typ?: string;
+    exp?: number;
+    iat?: number;
+  },
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const jwk = input.jwk ?? key.publicJwk;
+  const thumbprint = input.keyThumbprint ?? (await calculateJwkThumbprint(jwk, "sha256"));
+  return new SignJWT({
+    type: "nexus-enrollment-claim",
+    product: input.product ?? "nexus",
+    iss: input.serverId,
+    sub: input.enrollmentId,
+    aud: input.issuer,
+    server_id: input.serverId,
+    server_origin: input.serverOrigin,
+    key_thumbprint: thumbprint,
+    pairing_id: input.pairingId ?? `pair_${Math.random().toString(36).slice(2)}`,
+    approved_permissions: input.approvedPermissions ?? ["agents:read", "sessions:write", "runs:read"],
+    server_version: "1.2.0",
+    capabilities: ["agent", "session", "run"],
+    iat: input.iat ?? now,
+    exp: input.exp ?? now + 300,
+    jti: `claim-${Math.random().toString(36).slice(2)}`,
+  })
+    .setProtectedHeader({
+      alg: "ES256",
+      typ: input.typ ?? "nexus-enrollment-claim+jwt",
+      kid: thumbprint,
+      jwk,
+    })
+    .sign(key.privateKey);
+}
+
+async function signEnrollmentReceipt(
+  key: ServerKey,
+  input: {
+    serverId: string;
+    enrollmentId: string;
+    pairingId: string;
+    workspaceId: string;
+    issuer: string;
+    serverOrigin: string;
+    grantJti: string;
+    permissionCeiling: string[];
+    permissions: string[];
+    product?: string;
+  },
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  return new SignJWT({
+    type: "nexus-pairing-receipt",
+    product: input.product ?? "nexus",
+    iss: input.serverId,
+    aud: input.issuer,
+    server_id: input.serverId,
+    server_origin: input.serverOrigin,
+    workspace_id: input.workspaceId,
+    enrollment_id: input.enrollmentId,
+    pairing_id: input.pairingId,
+    grant_jti: input.grantJti,
+    permission_ceiling: input.permissionCeiling,
+    permissions: input.permissions,
+    server_version: "1.2.0",
+    capabilities: ["agent", "session", "run"],
+    iat: now,
+    exp: now + 300,
+    jti: `receipt-${Math.random().toString(36).slice(2)}`,
+  })
+    .setProtectedHeader({ alg: "ES256", kid: "srv-key", typ: "JWT", jwk: key.publicJwk })
+    .sign(key.privateKey);
+}
+
+test("well-known configuration advertises enrollment endpoints and TTL", async () => {
+  const { app } = await setup();
+  try {
+    const res = await app.inject({ method: "GET", url: "/.well-known/nexus/configuration" });
+    assert.equal(res.statusCode, 200);
+    const body = res.json() as Record<string, unknown>;
+    assert.equal(body.product, "nexus");
+    assert.equal(body.enrollment_protocol_version, "1.0");
+    assert.equal(body.enrollment_inspect_url, "https://cloud.example.test/v1/enrollments/inspect");
+    assert.equal(body.enrollment_claim_url, "https://cloud.example.test/v1/enrollments/claim");
+    assert.equal(body.enrollment_token_ttl_seconds, 300);
+  } finally {
+    await app.close();
+  }
+});
+
+test("proxy enrollment lifecycle runs end-to-end without storing plaintext tokens or requiring Origin on /v1/enrollments/*", async () => {
+  const server = await serverKey();
+  const cloud = "https://cloud.example.test";
+  let currentWorkspaceId = "";
+  let currentEnrollmentId = "";
+  let currentPairingId = "";
+  let activateCalls = 0;
+
+  const fetchImpl: FetchLike = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init?.method ?? "GET").toUpperCase();
+    const headers = new Headers(init?.headers);
+    if (url === "https://agents.example.com/v1/pairing/enroll/activate" && method === "POST") {
+      activateCalls += 1;
+      const auth = headers.get("authorization") ?? "";
+      assert.match(auth, /^DPoP /);
+      const grantToken = auth.slice("DPoP ".length);
+      const grant = decodeJwt(grantToken);
+      assert.equal(grant.type, "nexus-pairing-grant");
+      assert.equal(grant.product, "nexus");
+      assert.equal(grant.iss, cloud);
+      assert.equal(grant.aud, "https://agents.example.com");
+      assert.equal(grant.sub, "srv_enroll_proxy");
+      assert.equal(grant.workspace_id, currentWorkspaceId);
+      assert.equal(grant.enrollment_id, currentEnrollmentId);
+      assert.equal(grant.pairing_id, currentPairingId);
+      assert.deepEqual(grant.permissions, ["agents:read", "runs:read"]);
+      const proof = headers.get("dpop") ?? "";
+      const proofHeader = decodeProtectedHeader(proof) as { typ?: string; jwk?: JWK };
+      assert.equal(proofHeader.typ, "dpop+jwt");
+      const pub = await importJWK(proofHeader.jwk!, "ES256");
+      const verified = await compactVerify(proof, pub);
+      const proofPayload = JSON.parse(new TextDecoder().decode(verified.payload)) as Record<string, unknown>;
+      assert.equal(proofPayload.htm, "POST");
+      assert.equal(proofPayload.htu, "https://agents.example.com/v1/pairing/enroll/activate");
+      assert.equal(proofPayload.ath, b64url(grantToken));
+      assert.equal(await calculateJwkThumbprint(proofHeader.jwk!, "sha256"), (grant.cnf as { jkt: string }).jkt);
+      const body = JSON.parse(String(init?.body ?? "{}")) as { enrollmentId?: string; pairingId?: string };
+      assert.equal(body.enrollmentId, currentEnrollmentId);
+      assert.equal(body.pairingId, currentPairingId);
+      const receipt = await signEnrollmentReceipt(server, {
+        serverId: "srv_enroll_proxy",
+        enrollmentId: currentEnrollmentId,
+        pairingId: currentPairingId,
+        workspaceId: currentWorkspaceId,
+        issuer: cloud,
+        serverOrigin: "https://agents.example.com",
+        grantJti: String(grant.jti),
+        permissionCeiling: ["agents:read", "sessions:write", "runs:read"],
+        permissions: ["agents:read", "runs:read"],
+      });
+      return jsonResponse({ receipt });
+    }
+    return jsonResponse({ error: { code: "NOT_FOUND" } }, 404);
+  };
+
+  const { app, store, workspaceId, ownerHeaders } = await setup({ fetchImpl });
+  currentWorkspaceId = workspaceId;
+  try {
+    const createRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments`,
+      headers: ownerHeaders,
+      payload: {
+        name: "Prod Nexus",
+        expectedServerUrl: "https://agents.example.com",
+        preset: "operator",
+      },
+    });
+    assert.equal(createRes.statusCode, 201, createRes.body);
+    const created = createRes.json() as {
+      enrollment: { id: string; status: string; approvalUrl: string };
+      token: string;
+      expiresAt: string;
+      commands: { docker: string; cli: string; env: string };
+      approvalUrl: string;
+    };
+    currentEnrollmentId = created.enrollment.id;
+    assert.match(created.token, /^nxe_[A-Za-z0-9_-]{43}$/);
+    assert.equal(created.approvalUrl, `${cloud}/settings/connections/new?enrollment=${created.enrollment.id}`);
+    assert.equal(created.commands.env, `NEXUS_ENROLL_TOKEN=${created.token}`);
+    assert.ok(!created.commands.docker.includes(created.token), "docker command must not leak plaintext token");
+    assert.ok(!created.commands.cli.includes(created.token), "cli command must not leak plaintext token");
+    assert.ok(created.commands.docker.includes("NEXUS_ENROLL_TOKEN"));
+    assert.ok(created.commands.cli.includes("--token-stdin"));
+    assert.ok(created.commands.cli.includes("--cloud-issuer https://cloud.example.test"));
+    assert.ok(created.commands.cli.includes("--server-url https://agents.example.com"));
+    assert.ok(created.commands.cli.includes("--preset operator"));
+    assert.ok(!created.approvalUrl.includes(created.token));
+
+    // Only SHA-256 hash is stored in the store.
+    const stored = await store.getHostEnrollmentById(workspaceId, created.enrollment.id);
+    assert.ok(stored);
+    assert.equal(stored!.tokenHash, sha256Hex(created.token));
+    assert.ok(!JSON.stringify(stored).includes(created.token));
+
+    // Server-to-server inspect succeeds with NO Origin header.
+    const inspectRes = await app.inject({
+      method: "POST",
+      url: "/v1/enrollments/inspect",
+      payload: { token: created.token },
+    });
+    assert.equal(inspectRes.statusCode, 200, inspectRes.body);
+    const inspected = inspectRes.json() as Record<string, unknown>;
+    assert.equal(inspected.enrollmentId, created.enrollment.id);
+    assert.equal(inspected.product, "nexus");
+    assert.equal(inspected.issuer, cloud);
+    assert.equal(inspected.workspaceId, workspaceId);
+    assert.equal(inspected.routingMode, "proxy");
+    assert.equal(inspected.approvalUrl, created.approvalUrl);
+    assert.ok(!JSON.stringify(inspected).includes(created.token));
+
+    // Claim succeeds with NO Origin header.
+    currentPairingId = "pair_enroll_proxy_1";
+    const claimJwt = await signEnrollmentClaim(server, {
+      serverId: "srv_enroll_proxy",
+      enrollmentId: created.enrollment.id,
+      issuer: cloud,
+      serverOrigin: "https://agents.example.com",
+      pairingId: currentPairingId,
+      approvedPermissions: ["agents:read", "sessions:write", "runs:read"],
+    });
+    const claimRes = await app.inject({
+      method: "POST",
+      url: "/v1/enrollments/claim",
+      payload: { token: created.token, claimJwt },
+    });
+    assert.equal(claimRes.statusCode, 200, claimRes.body);
+    assert.equal(claimRes.json().status, "awaiting_confirmation");
+    assert.equal(claimRes.json().pairingId, currentPairingId);
+
+    // Idempotent retry from identical server/key/origin returns 200.
+    const retryRes = await app.inject({
+      method: "POST",
+      url: "/v1/enrollments/claim",
+      payload: { token: created.token, claimJwt },
+    });
+    assert.equal(retryRes.statusCode, 200, retryRes.body);
+    assert.equal(retryRes.json().enrollmentId, created.enrollment.id);
+
+    // Competing server claim returns 409 ENROLLMENT_ALREADY_CLAIMED.
+    const rival = await serverKey();
+    const rivalClaim = await signEnrollmentClaim(rival, {
+      serverId: "srv_rival",
+      enrollmentId: created.enrollment.id,
+      issuer: cloud,
+      serverOrigin: "https://agents.example.com",
+    });
+    const rivalRes = await app.inject({
+      method: "POST",
+      url: "/v1/enrollments/claim",
+      payload: { token: created.token, claimJwt: rivalClaim },
+    });
+    assert.equal(rivalRes.statusCode, 409);
+    assert.equal(rivalRes.json().error.code, "ENROLLMENT_ALREADY_CLAIMED");
+
+    // Admin selecting permissions above approved ceiling is rejected.
+    const excessiveConfirm = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments/${created.enrollment.id}/confirm`,
+      headers: ownerHeaders,
+      payload: { selectedPermissions: ["agents:read", "providers:manage"] },
+    });
+    assert.equal(excessiveConfirm.statusCode, 403);
+    assert.equal(excessiveConfirm.json().error.code, "PERMISSION_CEILING_EXCEEDED");
+
+    // Confirm with narrowed subset connects host via proxy gateway.
+    const confirmRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments/${created.enrollment.id}/confirm`,
+      headers: ownerHeaders,
+      payload: { name: "Prod Nexus", selectedPermissions: ["agents:read", "runs:read"] },
+    });
+    assert.equal(confirmRes.statusCode, 200, confirmRes.body);
+    const confirmed = confirmRes.json() as {
+      mode: string;
+      enrollment: { status: string; hostId: string };
+      host: { id: string; pairingStatus: string; hasCredential: boolean; permissionCeiling: string[] };
+    };
+    assert.equal(confirmed.mode, "proxy");
+    assert.equal(confirmed.enrollment.status, "connected");
+    assert.equal(confirmed.host.pairingStatus, "active");
+    assert.equal(confirmed.host.hasCredential, false);
+    assert.deepEqual(confirmed.host.permissionCeiling, ["agents:read", "runs:read"]);
+    assert.equal(activateCalls, 1);
+
+    // Idempotent confirm after connected returns 200 without reactivating.
+    const confirmAgain = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments/${created.enrollment.id}/confirm`,
+      headers: ownerHeaders,
+      payload: {},
+    });
+    assert.equal(confirmAgain.statusCode, 200);
+    assert.equal(activateCalls, 1);
+
+    // Reusing completed token fails with 409 ENROLLMENT_ALREADY_COMPLETED.
+    const reuseInspect = await app.inject({
+      method: "POST",
+      url: "/v1/enrollments/inspect",
+      payload: { token: created.token },
+    });
+    assert.equal(reuseInspect.statusCode, 409);
+    assert.equal(reuseInspect.json().error.code, "ENROLLMENT_ALREADY_COMPLETED");
+
+    // CSRF Origin check on /api/v1/* remains strictly enforced.
+    const noOriginApi = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments`,
+      headers: { ...ownerHeaders, origin: "" },
+      payload: { name: "Blocked" },
+    });
+    assert.equal(noOriginApi.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+test("direct localhost enrollment never calls the server from Cloud backend and verifies browser DPoP + receipt", async () => {
+  const fetchCalls: string[] = [];
+  const fetchImpl: FetchLike = async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    fetchCalls.push(url);
+    throw new Error(`Backend must never connect to ${url}`);
+  };
+  const { app, workspaceId, ownerHeaders } = await setup({ fetchImpl });
+  const cloud = "https://cloud.example.test";
+  try {
+    const server = await serverKey();
+    const browser = await browserKey();
+    const otherBrowser = await browserKey();
+
+    const createRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments`,
+      headers: ownerHeaders,
+      payload: { name: "Local Dev", preset: "operator" },
+    });
+    assert.equal(createRes.statusCode, 201, createRes.body);
+    const created = createRes.json() as { enrollment: { id: string }; token: string };
+
+    const claimJwt = await signEnrollmentClaim(server, {
+      serverId: "srv_local_1",
+      enrollmentId: created.enrollment.id,
+      issuer: cloud,
+      serverOrigin: "http://127.0.0.1:4310",
+      pairingId: "pair_local_1",
+      approvedPermissions: ["agents:read", "sessions:write", "runs:read"],
+    });
+    const claimRes = await app.inject({
+      method: "POST",
+      url: "/v1/enrollments/claim",
+      payload: { token: created.token, claimJwt },
+    });
+    assert.equal(claimRes.statusCode, 200, claimRes.body);
+
+    const confirmPath = `/api/v1/workspaces/${workspaceId}/hosts/enrollments/${created.enrollment.id}/confirm`;
+    // Missing DPoP proof is rejected.
+    const noDpop = await app.inject({ method: "POST", url: confirmPath, headers: ownerHeaders, payload: {} });
+    assert.equal(noDpop.statusCode, 401);
+
+    const confirmRes = await app.inject({
+      method: "POST",
+      url: confirmPath,
+      headers: {
+        ...ownerHeaders,
+        dpop: await dpopProof(browser, { method: "POST", url: `${cloud}${confirmPath}` }),
+      },
+      payload: {},
+    });
+    assert.equal(confirmRes.statusCode, 200, confirmRes.body);
+    const confirmed = confirmRes.json() as {
+      mode: string;
+      grantToken: string;
+      activateUrl: string;
+      pairingId: string;
+      enrollmentId: string;
+    };
+    assert.equal(confirmed.mode, "direct");
+    assert.equal(confirmed.activateUrl, "http://127.0.0.1:4310/v1/pairing/enroll/activate");
+    assert.equal(confirmed.pairingId, "pair_local_1");
+    assert.equal(confirmed.enrollmentId, created.enrollment.id);
+    assert.equal(fetchCalls.length, 0);
+
+    const grant = decodeJwt(confirmed.grantToken);
+    assert.equal((grant.cnf as { jkt: string }).jkt, browser.jkt);
+
+    const finalizePath = `/api/v1/workspaces/${workspaceId}/hosts/enrollments/${created.enrollment.id}/finalize`;
+    const receipt = await signEnrollmentReceipt(server, {
+      serverId: "srv_local_1",
+      enrollmentId: created.enrollment.id,
+      pairingId: "pair_local_1",
+      workspaceId,
+      issuer: cloud,
+      serverOrigin: "http://127.0.0.1:4310",
+      grantJti: String(grant.jti),
+      permissionCeiling: ["agents:read", "sessions:write", "runs:read"],
+      permissions: ["agents:read", "sessions:write", "runs:read"],
+    });
+
+    // Different browser DPoP key cannot finalize.
+    const wrongKeyFinalize = await app.inject({
+      method: "POST",
+      url: finalizePath,
+      headers: {
+        ...ownerHeaders,
+        dpop: await dpopProof(otherBrowser, { method: "POST", url: `${cloud}${finalizePath}` }),
+      },
+      payload: { receipt },
+    });
+    assert.equal(wrongKeyFinalize.statusCode, 401);
+    assert.equal(wrongKeyFinalize.json().error.code, "DPOP_PROOF_INVALID");
+
+    // Receipt exceeding confirmed permissions is rejected.
+    const escalatedReceipt = await signEnrollmentReceipt(server, {
+      serverId: "srv_local_1",
+      enrollmentId: created.enrollment.id,
+      pairingId: "pair_local_1",
+      workspaceId,
+      issuer: cloud,
+      serverOrigin: "http://127.0.0.1:4310",
+      grantJti: String(grant.jti),
+      permissionCeiling: ["agents:read", "sessions:write", "runs:read", "providers:manage"],
+      permissions: ["agents:read", "providers:manage"],
+    });
+    const escalatedFinalize = await app.inject({
+      method: "POST",
+      url: finalizePath,
+      headers: {
+        ...ownerHeaders,
+        dpop: await dpopProof(browser, { method: "POST", url: `${cloud}${finalizePath}` }),
+      },
+      payload: { receipt: escalatedReceipt },
+    });
+    assert.equal(escalatedFinalize.statusCode, 403);
+    assert.equal(escalatedFinalize.json().error.code, "PERMISSION_CEILING_EXCEEDED");
+
+    const finalizeRes = await app.inject({
+      method: "POST",
+      url: finalizePath,
+      headers: {
+        ...ownerHeaders,
+        dpop: await dpopProof(browser, { method: "POST", url: `${cloud}${finalizePath}` }),
+      },
+      payload: { receipt },
+    });
+    assert.equal(finalizeRes.statusCode, 200, finalizeRes.body);
+    const finalized = finalizeRes.json() as { mode: string; host: { routingMode: string; pairingStatus: string; hasCredential: boolean } };
+    assert.equal(finalized.mode, "direct");
+    assert.equal(finalized.host.routingMode, "direct");
+    assert.equal(finalized.host.pairingStatus, "active");
+    assert.equal(finalized.host.hasCredential, false);
+    assert.equal(fetchCalls.length, 0);
+
+    // Finalize replay is rejected.
+    const replay = await app.inject({
+      method: "POST",
+      url: finalizePath,
+      headers: {
+        ...ownerHeaders,
+        dpop: await dpopProof(browser, { method: "POST", url: `${cloud}${finalizePath}` }),
+      },
+      payload: { receipt },
+    });
+    assert.equal(replay.statusCode, 409);
+    assert.equal(replay.json().error.code, "ENROLLMENT_ALREADY_COMPLETED");
+  } finally {
+    await app.close();
+  }
+});
+
+test("enrollment rejects expired/cancelled tokens, wrong product, tampered JWK, origin mismatch, wrong workspace and member role", async () => {
+  const { app, store, workspaceId, ownerHeaders } = await setup();
+  const cloud = "https://cloud.example.test";
+  try {
+    const server = await serverKey();
+
+    // Create member account and another workspace.
+    const memberAccount = await store.ensureAccount({
+      issuer: TEST_ISSUER,
+      subject: "member@example.com",
+      email: "member@example.com",
+      displayName: "Member",
+    });
+    await store.addWorkspaceMember(workspaceId, memberAccount.id, "member");
+    const memberHeaders = sessionHeaders("member@example.com", "Member", { origin: cloud });
+    const otherWorkspace = await store.createWorkspace(memberAccount.id, "Other Workspace", "owner");
+
+    // Member cannot create enrollments or discover.
+    assert.equal(
+      (await app.inject({ method: "POST", url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments`, headers: memberHeaders, payload: {} })).statusCode,
+      403,
+    );
+    assert.equal(
+      (await app.inject({ method: "POST", url: `/api/v1/workspaces/${workspaceId}/hosts/discover`, headers: memberHeaders, payload: { serverUrl: "https://agents.example.com" } })).statusCode,
+      403,
+    );
+
+    const createRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments`,
+      headers: ownerHeaders,
+      payload: { name: "Pinned", expectedServerUrl: "https://pinned.example.com" },
+    });
+    assert.equal(createRes.statusCode, 201);
+    const created = createRes.json() as { enrollment: { id: string }; token: string };
+
+    // Wrong workspace cannot view or cancel.
+    assert.equal(
+      (await app.inject({ method: "GET", url: `/api/v1/workspaces/${otherWorkspace.id}/hosts/enrollments/${created.enrollment.id}`, headers: memberHeaders })).statusCode,
+      404,
+    );
+
+    // Wrong product ("spectra") rejected.
+    const wrongProductClaim = await signEnrollmentClaim(server, {
+      serverId: "srv_sp",
+      enrollmentId: created.enrollment.id,
+      issuer: cloud,
+      serverOrigin: "https://pinned.example.com",
+      product: "spectra",
+    });
+    const wrongProductRes = await app.inject({
+      method: "POST",
+      url: "/v1/enrollments/claim",
+      payload: { token: created.token, claimJwt: wrongProductClaim },
+    });
+    assert.equal(wrongProductRes.statusCode, 403);
+    assert.equal(wrongProductRes.json().error.code, "PRODUCT_MISMATCH");
+
+    // Tampered thumbprint rejected.
+    const badThumbprint = await signEnrollmentClaim(server, {
+      serverId: "srv_1",
+      enrollmentId: created.enrollment.id,
+      issuer: cloud,
+      serverOrigin: "https://pinned.example.com",
+      keyThumbprint: "tampered-thumbprint",
+    });
+    assert.equal(
+      (await app.inject({ method: "POST", url: "/v1/enrollments/claim", payload: { token: created.token, claimJwt: badThumbprint } })).statusCode,
+      401,
+    );
+
+    // Identity substitution with private JWK material rejected.
+    const privateClaim = await signEnrollmentClaim(server, {
+      serverId: "srv_1",
+      enrollmentId: created.enrollment.id,
+      issuer: cloud,
+      serverOrigin: "https://pinned.example.com",
+      jwk: { ...server.publicJwk, d: "secret" } as JWK,
+    });
+    assert.equal(
+      (await app.inject({ method: "POST", url: "/v1/enrollments/claim", payload: { token: created.token, claimJwt: privateClaim } })).statusCode,
+      401,
+    );
+
+    // Origin mismatch against expectedServerUrl rejected.
+    const wrongOriginClaim = await signEnrollmentClaim(server, {
+      serverId: "srv_1",
+      enrollmentId: created.enrollment.id,
+      issuer: cloud,
+      serverOrigin: "https://other.example.com",
+    });
+    const wrongOriginRes = await app.inject({
+      method: "POST",
+      url: "/v1/enrollments/claim",
+      payload: { token: created.token, claimJwt: wrongOriginClaim },
+    });
+    assert.equal(wrongOriginRes.statusCode, 403);
+    assert.equal(wrongOriginRes.json().error.code, "SERVER_ORIGIN_MISMATCH");
+
+    // Cancelled token cannot be inspected or claimed.
+    const cancelRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments/${created.enrollment.id}/cancel`,
+      headers: ownerHeaders,
+      payload: {},
+    });
+    assert.equal(cancelRes.statusCode, 200);
+    assert.equal(cancelRes.json().enrollment.status, "cancelled");
+    assert.equal(
+      (await app.inject({ method: "POST", url: "/v1/enrollments/inspect", payload: { token: created.token } })).statusCode,
+      409,
+    );
+
+    // Expired enrollment lazily transitions to expired and returns 410.
+    const expiredToken = "nxe_expired_token_1234567890123456789012345";
+    const ownerAccount = await store.ensureAccount({
+      issuer: TEST_ISSUER,
+      subject: "owner@example.com",
+      email: "owner@example.com",
+      displayName: "Owner",
+    });
+    const expRecord = await store.createHostEnrollment({
+      id: "55555555-5555-4555-8555-555555555555",
+      workspaceId,
+      createdByAccountId: ownerAccount.id,
+      product: "nexus",
+      tokenHash: sha256Hex(expiredToken),
+      name: "Expired",
+      deviceId: "device-1",
+      routingMode: null,
+      expectedServerUrl: null,
+      requestedPermissions: ["agents:read"],
+      expiresAt: new Date(Date.now() - 1_000).toISOString(),
+    });
+    const expInspect = await app.inject({ method: "POST", url: "/v1/enrollments/inspect", payload: { token: expiredToken } });
+    assert.equal(expInspect.statusCode, 410);
+    assert.equal(expInspect.json().error.code, "ENROLLMENT_EXPIRED");
+    assert.equal((await store.getHostEnrollmentById(workspaceId, expRecord.id))?.status, "expired");
+  } finally {
+    await app.close();
+  }
+});
+
+test("host discover returns capabilities for remote HTTPS, falls back to /health, rejects spectra and blocks SSRF loopback/private hosts", async () => {
+  const calls: string[] = [];
+  const fetchImpl: FetchLike = async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    calls.push(url);
+    if (url === "https://modern.example.com/v1/pairing/capabilities") {
+      return jsonResponse({
+        product: "nexus",
+        protocolVersion: "1.0",
+        modes: ["enrollment", "code"],
+        enrollmentSupported: true,
+        interactiveApprovalSupported: true,
+        serverId: "srv_modern",
+        serverOrigin: "https://modern.example.com",
+        keyThumbprint: "abc123",
+      });
+    }
+    if (url === "https://legacy.example.com/v1/pairing/capabilities") {
+      return jsonResponse({ error: { code: "NOT_FOUND" } }, 404);
+    }
+    if (url === "https://legacy.example.com/health") {
+      return jsonResponse({ status: "ok" });
+    }
+    if (url === "https://spectra.example.com/v1/pairing/capabilities") {
+      return jsonResponse({ product: "spectra", modes: ["enrollment"] });
+    }
+    return jsonResponse({ error: { code: "NOT_FOUND" } }, 404);
+  };
+  const { app, workspaceId, ownerHeaders } = await setup({ fetchImpl });
+  try {
+    const discoverUrl = `/api/v1/workspaces/${workspaceId}/hosts/discover`;
+    const modern = await app.inject({ method: "POST", url: discoverUrl, headers: ownerHeaders, payload: { serverUrl: "https://modern.example.com" } });
+    assert.equal(modern.statusCode, 200);
+    assert.equal(modern.json().reachable, true);
+    assert.equal(modern.json().enrollmentSupported, true);
+    assert.equal(modern.json().legacyCodeSupported, true);
+    assert.equal(modern.json().serverId, "srv_modern");
+
+    const legacy = await app.inject({ method: "POST", url: discoverUrl, headers: ownerHeaders, payload: { serverUrl: "https://legacy.example.com" } });
+    assert.equal(legacy.statusCode, 200);
+    assert.equal(legacy.json().reachable, true);
+    assert.equal(legacy.json().enrollmentSupported, false);
+    assert.equal(legacy.json().legacyCodeSupported, true);
+
+    const spectra = await app.inject({ method: "POST", url: discoverUrl, headers: ownerHeaders, payload: { serverUrl: "https://spectra.example.com" } });
+    assert.equal(spectra.statusCode, 403);
+    assert.equal(spectra.json().error.code, "PRODUCT_MISMATCH");
+
+    const beforeBlocked = calls.length;
+    for (const blocked of [
+      "http://127.0.0.1:4310",
+      "https://localhost:4310",
+      "https://[::1]:4310",
+      "https://[::ffff:127.0.0.1]:4310",
+      "https://10.0.0.5",
+      "https://192.168.1.20",
+      "https://169.254.169.254",
+      "http://agents.example.com",
+    ]) {
+      const res = await app.inject({ method: "POST", url: discoverUrl, headers: ownerHeaders, payload: { serverUrl: blocked } });
+      assert.equal(res.statusCode, 400, `Expected 400 for ${blocked}, got ${res.statusCode}`);
+      assert.equal(res.json().error.code, "INVALID_HOST_CONFIG");
+    }
+    assert.equal(calls.length, beforeBlocked, "SSRF hosts must never be contacted by backend");
+  } finally {
+    await app.close();
+  }
+});
+
+test("attachProvisionedManagedHost enforces verified assignment, product/issuer/URL checks, permission ceiling and revocation", async () => {
+  const store = new MemoryCloudStore();
+  const tokens = await createCloudTokenAuthority(testConfig());
+  const owner = await store.ensureAccount({
+    issuer: TEST_ISSUER,
+    subject: "owner@example.com",
+    email: "owner@example.com",
+    displayName: "Owner",
+  });
+  const workspace = await store.createWorkspace(owner.id, "Managed WS", "owner");
+  const server = await serverKey();
+  const baseAssignment = {
+    workspaceId: workspace.id,
+    accountId: owner.id,
+    name: "Managed Nexus",
+    serverId: "srv_managed_1",
+    serverOrigin: "https://nexus-agents.kasitek.co.za",
+    serverPublicJwk: server.publicJwk,
+    pairingId: "pair_managed_1",
+    cloudIssuer: tokens.issuer,
+    permissionCeiling: ["agents:read", "agents:invoke", "runs:read"],
+    assignedBy: "provisioner-service",
+    assignmentVerified: true,
+    product: "nexus",
+  };
+
+  await assert.rejects(
+    () => attachProvisionedManagedHost(store, tokens, { ...baseAssignment, assignmentVerified: false }),
+    (err: { statusCode?: number; code?: string }) => err.statusCode === 403 && err.code === "PROVISIONING_NOT_VERIFIED",
+  );
+  await assert.rejects(
+    () => attachProvisionedManagedHost(store, tokens, { ...baseAssignment, product: "spectra" }),
+    (err: { statusCode?: number; code?: string }) => err.statusCode === 403 && err.code === "PRODUCT_MISMATCH",
+  );
+  await assert.rejects(
+    () => attachProvisionedManagedHost(store, tokens, { ...baseAssignment, cloudIssuer: "https://other.example" }),
+    (err: { statusCode?: number; code?: string }) => err.statusCode === 403 && err.code === "ISSUER_MISMATCH",
+  );
+  await assert.rejects(
+    () => attachProvisionedManagedHost(store, tokens, { ...baseAssignment, serverOrigin: "http://127.0.0.1:4310" }),
+    (err: { statusCode?: number; code?: string }) => err.statusCode === 400 && err.code === "INVALID_HOST_CONFIG",
+  );
+  await assert.rejects(
+    () =>
+      attachProvisionedManagedHost(store, tokens, {
+        ...baseAssignment,
+        requestedPermissions: ["agents:read", "providers:manage"],
+      }),
+    (err: { statusCode?: number; code?: string }) => err.statusCode === 403 && err.code === "PERMISSION_CEILING_EXCEEDED",
+  );
+  await assert.rejects(
+    () => attachProvisionedManagedHost(store, tokens, { ...baseAssignment, revoked: true }),
+    (err: { statusCode?: number; code?: string }) => err.statusCode === 409 && err.code === "PROVISIONING_REVOKED",
+  );
+
+  const attached = await attachProvisionedManagedHost(store, tokens, {
+    ...baseAssignment,
+    requestedPermissions: ["agents:read", "runs:read"],
+  });
+  assert.equal(attached.created, true);
+  assert.equal(attached.host.kind, "managed");
+  assert.equal(attached.host.routingMode, "proxy");
+  assert.equal(attached.host.hasCredential, false);
+  assert.deepEqual(attached.host.permissionCeiling, ["agents:read", "runs:read"]);
+
+  // Once revoked, re-attaching the same pairingId is rejected.
+  await store.updateHost(workspace.id, attached.host.id, { pairingStatus: "revoked" });
+  await assert.rejects(
+    () => attachProvisionedManagedHost(store, tokens, baseAssignment),
+    (err: { statusCode?: number; code?: string }) => err.statusCode === 409 && err.code === "PROVISIONING_REVOKED",
+  );
 });

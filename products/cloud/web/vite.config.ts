@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         "/api": { target: apiTarget, changeOrigin: false },
+        "/v1": { target: apiTarget, changeOrigin: false },
         "/health": { target: apiTarget, changeOrigin: false },
         "/.well-known/nexus": { target: apiTarget, changeOrigin: false },
       },
