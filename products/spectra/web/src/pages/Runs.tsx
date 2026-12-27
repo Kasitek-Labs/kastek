@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { useSpectra } from "../state/session";
 import { useWorkflow } from "../state/workflow";
 import { errorMessage, hasRole, managedApi, streamRunEvents } from "../lib/managed";
@@ -35,6 +41,8 @@ import {
   inspectionTrialFromManaged,
 } from "../components/run-inspection";
 import { newIdempotencyKey } from "./Overview";
+
+const ACTIVE_BASELINE_VALUE = "__active_baseline__";
 
 function rec(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -165,7 +173,7 @@ export function RunsPage() {
           <h2>Run history</h2>
         </div>
         <div className="runs-toolbar">
-          <input
+          <Input
             type="search"
             className="runs-search"
             aria-label="Search runs"
@@ -173,29 +181,35 @@ export function RunsPage() {
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
           />
-          <label className="inline-filter">
+          <div className="inline-filter">
             <span className="muted small">Origin</span>
-            <select
-              aria-label="Filter by origin"
-              value={originFilter}
-              onChange={(event) => setOriginFilter(event.target.value as RunOriginFilter)}
-            >
-              <option value="all">All origins</option>
-              <option value="plan">Regression plan</option>
-              <option value="quick">Quick run</option>
-            </select>
-          </label>
-          <label className="inline-filter">
+            <Select value={originFilter} onValueChange={(value) => setOriginFilter(value as RunOriginFilter)}>
+              <SelectTrigger aria-label="Filter by origin" size="sm" className="w-[160px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All origins</SelectItem>
+                <SelectItem value="plan">Regression plan</SelectItem>
+                <SelectItem value="quick">Quick run</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="inline-filter">
             <span className="muted small">Status</span>
-            <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-              <option value="all">All</option>
-              <option value="queued">Queued</option>
-              <option value="running">Running</option>
-              <option value="completed">Completed</option>
-              <option value="failed">Failed</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
-          </label>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger aria-label="Filter by status" size="sm" className="w-[150px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="queued">Queued</SelectItem>
+                <SelectItem value="running">Running</SelectItem>
+                <SelectItem value="completed">Completed</SelectItem>
+                <SelectItem value="failed">Failed</SelectItem>
+                <SelectItem value="cancelled">Cancelled</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         <ErrorBanner error={runsQuery.error} onRetry={runsQuery.reload} />
         {runsQuery.loading && !runsQuery.data ? (
@@ -205,13 +219,13 @@ export function RunsPage() {
             <span>Launch a regression plan or run a quick evaluation to start tracking results and baselines.</span>
             {canRun ? (
               <div className="empty-actions">
-                <button type="button" className="btn btn-primary" onClick={() => openNewRun()}>
+                <Button type="button" onClick={() => openNewRun()}>
                   New run
-                </button>
+                </Button>
                 {sampleSuite && sampleTarget ? (
-                  <button type="button" className="btn" onClick={trySampleRun} disabled={sampleBusy}>
+                  <Button type="button" variant="outline" onClick={trySampleRun} disabled={sampleBusy}>
                     {sampleBusy ? "Starting…" : "Try sample run"}
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             ) : null}
@@ -220,37 +234,37 @@ export function RunsPage() {
           <EmptyState title="No matching runs">
             <span>No runs match your current search or filters.</span>
             <div className="empty-actions">
-              <button type="button" className="btn" onClick={clearFilters}>
+              <Button type="button" variant="outline" onClick={clearFilters}>
                 Clear filters
-              </button>
+              </Button>
             </div>
           </EmptyState>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Run</th>
-                  <th>Origin</th>
-                  <th>Suite</th>
-                  <th>Target</th>
-                  <th>Status</th>
-                  <th>Pass rate</th>
-                  <th>Cost</th>
-                  <th>Created</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Run</TableHead>
+                  <TableHead>Origin</TableHead>
+                  <TableHead>Suite</TableHead>
+                  <TableHead>Target</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Pass rate</TableHead>
+                  <TableHead>Cost</TableHead>
+                  <TableHead>Created</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {visibleRuns.map((run) => {
                   const origin = resolveRunOrigin(run, executionByRunId);
                   return (
-                    <tr key={run.id}>
-                      <td>
+                    <TableRow key={run.id}>
+                      <TableCell>
                         <Link to={`/runs/${run.id}`} className="mono">
                           {run.id.slice(0, 8)}
                         </Link>
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <span className="origin-cell">
                           {origin.kind === "plan" && origin.planId ? (
                             <Link
@@ -265,31 +279,31 @@ export function RunsPage() {
                           )}
                           {run.executionMode === "private" ? <span className="chip">Private</span> : null}
                         </span>
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         {run.suiteSnapshot.name} <span className="muted">v{run.suiteVersion}</span>
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <span className={`kind-badge kind-${run.targetSnapshot.kind}`}>
                           {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP" : run.targetSnapshot.kind === "codex" ? "Codex" : run.targetSnapshot.kind === "opencode" ? "OpenCode" : "Fixture"}
                         </span>{" "}
                         {run.targetSnapshot.name}
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <StatusPill status={run.status} />
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         {run.passRate === null
                           ? `${run.completedCases}/${run.totalCases}`
                           : `${formatPercent(run.passRate)} · ${run.passedCases}/${run.totalCases}`}
-                      </td>
-                      <td>{formatUsd(run.costUsd)}</td>
-                      <td>{formatDate(run.createdAt)}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell>{formatUsd(run.costUsd)}</TableCell>
+                      <TableCell>{formatDate(run.createdAt)}</TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </section>
@@ -685,29 +699,29 @@ export function RunDetailPage() {
         </div>
         <div className="page-actions">
           {canRun && active ? (
-            <button type="button" className="btn btn-danger btn-small" onClick={cancel} disabled={busy === "cancel"}>
+            <Button type="button" variant="destructive" size="sm" onClick={cancel} disabled={busy === "cancel"}>
               {busy === "cancel" ? "Cancelling…" : "Cancel run"}
-            </button>
+            </Button>
           ) : null}
           {canRun ? (
-            <button type="button" className="btn btn-small" onClick={() => setRerunOpen(true)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setRerunOpen(true)}>
               Rerun
-            </button>
+            </Button>
           ) : null}
           {canEdit && run.status === "completed" ? (
-            <button
+            <Button
               type="button"
-              className="btn btn-small btn-primary"
+              size="sm"
               onClick={() => setPromoteOpen(true)}
               disabled={busy === "promote"}
             >
               {detail.activeBaseline?.runId === run.id ? "Update baseline" : "Promote to baseline"}
-            </button>
+            </Button>
           ) : null}
           {canEdit && terminal ? (
-            <button type="button" className="btn btn-danger btn-small" onClick={() => setConfirmDeleteRun(true)} disabled={busy === "delete"}>
+            <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDeleteRun(true)} disabled={busy === "delete"}>
               {busy === "delete" ? "Deleting…" : "Delete run"}
-            </button>
+            </Button>
           ) : null}
         </div>
       </header>
@@ -808,81 +822,70 @@ export function RunDetailPage() {
         </div>
       </section>
 
-      <div className="run-tabs-bar">
-        <div className="tabs" role="tablist" aria-label="Run details">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "cases"}
-            className={`tab ${activeTab === "cases" ? "active" : ""}`}
-            onClick={() => setActiveTab("cases")}
-          >
-            Cases <span className="tab-badge">{trialCounts.total}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "compare"}
-            className={`tab ${activeTab === "compare" ? "active" : ""}`}
-            onClick={() => setActiveTab("compare")}
-          >
-            Compare &amp; regressions
-            {regressedCount > 0 ? (
-              <span className="tab-badge tab-badge-danger">{regressedCount} regressed</span>
-            ) : linkedRegressions.length > 0 ? (
-              <span className="tab-badge">{linkedRegressions.length}</span>
-            ) : null}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "evidence"}
-            className={`tab ${activeTab === "evidence" ? "active" : ""}`}
-            onClick={() => setActiveTab("evidence")}
-          >
-            Evidence &amp; CI{artifactCount > 0 ? <span className="tab-badge">{artifactCount}</span> : null}
-          </button>
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as RunDetailTab)}>
+        <div className="run-tabs-bar">
+          <TabsList aria-label="Run details">
+            <TabsTrigger value="cases">
+              Cases <span className="tab-badge">{trialCounts.total}</span>
+            </TabsTrigger>
+            <TabsTrigger value="compare">
+              Compare &amp; regressions
+              {regressedCount > 0 ? (
+                <span className="tab-badge tab-badge-danger">{regressedCount} regressed</span>
+              ) : linkedRegressions.length > 0 ? (
+                <span className="tab-badge">{linkedRegressions.length}</span>
+              ) : null}
+            </TabsTrigger>
+            <TabsTrigger value="evidence">
+              Evidence &amp; CI{artifactCount > 0 ? <span className="tab-badge">{artifactCount}</span> : null}
+            </TabsTrigger>
+          </TabsList>
         </div>
-      </div>
 
-      {activeTab === "cases" ? (
-        <section className="panel" role="tabpanel" aria-label="Cases">
+        <TabsContent value="cases" aria-label="Cases">
+        <section className="panel">
           <div className="panel-head">
             <h2>Cases</h2>
             <div className="case-filter-row" role="group" aria-label="Filter cases by outcome">
-              <button
+              <Button
                 type="button"
+                variant={caseFilter === "all" ? "default" : "outline"}
+                size="sm"
                 className={`case-filter-btn ${caseFilter === "all" ? "active" : ""}`}
                 aria-pressed={caseFilter === "all"}
                 onClick={() => setCaseFilter("all")}
               >
                 All ({trialCounts.total})
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant={caseFilter === "failed" ? "default" : "outline"}
+                size="sm"
                 className={`case-filter-btn ${caseFilter === "failed" ? "active" : ""}`}
                 aria-pressed={caseFilter === "failed"}
                 onClick={() => setCaseFilter("failed")}
               >
                 Failed ({trialCounts.failed})
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant={caseFilter === "passed" ? "default" : "outline"}
+                size="sm"
                 className={`case-filter-btn ${caseFilter === "passed" ? "active" : ""}`}
                 aria-pressed={caseFilter === "passed"}
                 onClick={() => setCaseFilter("passed")}
               >
                 Passed ({trialCounts.passed})
-              </button>
+              </Button>
             </div>
           </div>
           {filteredTrials.length === 0 && sortedTrials.length > 0 ? (
             <EmptyState title="No matching cases">
               <span>No cases match the selected outcome filter.</span>
               <div className="empty-actions">
-                <button type="button" className="btn btn-small" onClick={() => setCaseFilter("all")}>
+                <Button type="button" variant="outline" size="sm" onClick={() => setCaseFilter("all")}>
                   Show all cases
-                </button>
+                </Button>
               </div>
             </EmptyState>
           ) : (
@@ -899,18 +902,18 @@ export function RunDetailPage() {
             />
           )}
         </section>
-      ) : null}
+        </TabsContent>
 
-      {activeTab === "compare" ? (
-        <div className="stack" role="tabpanel" aria-label="Compare & regressions">
+        <TabsContent value="compare" aria-label="Compare & regressions">
+        <div className="stack">
           <section className="panel">
             <div className="panel-head">
               <h2>Baseline comparison</h2>
               {canEdit && run.status === "completed" ? (
                 <div className="page-actions">
-                  <button type="button" className="btn btn-small" onClick={() => setPromoteOpen(true)} disabled={busy === "promote"}>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setPromoteOpen(true)} disabled={busy === "promote"}>
                     {detail.activeBaseline?.runId === run.id ? "Update baseline" : "Promote to baseline"}
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </div>
@@ -924,17 +927,27 @@ export function RunDetailPage() {
             ) : null}
             <ErrorBanner error={compareQuery.error} onRetry={compareQuery.reload} />
             {baselineAvailable && (baselineHistoryQuery.data?.baselines.length ?? 0) > 1 ? (
-              <label className="field" style={{ maxWidth: 420 }}>
-                <span>Compare against baseline history</span>
-                <select aria-label="Compare baseline run" value={baselineRunId} onChange={(event) => setBaselineRunId(event.target.value)}>
-                  <option value="">Active baseline{detail.activeBaseline ? ` · ${detail.activeBaseline.label}` : ""}</option>
-                  {(baselineHistoryQuery.data?.baselines ?? []).map((baseline: Baseline) => (
-                    <option key={baseline.id} value={baseline.runId}>
-                      {baseline.label || "Unlabelled"} · run {baseline.runId.slice(0, 8)} · {formatDate(baseline.createdAt)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="field" style={{ maxWidth: 420 }}>
+                <Label htmlFor="run-compare-baseline">Compare against baseline history</Label>
+                <Select
+                  value={baselineRunId === "" ? ACTIVE_BASELINE_VALUE : baselineRunId}
+                  onValueChange={(value) => setBaselineRunId(value === ACTIVE_BASELINE_VALUE ? "" : value)}
+                >
+                  <SelectTrigger id="run-compare-baseline" aria-label="Compare baseline run" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ACTIVE_BASELINE_VALUE}>
+                      Active baseline{detail.activeBaseline ? ` · ${detail.activeBaseline.label}` : ""}
+                    </SelectItem>
+                    {(baselineHistoryQuery.data?.baselines ?? []).map((baseline: Baseline) => (
+                      <SelectItem key={baseline.id} value={baseline.runId}>
+                        {baseline.label || "Unlabelled"} · run {baseline.runId.slice(0, 8)} · {formatDate(baseline.createdAt)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             ) : null}
             {!terminal ? (
               <EmptyState title="Comparison pending">Comparison becomes available once the run completes.</EmptyState>
@@ -943,9 +956,9 @@ export function RunDetailPage() {
                 <span>Promote this completed run to baseline to compare future candidates against it.</span>
                 {canEdit && run.status === "completed" ? (
                   <div className="empty-actions">
-                    <button type="button" className="btn btn-small btn-primary" onClick={() => setPromoteOpen(true)} disabled={busy === "promote"}>
+                    <Button type="button" size="sm" onClick={() => setPromoteOpen(true)} disabled={busy === "promote"}>
                       Promote to baseline
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
               </EmptyState>
@@ -967,17 +980,18 @@ export function RunDetailPage() {
                   actions={
                     <>
                       {comparison.baselineRunId ? (
-                        <button type="button" className="btn btn-small" onClick={() => navigate(`/runs/${comparison.baselineRunId}`)}>
+                        <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/runs/${comparison.baselineRunId}`)}>
                           Open baseline run
-                        </button>
+                        </Button>
                       ) : null}
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-small"
+                        variant="outline"
+                        size="sm"
                         onClick={() => downloadTextFile(`${run.id}-comparison.json`, `${JSON.stringify(comparison, null, 2)}\n`)}
                       >
                         Export comparison JSON
-                      </button>
+                      </Button>
                     </>
                   }
                 />
@@ -990,9 +1004,9 @@ export function RunDetailPage() {
           <section className="panel">
             <div className="panel-head">
               <h2>Linked regressions</h2>
-              <Link to="/triage" className="btn btn-small btn-ghost">
-                Open triage
-              </Link>
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/triage">Open triage</Link>
+              </Button>
             </div>
             <ErrorBanner error={runRegressionsQuery.error} onRetry={runRegressionsQuery.reload} />
             {linkedRegressions.length === 0 ? (
@@ -1017,24 +1031,24 @@ export function RunDetailPage() {
             )}
           </section>
         </div>
-      ) : null}
+        </TabsContent>
 
-      {activeTab === "evidence" ? (
-        <div className="stack" role="tabpanel" aria-label="Evidence & CI">
+        <TabsContent value="evidence" aria-label="Evidence & CI">
+        <div className="stack">
           <section className="panel">
             <div className="panel-head">
               <h2>Evidence &amp; artifacts</h2>
               <div className="page-actions">
-                <button type="button" className="btn btn-small" onClick={previewEvidence} disabled={previewBusy}>
+                <Button type="button" variant="outline" size="sm" onClick={previewEvidence} disabled={previewBusy}>
                   {previewBusy ? "Loading…" : "Preview evidence report"}
-                </button>
-                <button type="button" className="btn btn-small" onClick={downloadEvidence} disabled={busy === "evidence"}>
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={downloadEvidence} disabled={busy === "evidence"}>
                   {busy === "evidence" ? "Exporting…" : "Download evidence"}
-                </button>
+                </Button>
                 {canEdit && terminal ? (
-                  <button type="button" className="btn btn-small" onClick={persistEvidence} disabled={busy === "artifact"}>
+                  <Button type="button" variant="outline" size="sm" onClick={persistEvidence} disabled={busy === "artifact"}>
                     {busy === "artifact" ? "Storing…" : "Store evidence artifact"}
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             </div>
@@ -1049,13 +1063,14 @@ export function RunDetailPage() {
                         {formatDate(artifact.createdAt)}
                       </small>
                     </div>
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-small"
+                      variant="outline"
+                      size="sm"
                       onClick={() => managedApi.downloadArtifact(workspaceId, artifact.id, artifact.name).catch((caught) => setNotice({ tone: "error", text: errorMessage(caught) }))}
                     >
                       Download
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -1077,14 +1092,15 @@ export function RunDetailPage() {
             </div>
             <div className="ci-command">
               <code>{cliCommand}</code>
-              <button type="button" className="btn btn-small" onClick={copyCiCommand}>
+              <Button type="button" variant="outline" size="sm" onClick={copyCiCommand}>
                 Copy CI command
-              </button>
+              </Button>
               {copyFeedback ? <span className="muted small">{copyFeedback}</span> : null}
             </div>
           </section>
         </div>
-      ) : null}
+        </TabsContent>
+      </Tabs>
 
       <details className="panel events-panel" open={active}>
         <summary>
@@ -1125,28 +1141,33 @@ export function RunDetailPage() {
             <p className="muted small" style={{ margin: 0 }}>
               Run <strong>{run.suiteSnapshot.name}</strong> v{run.suiteVersion} against a selected target.
             </p>
-            <label className="field">
-              <span>Target</span>
-              <select aria-label="Rerun target" value={selectedRerunTarget} onChange={(event) => setRerunTarget(event.target.value)}>
-                {targets.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="field">
+              <Label htmlFor="run-rerun-target">Target</Label>
+              <Select value={selectedRerunTarget} onValueChange={setRerunTarget}>
+                <SelectTrigger id="run-rerun-target" aria-label="Rerun target" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {targets.map((target) => (
+                    <SelectItem key={target.id} value={target.id}>
+                      {target.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div>
               <Link to="/targets/new" className="small" onClick={() => setRerunOpen(false)}>
                 Connect an HTTP agent
               </Link>
             </div>
             <div className="modal-actions">
-              <button type="button" className="btn" onClick={() => setRerunOpen(false)}>
+              <Button type="button" variant="outline" onClick={() => setRerunOpen(false)}>
                 Cancel
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => void rerun()} disabled={!selectedRerunTarget || busy === "rerun"}>
+              </Button>
+              <Button type="button" onClick={() => void rerun()} disabled={!selectedRerunTarget || busy === "rerun"}>
                 {busy === "rerun" ? "Submitting…" : "Rerun with selected target"}
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -1159,23 +1180,24 @@ export function RunDetailPage() {
               Make run <code>{run.id.slice(0, 8)}</code> the active baseline for <strong>{run.suiteSnapshot.name}</strong>. The current
               active baseline is conflict-checked; earlier baselines and evidence stay in history.
             </p>
-            <label className="field">
-              <span>Baseline label</span>
-              <input
+            <div className="field">
+              <Label htmlFor="run-promote-label">Baseline label</Label>
+              <Input
+                id="run-promote-label"
                 type="text"
                 placeholder={labelPlaceholder(run.targetSnapshot.name)}
                 value={label}
                 onChange={(event) => setLabel(event.target.value)}
                 maxLength={200}
               />
-            </label>
+            </div>
             <div className="modal-actions">
-              <button type="button" className="btn" onClick={() => setPromoteOpen(false)}>
+              <Button type="button" variant="outline" onClick={() => setPromoteOpen(false)}>
                 Cancel
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => void promote()} disabled={busy === "promote"}>
+              </Button>
+              <Button type="button" onClick={() => void promote()} disabled={busy === "promote"}>
                 {busy === "promote" ? "Saving…" : "Promote to baseline"}
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -1240,12 +1262,12 @@ export function RunDetailPage() {
                 </dl>
                 <JsonPreview value={evidencePreview} />
                 <div className="page-actions">
-                  <button type="button" className="btn" onClick={() => { setEvidencePreview(null); setEvidencePreviewError(null); }}>
+                  <Button type="button" variant="outline" onClick={() => { setEvidencePreview(null); setEvidencePreviewError(null); }}>
                     Close
-                  </button>
-                  <button type="button" className="btn btn-primary" onClick={() => void downloadEvidence()} disabled={busy === "evidence"}>
+                  </Button>
+                  <Button type="button" onClick={() => void downloadEvidence()} disabled={busy === "evidence"}>
                     Download evidence
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : null}

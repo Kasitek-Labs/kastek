@@ -756,18 +756,24 @@ Owner: foundation/shell worker; run accessibility/typography/unit tests.
 
 Owner: managed-core worker (one writer per file), sequential after P3 compatible tree.
 
-- [ ] `pages/Overview.tsx` — migrate stats, run form, tables, empty/loading/errors.
-- [ ] `pages/Runs.tsx` and run inspection components — tabs, live stream status, compare, evidence,
-      rerun/delete/promote modals, downloads, JSON preview, SSE cursor reconnect.
-- [ ] `pages/Baselines.tsx` — resolve/approve/rollback flows, history/audit, confirmations.
-- [ ] `pages/Suites.tsx` — list/detail/import/validate/publish/restore/revert/export/run, dirty
-      guards, nested modals, tabs.
-- [ ] `pages/Targets.tsx` — list/editor for HTTP/Nexus/fixture targets, secret store, tests,
-      capability checks, confirmations.
-- [ ] `pages/Settings.tsx` — workspace/members/secrets/audit/account tabs, invitations/roles,
+- [x] `pages/Overview.tsx` — migrate stats, run form, tables, empty/loading/errors. (P4 batch;
+      shared Select/Button/Table + local wrappers over shared adapters.)
+- [x] `pages/Runs.tsx` and run inspection components — tabs, live stream status, compare, evidence,
+      rerun/delete/promote modals, downloads, JSON preview, SSE cursor reconnect. (P4 batch;
+      shared controls/Tabs/Table, local JSON/dialog wrappers over shared adapters.)
+- [x] `pages/Baselines.tsx` — resolve/approve/rollback flows, history/audit, confirmations. (P4
+      batch; shared Button/Input/Textarea/Label + shared ConfirmDialog/Modal wrappers.)
+- [x] `pages/Suites.tsx` — list/detail/import/validate/publish/restore/revert/export/run, dirty
+      guards, nested modals, tabs. (P4 batch; shared controls/Tabs/Checkbox/Select.)
+- [x] `pages/Targets.tsx` — list/editor for HTTP/Nexus/fixture targets, secret store, tests,
+      capability checks, confirmations. (P4 batch; shared controls/Checkbox/Select.)
+- [x] `pages/Settings.tsx` — workspace/members/secrets/audit/account tabs, invitations/roles,
       CopyField/clipboard, confirmations, plus Appearance controls wired to shared provider storage.
+      (P4 batch; Appearance uses shared `AppearanceSettings` adapter; CopyField/ConfirmDialog
+      delegate to shared adapters.)
 - [ ] Each file batch: remove obsolete CSS only after all consumers migrated, run focused checks, and
-      commit with file checkboxes ticked.
+      commit with file checkboxes ticked. (Source committed after bounded typecheck; browser
+      selector migration/checks and P7 CSS removal remain pending.)
 
 ### Phase P5 — Managed workflow pages
 
@@ -1079,7 +1085,7 @@ checks.
 | Shared prerequisites | `f785ba287`, `09ccff691` | Shared design + verification | Provider additive API, portal root, Sonner, adapters, tests | Frozen install; UI build/typecheck; 102/102 UI tests; CSS proof 7/7 incl. portals/themes/motion/typography/real Ory+direct | Missing upstream icon names + generic brand lockup documented as exceptions; no upstream publish |
 | CSS proof gate | `09ccff691` + foundation batch | Foundation + verification | Spectra provider integration, appearance storage namespace, proof harness | Fresh build + preview; 7/7 proof tests; screenshots/logs under `/tmp/opencode`; public landing/auth light + Geist Evals exact | P0 baseline screenshots not captured; full browser suite pending |
 | Shell/primitives | P3 shell batch (this commit) | Shell + adapters | App shells/sidebar/sheet/search, ui/workflow wrappers over shared adapters, Icon via public icons, NewRunModal shared controls | `pnpm --filter @kasitek-labs/ui test` 102/102 + `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser accessibility/typography/selector updates pending | Missing upstream icon names mapped via alias table (no local SVG copy); `<details>` domain disclosures retained; browser verification not yet run |
-| Managed core | | | | | |
+| Managed core | P4 core batch (this commit) | Managed core pages | Overview, Runs, Baselines, Suites, Targets, Settings (incl. shared AppearanceSettings), trial-trajectory buttons | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser journey/selector updates pending | Run-inspection/trial-verification unchanged (domain components, no native controls); `<details>` and JSON/preview hooks retained; browser checks pending |
 | Workflow pages | | | | | |
 | Direct/servers | | | | | |
 | Legacy removal | | | | | |

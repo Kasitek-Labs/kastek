@@ -1,5 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useSpectra } from "../state/session";
 import { useWorkflow } from "../state/workflow";
 import { errorMessage, managedApi } from "../lib/managed";
@@ -9,6 +15,7 @@ import { EmptyState, ErrorBanner, formatDate, Loading, Notice } from "../compone
 import { CapabilityBanner, ConfirmDialog } from "../components/workflow";
 
 const RESERVED_HEADERS = /^(authorization|cookie|x-api-key)$/i;
+const EMPTY_SELECT_VALUE = "__empty__";
 
 export function targetSummary(target: WorkflowTarget): string {
   const config = target.config as Record<string, unknown>;
@@ -87,9 +94,9 @@ export function TargetsPage() {
           </p>
         </div>
         {canEdit ? (
-          <Link to={`${base}/new`} className="btn btn-primary">
-            New target
-          </Link>
+          <Button asChild>
+            <Link to={`${base}/new`}>New target</Link>
+          </Button>
         ) : null}
       </header>
 
@@ -138,12 +145,12 @@ export function TargetsPage() {
                 <span className="muted small">Updated {formatDate(target.updatedAt)}</span>
               </div>
               <div className="toolbar">
-                <Link to={`${base}/${encodeURIComponent(target.id)}`} className="btn btn-small">
-                  Details
-                </Link>
-                <Link to={runTargetLink(mode, target)} className="btn btn-small btn-ghost">
-                  Use in run
-                </Link>
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`${base}/${encodeURIComponent(target.id)}`}>Details</Link>
+                </Button>
+                <Button asChild variant="ghost" size="sm">
+                  <Link to={runTargetLink(mode, target)}>Use in run</Link>
+                </Button>
               </div>
             </article>
           ))}
@@ -203,23 +210,30 @@ function SecretQuickCreate({
       </div>
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <div className="run-form run-form-inline">
-        <label className="field">
-          <span>Secret name</span>
-          <input
+        <div className="field">
+          <Label htmlFor="target-quick-secret-name">Secret name</Label>
+          <Input
+            id="target-quick-secret-name"
             type="text"
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="agent-api-key"
             pattern="[a-zA-Z0-9_.-]{1,80}"
           />
-        </label>
-        <label className="field">
-          <span>Secret value</span>
-          <input type="password" autoComplete="new-password" value={value} onChange={(event) => setValue(event.target.value)} />
-        </label>
-        <button type="button" className="btn btn-small" disabled={busy} onClick={submit}>
+        </div>
+        <div className="field">
+          <Label htmlFor="target-quick-secret-value">Secret value</Label>
+          <Input
+            id="target-quick-secret-value"
+            type="password"
+            autoComplete="new-password"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </div>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={submit}>
           {busy ? "Storing…" : "Store secret"}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -512,6 +526,7 @@ function TargetForm({
   };
 
   const directSuites = suitesQuery.data ?? [];
+  const testSuiteValue = testSuiteId || directSuites[0]?.id || "";
 
   return (
     <div className="stack">
@@ -523,12 +538,12 @@ function TargetForm({
               <span className="muted small">{target.path ? target.path : `Created ${formatDate(target.createdAt)}`}</span>
               {canEdit ? (
                 <>
-                  <Link to={runTargetLink(mode, target)} className="btn btn-small">
-                    Use in run
-                  </Link>
-                  <button type="button" className="btn btn-small btn-danger" onClick={() => setConfirmDelete(true)} disabled={busy}>
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={runTargetLink(mode, target)}>Use in run</Link>
+                  </Button>
+                  <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={busy}>
                     Delete target
-                  </button>
+                  </Button>
                 </>
               ) : null}
             </div>
@@ -538,9 +553,10 @@ function TargetForm({
         <form className="form-stack" onSubmit={save}>
           <div className="field-row">
             {mode === "direct" && !target ? (
-              <label className="field">
-                <span>Target ID</span>
-                <input
+              <div className="field">
+                <Label htmlFor="target-id">Target ID</Label>
+                <Input
+                  id="target-id"
                   type="text"
                   value={targetId}
                   disabled={!canEdit}
@@ -548,11 +564,12 @@ function TargetForm({
                   pattern="[a-z0-9][a-z0-9._-]{0,119}"
                   placeholder="support-router"
                 />
-              </label>
+              </div>
             ) : null}
-            <label className="field">
-              <span>Name</span>
-              <input
+            <div className="field">
+              <Label htmlFor="target-name">Name</Label>
+              <Input
+                id="target-name"
                 type="text"
                 value={name}
                 disabled={!canEdit}
@@ -561,24 +578,29 @@ function TargetForm({
                 maxLength={120}
                 placeholder="Support agent (production)"
               />
-            </label>
-            <label className="field">
-              <span>Target type</span>
-              <select value={kind} disabled={!canEdit} onChange={(event) => setKind(event.target.value)}>
-                <option value="http-json">HTTP JSON endpoint</option>
-                {mode === "managed" ? <option value="nexus">Nexus agent (connected server)</option> : null}
-                <option value="fixture">Deterministic fixture</option>
-                <option value="codex">Codex CLI runtime</option>
-                <option value="opencode">OpenCode CLI runtime</option>
-                {mode === "direct" ? (
-                  <>
-                    <option value="agent-server">Agents server</option>
-                    <option value="model-direct">Model direct</option>
-                    <option value="cli-process">Local CLI process (self-hosted only)</option>
-                  </>
-                ) : null}
-              </select>
-            </label>
+            </div>
+            <div className="field">
+              <Label htmlFor="target-type">Target type</Label>
+              <Select value={kind} onValueChange={setKind} disabled={!canEdit}>
+                <SelectTrigger id="target-type" aria-label="Target type" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="http-json">HTTP JSON endpoint</SelectItem>
+                  {mode === "managed" ? <SelectItem value="nexus">Nexus agent (connected server)</SelectItem> : null}
+                  <SelectItem value="fixture">Deterministic fixture</SelectItem>
+                  <SelectItem value="codex">Codex CLI runtime</SelectItem>
+                  <SelectItem value="opencode">OpenCode CLI runtime</SelectItem>
+                  {mode === "direct" ? (
+                    <>
+                      <SelectItem value="agent-server">Agents server</SelectItem>
+                      <SelectItem value="model-direct">Model direct</SelectItem>
+                      <SelectItem value="cli-process">Local CLI process (self-hosted only)</SelectItem>
+                    </>
+                  ) : null}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           {kind === "nexus" ? (
@@ -596,105 +618,136 @@ function TargetForm({
                 </Notice>
               ) : null}
               <div className="field-row">
-                <label className="field field-grow">
-                  <span>Connected agent server</span>
-                  <select
-                    value={connectionId}
+                <div className="field field-grow">
+                  <Label htmlFor="target-nexus-connection">Connected agent server</Label>
+                  <Select
+                    value={connectionId === "" ? EMPTY_SELECT_VALUE : connectionId}
                     disabled={!canEdit}
-                    onChange={(event) => {
-                      setConnectionId(event.target.value);
+                    onValueChange={(value) => {
+                      setConnectionId(value === EMPTY_SELECT_VALUE ? "" : value);
                       setNexusAgentId("");
                       setNexusVersionId("");
                       setNexusDeploymentId("");
                     }}
                   >
-                    <option value="">Select server…</option>
-                    {connectionId && !agentServers.some((connection) => String(connection.id) === connectionId) ? (
-                      <option value={connectionId}>{String(existingNexus?.baseUrl ?? connectionId)}</option>
-                    ) : null}
-                    {agentServers.map((connection) => (
-                      <option key={String(connection.id)} value={String(connection.id)}>
-                        {String(connection.label ?? connection.name ?? connection.id)} · {String(connection.baseUrl ?? "")}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field field-grow">
-                  <span>Agent</span>
-                  <select
-                    value={nexusAgentId}
+                    <SelectTrigger id="target-nexus-connection" aria-label="Connected agent server" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>Select server…</SelectItem>
+                      {connectionId && !agentServers.some((connection) => String(connection.id) === connectionId) ? (
+                        <SelectItem value={connectionId}>{String(existingNexus?.baseUrl ?? connectionId)}</SelectItem>
+                      ) : null}
+                      {agentServers.map((connection) => (
+                        <SelectItem key={String(connection.id)} value={String(connection.id)}>
+                          {String(connection.label ?? connection.name ?? connection.id)} · {String(connection.baseUrl ?? "")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="field field-grow">
+                  <Label htmlFor="target-nexus-agent">Agent</Label>
+                  <Select
+                    value={nexusAgentId === "" ? EMPTY_SELECT_VALUE : nexusAgentId}
                     disabled={!canEdit || !connectionId}
-                    onChange={(event) => {
-                      setNexusAgentId(event.target.value);
+                    onValueChange={(value) => {
+                      setNexusAgentId(value === EMPTY_SELECT_VALUE ? "" : value);
                       setNexusVersionId("");
                       setNexusDeploymentId("");
                     }}
                   >
-                    <option value="">{nexusAgentsQuery.loading ? "Loading agents…" : "Select agent…"}</option>
-                    {nexusAgentId && !nexusAgents.some((agent) => String(agent.id) === nexusAgentId) ? (
-                      <option value={nexusAgentId}>{nexusAgentId}</option>
-                    ) : null}
-                    {nexusAgents.map((agent) => (
-                      <option key={String(agent.id)} value={String(agent.id)}>
-                        {String(agent.name ?? agent.id)} · latest v{String(agent.latest_version ?? "?")}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <SelectTrigger id="target-nexus-agent" aria-label="Agent" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>
+                        {nexusAgentsQuery.loading ? "Loading agents…" : "Select agent…"}
+                      </SelectItem>
+                      {nexusAgentId && !nexusAgents.some((agent) => String(agent.id) === nexusAgentId) ? (
+                        <SelectItem value={nexusAgentId}>{nexusAgentId}</SelectItem>
+                      ) : null}
+                      {nexusAgents.map((agent) => (
+                        <SelectItem key={String(agent.id)} value={String(agent.id)}>
+                          {String(agent.name ?? agent.id)} · latest v{String(agent.latest_version ?? "?")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <div className="field-row">
-                <label className="field field-grow">
-                  <span>Published revision (immutable)</span>
-                  <select
-                    value={nexusVersionId}
+                <div className="field field-grow">
+                  <Label htmlFor="target-nexus-revision">Published revision (immutable)</Label>
+                  <Select
+                    value={nexusVersionId === "" ? EMPTY_SELECT_VALUE : nexusVersionId}
                     disabled={!canEdit || !nexusAgentId}
-                    onChange={(event) => {
-                      setNexusVersionId(event.target.value);
+                    onValueChange={(value) => {
+                      setNexusVersionId(value === EMPTY_SELECT_VALUE ? "" : value);
                       setNexusDeploymentId("");
                     }}
                   >
-                    <option value="">{nexusDetailQuery.loading ? "Loading revisions…" : "Select revision…"}</option>
-                    {nexusVersionId && !nexusVersions.some((version) => version.id === nexusVersionId) ? (
-                      <option value={nexusVersionId}>{String(existingNexus?.agentVersion ? `v${String(existingNexus.agentVersion)}` : nexusVersionId)}</option>
-                    ) : null}
-                    {nexusVersions.map((version) => {
-                      const versionConfig = (version.config ?? {}) as Record<string, unknown>;
-                      const modelConfig = versionConfig.model && typeof versionConfig.model === "object"
-                        ? (versionConfig.model as Record<string, unknown>)
-                        : null;
-                      const modelLabel = typeof versionConfig.model === "string"
-                        ? versionConfig.model
-                        : typeof modelConfig?.model === "string"
-                          ? modelConfig.model
-                          : "";
-                      return (
-                        <option key={version.id} value={version.id}>
-                          v{version.version} · {version.id.slice(0, 8)}{modelLabel ? ` · ${modelLabel}` : ""}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
-                <label className="field field-grow">
-                  <span>Deployment (must match revision)</span>
-                  <select value={nexusDeploymentId} disabled={!canEdit || !nexusVersionId} onChange={(event) => setNexusDeploymentId(event.target.value)}>
-                    <option value="">{nexusDeployments.length === 0 ? "No deployment for revision" : "Select deployment…"}</option>
-                    {nexusDeployments.map((deployment) => (
-                      <option key={deployment.id} value={deployment.id}>
-                        {deployment.name ? `${deployment.name} · ` : ""}
-                        {deployment.id.slice(0, 8)}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger id="target-nexus-revision" aria-label="Published revision (immutable)" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>
+                        {nexusDetailQuery.loading ? "Loading revisions…" : "Select revision…"}
+                      </SelectItem>
+                      {nexusVersionId && !nexusVersions.some((version) => version.id === nexusVersionId) ? (
+                        <SelectItem value={nexusVersionId}>{String(existingNexus?.agentVersion ? `v${String(existingNexus.agentVersion)}` : nexusVersionId)}</SelectItem>
+                      ) : null}
+                      {nexusVersions.map((version) => {
+                        const versionConfig = (version.config ?? {}) as Record<string, unknown>;
+                        const modelConfig = versionConfig.model && typeof versionConfig.model === "object"
+                          ? (versionConfig.model as Record<string, unknown>)
+                          : null;
+                        const modelLabel = typeof versionConfig.model === "string"
+                          ? versionConfig.model
+                          : typeof modelConfig?.model === "string"
+                            ? modelConfig.model
+                            : "";
+                        return (
+                          <SelectItem key={version.id} value={version.id}>
+                            v{version.version} · {version.id.slice(0, 8)}{modelLabel ? ` · ${modelLabel}` : ""}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="field field-grow">
+                  <Label htmlFor="target-nexus-deployment">Deployment (must match revision)</Label>
+                  <Select
+                    value={nexusDeploymentId === "" ? EMPTY_SELECT_VALUE : nexusDeploymentId}
+                    disabled={!canEdit || !nexusVersionId}
+                    onValueChange={(value) => setNexusDeploymentId(value === EMPTY_SELECT_VALUE ? "" : value)}
+                  >
+                    <SelectTrigger id="target-nexus-deployment" aria-label="Deployment (must match revision)" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={EMPTY_SELECT_VALUE}>
+                        {nexusDeployments.length === 0 ? "No deployment for revision" : "Select deployment…"}
+                      </SelectItem>
+                      {nexusDeployments.map((deployment) => (
+                        <SelectItem key={deployment.id} value={deployment.id}>
+                          {deployment.name ? `${deployment.name} · ` : ""}
+                          {deployment.id.slice(0, 8)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   {nexusVersionId && nexusDeployments.length === 0 && !nexusDetailQuery.loading ? (
                     <small className="muted">Deploy this published revision on the agent server or pick a deployed revision.</small>
                   ) : null}
-                </label>
+                </div>
               </div>
               <div className="field-row">
-                <label className="field field-grow">
-                  <span>Model override (optional)</span>
-                  <input
+                <div className="field field-grow">
+                  <Label htmlFor="target-nexus-model">Model override (optional)</Label>
+                  <Input
+                    id="target-nexus-model"
                     type="text"
                     className="mono"
                     value={nexusModel}
@@ -702,10 +755,11 @@ function TargetForm({
                     onChange={(event) => setNexusModel(event.target.value)}
                     placeholder="Leave blank to use the revision default"
                   />
-                </label>
-                <label className="field">
-                  <span>Timeout (ms)</span>
-                  <input
+                </div>
+                <div className="field">
+                  <Label htmlFor="target-nexus-timeout">Timeout (ms)</Label>
+                  <Input
+                    id="target-nexus-timeout"
                     type="number"
                     min={500}
                     max={300000}
@@ -714,7 +768,7 @@ function TargetForm({
                     onChange={(event) => setTimeoutMs(event.target.value)}
                     placeholder="120000"
                   />
-                </label>
+                </div>
               </div>
               {nexusDetailQuery.data && nexusVersionId ? (
                 <div className="new-run-summary">
@@ -737,9 +791,10 @@ function TargetForm({
                 environment and are never stored in target configuration.
               </Notice>
               <div className="field-row">
-                <label className="field field-grow">
-                  <span>CLI command</span>
-                  <input
+                <div className="field field-grow">
+                  <Label htmlFor="target-runtime-command">CLI command</Label>
+                  <Input
+                    id="target-runtime-command"
                     type="text"
                     className="mono"
                     value={command}
@@ -747,10 +802,11 @@ function TargetForm({
                     onChange={(event) => setCommand(event.target.value)}
                     placeholder={kind}
                   />
-                </label>
-                <label className="field field-grow">
-                  <span>Pinned CLI version (optional)</span>
-                  <input
+                </div>
+                <div className="field field-grow">
+                  <Label htmlFor="target-runtime-version">Pinned CLI version (optional)</Label>
+                  <Input
+                    id="target-runtime-version"
                     type="text"
                     className="mono"
                     value={version}
@@ -758,10 +814,11 @@ function TargetForm({
                     onChange={(event) => setVersion(event.target.value)}
                     placeholder={kind === "codex" ? "0.179.0" : "2.6.3"}
                   />
-                </label>
-                <label className="field field-grow">
-                  <span>Model override (optional)</span>
-                  <input
+                </div>
+                <div className="field field-grow">
+                  <Label htmlFor="target-runtime-model">Model override (optional)</Label>
+                  <Input
+                    id="target-runtime-model"
                     type="text"
                     className="mono"
                     value={model}
@@ -769,10 +826,11 @@ function TargetForm({
                     onChange={(event) => setModel(event.target.value)}
                     placeholder="Runtime default"
                   />
-                </label>
-                <label className="field">
-                  <span>Timeout (ms)</span>
-                  <input
+                </div>
+                <div className="field">
+                  <Label htmlFor="target-runtime-timeout">Timeout (ms)</Label>
+                  <Input
+                    id="target-runtime-timeout"
                     type="number"
                     min={500}
                     max={300000}
@@ -781,7 +839,7 @@ function TargetForm({
                     onChange={(event) => setTimeoutMs(event.target.value)}
                     placeholder="120000"
                   />
-                </label>
+                </div>
               </div>
               {mode === "managed" ? (
                 <p className="muted small">
@@ -792,13 +850,22 @@ function TargetForm({
             </div>
           ) : kind === "fixture" ? (
             mode === "managed" ? (
-              <label className="field">
-                <span>Fixture variant</span>
-                <select value={variant} disabled={!canEdit} onChange={(event) => setVariant(event.target.value as "good" | "broken")}>
-                  <option value="good">good — replies with the expected policy</option>
-                  <option value="broken">broken — refund window replies 14 days instead of 30</option>
-                </select>
-              </label>
+              <div className="field">
+                <Label htmlFor="target-fixture-variant">Fixture variant</Label>
+                <Select
+                  value={variant}
+                  disabled={!canEdit}
+                  onValueChange={(value) => setVariant(value as "good" | "broken")}
+                >
+                  <SelectTrigger id="target-fixture-variant" aria-label="Fixture variant" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="good">good — replies with the expected policy</SelectItem>
+                    <SelectItem value="broken">broken — refund window replies 14 days instead of 30</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             ) : (
               <Notice tone="info">
                 Offline fixture target. Runs are hermetic and need no credentials or network access.
@@ -807,10 +874,13 @@ function TargetForm({
           ) : (
             <>
               <div className="field-row">
-                <label className="field field-grow">
-                  <span>{kind === "http-json" ? "Endpoint URL" : kind === "agent-server" ? "Agents server base URL" : kind === "model-direct" ? "Provider base URL" : "Working directory"}</span>
+                <div className="field field-grow">
+                  <Label htmlFor={kind === "cli-process" ? "target-cwd" : "target-url"}>
+                    {kind === "http-json" ? "Endpoint URL" : kind === "agent-server" ? "Agents server base URL" : kind === "model-direct" ? "Provider base URL" : "Working directory"}
+                  </Label>
                   {kind === "cli-process" ? (
-                    <input
+                    <Input
+                      id="target-cwd"
                       type="text"
                       className="mono"
                       value={cwd}
@@ -819,7 +889,8 @@ function TargetForm({
                       placeholder="./agent"
                     />
                   ) : (
-                    <input
+                    <Input
+                      id="target-url"
                       type="url"
                       className="mono"
                       value={url}
@@ -835,20 +906,26 @@ function TargetForm({
                       }
                     />
                   )}
-                </label>
+                </div>
                 {kind === "http-json" ? (
-                  <label className="field">
-                    <span>Method</span>
-                    <select value={method} disabled={!canEdit} onChange={(event) => setMethod(event.target.value)}>
-                      <option value="POST">POST</option>
-                      <option value="PUT">PUT</option>
-                      <option value="GET">GET</option>
-                    </select>
-                  </label>
+                  <div className="field">
+                    <Label htmlFor="target-method">Method</Label>
+                    <Select value={method} disabled={!canEdit} onValueChange={setMethod}>
+                      <SelectTrigger id="target-method" aria-label="Method" className="w-[120px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="POST">POST</SelectItem>
+                        <SelectItem value="PUT">PUT</SelectItem>
+                        <SelectItem value="GET">GET</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 ) : null}
-                <label className="field">
-                  <span>Timeout (ms)</span>
-                  <input
+                <div className="field">
+                  <Label htmlFor="target-timeout">Timeout (ms)</Label>
+                  <Input
+                    id="target-timeout"
                     type="number"
                     min={500}
                     max={60000}
@@ -857,7 +934,7 @@ function TargetForm({
                     onChange={(event) => setTimeoutMs(event.target.value)}
                     placeholder="20000"
                   />
-                </label>
+                </div>
               </div>
 
               {kind === "http-json" ? (
@@ -868,9 +945,10 @@ function TargetForm({
                       : "Direct HTTP JSON targets resolve credentials on your self-hosted server. Use prompt/turn template variables supported by the canonical HTTP adapter."}
                   </p>
                   <div className="field-row">
-                    <label className="field field-grow">
-                      <span>Request path</span>
-                      <input
+                    <div className="field field-grow">
+                      <Label htmlFor="target-request-path">Request path</Label>
+                      <Input
+                        id="target-request-path"
                         type="text"
                         className="mono"
                         value={requestPath}
@@ -878,10 +956,11 @@ function TargetForm({
                         onChange={(event) => setRequestPath(event.target.value)}
                         placeholder="/"
                       />
-                    </label>
-                    <label className="field field-grow">
-                      <span>Reply output path</span>
-                      <input
+                    </div>
+                    <div className="field field-grow">
+                      <Label htmlFor="target-output-path">Reply output path</Label>
+                      <Input
+                        id="target-output-path"
                         type="text"
                         className="mono"
                         value={outputPath}
@@ -889,11 +968,12 @@ function TargetForm({
                         onChange={(event) => setOutputPath(event.target.value)}
                       />
                       <small className="muted">Dot path to the string reply, e.g. data.answer or reply.</small>
-                    </label>
+                    </div>
                   </div>
-                  <label className="field">
-                    <span>Request body template</span>
-                    <textarea
+                  <div className="field">
+                    <Label htmlFor="target-request-body">Request body template</Label>
+                    <Textarea
+                      id="target-request-body"
                       rows={3}
                       className="mono"
                       value={requestTemplate}
@@ -905,15 +985,16 @@ function TargetForm({
                         ? 'The placeholder {{input}} is replaced with the JSON-escaped case input.'
                         : "JSON body template. The canonical HTTP adapter interpolates prompt, turns, taskId and trial variables."}
                     </small>
-                  </label>
+                  </div>
                 </>
               ) : null}
 
               {kind === "agent-server" ? (
                 <div className="field-row">
-                  <label className="field field-grow">
-                    <span>Agent ID</span>
-                    <input
+                  <div className="field field-grow">
+                    <Label htmlFor="target-agent-id">Agent ID</Label>
+                    <Input
+                      id="target-agent-id"
                       type="text"
                       className="mono"
                       value={agentId}
@@ -921,32 +1002,39 @@ function TargetForm({
                       onChange={(event) => setAgentId(event.target.value)}
                       required
                     />
-                  </label>
-                  <label className="field field-grow">
-                    <span>Deployment ID (optional)</span>
-                    <input
+                  </div>
+                  <div className="field field-grow">
+                    <Label htmlFor="target-deployment-id">Deployment ID (optional)</Label>
+                    <Input
+                      id="target-deployment-id"
                       type="text"
                       className="mono"
                       value={deploymentId}
                       disabled={!canEdit}
                       onChange={(event) => setDeploymentId(event.target.value)}
                     />
-                  </label>
+                  </div>
                 </div>
               ) : null}
 
               {kind === "model-direct" ? (
                 <div className="field-row">
-                  <label className="field">
-                    <span>Provider</span>
-                    <select value={provider} disabled={!canEdit} onChange={(event) => setProvider(event.target.value)}>
-                      <option value="openai">openai</option>
-                      <option value="anthropic">anthropic</option>
-                    </select>
-                  </label>
-                  <label className="field field-grow">
-                    <span>Model</span>
-                    <input
+                  <div className="field">
+                    <Label htmlFor="target-provider">Provider</Label>
+                    <Select value={provider} disabled={!canEdit} onValueChange={setProvider}>
+                      <SelectTrigger id="target-provider" aria-label="Provider" className="w-[140px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="openai">openai</SelectItem>
+                        <SelectItem value="anthropic">anthropic</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="field field-grow">
+                    <Label htmlFor="target-model-direct-model">Model</Label>
+                    <Input
+                      id="target-model-direct-model"
                       type="text"
                       className="mono"
                       value={model}
@@ -955,7 +1043,7 @@ function TargetForm({
                       placeholder="gpt-4.1-mini or claude-sonnet-4-5"
                       required
                     />
-                  </label>
+                  </div>
                 </div>
               ) : null}
 
@@ -965,9 +1053,10 @@ function TargetForm({
                     <strong>Local-only process target.</strong> This runs only on your self-hosted direct server. Hosted managed workers reject process
                     launch, and commands must never come from suite imports.
                   </Notice>
-                  <label className="field">
-                    <span>Command</span>
-                    <input
+                  <div className="field">
+                    <Label htmlFor="target-cli-command">Command</Label>
+                    <Input
+                      id="target-cli-command"
                       type="text"
                       className="mono"
                       value={command}
@@ -976,10 +1065,11 @@ function TargetForm({
                       placeholder="node agent.js --json"
                       required
                     />
-                  </label>
-                  <label className="field">
-                    <span>Arguments (JSON string array)</span>
-                    <input
+                  </div>
+                  <div className="field">
+                    <Label htmlFor="target-cli-args">Arguments (JSON string array)</Label>
+                    <Input
+                      id="target-cli-args"
                       type="text"
                       className="mono"
                       value={argsText}
@@ -987,17 +1077,17 @@ function TargetForm({
                       onChange={(event) => setArgsText(event.target.value)}
                       placeholder='["--json"]'
                     />
-                  </label>
+                  </div>
                   {!target ? (
-                    <label className="field-check">
-                      <input
-                        type="checkbox"
+                    <div className="field-check">
+                      <Checkbox
+                        id="target-cli-trust"
                         checked={trustedCommand}
                         disabled={!canEdit}
-                        onChange={(event) => setTrustedCommand(event.target.checked)}
+                        onCheckedChange={(checked) => setTrustedCommand(checked === true)}
                       />
-                      <span>I trust this local command on my self-hosted host</span>
-                    </label>
+                      <Label htmlFor="target-cli-trust">I trust this local command on my self-hosted host</Label>
+                    </div>
                   ) : null}
                 </>
               ) : null}
@@ -1005,21 +1095,31 @@ function TargetForm({
               {mode === "managed" && kind === "http-json" ? (
                 <>
                   <div className="field-row">
-                    <label className="field">
-                      <span>Workspace secret reference</span>
-                      <select value={secretRef} disabled={!canEdit} onChange={(event) => setSecretRef(event.target.value)}>
-                        <option value="">None</option>
-                        {secretRef && !secrets.includes(secretRef) ? <option value={secretRef}>{secretRef}</option> : null}
-                        {secrets.map((secret) => (
-                          <option key={secret} value={secret}>
-                            {secret}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="field">
-                      <span>Auth header</span>
-                      <input
+                    <div className="field">
+                      <Label htmlFor="target-secret-ref">Workspace secret reference</Label>
+                      <Select
+                        value={secretRef === "" ? EMPTY_SELECT_VALUE : secretRef}
+                        disabled={!canEdit}
+                        onValueChange={(value) => setSecretRef(value === EMPTY_SELECT_VALUE ? "" : value)}
+                      >
+                        <SelectTrigger id="target-secret-ref" aria-label="Workspace secret reference" className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={EMPTY_SELECT_VALUE}>None</SelectItem>
+                          {secretRef && !secrets.includes(secretRef) ? <SelectItem value={secretRef}>{secretRef}</SelectItem> : null}
+                          {secrets.map((secret) => (
+                            <SelectItem key={secret} value={secret}>
+                              {secret}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="field">
+                      <Label htmlFor="target-auth-header">Auth header</Label>
+                      <Input
+                        id="target-auth-header"
                         type="text"
                         className="mono"
                         value={authHeader}
@@ -1027,10 +1127,11 @@ function TargetForm({
                         onChange={(event) => setAuthHeader(event.target.value)}
                         placeholder="authorization"
                       />
-                    </label>
-                    <label className="field">
-                      <span>Auth prefix</span>
-                      <input
+                    </div>
+                    <div className="field">
+                      <Label htmlFor="target-auth-prefix">Auth prefix</Label>
+                      <Input
+                        id="target-auth-prefix"
                         type="text"
                         className="mono"
                         value={authPrefix}
@@ -1038,7 +1139,7 @@ function TargetForm({
                         onChange={(event) => setAuthPrefix(event.target.value)}
                         placeholder="Bearer "
                       />
-                    </label>
+                    </div>
                   </div>
                   {canEdit && workspaceId ? (
                     <SecretQuickCreate
@@ -1052,9 +1153,12 @@ function TargetForm({
                   ) : null}
                 </>
               ) : kind !== "fixture" ? (
-                <label className="field">
-                  <span>API key {hasStoredApiKey ? "(stored on server; leave blank to preserve)" : "(optional)"}</span>
-                  <input
+                <div className="field">
+                  <Label htmlFor="target-api-key">
+                    API key {hasStoredApiKey ? "(stored on server; leave blank to preserve)" : "(optional)"}
+                  </Label>
+                  <Input
+                    id="target-api-key"
                     type="password"
                     autoComplete="new-password"
                     value={apiKeyInput}
@@ -1067,7 +1171,7 @@ function TargetForm({
                       ? "Stored in the target file on your self-hosted server and never sent to hosted storage."
                       : "Hosted target credentials must use a workspace secret reference; do not paste secrets here."}
                   </small>
-                </label>
+                </div>
               ) : null}
 
               {kind !== "fixture" && kind !== "cli-process" ? (
@@ -1075,9 +1179,9 @@ function TargetForm({
                   <div className="panel-head">
                     <strong>Non-secret headers</strong>
                     {canEdit ? (
-                      <button type="button" className="btn btn-small" onClick={addHeader}>
+                      <Button type="button" variant="outline" size="sm" onClick={addHeader}>
                         Add header
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                   {headers.length === 0 ? (
@@ -1085,7 +1189,7 @@ function TargetForm({
                   ) : null}
                   {headers.map((row, index) => (
                     <div className="header-row" key={index}>
-                      <input
+                      <Input
                         type="text"
                         aria-label="Header name"
                         placeholder="x-tenant"
@@ -1098,7 +1202,7 @@ function TargetForm({
                           )
                         }
                       />
-                      <input
+                      <Input
                         type="text"
                         aria-label="Header value"
                         placeholder="value"
@@ -1112,13 +1216,14 @@ function TargetForm({
                         }
                       />
                       {canEdit ? (
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-ghost btn-small"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => setHeaders((current) => current.filter((_, position) => position !== index))}
                         >
                           Remove
-                        </button>
+                        </Button>
                       ) : null}
                     </div>
                   ))}
@@ -1129,12 +1234,12 @@ function TargetForm({
 
           {canEdit ? (
             <div className="page-actions">
-              <button type="submit" className="btn btn-primary" disabled={busy}>
+              <Button type="submit" disabled={busy}>
                 {busy ? "Saving…" : target ? "Save target" : "Create target"}
-              </button>
-              <Link to={base} className="btn btn-ghost">
-                Back to targets
-              </Link>
+              </Button>
+              <Button asChild variant="ghost">
+                <Link to={base}>Back to targets</Link>
+              </Button>
             </div>
           ) : (
             <Notice tone="info">Your role can view this target but cannot change its configuration.</Notice>
@@ -1154,33 +1259,48 @@ function TargetForm({
           </div>
           {mode === "direct" ? (
             <div className="run-form run-form-inline">
-              <label className="field field-grow">
-                <span>Suite</span>
-                <select value={testSuiteId || directSuites[0]?.id || ""} onChange={(event) => setTestSuiteId(event.target.value)} disabled={!canEdit}>
-                  {directSuites.length === 0 ? <option value="">No suites available</option> : null}
-                  {directSuites.map((suite) => (
-                    <option key={suite.id} value={suite.id}>
-                      {suite.name} · {suite.cases.length} case(s)
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" className="btn" onClick={runTest} disabled={testBusy || directSuites.length === 0}>
+              <div className="field field-grow">
+                <Label htmlFor="target-test-suite">Suite</Label>
+                <Select
+                  value={testSuiteValue === "" ? EMPTY_SELECT_VALUE : testSuiteValue}
+                  onValueChange={(value) => setTestSuiteId(value === EMPTY_SELECT_VALUE ? "" : value)}
+                  disabled={!canEdit}
+                >
+                  <SelectTrigger id="target-test-suite" aria-label="Suite" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {directSuites.length === 0 ? <SelectItem value={EMPTY_SELECT_VALUE}>No suites available</SelectItem> : null}
+                    {directSuites.map((suite) => (
+                      <SelectItem key={suite.id} value={suite.id}>
+                        {suite.name} · {suite.cases.length} case(s)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button type="button" variant="outline" onClick={runTest} disabled={testBusy || directSuites.length === 0}>
                 {testBusy ? "Checking…" : "Check target capabilities"}
-              </button>
-              <Link to={runTargetLink(mode, target)} className="btn btn-ghost">
-                Use in run
-              </Link>
+              </Button>
+              <Button asChild variant="ghost">
+                <Link to={runTargetLink(mode, target)}>Use in run</Link>
+              </Button>
             </div>
           ) : (
             <div className="run-form run-form-inline">
-              <label className="field field-grow">
-                <span>Sample input</span>
-                <input type="text" value={testInput} onChange={(event) => setTestInput(event.target.value)} disabled={!canEdit} />
-              </label>
-              <button type="button" className="btn" onClick={runTest} disabled={!canEdit || testBusy || !testInput.trim()}>
+              <div className="field field-grow">
+                <Label htmlFor="target-test-input">Sample input</Label>
+                <Input
+                  id="target-test-input"
+                  type="text"
+                  value={testInput}
+                  onChange={(event) => setTestInput(event.target.value)}
+                  disabled={!canEdit}
+                />
+              </div>
+              <Button type="button" variant="outline" onClick={runTest} disabled={!canEdit || testBusy || !testInput.trim()}>
                 {testBusy ? "Testing…" : "Test target"}
-              </button>
+              </Button>
             </div>
           )}
           {canEdit ? <p className="muted small">Unsaved edits are not used until you save.</p> : null}

@@ -1,5 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useWorkflow } from "../state/workflow";
 import { useQuery } from "../lib/useQuery";
 import type { BaselineResolution, WorkflowBaseline, WorkflowBaselineHistory, WorkflowSuite } from "../lib/types";
@@ -81,13 +85,19 @@ function ResolutionPanel({
         <span className="muted small">Check conflicts and blockers before approval</span>
       </div>
       <form className="run-form run-form-inline" onSubmit={resolve}>
-        <label className="field field-grow">
-          <span>Run ID</span>
-          <input value={runId} onChange={(event) => setRunId(event.target.value)} placeholder="run id" aria-label={`Resolve run ID for ${suite.name}`} />
-        </label>
-        <button type="submit" className="btn" disabled={busy || !runId.trim()}>
+        <div className="field field-grow">
+          <Label htmlFor="baseline-resolve-run-id">Run ID</Label>
+          <Input
+            id="baseline-resolve-run-id"
+            value={runId}
+            onChange={(event) => setRunId(event.target.value)}
+            placeholder="run id"
+            aria-label={`Resolve run ID for ${suite.name}`}
+          />
+        </div>
+        <Button type="submit" variant="outline" disabled={busy || !runId.trim()}>
           {busy && !approveOpen ? "Resolving…" : "Resolve baseline"}
-        </button>
+        </Button>
       </form>
       <ErrorBanner error={error} />
       {notice ? <Notice tone="success">{notice}</Notice> : null}
@@ -107,9 +117,9 @@ function ResolutionPanel({
           ) : null}
           {canEdit ? (
             <div className="toolbar">
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary btn-small"
+                size="sm"
                 onClick={() => {
                   setApproveError(null);
                   setApproveOpen(true);
@@ -117,7 +127,7 @@ function ResolutionPanel({
                 disabled={busy || !(resolution.runId || runId.trim())}
               >
                 Approve run as baseline
-              </button>
+              </Button>
             </div>
           ) : null}
         </>
@@ -130,21 +140,34 @@ function ResolutionPanel({
               conflict-checked against the current active baseline and records an audit event.
             </p>
             {approveError ? <ErrorBanner error={approveError} /> : null}
-            <label className="field">
-              <span>Baseline label (optional)</span>
-              <input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={200} placeholder="Known-good baseline" />
-            </label>
-            <label className="field">
-              <span>Approval reason</span>
-              <textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={2000} required />
-            </label>
+            <div className="field">
+              <Label htmlFor="baseline-approve-label">Baseline label (optional)</Label>
+              <Input
+                id="baseline-approve-label"
+                value={label}
+                onChange={(event) => setLabel(event.target.value)}
+                maxLength={200}
+                placeholder="Known-good baseline"
+              />
+            </div>
+            <div className="field">
+              <Label htmlFor="baseline-approval-reason">Approval reason</Label>
+              <Textarea
+                id="baseline-approval-reason"
+                rows={3}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                maxLength={2000}
+                required
+              />
+            </div>
             <div className="page-actions">
-              <button type="button" className="btn" onClick={() => setApproveOpen(false)} disabled={busy}>
+              <Button type="button" variant="outline" onClick={() => setApproveOpen(false)} disabled={busy}>
                 Cancel
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => void approve()} disabled={busy || !reason.trim()}>
+              </Button>
+              <Button type="button" onClick={() => void approve()} disabled={busy || !reason.trim()}>
                 {busy ? "Approving…" : "Approve baseline"}
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -219,9 +242,9 @@ function SuiteBaselinePanel({
         </h2>
         <div className="page-actions">
           <span className="muted small">{baselines.length} baseline(s)</span>
-          <button type="button" className="btn btn-small" onClick={historyQuery.reload}>
+          <Button type="button" variant="outline" size="sm" onClick={historyQuery.reload}>
             Refresh
-          </button>
+          </Button>
         </div>
       </div>
       <ErrorBanner error={historyQuery.error} onRetry={historyQuery.reload} />
@@ -247,9 +270,9 @@ function SuiteBaselinePanel({
             </p>
           </div>
           {mode === "managed" ? (
-            <Link to={runLink(mode, active.runId)} className="btn btn-small">
-              Open baseline run
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link to={runLink(mode, active.runId)}>Open baseline run</Link>
+            </Button>
           ) : null}
         </div>
       ) : (
@@ -278,9 +301,10 @@ function SuiteBaselinePanel({
                 </div>
               </div>
               {canEdit && !baseline.active ? (
-                <button
+                <Button
                   type="button"
-                  className="btn btn-small"
+                  variant="outline"
+                  size="sm"
                   onClick={() => {
                     setRollbackError(null);
                     setNotice(null);
@@ -289,7 +313,7 @@ function SuiteBaselinePanel({
                   }}
                 >
                   Roll back to this baseline
-                </button>
+                </Button>
               ) : null}
             </li>
           ))}
@@ -334,9 +358,10 @@ function SuiteBaselinePanel({
               <strong>{suite.name}</strong>. A new baseline record and audit event are written; earlier runs and evidence stay intact.
             </p>
             {rollbackError ? <ErrorBanner error={rollbackError} /> : null}
-            <label className="field">
-              <span>Rollback reason</span>
-              <textarea
+            <div className="field">
+              <Label htmlFor={`baseline-rollback-reason-${suite.id}`}>Rollback reason</Label>
+              <Textarea
+                id={`baseline-rollback-reason-${suite.id}`}
                 rows={3}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
@@ -344,14 +369,14 @@ function SuiteBaselinePanel({
                 maxLength={2000}
                 autoFocus
               />
-            </label>
+            </div>
             <div className="page-actions">
-              <button type="button" className="btn" onClick={() => setRollbackTarget(null)} disabled={busy}>
+              <Button type="button" variant="outline" onClick={() => setRollbackTarget(null)} disabled={busy}>
                 Cancel
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => void submitRollback()} disabled={busy || !reason.trim()}>
+              </Button>
+              <Button type="button" onClick={() => void submitRollback()} disabled={busy || !reason.trim()}>
                 {busy ? "Rolling back…" : "Roll back baseline"}
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -371,9 +396,9 @@ export function BaselinesPage() {
         eyebrow="Regression evidence"
         title="Baselines"
         actions={
-          <button type="button" className="btn btn-small" onClick={suitesQuery.reload}>
+          <Button type="button" variant="outline" size="sm" onClick={suitesQuery.reload}>
             Refresh suites
-          </button>
+          </Button>
         }
       >
         Each suite has one active baseline. Promotion is conflict-checked and requires confirmation; rollback records a reason and keeps all prior

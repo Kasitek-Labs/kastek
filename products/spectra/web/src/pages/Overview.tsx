@@ -1,5 +1,9 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { useSpectra } from "../state/session";
 import { managedApi, errorMessage, hasRole } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
@@ -58,9 +62,9 @@ export function OverviewPage() {
           <p className="muted">Workspace health across recent runs, baselines and regressions.</p>
         </div>
         <div className="page-actions">
-          <Link to="/runs" className="btn btn-small btn-ghost">
-            View all runs
-          </Link>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/runs">View all runs</Link>
+          </Button>
         </div>
       </header>
 
@@ -76,39 +80,39 @@ export function OverviewPage() {
           </span>
         </div>
         <form className="run-form" onSubmit={submit}>
-          <label className="field">
-            <span>Suite</span>
-            <select
-              aria-label="Suite"
-              value={chosenSuite?.id ?? ""}
-              onChange={(event) => setSuiteId(event.target.value)}
-              disabled={suites.length === 0}
-            >
-              {suites.map((suite) => (
-                <option key={suite.id} value={suite.id}>
-                  {suite.name} · v{suite.version} · {suite.cases.length} case{suite.cases.length === 1 ? "" : "s"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Target</span>
-            <select
-              aria-label="Target"
-              value={chosenTarget?.id ?? ""}
-              onChange={(event) => setTargetId(event.target.value)}
-              disabled={targets.length === 0}
-            >
-              {targets.map((target) => (
-                <option key={target.id} value={target.id}>
-                  {targetOptionLabel(target)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={busy || !chosenSuite || !chosenTarget || !canRun}>
+          <div className="field">
+            <Label htmlFor="overview-suite">Suite</Label>
+            <Select value={chosenSuite?.id ?? ""} onValueChange={setSuiteId} disabled={suites.length === 0}>
+              <SelectTrigger id="overview-suite" aria-label="Suite" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {suites.map((suite) => (
+                  <SelectItem key={suite.id} value={suite.id}>
+                    {suite.name} · v{suite.version} · {suite.cases.length} case{suite.cases.length === 1 ? "" : "s"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="field">
+            <Label htmlFor="overview-target">Target</Label>
+            <Select value={chosenTarget?.id ?? ""} onValueChange={setTargetId} disabled={targets.length === 0}>
+              <SelectTrigger id="overview-target" aria-label="Target" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {targets.map((target) => (
+                  <SelectItem key={target.id} value={target.id}>
+                    {targetOptionLabel(target)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button type="submit" disabled={busy || !chosenSuite || !chosenTarget || !canRun}>
             {busy ? "Submitting…" : "Run evaluation"}
-          </button>
+          </Button>
           {!canRun ? <span className="muted small">Your {activeWorkspace!.role} role can read results but cannot start runs.</span> : null}
         </form>
         {chosenTarget?.kind === "fixture" ? (
@@ -154,9 +158,9 @@ export function OverviewPage() {
       <section className="panel">
         <div className="panel-head">
           <h2>Recent runs</h2>
-          <Link to="/runs" className="btn btn-small btn-ghost">
-            All runs
-          </Link>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/runs">All runs</Link>
+          </Button>
         </div>
         {runsQuery.loading && !runsQuery.data ? (
           <Loading />
@@ -166,42 +170,42 @@ export function OverviewPage() {
           <EmptyState title="No runs yet">Pick a suite and target above to start your first evaluation.</EmptyState>
         ) : (
           <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Run</th>
-                  <th>Suite</th>
-                  <th>Target</th>
-                  <th>Status</th>
-                  <th>Pass rate</th>
-                  <th>Cost</th>
-                  <th>Created</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Run</TableHead>
+                  <TableHead>Suite</TableHead>
+                  <TableHead>Target</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Pass rate</TableHead>
+                  <TableHead>Cost</TableHead>
+                  <TableHead>Created</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {runsQuery.data!.runs.map((run) => (
-                  <tr key={run.id}>
-                    <td>
+                  <TableRow key={run.id}>
+                    <TableCell>
                       <Link to={`/runs/${run.id}`} className="mono">
                         {run.id.slice(0, 8)}
                       </Link>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {run.suiteSnapshot.name} <span className="muted">v{run.suiteVersion}</span>
-                    </td>
-                    <td>{run.targetSnapshot.name}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{run.targetSnapshot.name}</TableCell>
+                    <TableCell>
                       <StatusPill status={run.status} />
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {run.completedCases}/{run.totalCases} passed · {formatPercent(run.passRate)}
-                    </td>
-                    <td>{formatUsd(run.costUsd)}</td>
-                    <td>{formatDate(run.createdAt)}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>{formatUsd(run.costUsd)}</TableCell>
+                    <TableCell>{formatDate(run.createdAt)}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </section>

@@ -1,3 +1,4 @@
+import { Button } from "@kasitek-labs/ui/button";
 import { budgetMetrics } from "../lib/trajectory";
 import { useMemo, useState } from "react";
 import type { InspectionTrajectory, InspectionTrajectoryAction, InspectionTrajectoryStep } from "../lib/trajectory";
@@ -213,9 +214,9 @@ export function TrajectoryInspect({
           {trajectory.producer ? <span className="chip">producer {trajectory.producer}</span> : null}
           {trajectory.capturedAt ? <span className="muted small">{trajectory.capturedAt}</span> : null}
           {onDownloadAtifV2 && trajectory.documents.some((document) => document.format === "trajectories") ? (
-            <button type="button" className="btn btn-small btn-ghost" onClick={onDownloadAtifV2}>
+            <Button type="button" variant="ghost" size="sm" onClick={onDownloadAtifV2}>
               Download sanitized ATIF v2
-            </button>
+            </Button>
           ) : null}
         </div>
         {sessionId || runIds.length > 0 ? (
@@ -270,15 +271,17 @@ export function TrajectoryInspect({
           ["tools", "Tools"],
           ["errors", "Errors"],
         ].map(([value, label]) => (
-          <button
+          <Button
             key={value}
             type="button"
+            variant={filter === value ? "default" : "outline"}
+            size="sm"
             className={`case-filter-btn ${filter === value ? "active" : ""}`}
             aria-pressed={filter === value}
             onClick={() => setFilter(value!)}
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -296,9 +299,9 @@ export function TrajectoryInspect({
             {visible.map((step) => <TrajectoryStepCard key={step.stepId} step={step} />)}
           </div>
           {!showAll && filtered.length > 50 ? (
-            <button type="button" className="btn btn-small" onClick={() => setShowAll(true)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setShowAll(true)}>
               Show all {filtered.length} steps (showing first 50)
-            </button>
+            </Button>
           ) : null}
         </>
       )}
