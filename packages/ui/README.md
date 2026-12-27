@@ -1,6 +1,6 @@
 # Shared workspace UI
 
-`@kasitek-labs/ui` owns the common light and charcoal dark theme, appearance definitions and generic React controls used by Growth and Agents. Product navigation, data loading, sessions and business permissions stay in each product.
+`@kasitek-labs/ui` owns the common light and charcoal dark theme, appearance definitions and generic React controls used by the workspace products. Product navigation, data loading, sessions and business permissions stay in each product.
 
 ```tsx
 import { Button } from "@kasitek-labs/ui/button";
@@ -8,12 +8,15 @@ import { Dialog, DialogContent } from "@kasitek-labs/ui/dialog";
 import { ACCENTS, WORKSPACE_PALETTE } from "@kasitek-labs/ui/appearance";
 ```
 
-Import the theme after Tailwind in the consumer stylesheet:
+Import the theme after Tailwind in the consumer stylesheet, and import the design stylesheet explicitly once in any app that renders the shared design controls:
 
 ```css
 @import "tailwindcss";
 @import "@kasitek-labs/ui/theme.css";
+@import "@kasitek-labs/ui/design.css";
 ```
+
+`theme.css` owns the workspace tokens and imports `agent.css`; it does not import `design.css`. `design.css` imports `@kasitek/design/styles.css` in the `components` layer and the adapter stylesheets. Import `@kasitek-labs/ui/assistant.css` separately where assistant styles are needed.
 
 The theme explicitly registers this package's source with Tailwind. Consumers also register `packages/ui/src` relative to their stylesheet, so scanning works in workspace and Docker builds. Keep the package source in the frontend build context. The shared CSS does not load Tailwind or product layout styles itself.
 
@@ -99,32 +102,36 @@ autonomously, installs a capability, chooses a memory namespace or claims provid
 
 ## Shared design system
 
-`@kasitek-labs/ui/design-provider`, `@kasitek-labs/ui/design.css`, and `@kasitek-labs/ui/pilot-kit` provide the lazy `@kasitek/design` adapter boundary used by Ripple and Vessel alongside `./label`, `./empty`, `./separator`, `./page-header`, `./motion-reveal`, `./sidebar`, `./studio`, and `./content`. Consumers mounted outside `SharedDesignProvider` keep their existing Radix controls and fallbacks. Keep design runtime imports out of the root UI barrel.
+`SharedDesignProvider` from `@kasitek-labs/ui/design-provider` owns the canonical `.kt-design` root for visual applications using the shared adapters. It loads the `@kasitek/design` runtime and provides the canonical kit API: `DesignKit`, `DesignKitContext` and `useDesignKit()`. `useDesignKit()` throws outside a provider. `@kasitek-labs/ui/design-appearance` exposes the runtime-free appearance defaults, normalization and storage helpers; keep design runtime imports out of the root UI barrel.
 
 ### Provider, appearance and portal root
 
-`SharedDesignProvider` remains additive. Existing `accent`, `theme` (`light | dark`), and `reduceMotion` props keep working, and the provider defaults remain the existing shared defaults (`teal`, `system` resolved to light on the server, comfortable density, 14/15/13px UI/content/code sizes, system contrast and motion). Spectra passes its own defaults explicitly (`theme="dark"`, `accent="spectra"`).
+The provider defaults are `theme: "system"`, `accent: "teal"`, comfortable density, 14/15/13px UI/content/code sizes, system contrast and system motion. Spectra passes its own defaults explicitly (`theme="dark"`, `accent="spectra"`).
 
-Additional props:
+Provider props:
 
-- `theme` / `mode`: `"system" | "light" | "dark"`. `system` listens to `matchMedia("(prefers-color-scheme: dark)")` and resolves before rendering the design root.
+- `theme` / `mode`: `"system" | "light" | "dark"`. `system` listens to `matchMedia("(prefers-color-scheme: dark)")`.
 - `accent`: `"teal" | "nexus" | "spectra" | "ripple" | "vessel"`.
 - `density`: `"comfortable" | "compact"`.
 - `uiSize`, `contentSize`, `codeSize`: independent numbers, validated and clamped to 11–24.
 - `contrast`: `"system" | "normal" | "high"`; `motion`: `"system" | "reduce"` (or the legacy boolean `reduceMotion`).
+- `tenantBrand`: optional tenant accent input; Vessel's provider accent takes precedence.
 - `value` / `onChange`: controlled appearance state; `defaultValue` supplies per-product initial defaults.
 - `persist`: opt-in persistence (default `false`); `storageNamespace` (for example `"spectra"` -> `kasitek-spectra-*` keys), `storagePrefix` (wins over namespace), and injectable `storage` for tests or non-browser hosts.
+- `className`, `style` and safe `data-*`/`dir`/`lang` attributes are mirrored onto the provider portal scope.
 
-Storage keys are `${prefix}theme`, `accent`, `density`, `ui-size`, `content-size`, `code-size`, `contrast`, `motion`. Prefix resolution is `storagePrefix` > `storageNamespace` > `kasitek-`. Reads are synchronous and validate malformed values; legacy `${prefix}pref-reduce-motion` is honoured; unavailable or throwing storage is tolerated. `useSharedDesignContext()` exposes `appearance`, `resolvedTheme`, `defaults`, `portalContainer`, `updateAppearance`, `setAppearance`, and `resetAppearance`; reset clears persisted keys and returns to the provider defaults. `AppearanceSettings` wires these controls to the shared Radix `Select` stack and reset path.
+Server and first client render use deterministic initial state: system resolves to light, reduced motion is off, and storage is not read during render. Storage, storage events and `matchMedia` synchronize in effects after hydration. The sync helpers `getSystemPrefersDark` and `getSystemPrefersReducedMotion` remain exported.
 
-One mounted provider owns a single body-level portal root (`div.kt-design[data-shared-design-portal-root][data-shared-design-portal="true"]`) acquired/released by reference count. The topmost mounted provider mirrors `data-mode` (resolved light/dark), `data-accent`, `data-density`, optional `data-contrast`/`data-motion`, `color-scheme`, and the inline `--kt-ui`/`--kt-content`/`--kt-code` size variables. Unmounting restores the previous owner or removes the root; no body-class hack is added. Radix `Dialog`, `AlertDialog`, `Sheet`, `Select`, `DropdownMenu`, and `Tooltip` portals use this container, and `Toaster` derives theme/palette from shared context (falling back to `html[data-theme]` outside a provider).
+Storage keys are `${prefix}theme`, `accent`, `density`, `ui-size`, `content-size`, `code-size`, `contrast`, `motion`. Prefix resolution is `storagePrefix` > `storageNamespace` > `kasitek-`. Reads validate malformed values; legacy `${prefix}pref-reduce-motion` is honoured; unavailable or throwing storage is tolerated. `useSharedDesignContext()` exposes `appearance`, `effectiveAppearance`, `resolvedTheme`, `defaults`, `portalContainer`, `updateAppearance`, `setAppearance`, and `resetAppearance`; reset clears persisted keys and returns to the provider defaults. `AppearanceSettings` wires these controls to the shared Radix `Select` stack and reset path.
+
+One mounted provider owns a single ref-counted body-level portal root (`div.kt-design[data-shared-design-portal-root][data-shared-design-portal="true"]`) managed by `design-portal.ts`. The topmost provider mirrors resolved appearance (`data-mode`, `data-accent`, `data-density`, optional `data-contrast`/`data-motion`, `color-scheme`), `--kt-ui`/`--kt-content`/`--kt-code`, provider `className`/`style`/custom tokens (including tenant `--kt-accent`) and safe scope attributes. Unmounting restores the previous owner or removes the root. Radix `Dialog`, `AlertDialog`, `Sheet`, `Select`, `DropdownMenu`, `Tooltip` and `Popover` portals use this container; `Toaster` derives theme and palette from shared context and portals into the same root, falling back to document theme outside a provider. Product-scoped CSS that must apply inside portals belongs on provider scope or uses canonical tokens.
 
 ### Public adapter entries
 
-The package exposes lazy shared adapters through public subpaths; Spectra imports only these entries, never `@kasitek/design` directly:
+Adapters render canonically through the provider-backed design kit; there is no legacy fallback renderer and no public `./pilot-kit` export. Product code imports public subpaths rather than `@kasitek/design` directly:
 
-- `./design-provider` — `SharedDesignProvider`, `useSharedDesignContext`, appearance constants/types and storage helpers.
-- `./design-appearance` — runtime-free appearance defaults, normalization, storage keys/read/write/clear helpers.
+- `./design-provider` — `SharedDesignProvider`, `DesignKitContext`, `useDesignKit`, `useSharedDesignContext`, `useSharedDesignPortalContainer`, appearance constants/types, storage helpers and `SharedDesignPortalScope`.
+- `./design-appearance` — runtime-free appearance defaults, normalization, storage keys/read/write/clear helpers and system preference helpers.
 - `./brand` — `ProductMark`, `productBrands`, `productMarkSvg`, generic `BrandMark`/`BrandLockup` adapters and brand types. `BrandLockup` composes the canonical mark, product-name metadata and an optional byline with class hooks for scoped product styling; `BrandMark` wraps the canonical mark with decorative/class/style hooks.
 - `./icons` — all `@kasitek/design/icons` components plus exact supplemental Lucide glyphs from the existing `react-icons` dependency for canonical names not yet exported upstream (`Braces`, `ChevronUp`, `CircleDashed`, `CircleX`, `Clock`, `Cpu`, `Crosshair`, `EllipsisVertical`, `File`, `Filter`, `GitCompare`, `Headphones`, `History`, `Import`, `Info`, `Library`, `Link`, `Play`, `Plug`, `Target`, `TrendingUp`, `Upload`, `User`, `Wrench`), and `Icon`, `IconName`, `IconComponent`, `IconProps`, `iconNames`, `supplementalIcons`, `supplementalIconNames`. Unknown icon names render nothing instead of substituting an unrelated glyph, and `Icon` defaults decorative icons to `aria-hidden="true"` unless an accessible label is supplied.
 - `./shell` — `AppShell`, `WorkspaceSwitcher`, `ProductSwitcher`, `AccountMenu`, `ServerSwitcher`, `SettingsLayout`, `ContextMenu`, `NotificationCentre`/`NotificationCenter`, `ApiKeyField`, `OfflineState`, `useKeyboardShortcut` and shell prop types.
@@ -136,11 +143,9 @@ The package exposes lazy shared adapters through public subpaths; Spectra import
 - `./command-palette` — Radix-Dialog-based `CommandPalette` and `CommandDialog` alias.
 - `./confirm-dialog` — Radix `AlertDialog`-based `ConfirmDialog` with busy/error/danger states.
 - `./copy-field` — `CopyField` with copied/failure feedback.
+- `./disclosure` and `./description-list` — native disclosure and description-list primitives.
 - `./appearance-settings` — `AppearanceSettings` provider-wired controls.
-- `./table` — existing table primitives plus the shared `DataTable` adapter; `./data-table` is also exported. `DataTable` uses shared Radix Select/Popover/Checkbox/Pagination rather than native dialogs or the design `DataTable`.
+- `./table` — table primitives; `./data-table` exports the shared `DataTable` adapter. `DataTable` uses shared Radix Select/Popover/Checkbox/Pagination rather than native dialogs or the design `DataTable`.
+- Root-level subpaths such as `./button`, `./dialog`, `./alert-dialog`, `./confirmation-provider`, `./sonner`, `./tabs`, `./select`, `./dropdown-menu`, `./sheet`, `./tooltip`, `./checkbox`, `./switch`, `./radio-group`, `./progress`, `./separator`, `./skeleton`, `./card`, `./badge`, `./avatar`, `./empty`, `./page-header`, `./motion-reveal`, `./app-switcher`, `./sidebar`, `./content`, `./studio`, `./assistant`, `./agent`, `./agent-memory`, `./agent-model-picker`, `./billing-allowance`, `./appearance` and `./utils` expose the remaining shared primitives and modules.
 
-`Modal`, `Drawer`, `ConfirmationDialog`, and `CommandPalette` from `@kasitek/design` render native `<dialog>` top-layer surfaces and must not be mixed with the Radix stack; the shared adapters above keep one Radix-compatible floating stack. New adapters add no dependencies beyond the existing package dependencies.
-
-### Verification status
-
-Source-only completion: build, typecheck, package tests, browser proof harness and visual/contrast checks are pending the parent-owned heavy verification slot. Allowed static checks (`node --check` on new tests and `git diff --check`) pass; see `docs/operations/spectra-shared-ui-evidence.md` in the repository root.
+`Modal`, `Drawer`, `ConfirmationDialog`, and `CommandPalette` from `@kasitek/design` render native `<dialog>` top-layer surfaces and must not be mixed with the Radix stack; the shared adapters above keep one Radix-compatible floating stack.
