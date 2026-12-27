@@ -8,7 +8,7 @@ Owner approval covers production frontend deployment, the four additional Vercel
 | Nexus | kasitek-nexus | Blocked: no production Cloud API origin | Pending | Pending |
 | Spectra | kasitek-spectra | Blocked: no production Spectra API origin | Pending | Pending |
 | Console | kasitek-console | Promoted and verified | 5298d01e68680cc8178206667935b20cd430c35b | dpl_4t4KUYKkqrJGrEeUM2aiGe1pWKDN |
-| Vessel | kasitek-portal | Canonical domain cutover in progress | Pending | Pending |
+| Vessel | kasitek-portal | Promoted; logout follow-up in progress | 022739fa0c917ad950236d41355a4c48e1861c2b | dpl_8ZT5zcPUrh6n9qZ4UNfbet4r5k42 |
 | Ripple | kasitek | Promoted and verified | 47a9c03988c430a58b18a9acd01ec426c6a92d7a | dpl_G5waepPfy8TFzpETBGA7ztghwaVX |
 | Agents | kasitek-agents | Promoted and verified | 47a9c03988c430a58b18a9acd01ec426c6a92d7a | dpl_2oCRhr76vdARZCCgHy96kR7fgJ73 |
 | Admin | kasiai-admin | Promoted and verified | 47a9c03988c430a58b18a9acd01ec426c6a92d7a | dpl_Htb3ozGZKEJCoLoKXgc5A8dPsSfk |
@@ -86,3 +86,9 @@ Nexus and Spectra were not configured, deployed or promoted. Recheck on 2026-12-
 For each real product, record the prior deployment before promotion, verify real API and identity routes as applicable, and retain its prior alias when blocked. Rollback restores that project's previous verified deployment and related host configuration. Vessel's old portal and tenant routes remain available during canonical-domain transition.
 
 Application analytics events and database schema changes are not applicable to this frontend packaging release. Existing API logs and Vercel deployment logs remain the verification sources. Post-release review is required after each client promotion. Production backend changes, DNS and identity configuration will be recorded separately if needed by a client.
+
+## Vessel canonical host
+
+https://vessel.kasitek.co.za serves the current Vessel landing with HTTP 200. Legacy portal document URLs redirect with 308 and preserve paths/queries. Legacy API routes and existing tenant wildcard hosts remain routed without redirect. Ory accepts both canonical and legacy callbacks and logout origins. Image kasi-agency-api:47a9c03 adds the origin transition.
+
+Verification found a pre-existing logout error: Hydra requires an ID token hint when returning to the app. The local session clears but the provider can display invalid_request. Backend repair is assigned and the release remains incomplete for this flow. No claim of complete interactive sign-in/logout has been made without that fix.
