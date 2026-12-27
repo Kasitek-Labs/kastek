@@ -1,5 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
+import { Button } from "@kasitek-labs/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
 import { Link } from "react-router";
 import "../styles/agency-landing-fonts.css";
 import "../styles/agency-landing.css";
@@ -81,7 +89,6 @@ function artwork(index: number): ReactNode {
 export default function AgencyLandingScreen() {
   const [current, setCurrent] = useState(0);
   const [modal, setModal] = useState<ModalKind | null>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -91,13 +98,6 @@ export default function AgencyLandingScreen() {
     };
   }, []);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (modal && !dialog.open) dialog.showModal();
-    if (!modal && dialog.open) dialog.close();
-  }, [modal]);
-
   const move = (delta: number) => {
     setCurrent((value) => (value + delta + 3) % 3);
   };
@@ -105,11 +105,6 @@ export default function AgencyLandingScreen() {
   const openPreview = (index = current) => {
     setCurrent(index);
     setModal("preview");
-  };
-
-  const closeModal = () => {
-    dialogRef.current?.close();
-    setModal(null);
   };
 
   const client = clients[current];
@@ -125,7 +120,9 @@ export default function AgencyLandingScreen() {
           action: (
             <div className="toolbar">
               <span>Sample client portal</span>
-              <button type="button" onClick={() => move(1)}>Next client →</button>
+              <Button type="button" variant="ghost" onClick={() => move(1)}>
+                Next client →
+              </Button>
             </div>
           ),
         }
@@ -143,7 +140,9 @@ export default function AgencyLandingScreen() {
             ] as Row[],
             action: (
               <div className="toolbar">
-                <button type="button" onClick={() => setModal("preview")}>Explore a sample portal →</button>
+                <Button type="button" variant="ghost" onClick={() => setModal("preview")}>
+                  Explore a sample portal →
+                </Button>
               </div>
             ),
           }
@@ -158,7 +157,9 @@ export default function AgencyLandingScreen() {
             <small>by KasiTek</small>
           </div>
           <div className="right">
-            <button type="button" onClick={() => setModal("about")}>How it works</button>
+            <Button type="button" variant="ghost" onClick={() => setModal("about")}>
+              How it works
+            </Button>
             <Link to="/login?audience=partner">
               Sign in
               <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
@@ -183,9 +184,10 @@ export default function AgencyLandingScreen() {
               {clients.map((item, i) => {
                 const pos = (i - current + 3) % 3;
                 return (
-                  <button
+                  <Button
                     key={item.name}
                     type="button"
+                    variant="ghost"
                     className="folder"
                     data-pos={pos}
                     style={{ "--color": item.paper, color: item.ink } as CSSProperties}
@@ -207,31 +209,51 @@ export default function AgencyLandingScreen() {
                         <span className="barcode" />
                       </span>
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
             <div className="index">
-              <button type="button" className="arrow" onClick={() => move(-1)} aria-label="Previous client">
+              <Button
+                type="button"
+                variant="ghost"
+                className="arrow"
+                onClick={() => move(-1)}
+                aria-label="Previous client"
+              >
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
                   <path d="M18 10H3m6-6-6 6 6 6" />
                 </svg>
-              </button>
-              <button type="button" id="open" onClick={() => openPreview()} aria-live="polite">
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                id="open"
+                onClick={() => openPreview()}
+                aria-live="polite"
+              >
                 Open {client.name} ↗
-              </button>
-              <button type="button" className="arrow" onClick={() => move(1)} aria-label="Next client">
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="arrow"
+                onClick={() => move(1)}
+                aria-label="Next client"
+              >
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
                   <path d="M2 10h15m-6-6 6 6-6 6" />
                 </svg>
-              </button>
+              </Button>
             </div>
           </div>
         </main>
         <footer>
           <span>© KasiTek Labs</span>
           <div className="footnav">
-            <button type="button" onClick={() => setModal("about")}>How it works</button>
+            <Button type="button" variant="ghost" onClick={() => setModal("about")}>
+              How it works
+            </Button>
             <a href={docsHelpUrl("vessel", "overview")}>Docs</a>
             <a href="https://kasitek.co.za/terms">Terms</a>
             <a href="https://kasitek.co.za/privacy-policy">Privacy</a>
@@ -239,38 +261,40 @@ export default function AgencyLandingScreen() {
           </div>
         </footer>
       </div>
-      <dialog
-        id="portal"
-        ref={dialogRef}
-        aria-labelledby="title"
-        onClose={() => setModal(null)}
-        onClick={(event) => {
-          if (event.target === dialogRef.current) closeModal();
-        }}
-      >
-        {modalContent ? (
-          <>
-            <div
-              className="preview-top"
-              style={{ background: modalContent.color, color: modalContent.ink }}
-            >
-              <span id="brand">{modalContent.brand}</span>
-              <button type="button" autoFocus onClick={closeModal} aria-label="Close">×</button>
-            </div>
-            <div id="inside">
-              <h2 id="title">{modalContent.title}</h2>
-              <p>{modalContent.description}</p>
-              {modalContent.rows.map(([label, value]) => (
-                <div className="entry" key={label}>
-                  <span>{label}</span>
-                  <small>{value}</small>
-                </div>
-              ))}
-              {modalContent.action}
-            </div>
-          </>
-        ) : null}
-      </dialog>
+      <Dialog open={modal !== null} onOpenChange={(open) => { if (!open) setModal(null); }}>
+        <DialogContent
+          id="portal"
+          className="agencies-landing agencies-landing-dialog"
+          showCloseButton={false}
+        >
+          {modalContent ? (
+            <>
+              <div
+                className="preview-top"
+                style={{ background: modalContent.color, color: modalContent.ink }}
+              >
+                <span id="brand">{modalContent.brand}</span>
+                <DialogClose asChild>
+                  <Button type="button" variant="ghost" autoFocus aria-label="Close">
+                    ×
+                  </Button>
+                </DialogClose>
+              </div>
+              <div id="inside">
+                <DialogTitle>{modalContent.title}</DialogTitle>
+                <DialogDescription>{modalContent.description}</DialogDescription>
+                {modalContent.rows.map(([label, value]) => (
+                  <div className="entry" key={label}>
+                    <span>{label}</span>
+                    <small>{value}</small>
+                  </div>
+                ))}
+                {modalContent.action}
+              </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
