@@ -45,6 +45,39 @@ for (const [accent, route] of [
   });
 }
 
+test("product switcher renders approved brand marks in both themes", async ({ page }) => {
+  await signInSeeded(page);
+  await page.goto("http://127.0.0.1:3024/growth/campaigns");
+  await page.getByRole("button", { name: "Switch product, current Ripple" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: /Ripple/ })).toBeVisible();
+
+  for (const brand of ["ripple", "vessel"]) {
+    for (const theme of ["light", "dark"]) {
+      const mark = menu.locator(`img[src="/${brand}/svg/${brand}-mark-on-${theme}.svg"]`);
+      await expect(mark).toHaveCount(1);
+      if (theme === "light") {
+        await expect(mark).toBeVisible();
+        expect(await mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+      } else {
+        await expect(mark).toBeHidden();
+      }
+    }
+  }
+
+  await page.evaluate(() => {
+    document.documentElement.classList.add("dark");
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  for (const brand of ["ripple", "vessel"]) {
+    await expect(menu.locator(`img[src="/${brand}/svg/${brand}-mark-on-light.svg"]`)).toBeHidden();
+    const mark = menu.locator(`img[src="/${brand}/svg/${brand}-mark-on-dark.svg"]`);
+    await expect(mark).toBeVisible();
+    expect(await mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  }
+});
+
 test("Vessel client workspace uses the Vessel shell and retains its client route", async ({ page }) => {
   await signInSeeded(page);
   await page.goto("http://127.0.0.1:3024/agency/clients/labs/overview");

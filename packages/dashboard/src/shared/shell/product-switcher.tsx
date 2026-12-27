@@ -8,6 +8,33 @@ import { Check } from "@/shared/icons";
 import { AppSwitcherGridIcon } from "@/shared/icons";
 import { labProducts, type ProductConfig } from "@/shared/products";
 
+const productBrands: Record<ProductConfig["id"], string> = {
+  growth: "ripple",
+  agency: "vessel",
+};
+
+function ProductMark({ product }: { product: ProductConfig }) {
+  const brand = productBrands[product.id];
+  return (
+    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center">
+      <img
+        src={`/${brand}/svg/${brand}-mark-on-light.svg`}
+        alt=""
+        width={32}
+        height={32}
+        className={`lab-brand-mark ${brand}-mark ${brand}-mark-light`}
+      />
+      <img
+        src={`/${brand}/svg/${brand}-mark-on-dark.svg`}
+        alt=""
+        width={32}
+        height={32}
+        className={`lab-brand-mark ${brand}-mark ${brand}-mark-dark`}
+      />
+    </span>
+  );
+}
+
 /** Only root-relative paths are valid dashboard destinations. */
 function safeInternalHref(href: string | null | undefined): string | null {
   if (!href) return null;
@@ -116,17 +143,7 @@ export function ProductSwitcher({
                     switchTo(product);
                   }}
                 >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "grid size-8 shrink-0 place-items-center rounded-md text-xs font-semibold",
-                      isCurrent
-                        ? "bg-primary text-primary-foreground"
-                        : "border bg-background text-foreground",
-                    )}
-                  >
-                    {product.name.slice(0, 1)}
-                  </span>
+                  <ProductMark product={product} />
                   <span className="kt-menu-text min-w-0 flex-1">
                     <span className="kt-menu-title block truncate text-sm font-medium">
                       {product.name}
