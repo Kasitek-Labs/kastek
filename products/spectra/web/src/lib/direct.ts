@@ -615,11 +615,20 @@ export async function probeDirectServerIdentity(
 ): Promise<DirectServerIdentity> {
   const normalized = normalizeServerUrl(baseUrl);
   const identity = await directPublicRequest<DirectServerIdentity>(normalized, "/api/pairing/identity", {}, options);
-  if (!identity || typeof identity !== "object" || typeof identity.serverId !== "string" || !identity.serverId.trim()) {
+  const hasServerId = typeof identity?.serverId === "string" && identity.serverId.trim().length > 0;
+  const isUninitializedEnrollable =
+    Boolean(identity) &&
+    typeof identity === "object" &&
+    identity.serverId === null &&
+    typeof identity.protocolVersion === "string" &&
+    identity.protocolVersion.trim().length > 0 &&
+    (identity.enrollmentSupported === true || (Array.isArray(identity.modes) && identity.modes.includes("enrollment")));
+  if (!identity || typeof identity !== "object" || (!hasServerId && !isUninitializedEnrollable)) {
     throw new DirectError("invalid_server", "Evaluation server did not return a valid pairing identity");
   }
   return {
     ...identity,
+    serverId: hasServerId ? identity.serverId!.trim() : null,
     serverUrl: identity.serverUrl || normalized,
   };
 }

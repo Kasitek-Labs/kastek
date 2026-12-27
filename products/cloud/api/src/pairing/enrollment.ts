@@ -1221,7 +1221,7 @@ export function registerNexusEnrollmentRoutes(
       throw new CloudHttpError(400, "INVALID_HOST_CONFIG", error instanceof Error ? error.message : "Invalid server origin");
     }
     const effectiveName = input?.name ?? checked.name;
-    const effectiveDeviceId = input?.deviceId ?? checked.deviceId ?? requestDeviceId(request) ?? "default";
+    const effectiveDeviceId = input?.deviceId ?? requestDeviceId(request) ?? checked.deviceId ?? "default";
     const expiresInSeconds = Math.max(1, Math.floor((Date.parse(checked.expiresAt) - Date.now()) / 1000));
     const activateUrl = `${checked.claimedServerOrigin}/v1/pairing/enroll/activate`;
     const nowIso = new Date().toISOString();

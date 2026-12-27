@@ -1177,10 +1177,13 @@ export interface ConfirmServerEnrollmentResponse {
 }
 
 export interface DirectServerIdentity {
-  serverId: string;
+  protocolVersion?: string;
+  enabled?: boolean;
+  pairingEnabled?: boolean;
+  serverId: string | null;
   serverName?: string;
-  serverUrl?: string;
-  keyThumbprint?: string;
+  serverUrl?: string | null;
+  keyThumbprint?: string | null;
   apiVersion?: string;
   serverVersion?: string | null;
   enrollmentSupported?: boolean;

@@ -934,7 +934,7 @@ export function ServersPage() {
                     <Card className="p-3">
                       <div className="stack">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <strong>{probedIdentity.serverName || probedIdentity.serverId}</strong>
+                          <strong>{probedIdentity.serverName || probedIdentity.serverId || "Spectra evaluation server"}</strong>
                           <Badge variant={probedIdentity.enrollmentSupported ? "secondary" : "outline"}>
                             {probedIdentity.enrollmentSupported ? "Enrollment supported" : "Pairing code only"}
                           </Badge>
@@ -942,7 +942,7 @@ export function ServersPage() {
                         <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <div>
                             <dt className="muted small">Server ID</dt>
-                            <dd><code>{probedIdentity.serverId}</code></dd>
+                            <dd><code>{probedIdentity.serverId ?? "Created on first enroll"}</code></dd>
                           </div>
                           <div>
                             <dt className="muted small">Server URL</dt>
