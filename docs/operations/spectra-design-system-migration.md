@@ -38,13 +38,13 @@ Non-negotiable guardrails:
       spec is a blocking contract.
 - [ ] The console accent change from the current dark teal (`#66deaf` / `#83eabe`) to the shared
       Spectra lime (`#e9fa37` dark / `#5a6400` light) is an explicit visual migration checkpoint.
-      Record owner approval of the resulting console screenshots before rollout.
+      Compare the resulting console screenshots against the approved shared Spectra identity before rollout; request a new decision only if the work introduces an unapproved redesign.
 - [ ] All verification runs in one bounded job: one Node 24 process tree inside
       `systemd-run --user --scope` with `MemoryMax=3G`, `MemorySwapMax=0`, at least 6 GiB
       `MemAvailable` before start, one Chromium, one worker, sequential stacks. No parallel full
       stacks. Never run two full Playwright/API stacks at the same time.
 - [ ] No deploy, publish of hosting artifacts, or push to a shared branch is part of this plan.
-      Upstream npm publication is a separate, explicitly approved release step if needed.
+      If an upstream npm release is required, prepare it through the existing release process and apply the release authorization available at execution time.
 
 ## 1. Verified baseline and architectural blockers
 
@@ -68,11 +68,7 @@ Verified from the npm registry on 2026-12-27:
       selected version and integrity in the evidence log; do not assume `0.1.0-alpha.0` is still the
       newest alpha.
 - [ ] Outgoing and design source changes must be recorded in the canonical design repo when an
-      upstream change is needed. Missing shared adapters/APIs belong in
-      `/home/enoch/aworkspace/design` (and then public exports of `@kasitek-labs/ui`), not in a
-      Spectra-only copy. Publish a new alpha if required through the approved release environment
-      and `alpha` tag, never `latest`; update `@kasitek-labs/ui` dependency and `pnpm-lock.yaml`
-      together.
+      upstream change is needed. Reusable design capabilities belong in `/home/enoch/aworkspace/design`; compatibility adapters and their public exports belong in root `packages/ui`. Neither belongs in a Spectra-only copy. If required, publish the appropriate new upstream release using the established release channel, then update `@kasitek-labs/ui` and `pnpm-lock.yaml` together.
 
 ### 1.2 Blocker A — Spectra has no Tailwind pipeline
 
