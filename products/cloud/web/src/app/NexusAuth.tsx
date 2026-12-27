@@ -1,9 +1,18 @@
 import { useEffect, type ReactNode } from "react";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { Link, useLocation } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Notice } from "@kasitek-labs/ui/feedback";
 import { useCloud } from "./session";
 import "../styles/cloud-landing-fonts.css";
 import "../styles/nexus-auth.css";
+
+/*
+ * Approved public auth surface: light-only cream/ink palette, Geist Cloud
+ * typography and the horizontal Nexus brand asset stay scoped in
+ * nexus-auth.css. No console shell, reset or shared console chrome mounts
+ * here; shared buttons/notices keep the approved styling through that scope.
+ */
 
 function ArrowRight() {
   return (
@@ -64,10 +73,12 @@ export function NexusGetStarted() {
         <p className="nexus-auth-description">
           Create, deploy and manage AI agents.
         </p>
-        <Link className="nexus-auth-primary" to="/login">
-          Continue to sign in
-          <ArrowRight />
-        </Link>
+        <Button asChild variant="ghost" className="nexus-auth-primary">
+          <Link to="/login">
+            Continue to sign in
+            <ArrowRight />
+          </Link>
+        </Button>
       </section>
     </NexusAuthShell>
   );
@@ -100,14 +111,16 @@ export function NexusLogin() {
       <section className="nexus-auth-card">
         <h1>Welcome to Nexus.</h1>
         {error ? (
-          <p className="nexus-auth-error" role="alert">
+          <Notice tone="error" role="alert" className="nexus-auth-error">
             {error === "cancelled" ? "Sign-in cancelled." : "Sign-in did not complete."}
-          </p>
+          </Notice>
         ) : null}
-        <a className="nexus-auth-primary" href={account ? returnTo : loginHref}>
-          {account ? "Continue to workspace" : "Continue with KasiTek Identity"}
-          <ArrowRight />
-        </a>
+        <Button asChild variant="ghost" className="nexus-auth-primary">
+          <a href={account ? returnTo : loginHref}>
+            {account ? "Continue to workspace" : "Continue with KasiTek Identity"}
+            <ArrowRight />
+          </a>
+        </Button>
       </section>
     </NexusAuthShell>
   );
