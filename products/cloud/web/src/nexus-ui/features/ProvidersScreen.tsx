@@ -1,21 +1,41 @@
 import { useEffect, useMemo, useState } from "react";
+import { Button } from "@kasitek-labs/ui/button";
 import {
-  AlertTriangle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  KeyRound,
-  Pencil,
-  Plus,
-  Power,
-  RefreshCw,
-  Server,
-  Star,
-  Trash2,
-} from "lucide-react";
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@kasitek-labs/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import {
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import { Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field, PasswordField, TextField } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  PageHeader,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage } from "../api";
-import { Badge, Button, Field, Modal, PasswordField } from "../primitives";
 import {
   clearProviderModelCache,
   deleteProviderConnection,
@@ -172,11 +192,11 @@ const FIXTURE_CONNECTIONS: ProviderConnection[] = [
 export function ProvidersScreen() {
   return (
     <>
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Providers</h1>
-        </div>
-      </div>
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Providers</PageHeaderTitle>
+        </PageHeaderContent>
+      </PageHeader>
       <div className="stack">
         <ProvidersPanel />
       </div>
@@ -554,33 +574,36 @@ export function ProvidersPanel() {
 
   if (loading) {
     return (
-      <section className="card card-pad">
-        <h2 className="card-title">Model providers</h2>
-        <p className="muted" role="status" style={{ fontSize: 12.5 }}>
-          Loading provider catalogue and connections…
-        </p>
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle role="heading" aria-level={2}>Model providers</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Loading label="Loading provider catalogue and connections…" />
+        </CardContent>
+      </Card>
     );
   }
 
   if (loadError) {
     return (
       <>
-        <section className="card card-pad">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Model providers</h2>
-              <p className="card-subtitle">Provider connections could not be loaded.</p>
+        <Card>
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>Model providers</CardTitle>
+            <CardDescription>Provider connections could not be loaded.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Notice tone="warning" role="alert">
+              {loadError}
+            </Notice>
+            <div style={{ marginTop: 12 }}>
+              <Button type="button" variant="outline" onClick={refreshAll}>
+                <Icon name="RefreshCw" size={14} /> Retry
+              </Button>
             </div>
-          </div>
-          <div className="callout callout-warning" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{loadError}</div>
-          </div>
-          <Button variant="secondary" onClick={refreshAll}>
-            <RefreshCw size={14} /> Retry
-          </Button>
-        </section>
+          </CardContent>
+        </Card>
         <WebSearchSection canManage={canManageWebSearch} runtimeMode={runtimeMode} />
       </>
     );
@@ -603,65 +626,64 @@ export function ProvidersPanel() {
     <>
       {supported === false ? (
         <>
-          <section className="card card-pad">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">Model providers</h2>
-                <p className="card-subtitle">
-                  Legacy default-only provider view. Keys stay server-side; agents only see model identifiers.
-                </p>
-              </div>
-            </div>
-            <div className="callout callout-info" style={{ marginBottom: 14 }}>
-              <Server size={16} />
-              <div>
+          <Card>
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>Model providers</CardTitle>
+              <CardDescription>
+                Legacy default-only provider view. Keys stay server-side; agents only see model identifiers.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Notice tone="info">
                 This Agent Server does not expose the versioned provider-connection API. Only one default provider can
                 be configured here, and model discovery/connection testing are limited. Upgrade the Agent Server to
                 connect multiple providers and choose connections/models per agent.
-              </div>
-            </div>
-            {legacyError ? (
-              <div className="callout callout-warning" role="alert" style={{ marginBottom: 12 }}>
-                <AlertTriangle size={16} />
-                <div>{legacyError}</div>
-              </div>
-            ) : null}
-            {legacyLoading ? (
-              <p className="muted" style={{ fontSize: 12.5 }}>Loading legacy provider settings…</p>
-            ) : (
-              <div className="muted-box stack" style={{ gap: 10 }}>
-                <div className="row-between wrap">
-                  <div className="row" style={{ gap: 10 }}>
-                    <Server size={18} color="var(--muted)" />
-                    <div>
-                      <div className="cell-title">
-                        {legacy?.provider ? (legacy.provider.name || legacy.provider.provider) : "No provider connected"}
-                      </div>
-                      <div className="cell-sub">
-                        {legacy?.provider
-                          ? `${legacy.provider.provider}${legacy.provider.model ? ` · ${legacy.provider.model}` : ""}${legacy.provider.baseUrl ? ` · ${endpointHost(legacy.provider.baseUrl)}` : ""}`
-                          : "Connect a provider before selecting models for an agent."}
+              </Notice>
+              {legacyError ? (
+                <Notice tone="warning" role="alert">
+                  {legacyError}
+                </Notice>
+              ) : null}
+              {legacyLoading ? (
+                <Loading label="Loading legacy provider settings…" />
+              ) : (
+                <div className="muted-box stack" style={{ gap: 10 }}>
+                  <div className="row-between wrap">
+                    <div className="row" style={{ gap: 10 }}>
+                      <Icon name="Server" size={18} style={{ color: "var(--kt-muted)" }} />
+                      <div>
+                        <div className="cell-title">
+                          {legacy?.provider ? (legacy.provider.name || legacy.provider.provider) : "No provider connected"}
+                        </div>
+                        <div className="cell-sub">
+                          {legacy?.provider
+                            ? `${legacy.provider.provider}${legacy.provider.model ? ` · ${legacy.provider.model}` : ""}${legacy.provider.baseUrl ? ` · ${endpointHost(legacy.provider.baseUrl)}` : ""}`
+                            : "Connect a provider before selecting models for an agent."}
+                        </div>
                       </div>
                     </div>
+                    <StatusPill
+                      status={legacy?.provider ? "connected" : "not-connected"}
+                      tone={legacy?.provider ? "success" : "warning"}
+                      label={legacy?.provider ? "Connected" : "Not connected"}
+                    />
                   </div>
-                  <Badge tone={legacy?.provider ? "success" : "warning"}>
-                    {legacy?.provider ? "Connected" : "Not connected"}
-                  </Badge>
+                  <div className="row wrap">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={legacy?.provider ? "outline" : "default"}
+                      disabled={!canManageProviders}
+                      onClick={() => setLegacyDialogOpen(true)}
+                    >
+                      {legacy?.provider ? <Icon name="KeyRound" size={13} /> : <Icon name="Plus" size={13} />}
+                      {legacy?.provider ? "Replace provider" : "Connect provider"}
+                    </Button>
+                  </div>
                 </div>
-                <div className="row wrap">
-                  <Button
-                    size="sm"
-                    variant={legacy?.provider ? "secondary" : "primary"}
-                    disabled={!canManageProviders}
-                    onClick={() => setLegacyDialogOpen(true)}
-                  >
-                    {legacy?.provider ? <KeyRound size={13} /> : <Plus size={13} />}
-                    {legacy?.provider ? "Replace provider" : "Connect provider"}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </section>
+              )}
+            </CardContent>
+          </Card>
           {legacyDialogOpen ? (
             <LegacyProviderDialog
               presets={legacy?.presets ?? []}
@@ -686,171 +708,177 @@ export function ProvidersPanel() {
         </>
       ) : (
         <>
-          <section className="card card-pad">
-            <div className="row-between wrap" style={{ gap: 10, marginBottom: connections.length ? 14 : 0 }}>
-              <h2 className="card-title">Model providers</h2>
-              {canManageProviders ? (
-                <div className="row wrap">
-                  {activeConnections.length > 0 && (
-                    <Button size="sm" variant="secondary" onClick={() => setOtherDialog({ kind: "default" })}>
-                      <Star size={13} /> Change default
+          <Card>
+            <CardHeader>
+              <div className="row-between wrap" style={{ gap: 10 }}>
+                <CardTitle role="heading" aria-level={2}>Model providers</CardTitle>
+                {canManageProviders ? (
+                  <div className="row wrap">
+                    {activeConnections.length > 0 && (
+                      <Button type="button" size="sm" variant="outline" onClick={() => setOtherDialog({ kind: "default" })}>
+                        <Icon name="CircleCheck" size={13} /> Change default
+                      </Button>
+                    )}
+                    <Button type="button" size="sm" variant="default" onClick={() => setPickerOpen(true)}>
+                      <Icon name="Plus" size={15} /> Connect provider
                     </Button>
-                  )}
-                  <Button size="sm" variant="primary" onClick={() => setPickerOpen(true)}>
-                    <Plus size={15} /> Connect provider
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-            {connections.length > 0 && <>
-              {defaultBinding ? (
-                <div className="provider-default-banner">
-                  <Star size={15} aria-hidden="true" />
-                  <div>
-                    <strong>Workspace default:</strong>{" "}
-                    <span className="mono">{defaultBinding.model}</span> on {defaultBinding.connectionName}.
-                    {!defaultConnectionActive ? (
-                      <div style={{ marginTop: 4 }}>
-                        <strong>This default connection is disabled.</strong> Re-enable it or choose another default
-                        before creating new drafts.
-                      </div>
-                    ) : null}
                   </div>
-                </div>
-              ) : connections.length > 0 ? (
-                <div className="callout callout-warning" style={{ marginBottom: 14 }}>
-                  <AlertTriangle size={16} />
-                  <div>
-                    No default model.{" "}
-                    {canManageProviders ? (
-                      <button type="button" className="chip-btn" onClick={() => setOtherDialog({ kind: "default" })}>
-                        Set default
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="provider-connection-grid">
-                {connections.map((connection) => (
-                  <article key={connection.id} className="provider-connection-card">
-                    <div className="provider-connection-head">
-                      <div className="row" style={{ gap: 10, minWidth: 0 }}>
-                        <BrandTile brandId={connection.brandId} name={connection.brandName} />
-                        <div style={{ minWidth: 0 }}>
-                          <div className="cell-title">{connection.name}</div>
-                          <div className="cell-sub">
-                            {connection.displayName} · {endpointHost(connection.baseUrl)}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="provider-badge-row">
-                        <Badge tone={connection.status === "active" ? "success" : "warning"}>
-                          {connection.status === "active" ? "Active" : "Disabled"}
-                        </Badge>
-                        {connection.isDefault ? <Badge tone="accent">Default</Badge> : null}
-                        {connection.legacyManaged ? <Badge tone="neutral">Legacy</Badge> : null}
-                      </div>
-                    </div>
-                    <div className="kv-list provider-connection-meta">
-                      <div className="kv-row">
-                        <span className="kv-key">Default model</span>
-                        <span className="kv-val mono">{connection.defaultModel ?? "—"}</span>
-                      </div>
-                      <div className="kv-row">
-                        <span className="kv-key">Credential</span>
-                        <span className="kv-val">
-                          {connection.hasSecretReference
-                            ? `Secret reference · v${connection.credentialVersion}`
-                            : connection.hasApiKey
-                              ? `Encrypted key stored · v${connection.credentialVersion}`
-                              : `Keyless · v${connection.credentialVersion}`}
-                        </span>
-                      </div>
-                      {Object.keys(connection.settings).length > 0 ? (
-                        <div className="kv-row">
-                          <span className="kv-key">Settings</span>
-                          <span className="kv-val">
-                            {Object.entries(connection.settings)
-                              .map(([key, value]) => `${key}: ${value}`)
-                              .join(" · ")}
-                          </span>
+                ) : null}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {connections.length > 0 && <>
+                {defaultBinding ? (
+                  <div className="provider-default-banner">
+                    <Icon name="CircleCheck" size={15} aria-hidden="true" />
+                    <div>
+                      <strong>Workspace default:</strong>{" "}
+                      <span className="mono">{defaultBinding.model}</span> on {defaultBinding.connectionName}.
+                      {!defaultConnectionActive ? (
+                        <div style={{ marginTop: 4 }}>
+                          <strong>This default connection is disabled.</strong> Re-enable it or choose another default
+                          before creating new drafts.
                         </div>
                       ) : null}
                     </div>
-                    {connection.reviewReason ? (
-                      <div className="callout callout-warning" style={{ marginTop: 10 }}>
-                        <AlertTriangle size={15} />
-                        <div>
-                          Flagged for review ({connection.reviewReason}). Confirm the endpoint and rotate the credential
-                          if needed.
+                  </div>
+                ) : connections.length > 0 ? (
+                  <Notice tone="warning">
+                    <div>
+                      No default model.{" "}
+                      {canManageProviders ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setOtherDialog({ kind: "default" })}
+                        >
+                          Set default
+                        </Button>
+                      ) : null}
+                    </div>
+                  </Notice>
+                ) : null}
+
+                <div className="provider-connection-grid">
+                  {connections.map((connection) => (
+                    <Card key={connection.id} className="provider-connection-card">
+                      <CardContent>
+                        <div className="provider-connection-head">
+                          <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                            <BrandTile brandId={connection.brandId} name={connection.brandName} />
+                            <div style={{ minWidth: 0 }}>
+                              <div className="cell-title">{connection.name}</div>
+                              <div className="cell-sub">
+                                {connection.displayName} · {endpointHost(connection.baseUrl)}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="provider-badge-row">
+                            <StatusPill
+                              status={connection.status}
+                              tone={connection.status === "active" ? "success" : "warning"}
+                              label={connection.status === "active" ? "Active" : "Disabled"}
+                            />
+                            {connection.isDefault ? <StatusPill status="default" tone="accent" label="Default" /> : null}
+                            {connection.legacyManaged ? <StatusPill status="legacy" tone="neutral" label="Legacy" /> : null}
+                          </div>
                         </div>
-                      </div>
-                    ) : null}
-                    {cardStatus[connection.id] ? (
-                      <div
-                        className={`callout ${cardStatus[connection.id]!.tone === "success" ? "callout-info" : "callout-warning"}`}
-                        role="status"
-                        style={{ marginTop: 10 }}
-                      >
-                        {cardStatus[connection.id]!.tone === "success" ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
-                        <div>{cardStatus[connection.id]!.message}</div>
-                      </div>
-                    ) : null}
-                    {canManageProviders ? (
-                      <div className="row wrap provider-connection-actions">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void runCardTest(connection)}
-                          disabled={testingId === connection.id}
-                        >
-                          <RefreshCw size={13} /> {testingId === connection.id ? "Testing…" : "Test"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setFormDialog({ kind: "edit", connectionId: connection.id })}
-                        >
-                          <Pencil size={13} /> Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setOtherDialog({ kind: "rotate", connectionId: connection.id })}
-                        >
-                          <KeyRound size={13} /> Rotate key
-                        </Button>
-                        {!connection.isDefault && connection.status === "active" ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setOtherDialog({ kind: "default" })}
-                          >
-                            <Star size={13} /> Set default
-                          </Button>
+                        <DescriptionList className="provider-connection-meta">
+                          <DescriptionListItem term="Default model">
+                            <span className="mono">{connection.defaultModel ?? "—"}</span>
+                          </DescriptionListItem>
+                          <DescriptionListItem term="Credential">
+                            {connection.hasSecretReference
+                              ? `Secret reference · v${connection.credentialVersion}`
+                              : connection.hasApiKey
+                                ? `Encrypted key stored · v${connection.credentialVersion}`
+                                : `Keyless · v${connection.credentialVersion}`}
+                          </DescriptionListItem>
+                          {Object.keys(connection.settings).length > 0 ? (
+                            <DescriptionListItem term="Settings">
+                              {Object.entries(connection.settings)
+                                .map(([key, value]) => `${key}: ${value}`)
+                                .join(" · ")}
+                            </DescriptionListItem>
+                          ) : null}
+                        </DescriptionList>
+                        {connection.reviewReason ? (
+                          <Notice tone="warning">
+                            Flagged for review ({connection.reviewReason}). Confirm the endpoint and rotate the credential
+                            if needed.
+                          </Notice>
                         ) : null}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => openActionDialog(connection.status === "active" ? "disable" : "enable", connection)}
-                        >
-                          <Power size={13} /> {connection.status === "active" ? "Disable" : "Enable"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => openActionDialog("delete", connection)}
-                        >
-                          <Trash2 size={13} /> Disconnect
-                        </Button>
-                      </div>
-                    ) : null}
-                  </article>
-                ))}
-              </div>
-            </>}
-          </section>
+                        {cardStatus[connection.id] ? (
+                          <Notice
+                            tone={cardStatus[connection.id]!.tone === "success" ? "info" : "warning"}
+                            role="status"
+                          >
+                            {cardStatus[connection.id]!.message}
+                          </Notice>
+                        ) : null}
+                        {canManageProviders ? (
+                          <div className="row wrap provider-connection-actions">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void runCardTest(connection)}
+                              disabled={testingId === connection.id}
+                            >
+                              <Icon name="RefreshCw" size={13} /> {testingId === connection.id ? "Testing…" : "Test"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setFormDialog({ kind: "edit", connectionId: connection.id })}
+                            >
+                              <Icon name="Pencil" size={13} /> Edit
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setOtherDialog({ kind: "rotate", connectionId: connection.id })}
+                            >
+                              <Icon name="KeyRound" size={13} /> Rotate key
+                            </Button>
+                            {!connection.isDefault && connection.status === "active" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setOtherDialog({ kind: "default" })}
+                              >
+                                <Icon name="CircleCheck" size={13} /> Set default
+                              </Button>
+                            ) : null}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openActionDialog(connection.status === "active" ? "disable" : "enable", connection)}
+                            >
+                              <Icon name={connection.status === "active" ? "CircleX" : "CircleCheck"} size={13} /> {connection.status === "active" ? "Disable" : "Enable"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openActionDialog("delete", connection)}
+                            >
+                              <Icon name="Trash2" size={13} /> Disconnect
+                            </Button>
+                          </div>
+                        ) : null}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </>}
+            </CardContent>
+          </Card>
           {runtimeMode === "live" ? (
             <PlatformInferenceCard
               connections={connections}
@@ -972,20 +1000,44 @@ function RotateKeyDialog({
     }
   };
   return (
-    <Modal
+    <Dialog
       open
-      title={`Rotate API key — ${connection.name}`}
-      description="The new key is encrypted server-side and replaces the old credential without republishing agents."
-      onClose={() => {
-        if (!busy) {
+      onOpenChange={(next) => {
+        if (!next && !busy) {
           setApiKey("");
           onClose();
         }
       }}
-      footer={
-        <>
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{`Rotate API key — ${connection.name}`}</DialogTitle>
+          <DialogDescription>
+            The new key is encrypted server-side and replaces the old credential without republishing agents.
+          </DialogDescription>
+        </DialogHeader>
+        <PasswordField
+          key={connection.id}
+          id="provider-rotate-key"
+          label="New API key"
+          value={apiKey}
+          onChange={(event) => {
+            setApiKey(event.target.value);
+            if (error) setError(null);
+          }}
+          autoComplete="off"
+          placeholder="Paste the new provider API key"
+          hint="The current key stays active until you save this rotation."
+        />
+        {error ? (
+          <Notice tone="warning" role="alert">
+            {error}
+          </Notice>
+        ) : null}
+        <DialogFooter>
           <Button
-            variant="secondary"
+            type="button"
+            variant="outline"
             onClick={() => {
               setApiKey("");
               onClose();
@@ -994,32 +1046,12 @@ function RotateKeyDialog({
           >
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={busy}>
+          <Button type="button" variant="default" onClick={() => void submit()} disabled={busy}>
             {busy ? "Rotating…" : "Rotate key"}
           </Button>
-        </>
-      }
-    >
-      <PasswordField
-        key={connection.id}
-        id="provider-rotate-key"
-        label="New API key"
-        value={apiKey}
-        onChange={(value) => {
-          setApiKey(value);
-          if (error) setError(null);
-        }}
-        autoComplete="off"
-        placeholder="Paste the new provider API key"
-        hint="The current key stays active until you save this rotation."
-      />
-      {error ? (
-        <div className="callout callout-warning" role="alert" style={{ marginTop: 10 }}>
-          <AlertTriangle size={16} />
-          <div>{error}</div>
-        </div>
-      ) : null}
-    </Modal>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1066,46 +1098,48 @@ function SetDefaultDialog({
     }
   };
   return (
-    <Modal
+    <Dialog
       open
-      title="Change workspace default"
-      description="Preselected for new drafts. Published agents keep their own bindings."
-      onClose={() => {
-        if (!busy) onClose();
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
       }}
-      size="lg"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
+    >
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Change workspace default</DialogTitle>
+          <DialogDescription>
+            Preselected for new drafts. Published agents keep their own bindings.
+          </DialogDescription>
+        </DialogHeader>
+        {defaultBinding ? (
+          <p className="field-hint" style={{ marginBottom: 10 }}>
+            Current default: <span className="mono">{defaultBinding.model}</span> on {defaultBinding.connectionName}.
+          </p>
+        ) : null}
+        <ModelBindingPicker
+          value={value}
+          onChange={(next) => {
+            setValue(next);
+            if (error) setError(null);
+          }}
+          runtimeMode={runtimeMode}
+          disabled={busy}
+        />
+        {error ? (
+          <Notice tone="warning" role="alert">
+            {error}
+          </Notice>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={busy}>
+          <Button type="button" variant="default" onClick={() => void submit()} disabled={busy}>
             {busy ? "Saving…" : "Save default"}
           </Button>
-        </>
-      }
-    >
-      {defaultBinding ? (
-        <p className="field-hint" style={{ marginBottom: 10 }}>
-          Current default: <span className="mono">{defaultBinding.model}</span> on {defaultBinding.connectionName}.
-        </p>
-      ) : null}
-      <ModelBindingPicker
-        value={value}
-        onChange={(next) => {
-          setValue(next);
-          if (error) setError(null);
-        }}
-        runtimeMode={runtimeMode}
-        disabled={busy}
-      />
-      {error ? (
-        <div className="callout callout-warning" role="alert" style={{ marginTop: 12 }}>
-          <AlertTriangle size={16} />
-          <div>{error}</div>
-        </div>
-      ) : null}
-    </Modal>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1175,117 +1209,121 @@ function ConnectionActionDialog({
         ? "Disabled connections cannot be used by agents until re-enabled or rebound."
         : "Re-enabling restores this connection for exactly the agents bound to it.";
   return (
-    <Modal
+    <Dialog
       open
-      title={title}
-      description={description}
-      onClose={onClose}
-      size="sm"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {action !== "enable" ? (
+          <div className="stack" style={{ gap: 10 }}>
+            {dependenciesLoading ? (
+              <Loading label="Checking affected drafts, versions, deployments and queued work…" />
+            ) : dependenciesError ? (
+              <Notice tone="warning" role="alert">
+                Dependencies could not be inspected: {dependenciesError}. The server still protects in-use connections.
+              </Notice>
+            ) : dependencies ? (
+              <>
+                {action === "delete" && (dependencies.defaultBinding || hasAffectedWork) ? (
+                  <Notice tone="warning">
+                    {dependencies.defaultBinding && hasAffectedWork
+                      ? "This is the workspace default and is used by the items below. Choose another default and reassign them before disconnecting."
+                      : dependencies.defaultBinding
+                        ? "This is the workspace default. Choose another default before disconnecting."
+                        : "Reassign the affected items below before disconnecting."}
+                  </Notice>
+                ) : null}
+                {action === "disable" && hasAffectedWork ? (
+                  <Notice tone="warning">
+                    Disabling blocks the items below until this connection is re-enabled or they are rebound.
+                  </Notice>
+                ) : null}
+                {hasAffectedWork ? (
+                  <>
+                    <div className="provider-dependency-summary">
+                      {dependencies.drafts.length > 0 ? (
+                        <StatusPill
+                          status="drafts"
+                          tone="warning"
+                          label={`${dependencies.drafts.length} draft${dependencies.drafts.length === 1 ? "" : "s"}`}
+                        />
+                      ) : null}
+                      {dependencies.versions.length > 0 ? (
+                        <StatusPill
+                          status="versions"
+                          tone="warning"
+                          label={`${dependencies.versions.length} published version${dependencies.versions.length === 1 ? "" : "s"}`}
+                        />
+                      ) : null}
+                      {dependencies.deployments.length > 0 ? (
+                        <StatusPill
+                          status="deployments"
+                          tone="warning"
+                          label={`${dependencies.deployments.length} deployment${dependencies.deployments.length === 1 ? "" : "s"}`}
+                        />
+                      ) : null}
+                      {dependencies.queuedRuns > 0 ? (
+                        <StatusPill
+                          status="queued"
+                          tone="warning"
+                          label={`${dependencies.queuedRuns} queued/running`}
+                        />
+                      ) : null}
+                    </div>
+                    {affectedRows.length > 0 ? (
+                      <div className="provider-dependency-list">
+                        {affectedRows.map((row) => (
+                          <div key={row.key} className="cell-sub">
+                            {row.label}
+                          </div>
+                        ))}
+                        {draftGroups.size + versionGroups.size > affectedRows.length ? (
+                          <div className="cell-sub">…and more</div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {error ? (
+              <Notice tone="warning" role="alert">
+                {error}
+              </Notice>
+            ) : null}
+          </div>
+        ) : (
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            This restores {connection.name} ({connection.displayName}) with its stored credential and endpoint.
+          </p>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           {action !== "enable" ? (
             <Button
-              variant={action === "delete" ? "danger" : "primary"}
+              type="button"
+              variant={action === "delete" ? "destructive" : "default"}
               onClick={onConfirm}
               disabled={busy || dependenciesLoading || blockedDelete}
             >
               {busy ? "Working…" : action === "delete" ? "Disconnect" : "Disable connection"}
             </Button>
           ) : (
-            <Button variant="primary" onClick={onConfirm} disabled={busy}>
+            <Button type="button" variant="default" onClick={onConfirm} disabled={busy}>
               {busy ? "Working…" : "Enable connection"}
             </Button>
           )}
-        </>
-      }
-    >
-      {action !== "enable" ? (
-        <div className="stack" style={{ gap: 10 }}>
-          {dependenciesLoading ? (
-            <p className="muted" role="status" style={{ fontSize: 12.5 }}>
-              Checking affected drafts, versions, deployments and queued work…
-            </p>
-          ) : dependenciesError ? (
-            <div className="callout callout-warning" role="alert">
-              <AlertTriangle size={16} />
-              <div>Dependencies could not be inspected: {dependenciesError}. The server still protects in-use connections.</div>
-            </div>
-          ) : dependencies ? (
-            <>
-              {action === "delete" && (dependencies.defaultBinding || hasAffectedWork) ? (
-                <div className="callout callout-warning">
-                  <AlertTriangle size={16} />
-                  <div>
-                    {dependencies.defaultBinding && hasAffectedWork
-                      ? "This is the workspace default and is used by the items below. Choose another default and reassign them before disconnecting."
-                      : dependencies.defaultBinding
-                        ? "This is the workspace default. Choose another default before disconnecting."
-                        : "Reassign the affected items below before disconnecting."}
-                  </div>
-                </div>
-              ) : null}
-              {action === "disable" && hasAffectedWork ? (
-                <div className="callout callout-warning">
-                  <AlertTriangle size={16} />
-                  <div>
-                    Disabling blocks the items below until this connection is re-enabled or they are rebound.
-                  </div>
-                </div>
-              ) : null}
-              {hasAffectedWork ? (
-                <>
-                  <div className="provider-dependency-summary">
-                    {dependencies.drafts.length > 0 ? (
-                      <Badge tone="warning">
-                        {dependencies.drafts.length} draft{dependencies.drafts.length === 1 ? "" : "s"}
-                      </Badge>
-                    ) : null}
-                    {dependencies.versions.length > 0 ? (
-                      <Badge tone="warning">
-                        {dependencies.versions.length} published version{dependencies.versions.length === 1 ? "" : "s"}
-                      </Badge>
-                    ) : null}
-                    {dependencies.deployments.length > 0 ? (
-                      <Badge tone="warning">
-                        {dependencies.deployments.length} deployment{dependencies.deployments.length === 1 ? "" : "s"}
-                      </Badge>
-                    ) : null}
-                    {dependencies.queuedRuns > 0 ? (
-                      <Badge tone="warning">{dependencies.queuedRuns} queued/running</Badge>
-                    ) : null}
-                  </div>
-                  {affectedRows.length > 0 ? (
-                    <div className="provider-dependency-list">
-                      {affectedRows.map((row) => (
-                        <div key={row.key} className="cell-sub">
-                          {row.label}
-                        </div>
-                      ))}
-                      {draftGroups.size + versionGroups.size > affectedRows.length ? (
-                        <div className="cell-sub">…and more</div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </>
-              ) : null}
-            </>
-          ) : null}
-          {error ? (
-            <div className="callout callout-warning" role="alert">
-              <AlertTriangle size={16} />
-              <div>{error}</div>
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          This restores {connection.name} ({connection.displayName}) with its stored credential and endpoint.
-        </p>
-      )}
-    </Modal>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1368,20 +1406,90 @@ function LegacyProviderDialog({
     }
   };
   return (
-    <Modal
+    <Dialog
       open
-      title={currentProvider ? "Replace legacy provider" : "Connect legacy provider"}
-      description="This server supports one default provider through the legacy API. Raw keys are never returned to the browser."
-      onClose={() => {
-        if (!busy) {
+      onOpenChange={(next) => {
+        if (!next && !busy) {
           setApiKey("");
           onClose();
         }
       }}
-      footer={
-        <>
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {currentProvider ? "Replace legacy provider" : "Connect legacy provider"}
+          </DialogTitle>
+          <DialogDescription>
+            This server supports one default provider through the legacy API. Raw keys are never returned to the browser.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="stack" style={{ gap: 12 }}>
+          <Field label="Provider" htmlFor="legacy-provider-select">
+            <Select
+              value={providerId}
+              onValueChange={(next) => {
+                setProviderId(next);
+                setApiKey("");
+                setBaseUrl("");
+                setError(null);
+              }}
+              disabled={Boolean(busy)}
+            >
+              <SelectTrigger id="legacy-provider-select" aria-label="Provider" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {presets.map((entry) => (
+                  <SelectItem key={entry.id} value={entry.id}>{entry.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <PasswordField
+            key={providerId}
+            id="legacy-provider-api-key"
+            label="API key"
+            value={apiKey}
+            onChange={(event) => {
+              setApiKey(event.target.value);
+              if (error) setError(null);
+            }}
+            autoComplete="off"
+            placeholder={currentProvider ? "Enter a new key to replace the saved one" : "Paste the provider API key"}
+            hint="An omitted key is only reused for the same provider and endpoint."
+          />
+          <TextField
+            id="legacy-provider-base-url"
+            label="Base URL"
+            aria-label="Base URL"
+            hint="Only needed for a self-hosted or compatible endpoint. Optional."
+            value={baseUrl}
+            onChange={(event) => setBaseUrl(event.target.value)}
+            placeholder={preset?.defaultBaseUrl || "https://api.openai.com/v1"}
+            disabled={Boolean(busy)}
+          />
+          <TextField
+            id="legacy-provider-default-model"
+            label="Default model"
+            aria-label="Default model"
+            hint="Preserved when omitted. Optional."
+            value={model}
+            onChange={(event) => setModel(event.target.value)}
+            placeholder="e.g. gpt-4.1-mini"
+            disabled={Boolean(busy)}
+          />
+          {status ? <p className="field-hint" role="status">{status}</p> : null}
+          {error ? (
+            <Notice tone="warning" role="alert">
+              {error}
+            </Notice>
+          ) : null}
+        </div>
+        <DialogFooter>
           <Button
-            variant="secondary"
+            type="button"
+            variant="outline"
             onClick={() => {
               setApiKey("");
               onClose();
@@ -1390,76 +1498,15 @@ function LegacyProviderDialog({
           >
             Cancel
           </Button>
-          <Button variant="secondary" onClick={() => void runTest()} disabled={Boolean(busy)}>
+          <Button type="button" variant="outline" onClick={() => void runTest()} disabled={Boolean(busy)}>
             {busy === "test" ? "Testing…" : "Test connection"}
           </Button>
-          <Button variant="primary" onClick={() => void save()} disabled={Boolean(busy)}>
+          <Button type="button" variant="default" onClick={() => void save()} disabled={Boolean(busy)}>
             {busy === "save" ? "Saving…" : "Save provider"}
           </Button>
-        </>
-      }
-    >
-      <div className="stack" style={{ gap: 12 }}>
-        <Field label="Provider">
-          <select
-            className="select-input"
-            aria-label="Provider"
-            value={providerId}
-            onChange={(event) => {
-              setProviderId(event.target.value);
-              setApiKey("");
-              setBaseUrl("");
-              setError(null);
-            }}
-            disabled={Boolean(busy)}
-          >
-            {presets.map((entry) => (
-              <option key={entry.id} value={entry.id}>{entry.name}</option>
-            ))}
-          </select>
-        </Field>
-        <PasswordField
-          key={providerId}
-          id="legacy-provider-api-key"
-          label="API key"
-          value={apiKey}
-          onChange={(value) => {
-            setApiKey(value);
-            if (error) setError(null);
-          }}
-          autoComplete="off"
-          placeholder={currentProvider ? "Enter a new key to replace the saved one" : "Paste the provider API key"}
-          hint="An omitted key is only reused for the same provider and endpoint."
-        />
-        <Field label="Base URL" optional hint="Only needed for a self-hosted or compatible endpoint.">
-          <input
-            className="text-input"
-            aria-label="Base URL"
-            value={baseUrl}
-            onChange={(event) => setBaseUrl(event.target.value)}
-            placeholder={preset?.defaultBaseUrl || "https://api.openai.com/v1"}
-            disabled={Boolean(busy)}
-          />
-        </Field>
-        <Field label="Default model" optional hint="Preserved when omitted.">
-          <input
-            className="text-input"
-            aria-label="Default model"
-            value={model}
-            onChange={(event) => setModel(event.target.value)}
-            placeholder="e.g. gpt-4.1-mini"
-            disabled={Boolean(busy)}
-          />
-        </Field>
-        {status ? <p className="field-hint" role="status">{status}</p> : null}
-        {error ? (
-          <div className="callout callout-warning" role="alert">
-            <AlertTriangle size={16} />
-            <div>{error}</div>
-          </div>
-        ) : null}
-      </div>
-    </Modal>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
