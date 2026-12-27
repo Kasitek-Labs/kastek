@@ -7,33 +7,26 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card } from "@kasitek-labs/ui/card";
 import {
-  AlertTriangle,
-  Archive,
-  ArchiveRestore,
-  ArrowDown,
-  ArrowRight,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  CircleDashed,
-  History,
-  Menu,
-  MessageSquare,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  Send,
-  Square,
-  Trash2,
-  WifiOff,
-  Wrench,
-  X,
-} from "lucide-react";
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsUi } from "../context";
 import {
   ApiError,
@@ -44,7 +37,6 @@ import {
 } from "../api";
 import { openConsoleStream, type ConsoleStreamEvent, type ConsoleStreamHandle } from "../stream";
 import type { AgentFixture, PlaygroundModelSelection } from "../types";
-import { Badge, Button, Modal } from "../primitives";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
 import { modelBillingAction, modelErrorMessage } from "./modelErrors";
@@ -2294,33 +2286,35 @@ export function AgentChat({
     >
       <div className="chat-sidebar-head">
         <div className="chat-sidebar-title">
-          <History size={15} aria-hidden="true" />
+          <Icon name="History" size={15} aria-hidden="true" />
           <span>History</span>
         </div>
         <div className="chat-sidebar-actions">
           <Button
+            type="button"
             size="sm"
-            variant="primary"
             className="chat-new-btn"
             onClick={startNewChat}
             aria-label="New chat"
           >
-            <Plus size={14} />
+            <Icon name="Plus" size={14} />
             <span className="chat-btn-label">New chat</span>
           </Button>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-sm"
             className="chat-icon-btn chat-mobile-close"
             aria-label="Close chat history"
             onClick={() => setHistoryDrawerOpen(false)}
           >
-            <X size={15} />
-          </button>
+            <Icon name="X" size={15} />
+          </Button>
         </div>
       </div>
       <div className="chat-sidebar-search">
-        <Search size={14} aria-hidden="true" />
-        <input
+        <Icon name="Search" size={14} aria-hidden="true" />
+        <Input
           type="search"
           aria-label="Search chats"
           placeholder="Search chats"
@@ -2328,26 +2322,19 @@ export function AgentChat({
           onChange={(event) => setSearch(event.target.value)}
         />
       </div>
-      <div className="chat-sidebar-tabs" role="tablist" aria-label="Chat archive filter">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!archivedView}
-          className={!archivedView ? "active" : ""}
-          onClick={() => setArchivedView(false)}
-        >
-          Active
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={archivedView}
-          className={archivedView ? "active" : ""}
-          onClick={() => setArchivedView(true)}
-        >
-          Archived
-        </button>
-      </div>
+      <Tabs
+        value={archivedView ? "archived" : "active"}
+        onValueChange={(value) => setArchivedView(value === "archived")}
+      >
+        <TabsList className="chat-sidebar-tabs" aria-label="Chat archive filter">
+          <TabsTrigger value="active" className={!archivedView ? "active" : ""}>
+            Active
+          </TabsTrigger>
+          <TabsTrigger value="archived" className={archivedView ? "active" : ""}>
+            Archived
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
       <div className="chat-sidebar-list">
         {listLoading ? (
           <div className="chat-sidebar-state" role="status">Loading chats…</div>
@@ -2358,7 +2345,7 @@ export function AgentChat({
               : listError.kind === "unauthorized"
                 ? "Access expired."
                 : listError.message}
-            <Button size="sm" variant="secondary" onClick={() => setReloadTick((value) => value + 1)}>
+            <Button type="button" size="sm" variant="outline" onClick={() => setReloadTick((value) => value + 1)}>
               Retry
             </Button>
           </div>
@@ -2391,7 +2378,7 @@ export function AgentChat({
                           void saveRename(chat);
                         }}
                       >
-                        <input
+                        <Input
                           aria-label="Chat title"
                           value={renameValue}
                           autoFocus
@@ -2403,14 +2390,15 @@ export function AgentChat({
                             }
                           }}
                         />
-                        <button type="submit" aria-label="Save title" className="chat-icon-btn">
-                          <Check size={14} />
-                        </button>
+                        <Button type="submit" variant="ghost" size="icon-sm" aria-label="Save title" className="chat-icon-btn">
+                          <Icon name="Check" size={14} />
+                        </Button>
                       </form>
                     ) : (
                       <>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
                           className="chat-history-select"
                           aria-current={active ? "true" : undefined}
                           onClick={() => onPickChat(chat)}
@@ -2421,10 +2409,12 @@ export function AgentChat({
                             {chat.messageCount ? ` · ${chat.messageCount} message${chat.messageCount === 1 ? "" : "s"}` : ""}
                             {chat.lastActivityAt ? ` · ${formatActivity(chat.lastActivityAt)}` : ""}
                           </span>
-                        </button>
+                        </Button>
                         <div className="chat-history-actions">
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="icon-sm"
                             className="chat-icon-btn"
                             aria-label="Chat actions"
                             aria-haspopup="menu"
@@ -2435,13 +2425,15 @@ export function AgentChat({
                               setOpenMenuChatId((current) => (current === chat.id ? null : chat.id));
                             }}
                           >
-                            <MoreHorizontal size={14} />
-                          </button>
+                            <Icon name="Ellipsis" size={14} />
+                          </Button>
                           {menuOpen ? (
                             <div className="chat-history-menu" role="menu">
                               {archivedView ? (
-                                <button
+                                <Button
                                   type="button"
+                                  variant="ghost"
+                                  size="sm"
                                   role="menuitem"
                                   className="chat-history-menu-item"
                                   aria-label="Restore chat"
@@ -2450,13 +2442,15 @@ export function AgentChat({
                                     void restoreChat(chat);
                                   }}
                                 >
-                                  <ArchiveRestore size={13} />
+                                  <Icon name="ArchiveRestore" size={13} />
                                   <span>Restore</span>
-                                </button>
+                                </Button>
                               ) : (
                                 <>
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="ghost"
+                                    size="sm"
                                     role="menuitem"
                                     className="chat-history-menu-item"
                                     aria-label="Rename chat"
@@ -2466,11 +2460,13 @@ export function AgentChat({
                                       setRenameValue(chat.title ?? "");
                                     }}
                                   >
-                                    <Pencil size={13} />
+                                    <Icon name="Pencil" size={13} />
                                     <span>Rename</span>
-                                  </button>
-                                  <button
+                                  </Button>
+                                  <Button
                                     type="button"
+                                    variant="ghost"
+                                    size="sm"
                                     role="menuitem"
                                     className="chat-history-menu-item"
                                     aria-label="Archive chat"
@@ -2479,14 +2475,16 @@ export function AgentChat({
                                       void archiveChat(chat);
                                     }}
                                   >
-                                    <Archive size={13} />
+                                    <Icon name="Archive" size={13} />
                                     <span>Archive</span>
-                                  </button>
+                                  </Button>
                                 </>
                               )}
                               <div className="chat-history-menu-divider" role="separator" />
-                              <button
+                              <Button
                                 type="button"
+                                variant="ghost"
+                                size="sm"
                                 role="menuitem"
                                 className="chat-history-menu-item is-danger"
                                 aria-label="Delete chat"
@@ -2495,9 +2493,9 @@ export function AgentChat({
                                   setDeleteTarget(chat);
                                 }}
                               >
-                                <Trash2 size={13} />
+                                <Icon name="Trash2" size={13} />
                                 <span>Delete</span>
-                              </button>
+                              </Button>
                             </div>
                           ) : null}
                         </div>
@@ -2525,41 +2523,31 @@ export function AgentChat({
   return (
     <div className="stack chat-shell">
       {showTemporaryBanner ? (
-        <div className="callout callout-warning" role="status">
-          <AlertTriangle size={16} />
-          <div>
-            <strong>Temporary chat.</strong> This server does not support saved chat history yet. Messages stay in this browser tab only.
-          </div>
-        </div>
+        <Notice tone="warning" role="status">
+          <strong>Temporary chat.</strong> This server does not support saved chat history yet. Messages stay in this browser tab only.
+        </Notice>
       ) : null}
       {offline ? (
-        <div className="callout callout-warning" role="status">
-          <WifiOff size={16} />
-          <div>
-            <strong>You are offline.</strong> Saved chats will load and new messages can be sent when the connection returns.
-          </div>
-        </div>
+        <Notice tone="warning" role="status">
+          <Icon name="CircleAlert" size={16} />
+          <strong>You are offline.</strong> Saved chats will load and new messages can be sent when the connection returns.
+        </Notice>
       ) : null}
       {unauthorized || chatError?.kind === "unauthorized" ? (
-        <div className="callout callout-warning" role="alert">
-          <AlertTriangle size={16} />
-          <div>
-            <strong>Access unavailable.</strong> {chatError?.message ?? "Your session expired or access to this chat was revoked."}
-            <div className="row wrap" style={{ marginTop: 8 }}>
-              <Button size="sm" variant="secondary" onClick={() => setReloadTick((value) => value + 1)}>
-                <RefreshCw size={13} /> Reload
-              </Button>
-            </div>
+        <Notice tone="warning" role="alert">
+          <strong>Access unavailable.</strong> {chatError?.message ?? "Your session expired or access to this chat was revoked."}
+          <div className="row wrap" style={{ marginTop: 8 }}>
+            <Button type="button" size="sm" variant="outline" onClick={() => setReloadTick((value) => value + 1)}>
+              <Icon name="RefreshCw" size={13} /> Reload
+            </Button>
           </div>
-        </div>
+        </Notice>
       ) : null}
       {mode === "draft" ? (
-        <div className="callout callout-warning">
-          <CircleDashed size={16} />
-          <div>
-            <strong>Draft sandbox.</strong> Runs against the current draft with simulated tools; nothing is deployed or written to production.
-          </div>
-        </div>
+        <Notice tone="warning">
+          <Icon name="CircleDashed" size={16} />
+          <strong>Draft sandbox.</strong> Runs against the current draft with simulated tools; nothing is deployed or written to production.
+        </Notice>
       ) : null}
 
       <div className={`chat-layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
@@ -2577,23 +2565,27 @@ export function AgentChat({
           <div className="pg-chat-head">
             <div className="pg-head-main">
               <div className="chat-title-row">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon-sm"
                   className="chat-icon-btn chat-mobile-menu"
                   aria-label="Toggle chat history"
                   onClick={() => setHistoryDrawerOpen(true)}
                 >
-                  <Menu size={16} />
-                </button>
-                <button
+                  <Icon name="Menu" size={16} />
+                </Button>
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon-sm"
                   className="chat-icon-btn chat-collapse-btn"
                   aria-label={sidebarCollapsed ? "Show chat history" : "Collapse chat history"}
                   title={sidebarCollapsed ? "Show chat history" : "Collapse chat history"}
                   onClick={() => setSidebarCollapsed((value) => !value)}
                 >
-                  {sidebarCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
-                </button>
+                  {sidebarCollapsed ? <Icon name="ChevronRight" size={15} /> : <Icon name="ChevronLeft" size={15} />}
+                </Button>
                 <h2 className="pg-chat-title" title={activeTitle}>
                   {activeTitle}
                 </h2>
@@ -2604,7 +2596,11 @@ export function AgentChat({
                     ? `Live v${liveChatVersion ?? "—"}`
                     : `Draft v${agent.draftVersion}`}
                 </span>
-                {mode === "live" ? <Badge tone="danger">Live</Badge> : <Badge tone="accent">Sandbox</Badge>}
+                {mode === "live" ? (
+                  <StatusPill status="live" tone="danger" label="Live" />
+                ) : (
+                  <StatusPill status="sandbox" tone="accent" label="Sandbox" />
+                )}
                 {mode === "live" && activeChat?.deploymentPinned ? (
                   <span
                     className="cell-sub chat-pinned-badge"
@@ -2626,6 +2622,7 @@ export function AgentChat({
             <div className="pg-head-actions">
               {activeChat?.id ? (
                 <Button
+                  type="button"
                   size="sm"
                   variant="ghost"
                   onClick={() => navigate(`/agents/${encodeURIComponent(agent.id)}/activity`)}
@@ -2635,12 +2632,12 @@ export function AgentChat({
                 </Button>
               ) : null}
               <Button
+                type="button"
                 size="sm"
-                variant="primary"
                 className="pg-new-chat"
                 onClick={startNewChat}
               >
-                <Plus size={14} />
+                <Icon name="Plus" size={14} />
                 <span className="pg-btn-label">New chat</span>
               </Button>
             </div>
@@ -2666,50 +2663,51 @@ export function AgentChat({
               {loadingChat ? (
                 <div className="pg-empty" role="status">
                   <div className="pg-empty-icon" aria-hidden="true">
-                    <MessageSquare size={17} />
+                    <Icon name="MessageSquare" size={17} />
                   </div>
                   <p>Loading chat history…</p>
                 </div>
               ) : unauthorized || listError?.kind === "unauthorized" ? (
                 <div className="pg-empty" role="alert">
                   <div className="pg-empty-icon" aria-hidden="true">
-                    <AlertTriangle size={17} />
+                    <Icon name="AlertTriangle" size={17} />
                   </div>
                   <p>You do not have access to saved chats.</p>
                 </div>
               ) : listError?.kind === "offline" && !selectedChatId ? (
                 <div className="pg-empty" role="status">
                   <div className="pg-empty-icon" aria-hidden="true">
-                    <WifiOff size={17} />
+                    <Icon name="CircleAlert" size={17} />
                   </div>
                   <p>Offline. Saved chats will load when the connection returns.</p>
                 </div>
               ) : chatError?.kind === "not_found" ? (
                 <div className="pg-empty" role="alert">
                   <div className="pg-empty-icon" aria-hidden="true">
-                    <AlertTriangle size={17} />
+                    <Icon name="AlertTriangle" size={17} />
                   </div>
                   <p>This chat is unavailable or you no longer have access.</p>
-                  <Button size="sm" variant="secondary" onClick={startNewChat}>
+                  <Button type="button" size="sm" variant="outline" onClick={startNewChat}>
                     Start a new chat
                   </Button>
                 </div>
               ) : chatError?.kind === "unauthorized" ? (
                 <div className="pg-empty" role="alert">
                   <div className="pg-empty-icon" aria-hidden="true">
-                    <AlertTriangle size={17} />
+                    <Icon name="AlertTriangle" size={17} />
                   </div>
                   <p>Access to this chat was revoked or your session expired.</p>
                 </div>
               ) : chatError?.kind === "offline" ? (
                 <div className="pg-empty" role="status">
                   <div className="pg-empty-icon" aria-hidden="true">
-                    <WifiOff size={17} />
+                    <Icon name="CircleAlert" size={17} />
                   </div>
                   <p>Offline. Unable to load this chat right now.</p>
                   <Button
+                    type="button"
                     size="sm"
-                    variant="secondary"
+                    variant="outline"
                     onClick={() => {
                       setChatError(null);
                       if (selectedChatIdRef.current) {
@@ -2726,8 +2724,9 @@ export function AgentChat({
                   {hasMore ? (
                     <div className="chat-load-older">
                       <Button
+                        type="button"
                         size="sm"
-                        variant="secondary"
+                        variant="outline"
                         onClick={() => void loadOlderMessages()}
                         disabled={loadingOlder}
                       >
@@ -2743,7 +2742,7 @@ export function AgentChat({
                   {messages.length === 0 && !chatError ? (
                     <div className="pg-empty">
                       <div className="pg-empty-icon" aria-hidden="true">
-                        <MessageSquare size={17} />
+                        <Icon name="MessageSquare" size={17} />
                       </div>
                       <p>
                         {selectedChatId
@@ -2833,23 +2832,28 @@ export function AgentChat({
                                   <div className="pg-msg-note">Reply failed</div>
                                 ) : null}
                                 {!message.runId && message.trace ? (
-                                  <details className="pg-trace">
-                                    <summary>
-                                      <Wrench size={12} aria-hidden="true" />
-                                      <span>Trace</span>
-                                    </summary>
+                                  <Disclosure
+                                    className="pg-trace"
+                                    summary={
+                                      <>
+                                        <Icon name="Wrench" size={12} aria-hidden="true" />
+                                        <span>Trace</span>
+                                      </>
+                                    }
+                                  >
                                     <div className="pg-trace-body">{message.trace}</div>
-                                  </details>
+                                  </Disclosure>
                                 ) : null}
                                 {message.id === resumableMessageId ? (
                                   <div className="pg-msg-actions">
                                     <Button
+                                      type="button"
                                       size="sm"
-                                      variant="secondary"
+                                      variant="outline"
                                       onClick={() => void continueGenerating()}
                                       title="Continue this response from where it stopped"
                                     >
-                                      <ArrowRight size={13} aria-hidden="true" /> Continue generating
+                                      <Icon name="ArrowRight" size={13} aria-hidden="true" /> Continue generating
                                     </Button>
                                   </div>
                                 ) : null}
@@ -2862,7 +2866,7 @@ export function AgentChat({
                   })}
                   {chatError && chatError.kind === "error" ? (
                     <div className="pg-error" role="alert">
-                      <AlertTriangle size={15} aria-hidden="true" />
+                      <Icon name="AlertTriangle" size={15} aria-hidden="true" />
                       <div className="pg-error-body">
                         <div>
                           <span className="pg-error-title">
@@ -2872,8 +2876,8 @@ export function AgentChat({
                         </div>
                         {retryAllowed && (chatError.retryKind === "retry" || chatError.retryKind === "resend" || chatError.retryKind === "reconnect") ? (
                           <div className="pg-error-actions">
-                            <Button size="sm" variant="secondary" onClick={() => void retryLast()}>
-                              <RotateCcw size={13} /> {retryLabel}
+                            <Button type="button" size="sm" variant="outline" onClick={() => void retryLast()}>
+                              <Icon name="RefreshCw" size={13} /> {retryLabel}
                             </Button>
                           </div>
                         ) : null}
@@ -2893,15 +2897,22 @@ export function AgentChat({
               )}
             </div>
             {running && streamState === "disconnected" ? null : pinnedToBottomRef.current ? null : (
-              <button type="button" className="pg-jump" onClick={jumpToLatest} aria-label="Jump to latest message">
-                <ArrowDown size={13} aria-hidden="true" />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="pg-jump"
+                onClick={jumpToLatest}
+                aria-label="Jump to latest message"
+              >
+                <Icon name="ArrowDown" size={13} aria-hidden="true" />
                 <span>Latest</span>
-              </button>
+              </Button>
             )}
           </div>
 
           <div className="pg-composer">
-            <textarea
+            <Textarea
               ref={composerRef}
               aria-label="Message"
               rows={1}
@@ -2939,40 +2950,44 @@ export function AgentChat({
               disabled={running || composerDisabled}
             />
             {running ? (
-              <Button variant="secondary" onClick={() => void stopRun()} disabled={sending && !streamState}>
-                <Square size={13} /> Stop
+              <Button type="button" variant="outline" onClick={() => void stopRun()} disabled={sending && !streamState}>
+                <Icon name="Square" size={13} /> Stop
               </Button>
             ) : (
               <Button
-                variant="primary"
+                type="button"
                 onClick={() => void sendPrompt(input)}
                 disabled={composerDisabled || sending || loadingChat || !input.trim()}
               >
-                <Send size={15} /> Send
+                <Icon name="SendHorizontal" size={15} /> Send
               </Button>
             )}
           </div>
         </section>
 
         <aside className="pg-aside">
-          <section className="card card-pad">
+          <Card className="card card-pad">
             <div className="card-head">
               <div>
                 <h2 className="card-title">Chat target</h2>
               </div>
             </div>
             <div className="segmented" role="group" aria-label="Chat mode">
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 className={mode === "draft" ? "active" : ""}
                 onClick={() => changeMode("draft")}
                 disabled={running}
                 aria-label={`Draft v${agent.draftVersion}`}
               >
                 Draft v{agent.draftVersion}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 className={mode === "live" ? "active" : ""}
                 onClick={() => changeMode("live")}
                 disabled={running || !agent.liveVersion || (runtimeMode === "live" && !canInvoke)}
@@ -2987,117 +3002,143 @@ export function AgentChat({
                 }
               >
                 {agent.liveVersion ? `Live v${agent.liveVersion}` : "Live"}
-              </button>
+              </Button>
             </div>
-            <div className="kv-list" style={{ marginTop: 12 }}>
-              <div className="kv-row">
-                <span className="kv-key">Mode</span>
-                <span className="kv-val">
-                  {mode === "live" ? "Live deployment" : "Draft sandbox"}
-                </span>
-              </div>
+            <DescriptionList className="kv-list" style={{ marginTop: 12 }}>
+              <DescriptionListItem
+                className="kv-row"
+                termClassName="kv-key"
+                detailsClassName="kv-val"
+                term="Mode"
+              >
+                {mode === "live" ? "Live deployment" : "Draft sandbox"}
+              </DescriptionListItem>
               {mode === "live" ? (
-                <div className="kv-row">
-                  <span className="kv-key">Version</span>
-                  <span className="kv-val">
-                    {liveChatVersion !== null ? `Live v${liveChatVersion}` : "—"}
-                    {activeChat?.deploymentPinned ? " · pinned" : ""}
-                  </span>
-                </div>
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val"
+                  term="Version"
+                >
+                  {liveChatVersion !== null ? `Live v${liveChatVersion}` : "—"}
+                  {activeChat?.deploymentPinned ? " · pinned" : ""}
+                </DescriptionListItem>
               ) : null}
-              <div className="kv-row">
-                <span className="kv-key">Chat</span>
-                <span className="kv-val">
-                  {activeChat?.id ? `${activeChat.id.slice(0, 8)}${activeChat.revision ? ` · rev ${activeChat.revision}` : ""}` : "New chat"}
-                </span>
-              </div>
+              <DescriptionListItem
+                className="kv-row"
+                termClassName="kv-key"
+                detailsClassName="kv-val"
+                term="Chat"
+              >
+                {activeChat?.id ? `${activeChat.id.slice(0, 8)}${activeChat.revision ? ` · rev ${activeChat.revision}` : ""}` : "New chat"}
+              </DescriptionListItem>
               {activeChat?.draftConfigHash ? (
-                <div className="kv-row">
-                  <span className="kv-key">Draft config</span>
-                  <span className="kv-val">{activeChat.draftConfigHash.slice(0, 10)}</span>
-                </div>
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val"
+                  term="Draft config"
+                >
+                  {activeChat.draftConfigHash.slice(0, 10)}
+                </DescriptionListItem>
               ) : null}
               {effectiveProvider?.model || effectiveProvider?.actualModel ? (
-                <div className="kv-row">
-                  <span className="kv-key">Actual model</span>
-                  <span className="kv-val">
-                    {effectiveProvider.actualModel ?? effectiveProvider.model}
-                    {effectiveProvider.actualModel &&
-                    effectiveProvider.model &&
-                    effectiveProvider.actualModel !== effectiveProvider.model ? (
-                      <span className="cell-sub"> · requested {effectiveProvider.model}</span>
-                    ) : null}
-                  </span>
-                </div>
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val"
+                  term="Actual model"
+                >
+                  {effectiveProvider.actualModel ?? effectiveProvider.model}
+                  {effectiveProvider.actualModel &&
+                  effectiveProvider.model &&
+                  effectiveProvider.actualModel !== effectiveProvider.model ? (
+                    <span className="cell-sub"> · requested {effectiveProvider.model}</span>
+                  ) : null}
+                </DescriptionListItem>
               ) : null}
               {latestRun?.status ? (
-                <div className="kv-row">
-                  <span className="kv-key">Latest run</span>
-                  <span className="kv-val">
-                    {String(latestRun.status)}
-                    {typeof latestRun.agent_version === "number"
-                      ? ` · v${latestRun.agent_version}`
-                      : ""}
-                    {typeof latestRun.attempt === "number" && latestRun.attempt > 1
-                      ? ` · attempt ${latestRun.attempt}`
-                      : ""}
-                  </span>
-                </div>
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val"
+                  term="Latest run"
+                >
+                  {String(latestRun.status)}
+                  {typeof latestRun.agent_version === "number"
+                    ? ` · v${latestRun.agent_version}`
+                    : ""}
+                  {typeof latestRun.attempt === "number" && latestRun.attempt > 1
+                    ? ` · attempt ${latestRun.attempt}`
+                    : ""}
+                </DescriptionListItem>
               ) : null}
               {latestRun?.draft_revision ? (
-                <div className="kv-row">
-                  <span className="kv-key">Turn draft</span>
-                  <span className="kv-val">rev {latestRun.draft_revision}</span>
-                </div>
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val"
+                  term="Turn draft"
+                >
+                  rev {latestRun.draft_revision}
+                </DescriptionListItem>
               ) : null}
-            </div>
+            </DescriptionList>
             {activeChat?.id ? (
               <div className="row wrap" style={{ marginTop: 12 }}>
                 <Button
+                  type="button"
                   size="sm"
-                  variant="secondary"
+                  variant="outline"
                   onClick={() => navigate(`/agents/${encodeURIComponent(agent.id)}/activity`)}
                 >
                   Open Activity
                 </Button>
               </div>
             ) : null}
-          </section>
-          <section className="card card-pad">
+          </Card>
+          <Card className="card card-pad">
             <h2 className="card-title" style={{ marginBottom: 8 }}>Behaviour</h2>
             <p className="muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5 }}>
               {mode === "live"
                 ? "Live chats use the agent's currently deployed version on each new message. A running message keeps the version it started with."
                 : "Draft chats use the latest saved draft on each turn and keep sandbox resources temporary. Publishing never moves draft messages into Live."}
             </p>
-          </section>
+          </Card>
         </aside>
       </div>
 
-      <Modal
+      <Dialog
         open={deleteTarget !== null}
-        title={deleteTarget ? `Delete “${deleteTarget.title || "New chat"}”?` : "Delete chat?"}
-        description="This stops any active run and removes the chat from history, search and context. It cannot be undone."
-        onClose={() => {
+        onOpenChange={(next) => {
+          if (next) return;
           if (!deleteBusy) setDeleteTarget(null);
         }}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>
+      >
+        <DialogContent showCloseButton={!deleteBusy}>
+          <DialogHeader>
+            <DialogTitle>
+              {deleteTarget ? `Delete “${deleteTarget.title || "New chat"}”?` : "Delete chat?"}
+            </DialogTitle>
+            <DialogDescription>
+              This stops any active run and removes the chat from history, search and context. It cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            {mode === "live" ? "Live" : "Draft"} history will be removed immediately from history, search,
+            context and connected devices. Deleted rows remain recoverable only for the server&apos;s retention
+            window before permanent purge; backups follow the backup retention policy.
+          </p>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => void confirmDelete()} disabled={deleteBusy}>
+            <Button type="button" variant="destructive" onClick={() => void confirmDelete()} disabled={deleteBusy}>
               {deleteBusy ? "Deleting…" : "Delete chat"}
             </Button>
-          </>
-        }
-      >
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          {mode === "live" ? "Live" : "Draft"} history will be removed immediately from history, search,
-          context and connected devices. Deleted rows remain recoverable only for the server&apos;s retention
-          window before permanent purge; backups follow the backup retention policy.
-        </p>
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, CircleDashed, Clock, ExternalLink, Loader2, ShieldQuestion, X } from "lucide-react";
-import { Button, cx } from "../primitives";
+import { Button } from "@kasitek-labs/ui/button";
+import { Notice } from "@kasitek-labs/ui/feedback";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { cn as cx } from "@kasitek-labs/ui/utils";
 import {
   activityFromSummary,
   activityHeadline,
@@ -78,17 +80,17 @@ function elapsedForActivity(activity: RunActivity, now: number, startedAtMs?: nu
 }
 
 function StepIcon({ state }: { state: ActivityStep["state"] }) {
-  if (state === "done") return <Check size={12} className="run-step-icon done" aria-hidden="true" />;
+  if (state === "done") return <Icon name="Check" size={12} className="run-step-icon done" aria-hidden="true" />;
   if (state === "failed" || state === "timed_out" || state === "expired") {
-    return <X size={12} className="run-step-icon failed" aria-hidden="true" />;
+    return <Icon name="X" size={12} className="run-step-icon failed" aria-hidden="true" />;
   }
   if (state === "denied" || state === "cancelled") {
-    return <X size={12} className="run-step-icon denied" aria-hidden="true" />;
+    return <Icon name="X" size={12} className="run-step-icon denied" aria-hidden="true" />;
   }
-  if (state === "waiting") return <ShieldQuestion size={12} className="run-step-icon waiting" aria-hidden="true" />;
-  if (state === "progress") return <Clock size={12} className="run-step-icon" aria-hidden="true" />;
-  if (state === "pending") return <CircleDashed size={12} className="run-step-icon pending" aria-hidden="true" />;
-  return <Loader2 size={12} className="run-step-icon running" aria-hidden="true" />;
+  if (state === "waiting") return <Icon name="CircleHelp" size={12} className="run-step-icon waiting" aria-hidden="true" />;
+  if (state === "progress") return <Icon name="Clock" size={12} className="run-step-icon" aria-hidden="true" />;
+  if (state === "pending") return <Icon name="CircleDashed" size={12} className="run-step-icon pending" aria-hidden="true" />;
+  return <Icon name="RefreshCw" size={12} className="run-step-icon running" aria-hidden="true" />;
 }
 
 function fallbackStepForPhase(activity: RunActivity): { label: string; state: ActivityStep["state"] } {
@@ -159,9 +161,9 @@ function ActivitySteps({
   return (
     <>
       {hiddenCount > 0 && !showEarlier ? (
-        <button type="button" className="run-activity-earlier" onClick={onShowEarlier}>
+        <Button type="button" variant="ghost" size="sm" className="run-activity-earlier" onClick={onShowEarlier}>
           Show {hiddenCount} earlier step{hiddenCount === 1 ? "" : "s"}
-        </button>
+        </Button>
       ) : null}
       <ul className="run-activity-steps">
         {steps.map((step) => {
@@ -254,16 +256,18 @@ function ApprovalCard({
       {eligible ? (
         <div className="run-approval-actions">
           <Button
+            type="button"
             size="sm"
-            variant="primary"
+            variant="default"
             disabled={busy}
             onClick={() => onDecide(approval.requestId, true)}
           >
             {busy ? "Sending…" : "Approve once"}
           </Button>
           <Button
+            type="button"
             size="sm"
-            variant="secondary"
+            variant="outline"
             disabled={busy}
             onClick={() => onDecide(approval.requestId, false)}
           >
@@ -422,25 +426,27 @@ export function ActivityTrace({
     >
       <div className="sr-only" aria-live="polite">{announcement}</div>
       <div className="run-activity-head">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           className="run-activity-toggle"
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={toggle}
         >
-          <ChevronRight size={13} className="run-activity-chevron" aria-hidden="true" />
+          <Icon name="ChevronRight" size={13} className="run-activity-chevron" aria-hidden="true" />
           <span className="run-activity-summary-text">
             <span className={cx("run-activity-title", `tone-${headline.tone}`)}>{headline.title}</span>
             {elapsed !== undefined ? <span className="run-activity-elapsed">{formatDuration(elapsed)}</span> : null}
           </span>
-        </button>
+        </Button>
         <div className="run-activity-actions">
           {simulated ? <span className="run-activity-sim">Simulated</span> : null}
           {canInspect && onInspectRun ? (
-            <button type="button" className="run-activity-inspect" onClick={onInspectRun}>
-              Inspect run <ExternalLink size={11} aria-hidden="true" />
-            </button>
+            <Button type="button" variant="ghost" size="sm" className="run-activity-inspect" onClick={onInspectRun}>
+              Inspect run <Icon name="ExternalLink" size={11} aria-hidden="true" />
+            </Button>
           ) : null}
         </div>
       </div>
@@ -466,7 +472,7 @@ export function ActivityTrace({
             <div className="run-activity-wait">
               <span>{activity.hasErrors ? "Waiting." : "Waiting for the server."}</span>
               {onReload ? (
-                <Button size="sm" variant="ghost" onClick={onReload}>
+                <Button type="button" size="sm" variant="ghost" onClick={onReload}>
                   Refresh
                 </Button>
               ) : null}
@@ -591,19 +597,21 @@ export function HistoricalActivityTrace({
       data-run-id={runId}
     >
       <div className="run-activity-head">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           className="run-activity-toggle"
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={toggle}
         >
-          <ChevronRight size={13} className="run-activity-chevron" aria-hidden="true" />
+          <Icon name="ChevronRight" size={13} className="run-activity-chevron" aria-hidden="true" />
           <span className="run-activity-summary-text">
             <span className={cx("run-activity-title", `tone-${headline.tone}`)}>{headline.title}</span>
             {elapsed !== undefined ? <span className="run-activity-elapsed">{formatDuration(elapsed)}</span> : null}
           </span>
-        </button>
+        </Button>
         <div className="run-activity-actions">
           {simulated ? <span className="run-activity-sim">Simulated</span> : null}
         </div>
@@ -625,7 +633,7 @@ export function HistoricalActivityTrace({
                       ? "Activity unavailable on this server."
                       : "Activity unavailable."}
               </span>
-              <Button size="sm" variant="ghost" onClick={reloadDetail}>
+              <Button type="button" size="sm" variant="ghost" onClick={reloadDetail}>
                 Retry
               </Button>
             </div>
@@ -664,17 +672,18 @@ export function ActivityNoticeBanner({
   retryLabel?: string;
 }) {
   return (
-    <div
+    <Notice
+      tone={notice.tone === "danger" ? "error" : notice.tone === "warning" ? "warning" : "info"}
       className={cx("run-activity-notice", `tone-${notice.tone}`)}
       role={notice.tone === "danger" ? "alert" : "status"}
     >
       <span>{notice.message}</span>
       {onRetry ? (
-        <Button size="sm" variant="secondary" onClick={onRetry}>
+        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
           {retryLabel}
         </Button>
       ) : null}
-    </div>
+    </Notice>
   );
 }
 

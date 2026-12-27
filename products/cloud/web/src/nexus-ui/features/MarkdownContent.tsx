@@ -7,7 +7,8 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { Check, Copy, Image as ImageIcon } from "lucide-react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Icon } from "@kasitek-labs/ui/icons";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -117,15 +118,17 @@ function MarkdownCodeBlock({ code, language }: { code: string; language: string 
     <div className="pg-code-block">
       <div className="pg-code-head">
         <span className="pg-code-lang">{language || "Code"}</span>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           className="pg-code-copy"
           onClick={() => void onCopy()}
           aria-label={copied ? "Copied code" : "Copy code"}
         >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
+          {copied ? <Icon name="Check" size={13} /> : <Icon name="Copy" size={13} />}
           <span>{copied ? "Copied" : "Copy"}</span>
-        </button>
+        </Button>
       </div>
       <pre>
         <code className={language ? `language-${language}` : undefined}>{code}</code>
@@ -192,16 +195,18 @@ function MarkdownImage({ src, alt }: ComponentProps<"img">) {
     );
   }
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="sm"
       className="pg-image-prompt"
       onClick={() => setState("loaded")}
       aria-label={alt ? `Load image: ${alt}` : "Load image"}
     >
-      <ImageIcon size={14} />
+      <Icon name="Eye" size={14} />
       <span>{state === "failed" ? "Image unavailable · Retry" : "Load image"}</span>
       {host ? <span className="pg-image-host">{host}</span> : null}
-    </button>
+    </Button>
   );
 }
 

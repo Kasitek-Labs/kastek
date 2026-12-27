@@ -1,31 +1,52 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card } from "@kasitek-labs/ui/card";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import {
-  AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  CircleDashed,
-  ExternalLink,
-  History,
-  MessageSquare,
-  Play,
-  Plus,
-  RotateCcw,
-  Send,
-  Settings2,
-  ShieldCheck,
-  Square,
-  UploadCloud,
-  Wrench,
-} from "lucide-react";
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { EmptyState, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field } from "@kasitek-labs/ui/fields";
+import { Icon, type IconName } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import {
+  PageHeader,
+  PageHeaderActions,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsUi, type PlaygroundRunResult } from "../context";
 import { ApiError, apiV1, errorMessage, getNexusTransport, notifyUnauthorized, subscribeNexusTransport } from "../api";
 import { openConsoleStream, type ConsoleStreamHandle } from "../stream";
 import type { AgentFixture, PlaygroundModelSelection } from "../types";
-import { Badge, Button, Field, Modal } from "../primitives";
 import { useProviderConnectionNames } from "../providerConnections";
 import { ModelBindingPicker, ModelBindingSummary } from "./ModelBindingPicker";
 import { ToolBindingPicker, useWorkspaceToolCatalog } from "./ToolBindingPicker";
@@ -269,21 +290,21 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
   if (!agent) {
     if (detailLoading) {
       return (
-        <div className="empty-state" role="status">
-          <h3>Loading agent…</h3>
+        <div role="status">
+          <EmptyState title="Loading agent…" />
         </div>
       );
     }
     return (
-      <div className="empty-state">
-        <h3>{detailError ? "Agent unavailable" : "Agent not found"}</h3>
-        <p>{detailError ?? "It may have been removed or is unavailable."}</p>
-        <div className="empty-actions">
-          <Button variant="secondary" onClick={() => navigate("/agents")}>
-            <ArrowLeft size={15} /> Back to agents
+      <EmptyState
+        title={detailError ? "Agent unavailable" : "Agent not found"}
+        description={detailError ?? "It may have been removed or is unavailable."}
+        actions={
+          <Button type="button" variant="outline" onClick={() => navigate("/agents")}>
+            <Icon name="ArrowLeft" size={15} /> Back to agents
           </Button>
-        </div>
-      </div>
+        }
+      />
     );
   }
 
@@ -307,11 +328,11 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
           return false;
         }
       })());
-  const tabs: Array<{ id: AgentTab; label: string; icon: typeof Play }> = [
-    { id: "chat", label: "Chat", icon: MessageSquare },
-    { id: "configure", label: "Configure", icon: Settings2 },
-    { id: "activity", label: "Activity", icon: History },
-    { id: "versions", label: "Versions", icon: ShieldCheck },
+  const tabs: Array<{ id: AgentTab; label: string; icon: IconName }> = [
+    { id: "chat", label: "Chat", icon: "MessageSquare" },
+    { id: "configure", label: "Configure", icon: "Settings2" },
+    { id: "activity", label: "Activity", icon: "History" },
+    { id: "versions", label: "Versions", icon: "ShieldCheck" },
   ];
 
   const applySaveResult = (result: Awaited<ReturnType<typeof saveAgentDraft>>) => {
@@ -435,25 +456,28 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
   return (
     <>
       <div className="breadcrumbs">
-        <button type="button" onClick={() => navigate("/agents")}>Agents</button>
-        <ChevronRight size={13} />
+        <Button type="button" variant="ghost" size="sm" onClick={() => navigate("/agents")}>
+          Agents
+        </Button>
+        <Icon name="ChevronRight" size={13} />
         <span>{agent.name}</span>
       </div>
-      <div className="page-head" style={{ marginBottom: 14 }}>
-        <div className="page-title-block">
-          <h1 className="page-title">{agent.name}</h1>
+      <PageHeader className="page-head" style={{ marginBottom: 14 }}>
+        <PageHeaderContent>
+          <PageHeaderTitle className="page-title">{agent.name}</PageHeaderTitle>
           <div className="agent-summary-bar">
             {meta.badge}
-            {agent.project ? <Badge tone="neutral">{agent.project}</Badge> : null}
+            {agent.project ? <Badge variant="secondary">{agent.project}</Badge> : null}
             <span className="muted" style={{ fontSize: 12.5 }}>
               Updated {agent.updatedAt}
             </span>
           </div>
-        </div>
-        <div className="page-actions">
+        </PageHeaderContent>
+        <PageHeaderActions className="page-actions">
           {agent.liveVersion !== null && runtimeMode === "live" ? (
             <Button
-              variant="secondary"
+              type="button"
+              variant="outline"
               disabled={!canDeploy}
               title={!canDeploy ? "Deploy access is required to pause or resume Live" : undefined}
               onClick={() => {
@@ -472,7 +496,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
           ) : null}
           {hasPendingChanges || agent.liveVersion === null ? (
             <Button
-              variant="primary"
+              type="button"
               onClick={() => {
                 setDeployError(null);
                 setDeployBlockers([]);
@@ -481,58 +505,54 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               disabled={!canDeploy || Boolean(agent.blocker)}
               title={!canDeploy ? "Deploy access is required to deploy changes" : undefined}
             >
-              <UploadCloud size={15} /> Deploy changes
+              <Icon name="Upload" size={15} /> Deploy changes
             </Button>
           ) : (
-            <Badge tone="success"><Check size={12} /> Live is up to date</Badge>
+            <StatusPill
+              status="live"
+              tone="success"
+              label={<><Icon name="Check" size={12} /> Live is up to date</>}
+            />
           )}
-        </div>
-      </div>
+        </PageHeaderActions>
+      </PageHeader>
 
       {agent.blocker ? (
-        <div className="callout callout-danger" style={{ marginBottom: 16 }}>
-          <AlertTriangle size={16} />
-          <div>
-            <strong>Deploy blocked:</strong> {agent.blocker}{" "}
-            <button
-              type="button"
-              className="chip-btn"
-              style={{ marginLeft: 7 }}
-              onClick={() => navigate("/applications/app_field_manager")}
-            >
-              Review connection
-            </button>
-          </div>
-        </div>
+        <Notice tone="error" style={{ marginBottom: 16 }}>
+          <strong>Deploy blocked:</strong> {agent.blocker}{" "}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="chip-btn"
+            style={{ marginLeft: 7 }}
+            onClick={() => navigate("/applications/app_field_manager")}
+          >
+            Review connection
+          </Button>
+        </Notice>
       ) : null}
 
       {detailError ? (
-        <div className="callout callout-warning" style={{ marginBottom: 16 }}>
-          <AlertTriangle size={16} />
-          <div>
-            <strong>Could not refresh agent detail.</strong> {detailError}
-          </div>
-        </div>
+        <Notice tone="warning" style={{ marginBottom: 16 }}>
+          <strong>Could not refresh agent detail.</strong> {detailError}
+        </Notice>
       ) : null}
 
-      <div className="tabs" role="tablist" aria-label="Agent sections">
-        {tabs.map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
+      <Tabs value={activeTab} onValueChange={(value) => navigate(`/agents/${agent.id}/${value}`)}>
+        <TabsList className="tabs" aria-label="Agent sections">
+          {tabs.map((item) => (
+            <TabsTrigger
               key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === item.id}
+              value={item.id}
               className={`tab ${activeTab === item.id ? "active" : ""}`}
-              onClick={() => navigate(`/agents/${agent.id}/${item.id}`)}
             >
-              <Icon size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
+              <Icon name={item.icon} size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
               {item.label}
-            </button>
-          );
-        })}
-      </div>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
       {activeTab === "chat" &&
         (legacyChatUi ? (
@@ -556,27 +576,21 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
       {tab === "configure" && configDraft && (
         <>
           {conflict ? (
-            <div className="callout callout-warning" role="alert" style={{ marginBottom: 14 }}>
-              <AlertTriangle size={16} />
-              <div>
-                <strong>Draft conflict:</strong> {conflict.message}
-                <div className="row wrap" style={{ marginTop: 9 }}>
-                  <Button size="sm" variant="secondary" onClick={() => void reloadLatestDraft()}>
-                    Reload latest draft
-                  </Button>
-                  <Button size="sm" variant="primary" onClick={() => void overwriteWithLocalEdits()}>
-                    Overwrite with my edits
-                  </Button>
-                </div>
+            <Notice tone="warning" role="alert" style={{ marginBottom: 14 }}>
+              <strong>Draft conflict:</strong> {conflict.message}
+              <div className="row wrap" style={{ marginTop: 9 }}>
+                <Button type="button" size="sm" variant="outline" onClick={() => void reloadLatestDraft()}>
+                  Reload latest draft
+                </Button>
+                <Button type="button" size="sm" onClick={() => void overwriteWithLocalEdits()}>
+                  Overwrite with my edits
+                </Button>
               </div>
-            </div>
+            </Notice>
           ) : saveState === "error" && saveError ? (
-            <div className="callout callout-danger" role="alert" style={{ marginBottom: 14 }}>
-              <AlertTriangle size={16} />
-              <div>
-                <strong>Draft not saved.</strong> {saveError}
-              </div>
-            </div>
+            <Notice tone="error" style={{ marginBottom: 14 }}>
+              <strong>Draft not saved.</strong> {saveError}
+            </Notice>
           ) : null}
           <AgentConfigure
             agent={agent}
@@ -678,23 +692,40 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         }}
       />
 
-      <Modal
+      <Dialog
         open={rollbackVersion !== null}
-        title={`Roll back Live to v${rollbackVersion ?? ""}?`}
-        description="Draft and history are unchanged."
-        onClose={() => {
+        onOpenChange={(next) => {
+          if (next) return;
           if (rollbackBusy) return;
           setRollbackVersion(null);
           setRollbackError(null);
         }}
-        size="sm"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setRollbackVersion(null)} disabled={rollbackBusy}>
+      >
+        <DialogContent showCloseButton={!rollbackBusy}>
+          <DialogHeader>
+            <DialogTitle>{`Roll back Live to v${rollbackVersion ?? ""}?`}</DialogTitle>
+            <DialogDescription>Draft and history are unchanged.</DialogDescription>
+          </DialogHeader>
+          <p className="muted" style={{ fontSize: 13 }}>
+            New messages will use v{rollbackVersion ?? ""} after rollback. Existing chats stay intact and follow the
+            active deployment on their next message; pinned chats keep their pinned version.
+          </p>
+          {rollbackError ? (
+            <Notice tone="error" style={{ marginTop: 12 }}>
+              {rollbackError}
+            </Notice>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRollbackVersion(null)}
+              disabled={rollbackBusy}
+            >
               Cancel
             </Button>
             <Button
-              variant="primary"
+              type="button"
               disabled={rollbackBusy || rollbackVersion === null}
               onClick={() => {
                 if (rollbackVersion === null) return;
@@ -713,39 +744,44 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
             >
               {rollbackBusy ? "Rolling back…" : "Roll back Live"}
             </Button>
-          </>
-        }
-      >
-        <p className="muted" style={{ fontSize: 13 }}>
-          New messages will use v{rollbackVersion ?? ""} after rollback. Existing chats stay intact and follow the
-          active deployment on their next message; pinned chats keep their pinned version.
-        </p>
-        {rollbackError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginTop: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{rollbackError}</div>
-          </div>
-        ) : null}
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={destructiveAction !== null}
-        title={destructiveAction === "delete" ? `Delete ${agent.name}?` : `Discard draft for ${agent.name}?`}
-        description={
-          destructiveAction === "delete"
-            ? "Permanently removes this draft-only agent."
-            : "Restores the current Live version. Live is unchanged."
-        }
-        onClose={() => {
+        onOpenChange={(next) => {
+          if (next) return;
           if (destructiveBusy) return;
           setDestructiveAction(null);
           setDestructiveError(null);
         }}
-        size="sm"
-        footer={
-          <>
+      >
+        <DialogContent showCloseButton={!destructiveBusy}>
+          <DialogHeader>
+            <DialogTitle>
+              {destructiveAction === "delete" ? `Delete ${agent.name}?` : `Discard draft for ${agent.name}?`}
+            </DialogTitle>
+            <DialogDescription>
+              {destructiveAction === "delete"
+                ? "Permanently removes this draft-only agent."
+                : "Restores the current Live version. Live is unchanged."}
+            </DialogDescription>
+          </DialogHeader>
+          {destructiveError ? (
+            <Notice tone="error" style={{ marginBottom: 12 }}>
+              {destructiveError}
+            </Notice>
+          ) : null}
+          <p className="muted" style={{ fontSize: 13 }}>
+            {destructiveAction === "delete"
+              ? "Cannot be undone."
+              : `Replaces Draft v${agent.draftVersion}.`}
+          </p>
+          <DialogFooter>
             <Button
-              variant="secondary"
+              type="button"
+              variant="outline"
               disabled={destructiveBusy}
               onClick={() => {
                 setDestructiveAction(null);
@@ -755,7 +791,8 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
               Cancel
             </Button>
             <Button
-              variant="danger"
+              type="button"
+              variant="destructive"
               disabled={destructiveBusy}
               onClick={() => {
                 if (!destructiveAction || destructiveBusy) return;
@@ -801,21 +838,9 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
                   ? "Delete agent"
                   : "Discard draft"}
             </Button>
-          </>
-        }
-      >
-        {destructiveError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{destructiveError}</div>
-          </div>
-        ) : null}
-        <p className="muted" style={{ fontSize: 13 }}>
-          {destructiveAction === "delete"
-            ? "Cannot be undone."
-            : `Replaces Draft v${agent.draftVersion}.`}
-        </p>
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -1529,17 +1554,11 @@ function AgentPlayground({
   return (
     <div className="stack">
       {mode === "live" ? (
-        <div className="callout callout-danger">
-          <AlertTriangle size={16} />
-          <div>
-            <strong>Live v{agent.liveVersion} session.</strong> Uses the real deployment and policies.
-          </div>
-        </div>
+        <Notice tone="error">
+          <strong>Live v{agent.liveVersion} session.</strong> Uses the real deployment and policies.
+        </Notice>
       ) : agent.blocker ? (
-        <div className="callout callout-warning">
-          <AlertTriangle size={16} />
-          <div>{agent.blocker}</div>
-        </div>
+        <Notice tone="warning">{agent.blocker}</Notice>
       ) : null}
 
       <div className="pg-layout">
@@ -1552,29 +1571,32 @@ function AgentPlayground({
               <div className="pg-chat-sub">
                 <span>{mode === "live" ? `Live v${agent.liveVersion ?? "—"}` : `Draft v${agent.draftVersion}`}</span>
                 {mode === "live" ? (
-                  <Badge tone="danger">Live</Badge>
+                  <StatusPill status="live" tone="danger" label="Live" />
                 ) : (
-                  <Badge tone="accent">
-                    <CircleDashed size={10} /> Sandboxed
-                  </Badge>
+                  <StatusPill
+                    status="sandboxed"
+                    tone="accent"
+                    label={<><Icon name="CircleDashed" size={10} /> Sandboxed</>}
+                  />
                 )}
               </div>
             </div>
             <div className="pg-head-actions" ref={historyRef}>
               <Button
+                type="button"
                 size="sm"
-                variant="primary"
                 className="pg-new-chat"
                 onClick={startNewChat}
                 disabled={running}
                 title={running ? "Stop the response before starting a new chat" : undefined}
               >
-                <Plus size={14} />
+                <Icon name="Plus" size={14} />
                 <span className="pg-btn-label">New chat</span>
               </Button>
               <Button
+                type="button"
                 size="sm"
-                variant="secondary"
+                variant="outline"
                 className="pg-history-btn"
                 onClick={() => setHistoryOpen((value) => !value)}
                 disabled={running}
@@ -1583,10 +1605,10 @@ function AgentPlayground({
                 aria-label="Conversation history"
                 title={running ? "Stop the response before switching conversations" : "Conversation history"}
               >
-                <History size={14} />
+                <Icon name="History" size={14} />
                 <span className="pg-btn-label">History</span>
                 <span className="pg-history-count">{activeTarget.threads.length}</span>
-                <ChevronDown size={13} />
+                <Icon name="ChevronDown" size={13} />
               </Button>
               {historyOpen ? (
                 <div className="pg-history-menu" role="menu" aria-label="Conversation history">
@@ -1599,9 +1621,11 @@ function AgentPlayground({
                     const title = deriveConversationTitle(thread.messages);
                     const count = thread.messages.length;
                     return (
-                      <button
+                      <Button
                         key={thread.id}
                         type="button"
+                        variant="ghost"
+                        size="sm"
                         role="menuitemradio"
                         aria-checked={isActive}
                         className={`pg-history-item${isActive ? " active" : ""}`}
@@ -1615,8 +1639,8 @@ function AgentPlayground({
                             {thread.sessionId ? " · Live session" : ""}
                           </span>
                         </span>
-                        {isActive ? <Check size={14} className="pg-history-check" aria-hidden="true" /> : null}
-                      </button>
+                        {isActive ? <Icon name="Check" size={14} className="pg-history-check" aria-hidden="true" /> : null}
+                      </Button>
                     );
                   })}
                 </div>
@@ -1635,7 +1659,7 @@ function AgentPlayground({
               {activeThread.messages.length === 0 && !activeThread.error ? (
                 <div className="pg-empty">
                   <div className="pg-empty-icon" aria-hidden="true">
-                    <MessageSquare size={17} />
+                    <Icon name="MessageSquare" size={17} />
                   </div>
                   <p>No messages yet</p>
                 </div>
@@ -1662,13 +1686,17 @@ function AgentPlayground({
                         <div className="pg-msg-note">Stopped</div>
                       ) : null}
                       {message.trace ? (
-                        <details className="pg-trace">
-                          <summary>
-                            <Wrench size={12} aria-hidden="true" />
-                            <span>Trace</span>
-                          </summary>
+                        <Disclosure
+                          className="pg-trace"
+                          summary={
+                            <>
+                              <Icon name="Wrench" size={12} aria-hidden="true" />
+                              <span>Trace</span>
+                            </>
+                          }
+                        >
                           <div className="pg-trace-body">{message.trace}</div>
-                        </details>
+                        </Disclosure>
                       ) : null}
                     </div>
                   )}
@@ -1676,7 +1704,7 @@ function AgentPlayground({
               ))}
               {activeThread.error ? (
                 <div className="pg-error" role="alert">
-                  <AlertTriangle size={15} aria-hidden="true" />
+                  <Icon name="AlertTriangle" size={15} aria-hidden="true" />
                   <div className="pg-error-body">
                     <div>
                       <span className="pg-error-title">{mode === "live" ? "Live run failed." : "Test run failed."}</span>{" "}
@@ -1684,8 +1712,14 @@ function AgentPlayground({
                     </div>
                     {activeThread.lastPrompt && !running && retryAllowed ? (
                       <div className="pg-error-actions">
-                        <Button size="sm" variant="secondary" onClick={retryLastPrompt} aria-label="Retry last message">
-                          <RotateCcw size={13} /> Retry
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={retryLastPrompt}
+                          aria-label="Retry last message"
+                        >
+                          <Icon name="RefreshCw" size={13} /> Retry
                         </Button>
                       </div>
                     ) : null}
@@ -1703,14 +1737,21 @@ function AgentPlayground({
               ) : null}
             </div>
             {showJump ? (
-              <button type="button" className="pg-jump" onClick={jumpToLatest} aria-label="Jump to latest message">
-                <ArrowDown size={13} aria-hidden="true" />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="pg-jump"
+                onClick={jumpToLatest}
+                aria-label="Jump to latest message"
+              >
+                <Icon name="ArrowDown" size={13} aria-hidden="true" />
                 <span>Latest</span>
-              </button>
+              </Button>
             ) : null}
           </div>
           <div className="pg-composer">
-            <textarea
+            <Textarea
               ref={composerRef}
               aria-label="Test message"
               rows={1}
@@ -1752,23 +1793,23 @@ function AgentPlayground({
               }
             />
             {running && mode === "live" ? (
-              <Button variant="secondary" onClick={stopActiveRun}>
-                <Square size={13} /> Stop
+              <Button type="button" variant="outline" onClick={stopActiveRun}>
+                <Icon name="Square" size={13} /> Stop
               </Button>
             ) : (
               <Button
-                variant="primary"
+                type="button"
                 onClick={() => void send()}
                 disabled={composerDisabled || running || !activeThread.input.trim()}
               >
-                <Send size={15} /> Send
+                <Icon name="SendHorizontal" size={15} /> Send
               </Button>
             )}
           </div>
         </section>
 
         <aside className="pg-aside">
-          <section className="card card-pad">
+          <Card className="card card-pad">
             <div className="card-head">
               <div>
                 <h2 className="card-title">Test target</h2>
@@ -1805,8 +1846,9 @@ function AgentPlayground({
               <div className="muted-box" style={{ marginTop: 10 }}>
                 <div className="field-label" style={{ marginBottom: 6 }}>Managed memory session</div>
                 <div className="section-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                  <Field label="Subject type" optional>
-                    <input
+                  <Field label="Subject type" htmlFor="playground-memory-subject-type" hint="Optional">
+                    <Input
+                      id="playground-memory-subject-type"
                       className="text-input"
                       aria-label="Memory subject type"
                       value={activeThread.memory.subjectType}
@@ -1818,8 +1860,9 @@ function AgentPlayground({
                       disabled={liveMemoryLocked}
                     />
                   </Field>
-                  <Field label="Subject ID" optional>
-                    <input
+                  <Field label="Subject ID" htmlFor="playground-memory-subject-id" hint="Optional">
+                    <Input
+                      id="playground-memory-subject-id"
                       className="text-input"
                       aria-label="Memory subject ID"
                       value={activeThread.memory.subjectId}
@@ -1832,13 +1875,12 @@ function AgentPlayground({
                     />
                   </Field>
                 </div>
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
+                <label className="checkbox-row" htmlFor="playground-memory-temporary">
+                  <Checkbox
+                    id="playground-memory-temporary"
                     checked={activeThread.memory.temporary}
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      updateActive((thread) => ({ ...thread, memory: { ...thread.memory, temporary: checked } }));
+                    onCheckedChange={(checked) => {
+                      updateActive((thread) => ({ ...thread, memory: { ...thread.memory, temporary: checked === true } }));
                     }}
                     disabled={liveMemoryLocked}
                   />
@@ -1855,72 +1897,82 @@ function AgentPlayground({
                 )}
               </div>
             ) : null}
-            <div className="kv-list" style={{ marginTop: 12 }}>
-              <div className="kv-row">
-                <span className="kv-key">Draft model</span>
-                <span className="kv-val">
+            <DescriptionList className="kv-list" style={{ marginTop: 12 }}>
+              <DescriptionListItem
+                className="kv-row"
+                termClassName="kv-key"
+                detailsClassName="kv-val"
+                term="Draft model"
+              >
+                <ModelBindingSummary
+                  model={agent.model}
+                  connectionId={agent.connectionId}
+                  names={connectionNames}
+                  fallback="—"
+                />
+              </DescriptionListItem>
+              {agent.liveVersion ? (
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val"
+                  term="Live model"
+                >
                   <ModelBindingSummary
-                    model={agent.model}
-                    connectionId={agent.connectionId}
+                    model={agent.liveModel}
+                    connectionId={agent.liveConnectionId}
+                    names={connectionNames}
+                    fallback="Not recorded"
+                  />
+                </DescriptionListItem>
+              ) : null}
+              {activeProvider?.model ? (
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val"
+                  term="Actual model"
+                >
+                  <ModelBindingSummary
+                    model={activeProvider.actualModel ?? activeProvider.model}
+                    connectionId={activeProvider.connectionId}
                     names={connectionNames}
                     fallback="—"
                   />
-                </span>
-              </div>
-              {agent.liveVersion ? (
-                <div className="kv-row">
-                  <span className="kv-key">Live model</span>
-                  <span className="kv-val">
-                    <ModelBindingSummary
-                      model={agent.liveModel}
-                      connectionId={agent.liveConnectionId}
-                      names={connectionNames}
-                      fallback="Not recorded"
-                    />
-                  </span>
-                </div>
-              ) : null}
-              {activeProvider?.model ? (
-                <div className="kv-row">
-                  <span className="kv-key">Actual model</span>
-                  <span className="kv-val">
-                    <ModelBindingSummary
-                      model={activeProvider.actualModel ?? activeProvider.model}
-                      connectionId={activeProvider.connectionId}
-                      names={connectionNames}
-                      fallback="—"
-                    />
-                    {activeProvider.actualModel &&
-                    activeProvider.model &&
-                    activeProvider.actualModel !== activeProvider.model ? (
-                      <span className="cell-sub"> · requested {activeProvider.model}</span>
-                    ) : null}
-                    {typeof activeProvider.credentialVersion === "number" ? (
-                      <span className="cell-sub"> · credential v{activeProvider.credentialVersion}</span>
-                    ) : null}
-                  </span>
-                </div>
+                  {activeProvider.actualModel &&
+                  activeProvider.model &&
+                  activeProvider.actualModel !== activeProvider.model ? (
+                    <span className="cell-sub"> · requested {activeProvider.model}</span>
+                  ) : null}
+                  {typeof activeProvider.credentialVersion === "number" ? (
+                    <span className="cell-sub"> · credential v{activeProvider.credentialVersion}</span>
+                  ) : null}
+                </DescriptionListItem>
               ) : null}
               {agent.knowledge.length > 0 ? (
-                <div className="kv-row">
-                  <span className="kv-key">Knowledge</span>
-                  <span className="kv-val">{agent.knowledge.length} collections</span>
-                </div>
+                <DescriptionListItem
+                  className="kv-row"
+                  termClassName="kv-key"
+                  detailsClassName="kv-val"
+                  term="Knowledge"
+                >
+                  {agent.knowledge.length} collections
+                </DescriptionListItem>
               ) : null}
-            </div>
-          </section>
+            </DescriptionList>
+          </Card>
           {attachedToolIds.length > 0 ? (
-            <section className="card card-pad">
+            <Card className="card card-pad">
               <h2 className="card-title" style={{ marginBottom: 8 }}>Attached tools</h2>
               <ul className="plain-list">
                 {attachedToolIds.map((toolId) => (
                   <li key={toolId} className="row" style={{ fontSize: 12.5 }}>
-                    <Wrench size={13} color="var(--muted)" />
+                    <Icon name="Wrench" size={13} style={{ color: "var(--kt-muted)" }} />
                     <span>{resolveToolLabel(toolId, toolCatalog.tools, toolCatalog.mcpConnections)}</span>
                   </li>
                 ))}
               </ul>
-            </section>
+            </Card>
           ) : null}
         </aside>
       </div>
@@ -2020,34 +2072,36 @@ function AgentConfigure({
         </div>
         <div className="row wrap">
           {canEdit && (agent.status === "live_with_changes" || agent.liveVersion === null) ? (
-            <Button size="sm" variant="secondary" onClick={onDiscard}>
+            <Button type="button" size="sm" variant="outline" onClick={onDiscard}>
               Discard draft
             </Button>
           ) : null}
           {canEdit && agent.liveVersion === null ? (
-            <Button size="sm" variant="danger" onClick={onDelete}>
+            <Button type="button" size="sm" variant="destructive" onClick={onDelete}>
               Delete agent
             </Button>
           ) : null}
           {saveState === "saving" ? (
-            <Badge tone="neutral"><CircleDashed size={11} /> Saving…</Badge>
+            <StatusPill status="saving" tone="neutral" label={<><Icon name="CircleDashed" size={11} /> Saving…</>} />
           ) : saveState === "saved" ? (
-            <Badge tone="success"><Check size={11} /> Saved to draft</Badge>
+            <StatusPill status="saved" tone="success" label={<><Icon name="Check" size={11} /> Saved to draft</>} />
           ) : saveState === "error" ? (
-            <Badge tone="danger">Not saved</Badge>
+            <StatusPill status="error" tone="danger" label="Not saved" />
           ) : (
-            <Badge tone="neutral">Revision {agent.draftRevision ?? 1}</Badge>
+            <StatusPill status="revision" tone="neutral" label={`Revision ${agent.draftRevision ?? 1}`} />
           )}
         </div>
       </div>
       <div className="section-grid" style={{ gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 0.85fr)" }}>
-        <section className="card card-pad">
+        <Card className="card card-pad">
           <h3 className="card-title" style={{ marginBottom: 12 }}>Role and model</h3>
           <Field
             label="Instructions"
+            htmlFor="agent-instructions"
             error={!draft.instructions.trim() ? "Instructions cannot be empty." : undefined}
           >
-            <textarea
+            <Textarea
+              id="agent-instructions"
               className="textarea-input"
               aria-label="Instructions"
               value={draft.instructions}
@@ -2068,29 +2122,38 @@ function AgentConfigure({
           />
           <Field
             label="Project group"
-            optional
+            htmlFor="agent-project-group"
             hint="Agents with deployment history cannot be moved."
             error={moveError ?? undefined}
           >
             <div className="row wrap">
-              <select
-                className="select-input"
-                style={{ flex: "1 1 180px" }}
-                value={projectChoice}
-                onChange={(event) => {
-                  setProjectChoice(event.target.value);
+              <Select
+                value={projectChoice || "__none__"}
+                onValueChange={(value) => {
+                  setProjectChoice(value === "__none__" ? "" : value);
                   if (moveError) setMoveError(null);
                 }}
                 disabled={!canEdit || moving}
               >
-                <option value="">No project (ungrouped)</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>{project.name}</option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="agent-project-group"
+                  className="select-input"
+                  aria-label="Project group"
+                  style={{ flex: "1 1 180px" }}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No project (ungrouped)</SelectItem>
+                  {projects.map((project) => (
+                    <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Button
+                type="button"
                 size="sm"
-                variant="secondary"
+                variant="outline"
                 disabled={!canEdit || moving || projectChoice === (agent.projectId ?? "")}
                 onClick={() => {
                   setMoving(true);
@@ -2108,33 +2171,40 @@ function AgentConfigure({
           </Field>
           <Field
             label="Memory binding"
-            optional
+            htmlFor="agent-memory-binding"
             hint={memoryBindingsError ?? undefined}
           >
             <div className="row wrap">
-              <select
-                className="select-input"
-                aria-label="Memory binding"
-                style={{ flex: "1 1 220px" }}
-                value={draft.memoryBindingId}
-                onChange={(event) => onChange({ memoryBindingId: event.target.value })}
+              <Select
+                value={draft.memoryBindingId || "__none__"}
+                onValueChange={(value) => onChange({ memoryBindingId: value === "__none__" ? "" : value })}
                 disabled={!canEdit}
               >
-                <option value="">No managed memory</option>
-                {draft.memoryBindingId && !memoryBindings.some((binding) => binding.id === draft.memoryBindingId) ? (
-                  <option value={draft.memoryBindingId}>{draft.memoryBindingId} (current)</option>
-                ) : null}
-                {memoryBindings.map((binding) => (
-                  <option key={binding.id} value={binding.id}>
-                    {binding.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  id="agent-memory-binding"
+                  className="select-input"
+                  aria-label="Memory binding"
+                  style={{ flex: "1 1 220px" }}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No managed memory</SelectItem>
+                  {draft.memoryBindingId && !memoryBindings.some((binding) => binding.id === draft.memoryBindingId) ? (
+                    <SelectItem value={draft.memoryBindingId}>{draft.memoryBindingId} (current)</SelectItem>
+                  ) : null}
+                  {memoryBindings.map((binding) => (
+                    <SelectItem key={binding.id} value={binding.id}>
+                      {binding.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </Field>
-        </section>
+        </Card>
         <div className="stack">
-          <section className="card card-pad">
+          <Card className="card card-pad">
             <h3 className="card-title" style={{ marginBottom: 10 }}>Tools</h3>
             <ToolBindingPicker
               toolIds={draft.tools}
@@ -2144,47 +2214,47 @@ function AgentConfigure({
               runtimeMode={runtimeMode}
               onNavigate={onNavigate}
             />
-          </section>
-          <section className="card card-pad">
+          </Card>
+          <Card className="card card-pad">
             <h3 className="card-title" style={{ marginBottom: 10 }}>Knowledge</h3>
             {knowledgeOptions.length === 0 ? (
               <p className="muted" style={{ fontSize: 12.5 }}>
                 No collections yet.
               </p>
             ) : (
-              knowledgeOptions.map((collection) => (
-                <label key={collection.id} className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={draft.knowledge.includes(collection.id)}
-                    onChange={() => {
-                      if (!canEdit) return;
-                      onChange({
-                        knowledge: draft.knowledge.includes(collection.id)
-                          ? draft.knowledge.filter((item) => item !== collection.id)
-                          : [...draft.knowledge, collection.id],
-                      });
-                    }}
-                    disabled={!canEdit}
-                  />
-                  <span>{collection.label}</span>
-                </label>
-              ))
+              knowledgeOptions.map((collection, index) => {
+                const checkboxId = `agent-knowledge-${index}`;
+                return (
+                  <label key={collection.id} className="checkbox-row" htmlFor={checkboxId}>
+                    <Checkbox
+                      id={checkboxId}
+                      checked={draft.knowledge.includes(collection.id)}
+                      onCheckedChange={() => {
+                        if (!canEdit) return;
+                        onChange({
+                          knowledge: draft.knowledge.includes(collection.id)
+                            ? draft.knowledge.filter((item) => item !== collection.id)
+                            : [...draft.knowledge, collection.id],
+                        });
+                      }}
+                      disabled={!canEdit}
+                    />
+                    <span>{collection.label}</span>
+                  </label>
+                );
+              })
             )}
-          </section>
+          </Card>
         </div>
       </div>
-      <details className="muted-box">
-        <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>
-          Advanced definition (JSON)
-        </summary>
+      <Disclosure className="muted-box" summary="Advanced definition (JSON)">
         <p className="field-hint" style={{ margin: "8px 0" }}>
           Saves to Draft only.
         </p>
-        <textarea
+        <Textarea
           className="textarea-input"
           aria-label="Advanced agent definition JSON"
-          style={{ fontFamily: "var(--font-mono)", fontSize: 12, minHeight: 220 }}
+          style={{ fontFamily: "var(--kt-mono)", fontSize: 12, minHeight: 220 }}
           value={advancedText}
           onChange={(event) => {
             setAdvancedText(event.target.value);
@@ -2194,15 +2264,15 @@ function AgentConfigure({
           spellCheck={false}
         />
         {advancedError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginTop: 8 }}>
-            <AlertTriangle size={16} />
-            <div>{advancedError}</div>
-          </div>
+          <Notice tone="error" style={{ marginTop: 8 }}>
+            {advancedError}
+          </Notice>
         ) : null}
         <div className="row wrap" style={{ marginTop: 10 }}>
           <Button
+            type="button"
             size="sm"
-            variant="secondary"
+            variant="outline"
             disabled={!canEdit || advancedBusy}
             onClick={() => {
               setAdvancedBusy(true);
@@ -2217,18 +2287,15 @@ function AgentConfigure({
             {advancedBusy ? "Saving…" : "Save advanced definition"}
           </Button>
         </div>
-      </details>
-      <details className="muted-box">
-        <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>
-          Delegation (delegates &amp; handoffs)
-        </summary>
+      </Disclosure>
+      <Disclosure className="muted-box" summary="Delegation (delegates & handoffs)">
         <p className="field-hint" style={{ margin: "8px 0" }}>
           Saves to Draft only.
         </p>
-        <textarea
+        <Textarea
           className="textarea-input"
           aria-label="Delegation JSON"
-          style={{ fontFamily: "var(--font-mono)", fontSize: 12, minHeight: 150 }}
+          style={{ fontFamily: "var(--kt-mono)", fontSize: 12, minHeight: 150 }}
           value={delegationText}
           onChange={(event) => {
             setDelegationText(event.target.value);
@@ -2238,15 +2305,15 @@ function AgentConfigure({
           spellCheck={false}
         />
         {delegationError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginTop: 8 }}>
-            <AlertTriangle size={16} />
-            <div>{delegationError}</div>
-          </div>
+          <Notice tone="error" style={{ marginTop: 8 }}>
+            {delegationError}
+          </Notice>
         ) : null}
         <div className="row wrap" style={{ marginTop: 10 }}>
           <Button
+            type="button"
             size="sm"
-            variant="secondary"
+            variant="outline"
             disabled={!canEdit || delegationBusy}
             onClick={() => {
               let parsed: unknown;
@@ -2286,7 +2353,7 @@ function AgentConfigure({
             {delegationBusy ? "Saving…" : "Save delegation"}
           </Button>
         </div>
-      </details>
+      </Disclosure>
     </div>
   );
 }
@@ -2301,39 +2368,45 @@ function AgentActivity({
   onOpenActivity: () => void;
 }) {
   return (
-    <section className="card card-pad">
+    <Card className="card card-pad">
       <div className="card-head">
         <div>
           <h2 className="card-title">Agent activity</h2>
         </div>
-        <Button variant="secondary" size="sm" onClick={onOpenActivity}>Open activity inspector</Button>
+        <Button type="button" variant="outline" size="sm" onClick={onOpenActivity}>Open activity inspector</Button>
       </div>
       {runs.length === 0 ? (
         <div className="muted-box muted" style={{ fontSize: 12.5 }}>No runs recorded for this agent yet.</div>
       ) : (
         <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Run</th><th>Status</th><th>Started</th><th>Duration</th><th /></tr>
-            </thead>
-            <tbody>
+          <Table>
+            <TableHeader>
+              <TableRow><TableHead>Run</TableHead><TableHead>Status</TableHead><TableHead>Started</TableHead><TableHead>Duration</TableHead><TableHead /></TableRow>
+            </TableHeader>
+            <TableBody>
               {runs.map((run) => (
-                <tr key={run.id} className="clickable" onClick={() => onOpenRun(run.id)}>
-                  <td>
+                <TableRow key={run.id} className="clickable" onClick={() => onOpenRun(run.id)}>
+                  <TableCell>
                     <div className="cell-title">{run.title}</div>
                     <div className="cell-sub mono">{run.id}</div>
-                  </td>
-                  <td><Badge tone={run.status === "failed" ? "danger" : "success"}>{run.status}</Badge></td>
-                  <td>{run.startedAt}</td>
-                  <td>{run.duration}</td>
-                  <td style={{ textAlign: "right" }}><ExternalLink size={14} /></td>
-                </tr>
+                  </TableCell>
+                  <TableCell>
+                    <StatusPill
+                      status={run.status}
+                      tone={run.status === "failed" ? "danger" : "success"}
+                      label={run.status}
+                    />
+                  </TableCell>
+                  <TableCell>{run.startedAt}</TableCell>
+                  <TableCell>{run.duration}</TableCell>
+                  <TableCell style={{ textAlign: "right" }}><Icon name="ExternalLink" size={14} /></TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -2351,55 +2424,62 @@ function AgentVersions({
   return (
     <div className="stack">
       <div className="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Version</th><th>State</th><th>Created</th><th>Summary</th><th>Evidence</th><th /></tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow><TableHead>Version</TableHead><TableHead>State</TableHead><TableHead>Created</TableHead><TableHead>Summary</TableHead><TableHead>Evidence</TableHead><TableHead /></TableRow>
+          </TableHeader>
+          <TableBody>
             {agent.versions.length === 0 ? (
-              <tr>
-                <td colSpan={6}>
+              <TableRow>
+                <TableCell colSpan={6}>
                   <span className="muted" style={{ fontSize: 12.5 }}>No versions recorded for this agent yet.</span>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ) : null}
             {agent.versions.map((version) => (
-              <tr key={version.version}>
-                <td><span className="mono">v{version.version}</span></td>
-                <td>
+              <TableRow key={version.version}>
+                <TableCell><span className="mono">v{version.version}</span></TableCell>
+                <TableCell>
                   {version.status === "live" ? (
-                    <Badge tone="success">Live</Badge>
+                    <StatusPill status="live" tone="success" label="Live" />
                   ) : version.status === "candidate" ? (
-                    <Badge tone="warning">Candidate</Badge>
+                    <StatusPill status="candidate" tone="warning" label="Candidate" />
                   ) : (
-                    <Badge tone="neutral">Superseded</Badge>
+                    <StatusPill status="superseded" tone="neutral" label="Superseded" />
                   )}
-                </td>
-                <td>
+                </TableCell>
+                <TableCell>
                   <div>{version.createdAt}</div>
                   <div className="cell-sub">{version.createdBy}</div>
-                </td>
-                <td>{version.summary}</td>
-                <td><Badge tone={version.evidence.includes("passed") && !version.evidence.includes("stale") ? "success" : "neutral"}>{version.evidence}</Badge></td>
-                <td style={{ textAlign: "right" }}>
+                </TableCell>
+                <TableCell>{version.summary}</TableCell>
+                <TableCell>
+                  <StatusPill
+                    status={version.evidence.includes("passed") && !version.evidence.includes("stale") ? "passed" : "unverified"}
+                    tone={version.evidence.includes("passed") && !version.evidence.includes("stale") ? "success" : "neutral"}
+                    label={version.evidence}
+                  />
+                </TableCell>
+                <TableCell style={{ textAlign: "right" }}>
                   {version.status !== "live" &&
                   (runtimeMode === "fixture" || version.status === "superseded") &&
                   agent.liveVersion !== null ? (
                     <Button
+                      type="button"
                       size="sm"
-                      variant="secondary"
+                      variant="outline"
                       disabled={!canEdit}
                       title={!canEdit ? "Deploy access is required to roll back" : undefined}
                       onClick={() => onRollback(version.version)}
                     >
-                      <RotateCcw size={13} /> Roll back
+                      <Icon name="RefreshCw" size={13} /> Roll back
                     </Button>
                   ) : null}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
     </div>
   );
@@ -2433,36 +2513,31 @@ function DeployDialog({
   const changes = agent.draftChanges.filter((change) => change !== "Draft created");
   const isDraftOnly = agent.liveVersion === null;
   return (
-    <Modal
+    <Dialog
       open={open}
-      title={isDraftOnly ? `Deploy ${agent.name}` : `Review & deploy v${agent.draftVersion}`}
-      description={
-        isDraftOnly
-          ? "Creates the first Live version."
-          : `Activates v${agent.draftVersion}. Live v${agent.liveVersion} remains for rollback.`
-      }
-      onClose={onClose}
-      size="lg"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
-          <Button variant="primary" onClick={onConfirm} disabled={!canDeploy || submitting}>
-            <UploadCloud size={15} />{" "}
-            {submitting ? "Deploying…" : isDraftOnly ? "Publish Live v1" : `Deploy v${agent.draftVersion}`}
-          </Button>
-        </>
-      }
+      onOpenChange={(next) => {
+        if (next) return;
+        onClose();
+      }}
     >
-      {agent.blocker ? (
-        <div className="callout callout-danger" style={{ marginBottom: 12 }}>
-          <AlertTriangle size={16} />
-          <div><strong>Blocked:</strong> {agent.blocker}</div>
-        </div>
-      ) : null}
-      {error || blockers.length > 0 ? (
-        <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-          <AlertTriangle size={16} />
-          <div>
+      <DialogContent showCloseButton={!submitting}>
+        <DialogHeader>
+          <DialogTitle>
+            {isDraftOnly ? `Deploy ${agent.name}` : `Review & deploy v${agent.draftVersion}`}
+          </DialogTitle>
+          <DialogDescription>
+            {isDraftOnly
+              ? "Creates the first Live version."
+              : `Activates v${agent.draftVersion}. Live v${agent.liveVersion} remains for rollback.`}
+          </DialogDescription>
+        </DialogHeader>
+        {agent.blocker ? (
+          <Notice tone="error" style={{ marginBottom: 12 }}>
+            <strong>Blocked:</strong> {agent.blocker}
+          </Notice>
+        ) : null}
+        {error || blockers.length > 0 ? (
+          <Notice tone="error" role="alert" style={{ marginBottom: 12 }}>
             <strong>Deploy blocked.</strong> Live is unchanged.
             {blockers.length > 0 ? (
               <ul className="plain-list" style={{ marginTop: 6 }}>
@@ -2479,52 +2554,65 @@ function DeployDialog({
             {blockers.length === 0 && error ? (
               <div style={{ marginTop: 6 }}>{error}</div>
             ) : null}
+          </Notice>
+        ) : null}
+        <div className="section-grid" style={{ marginBottom: 12 }}>
+          <div className="muted-box">
+            <div className="field-label">Candidate</div>
+            <div style={{ marginTop: 6, fontWeight: 650 }}>
+              Draft v{agent.draftVersion} → {isDraftOnly ? "Live v1" : `Live v${agent.draftVersion}`}
+            </div>
+            <div className="cell-sub">Model: {agent.model}</div>
+          </div>
+          <div className="muted-box">
+            <div className="field-label">Evaluation evidence</div>
+            <div style={{ marginTop: 6 }}>
+              {runtimeMode === "fixture" ? (
+                <StatusPill
+                  status="passed"
+                  tone="success"
+                  label={<><Icon name="CheckCircle2" size={12} /> 6 / 6 smoke tests passed</>}
+                />
+              ) : agent.lastTestRun ? (
+                <StatusPill
+                  status={agent.lastTestRun.status}
+                  tone={agent.lastTestRun.status === "completed" ? "success" : "warning"}
+                  label={<><Icon name="CheckCircle2" size={12} /> Last draft test: {agent.lastTestRun.status}</>}
+                />
+              ) : (
+                <StatusPill status="untested" tone="neutral" label="No draft test recorded yet" />
+              )}
+            </div>
+            <div className="cell-sub">
+              {runtimeMode === "fixture"
+                ? "Deterministic suite"
+                : agent.testStale
+                  ? "Draft changed since last test."
+                  : "Server rechecks release gates at deploy."}
+            </div>
           </div>
         </div>
-      ) : null}
-      <div className="section-grid" style={{ marginBottom: 12 }}>
-        <div className="muted-box">
-          <div className="field-label">Candidate</div>
-          <div style={{ marginTop: 6, fontWeight: 650 }}>
-            Draft v{agent.draftVersion} → {isDraftOnly ? "Live v1" : `Live v${agent.draftVersion}`}
-          </div>
-          <div className="cell-sub">Model: {agent.model}</div>
-        </div>
-        <div className="muted-box">
-          <div className="field-label">Evaluation evidence</div>
-          <div style={{ marginTop: 6 }}>
-            {runtimeMode === "fixture" ? (
-              <Badge tone="success"><CheckCircle2 size={12} /> 6 / 6 smoke tests passed</Badge>
-            ) : agent.lastTestRun ? (
-              <Badge tone={agent.lastTestRun.status === "completed" ? "success" : "warning"}>
-                <CheckCircle2 size={12} /> Last draft test: {agent.lastTestRun.status}
-              </Badge>
+        <div style={{ marginBottom: 12 }}>
+          <div className="field-label" style={{ marginBottom: 7 }}>What changes</div>
+          <ul className="diff-list">
+            {changes.length > 0 ? (
+              changes.map((change) => <li key={change} className="changed">{change}</li>)
             ) : (
-              <Badge tone="neutral">No draft test recorded yet</Badge>
+              <li className="changed">
+                {isDraftOnly ? "Initial draft published as the first Live version" : "No configuration changes"}
+              </li>
             )}
-          </div>
-          <div className="cell-sub">
-            {runtimeMode === "fixture"
-              ? "Deterministic suite"
-              : agent.testStale
-                ? "Draft changed since last test."
-                : "Server rechecks release gates at deploy."}
-          </div>
+          </ul>
         </div>
-      </div>
-      <div style={{ marginBottom: 12 }}>
-        <div className="field-label" style={{ marginBottom: 7 }}>What changes</div>
-        <ul className="diff-list">
-          {changes.length > 0 ? (
-            changes.map((change) => <li key={change} className="changed">{change}</li>)
-          ) : (
-            <li className="changed">
-              {isDraftOnly ? "Initial draft published as the first Live version" : "No configuration changes"}
-            </li>
-          )}
-        </ul>
-      </div>
-    </Modal>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Cancel</Button>
+          <Button type="button" onClick={onConfirm} disabled={!canDeploy || submitting}>
+            <Icon name="Upload" size={15} />{" "}
+            {submitting ? "Deploying…" : isDraftOnly ? "Publish Live v1" : `Deploy v${agent.draftVersion}`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
