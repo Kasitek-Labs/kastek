@@ -6,10 +6,7 @@ import {
   PiCaretUp as ChevronUpIcon,
 } from "react-icons/pi";
 
-import {
-  useDesignPilotKit,
-  useSharedDesignPortalContainer,
-} from "./pilot-kit.js";
+import { useSharedDesignPortalContainer } from "./pilot-kit.js";
 import { cn } from "./utils.js";
 
 const selectContentAnimation =
@@ -39,24 +36,18 @@ function SelectTrigger({
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: "sm" | "default";
 }) {
-  const kit = useDesignPilotKit();
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
-      className={cn(
-        kit
-          ? "kt-form-select-trigger"
-          : "border-input data-[placeholder]:text-muted-foreground [&_svg:not([class*='text-'])]:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 dark:hover:bg-input/50 flex w-fit items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
+      className={cn("kt-form-select-trigger", className)}
       {...props}
     >
       {children}
       <SelectPrimitive.Icon asChild>
         <ChevronDownIcon
           aria-hidden="true"
-          className={kit ? "kt-form-select-chevron" : "size-4 opacity-50"}
+          className="kt-form-select-chevron"
         />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
@@ -70,20 +61,14 @@ function SelectContent({
   align = "center",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
-  const kit = useDesignPilotKit();
   const container = useSharedDesignPortalContainer();
   return (
     <SelectPrimitive.Portal container={container}>
       <SelectPrimitive.Content
         data-slot="select-content"
         className={cn(
-          kit
-            ? cn("kt-form-select-content", selectContentAnimation)
-            : cn(
-                "bg-popover text-popover-foreground",
-                selectContentAnimation,
-                "relative z-[var(--z-popover)] max-h-(--radix-select-content-available-height) min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border shadow-md",
-              ),
+          "kt-form-select-content",
+          selectContentAnimation,
           position === "popper" &&
             "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
           className,
@@ -96,7 +81,7 @@ function SelectContent({
         <SelectPrimitive.Viewport
           data-slot="select-viewport"
           className={cn(
-            kit ? "kt-form-select-viewport" : "p-1",
+            "kt-form-select-viewport",
             position === "popper" &&
               "h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1",
           )}
@@ -113,16 +98,10 @@ function SelectLabel({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Label>) {
-  const kit = useDesignPilotKit();
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
-      className={cn(
-        kit
-          ? "kt-form-select-label"
-          : "text-muted-foreground px-2 py-1.5 text-xs",
-        className,
-      )}
+      className={cn("kt-form-select-label", className)}
       {...props}
     />
   );
@@ -133,31 +112,18 @@ function SelectItem({
   children,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Item>) {
-  const kit = useDesignPilotKit();
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
-      className={cn(
-        kit
-          ? "kt-form-select-item"
-          : "focus:bg-accent focus:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
-        className,
-      )}
+      className={cn("kt-form-select-item", className)}
       {...props}
     >
       <span
         data-slot="select-item-indicator"
-        className={
-          kit
-            ? "kt-form-select-item-indicator"
-            : "absolute right-2 flex size-3.5 items-center justify-center"
-        }
+        className="kt-form-select-item-indicator"
       >
         <SelectPrimitive.ItemIndicator>
-          <CheckIcon
-            aria-hidden="true"
-            className={kit ? "kt-form-select-check" : "size-4"}
-          />
+          <CheckIcon aria-hidden="true" className="kt-form-select-check" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -169,16 +135,10 @@ function SelectSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Separator>) {
-  const kit = useDesignPilotKit();
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
-      className={cn(
-        kit
-          ? "kt-form-select-separator"
-          : "bg-border pointer-events-none -mx-1 my-1 h-px",
-        className,
-      )}
+      className={cn("kt-form-select-separator", className)}
       {...props}
     />
   );
@@ -188,21 +148,15 @@ function SelectScrollUpButton({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>) {
-  const kit = useDesignPilotKit();
   return (
     <SelectPrimitive.ScrollUpButton
       data-slot="select-scroll-up-button"
-      className={cn(
-        kit
-          ? "kt-form-select-scroll"
-          : "flex cursor-default items-center justify-center py-1",
-        className,
-      )}
+      className={cn("kt-form-select-scroll", className)}
       {...props}
     >
       <ChevronUpIcon
         aria-hidden="true"
-        className={kit ? "kt-form-select-scroll-icon" : "size-4"}
+        className="kt-form-select-scroll-icon"
       />
     </SelectPrimitive.ScrollUpButton>
   );
@@ -212,21 +166,15 @@ function SelectScrollDownButton({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.ScrollDownButton>) {
-  const kit = useDesignPilotKit();
   return (
     <SelectPrimitive.ScrollDownButton
       data-slot="select-scroll-down-button"
-      className={cn(
-        kit
-          ? "kt-form-select-scroll"
-          : "flex cursor-default items-center justify-center py-1",
-        className,
-      )}
+      className={cn("kt-form-select-scroll", className)}
       {...props}
     >
       <ChevronDownIcon
         aria-hidden="true"
-        className={kit ? "kt-form-select-scroll-icon" : "size-4"}
+        className="kt-form-select-scroll-icon"
       />
     </SelectPrimitive.ScrollDownButton>
   );

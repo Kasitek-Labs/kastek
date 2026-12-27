@@ -1,6 +1,6 @@
 "use client";
 
-import { useDesignPilotKit } from "./pilot-kit.js";
+import { useDesignKit } from "./pilot-kit.js";
 import * as React from "react";
 import * as SeparatorPrimitive from "@radix-ui/react-separator";
 
@@ -29,9 +29,9 @@ const Separator = React.forwardRef<
     },
     ref,
   ) => {
-    const kit = useDesignPilotKit();
+    const kit = useDesignKit();
 
-    if (kit && !asChild) {
+    if (!asChild) {
       return (
         <kit.Divider
           ref={ref}
@@ -47,37 +47,18 @@ const Separator = React.forwardRef<
       );
     }
 
-    if (kit) {
-      return (
-        <SeparatorPrimitive.Root
-          ref={ref}
-          asChild
-          decorative={decorative}
-          orientation={orientation}
-          {...props}
-          role={role ?? (decorative ? "presentation" : "separator")}
-          aria-orientation={decorative ? undefined : orientation}
-          data-slot="separator"
-          data-spacing={spacing}
-          className={cn("kt-divider", className)}
-        />
-      );
-    }
-
     return (
       <SeparatorPrimitive.Root
         ref={ref}
-        asChild={asChild || undefined}
+        asChild
         decorative={decorative}
         orientation={orientation}
-        data-slot="separator"
-        className={cn(
-          "shrink-0 bg-border",
-          orientation === "horizontal" ? "h-[1px] w-full" : "h-full w-[1px]",
-          className,
-        )}
         {...props}
-        {...(role != null ? { role } : {})}
+        role={role ?? (decorative ? "presentation" : "separator")}
+        aria-orientation={decorative ? undefined : orientation}
+        data-slot="separator"
+        data-spacing={spacing}
+        className={cn("kt-divider", className)}
       />
     );
   },

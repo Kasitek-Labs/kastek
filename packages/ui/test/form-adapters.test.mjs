@@ -40,15 +40,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const source = (name) => fs.readFileSync(path.join(__dirname, "../src", name), "utf8");
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function pilot(child) {
+function provider(child) {
   return render(h(SharedDesignProvider, { accent: "ripple", theme: "light" }, child));
 }
 
-function bothModes(child) {
-  return [render(child), pilot(child)];
-}
-
-test("checkbox preserves Radix button semantics and mixed state in both modes", () => {
+test("checkbox preserves Radix button semantics and mixed state", () => {
   const checkbox = h(Checkbox, {
     id: "contact-opt-in",
     name: "optIn",
@@ -59,37 +55,24 @@ test("checkbox preserves Radix button semantics and mixed state in both modes", 
     className: "size-5",
   });
 
-  const flagOff = render(checkbox);
-  assert.match(flagOff, /<button[^>]*role="checkbox"/);
-  assert.match(flagOff, /data-slot="checkbox"/);
-  assert.match(flagOff, /data-slot="checkbox-indicator"/);
-  assert.match(flagOff, /data-state="checked"/);
-  assert.match(flagOff, /aria-checked="true"/);
-  assert.match(flagOff, /aria-invalid="true"/);
-  assert.match(flagOff, /size-5/);
-  assert.doesNotMatch(flagOff, /kt-form-checkbox/);
+  const html = provider(checkbox);
+  assert.match(html, /<button[^>]*role="checkbox"/);
+  assert.match(html, /data-slot="checkbox"/);
+  assert.match(html, /data-slot="checkbox-indicator"/);
+  assert.match(html, /class="peer kt-form-checkbox size-5"/);
+  assert.match(html, /aria-checked="true"/);
+  assert.match(html, /aria-required="true"/);
+  assert.match(html, /aria-invalid="true"/);
+  assert.match(html, /id="contact-opt-in"/);
+  assert.doesNotMatch(html, /border-input|bg-primary/);
 
-  const flagOn = pilot(checkbox);
-  assert.match(flagOn, /<button[^>]*role="checkbox"/);
-  assert.match(flagOn, /data-slot="checkbox"/);
-  assert.match(flagOn, /data-slot="checkbox-indicator"/);
-  assert.match(flagOn, /class="peer kt-form-checkbox size-5"/);
-  assert.match(flagOn, /aria-checked="true"/);
-  assert.match(flagOn, /aria-required="true"/);
-  assert.match(flagOn, /aria-invalid="true"/);
-  assert.match(flagOn, /id="contact-opt-in"/);
-  assert.doesNotMatch(flagOn, /border-input|bg-primary/);
-
-  for (const html of bothModes(h(Checkbox, { defaultChecked: true }))) {
-    assert.match(html, /aria-checked="true"/);
-  }
+  assert.match(provider(h(Checkbox, { defaultChecked: true })), /aria-checked="true"/);
   for (const prop of ["checked", "defaultChecked"]) {
-    for (const html of bothModes(h(Checkbox, { [prop]: "indeterminate" }))) {
-      assert.match(html, /aria-checked="mixed"/);
-      assert.match(html, /data-state="indeterminate"/);
-    }
+    const mixed = provider(h(Checkbox, { [prop]: "indeterminate" }));
+    assert.match(mixed, /aria-checked="mixed"/);
+    assert.match(mixed, /data-state="indeterminate"/);
   }
-  const slot = pilot(
+  const slot = provider(
     h(Checkbox, { asChild: true, checked: true }, h("span", { "data-custom": "slot" }, "Custom")),
   );
   assert.match(slot, /role="checkbox"/);
@@ -110,29 +93,19 @@ test("switch composes caller clicks with its toggle and keeps scoped tokens", ()
     className: "ml-auto",
   });
 
-  const flagOff = render(off);
-  assert.match(flagOff, /<button[^>]*type="button"/);
-  assert.match(flagOff, /role="switch"/);
-  assert.match(flagOff, /aria-checked="false"/);
-  assert.match(flagOff, /data-state="unchecked"/);
-  assert.match(flagOff, /data-slot="switch"/);
-  assert.match(flagOff, /aria-label="Campaign enabled"/);
-  assert.match(flagOff, /data-slot="switch-thumb"/);
-  assert.doesNotMatch(flagOff, /kt-form-switch/);
+  const html = provider(off);
+  assert.match(html, /<button[^>]*type="button"/);
+  assert.match(html, /role="switch"/);
+  assert.match(html, /aria-checked="false"/);
+  assert.match(html, /data-state="unchecked"/);
+  assert.match(html, /data-slot="switch"/);
+  assert.match(html, /class="kt-form-switch ml-auto"/);
+  assert.match(html, /data-slot="switch-thumb"/);
+  assert.match(html, /class="kt-form-switch-thumb"/);
+  assert.match(html, /aria-label="Campaign enabled"/);
+  assert.doesNotMatch(html, /bg-input|translate-x/);
 
-  const flagOn = pilot(off);
-  assert.match(flagOn, /<button[^>]*type="button"/);
-  assert.match(flagOn, /role="switch"/);
-  assert.match(flagOn, /aria-checked="false"/);
-  assert.match(flagOn, /data-state="unchecked"/);
-  assert.match(flagOn, /data-slot="switch"/);
-  assert.match(flagOn, /class="kt-form-switch ml-auto"/);
-  assert.match(flagOn, /data-slot="switch-thumb"/);
-  assert.match(flagOn, /class="kt-form-switch-thumb"/);
-  assert.match(flagOn, /aria-label="Campaign enabled"/);
-  assert.doesNotMatch(flagOn, /bg-input|translate-x/);
-
-  const checked = pilot(
+  const checked = provider(
     h(Switch, { checked: true, onCheckedChange: () => {}, "aria-label": "Enabled" }),
   );
   assert.match(checked, /aria-checked="true"/);
@@ -140,7 +113,7 @@ test("switch composes caller clicks with its toggle and keeps scoped tokens", ()
   assert.match(checked, /class="kt-form-switch"/);
   assert.doesNotMatch(checked, /bg-primary/);
 
-  const disabled = pilot(
+  const disabled = provider(
     h(Switch, { checked: false, disabled: true, "aria-label": "Disabled" }),
   );
   assert.match(disabled, /disabled=""/);
@@ -157,20 +130,14 @@ test("switch composes caller clicks with its toggle and keeps scoped tokens", ()
 test("label keeps Radix association, refs and variants with scoped design tokens", () => {
   assert.ok(Label);
   assert.equal(typeof labelVariants, "function");
-  assert.match(labelVariants(), /text-sm font-medium leading-none/);
+  assert.match(labelVariants(), /kt-form-label/);
 
   const label = h(Label, { htmlFor: "contact-name", className: "mb-1" }, "Name");
-  const flagOff = render(label);
-  assert.match(flagOff, /<label[^>]*for="contact-name"/);
-  assert.match(flagOff, /data-slot="label"/);
-  assert.match(flagOff, /class="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 mb-1"/);
-  assert.doesNotMatch(flagOff, /kt-form-label/);
-
-  const flagOn = pilot(label);
-  assert.match(flagOn, /<label[^>]*for="contact-name"/);
-  assert.match(flagOn, /data-slot="label"/);
-  assert.match(flagOn, /class="kt-form-label mb-1"/);
-  assert.doesNotMatch(flagOn, /text-sm font-medium leading-none/);
+  const html = provider(label);
+  assert.match(html, /<label[^>]*for="contact-name"/);
+  assert.match(html, /data-slot="label"/);
+  assert.match(html, /class="kt-form-label mb-1"/);
+  assert.doesNotMatch(html, /text-sm font-medium leading-none/);
 
   const labelSource = source("label.tsx");
   assert.match(labelSource, /React\.forwardRef/);
@@ -189,33 +156,22 @@ test("radio group retains compound Radix semantics with scoped design classes", 
     h(RadioGroupItem, { value: "pro", id: "plan-pro", className: "size-5" }),
   );
 
-  const flagOff = render(group);
-  assert.match(flagOff, /role="radiogroup"/);
-  assert.match(flagOff, /aria-required="true"/);
-  assert.match(flagOff, /data-slot="radio-group"/);
-  assert.match(flagOff, /class="grid gap-4"/);
-  assert.match(flagOff, /role="radio"/);
-  assert.match(flagOff, /data-state="checked"/);
-  assert.match(flagOff, /data-slot="radio-group-item"/);
-  assert.match(flagOff, /data-slot="radio-group-indicator"/);
-  assert.doesNotMatch(flagOff, /kt-form-radio/);
+  const html = provider(group);
+  assert.match(html, /role="radiogroup"/);
+  assert.match(html, /aria-required="true"/);
+  assert.match(html, /data-slot="radio-group"/);
+  assert.match(html, /class="kt-form-radio-group gap-4"/);
+  assert.match(html, /role="radio"/);
+  assert.match(html, /aria-checked="true"/);
+  assert.match(html, /data-state="checked"/);
+  assert.match(html, /data-slot="radio-group-item"/);
+  assert.match(html, /class="kt-form-radio-item size-5"/);
+  assert.match(html, /data-slot="radio-group-indicator"/);
+  assert.match(html, /class="kt-form-radio-indicator"/);
+  assert.match(html, /class="kt-form-radio-dot"/);
+  assert.doesNotMatch(html, /border-input/);
 
-  const flagOn = pilot(group);
-  assert.match(flagOn, /role="radiogroup"/);
-  assert.match(flagOn, /aria-required="true"/);
-  assert.match(flagOn, /data-slot="radio-group"/);
-  assert.match(flagOn, /class="kt-form-radio-group gap-4"/);
-  assert.match(flagOn, /role="radio"/);
-  assert.match(flagOn, /aria-checked="true"/);
-  assert.match(flagOn, /data-state="checked"/);
-  assert.match(flagOn, /data-slot="radio-group-item"/);
-  assert.match(flagOn, /class="kt-form-radio-item size-5"/);
-  assert.match(flagOn, /data-slot="radio-group-indicator"/);
-  assert.match(flagOn, /class="kt-form-radio-indicator"/);
-  assert.match(flagOn, /class="kt-form-radio-dot"/);
-  assert.doesNotMatch(flagOn, /border-input/);
-
-  const disabled = pilot(
+  const disabled = provider(
     h(
       RadioGroup,
       { name: "plan", defaultValue: "free" },
@@ -263,28 +219,17 @@ test("select preserves the compound Radix exports, portal and canonical styling"
     ),
   );
 
-  const flagOff = render(select);
-  assert.match(flagOff, /role="combobox"/);
-  assert.match(flagOff, /data-slot="select-trigger"/);
-  assert.match(flagOff, /data-size="default"/);
-  assert.match(flagOff, /class="[^"]*lab-select w-40"/);
-  assert.match(flagOff, /data-slot="select-value"/);
-  assert.match(flagOff, /aria-label="Overview date range"/);
-  assert.doesNotMatch(flagOff, /kt-form-select/);
-  assert.doesNotMatch(flagOff, /data-kt-pilot-form/);
+  const html = provider(select);
+  assert.match(html, /role="combobox"/);
+  assert.match(html, /data-slot="select-trigger"/);
+  assert.match(html, /data-size="default"/);
+  assert.match(html, /class="kt-form-select-trigger lab-select w-40"/);
+  assert.match(html, /data-slot="select-value"/);
+  assert.match(html, /class="kt-form-select-chevron"/);
+  assert.match(html, /aria-label="Overview date range"/);
+  assert.doesNotMatch(html, /border-input|size-4 opacity-50/);
 
-  const flagOn = pilot(select);
-  assert.match(flagOn, /role="combobox"/);
-  assert.match(flagOn, /data-slot="select-trigger"/);
-  assert.match(flagOn, /data-size="default"/);
-  assert.match(flagOn, /class="kt-form-select-trigger lab-select w-40"/);
-  assert.match(flagOn, /data-slot="select-value"/);
-  assert.match(flagOn, /class="kt-form-select-chevron"/);
-  assert.match(flagOn, /aria-label="Overview date range"/);
-  assert.doesNotMatch(flagOn, /border-input|size-4 opacity-50/);
-  assert.doesNotMatch(flagOn, /data-kt-pilot-form/);
-
-  const small = pilot(
+  const small = provider(
     h(Select, { value: "30" }, h(SelectTrigger, { size: "sm", "aria-label": "Compact" }, h(SelectValue))),
   );
   assert.match(small, /data-size="sm"/);
@@ -308,12 +253,11 @@ test("select preserves the compound Radix exports, portal and canonical styling"
   assert.match(selectSource, /kt-form-select-scroll/);
   assert.match(selectSource, /data-slot="select-trigger"/);
   assert.match(selectSource, /data-slot="select-content"/);
-  assert.doesNotMatch(selectSource, /data-kt-pilot-form/);
   assert.doesNotMatch(selectSource, /kit\.Select\b/);
 });
 
 test("field shell composes describedby and invalid state into custom controls", () => {
-  const html = render(
+  const html = provider(
     h(
       Field,
       { label: "Email", htmlFor: "email", hint: "Help", error: "Required" },
@@ -332,7 +276,7 @@ test("field shell composes describedby and invalid state into custom controls", 
   assert.match(html, /aria-invalid="true"/);
 });
 
-test("field group composes description and note ids in both modes", () => {
+test("field group composes description and note ids", () => {
   const group = h(
     FieldGroup,
     {
@@ -345,25 +289,24 @@ test("field group composes description and note ids in both modes", () => {
     },
     h(Input, { name: "profile-name" }),
   );
-  for (const html of bothModes(group)) {
-    assert.match(html, /data-slot="field-group"/);
-    assert.match(html, /data-columns="2"/);
-    assert.match(html, /class="kt-fieldgroup"/);
-    assert.match(html, /<legend[^>]*>Profile<\/legend>/);
-    assert.match(html, /Details/);
-    assert.match(html, /role="alert"/);
-    const described = html.match(/aria-describedby="([^"]+)"/);
-    assert.ok(described, "field group has aria-describedby");
-    const ids = described[1].split(" ");
-    assert.ok(ids.includes("caller"));
-    assert.ok(ids.length >= 3);
-    for (const id of ids.slice(1)) {
-      assert.ok(html.includes(`id="${id}"`), `missing id ${id}`);
-    }
+  const html = provider(group);
+  assert.match(html, /data-slot="field-group"/);
+  assert.match(html, /data-columns="2"/);
+  assert.match(html, /class="kt-fieldgroup"/);
+  assert.match(html, /<legend[^>]*>Profile<\/legend>/);
+  assert.match(html, /Details/);
+  assert.match(html, /role="alert"/);
+  const described = html.match(/aria-describedby="([^"]+)"/);
+  assert.ok(described, "field group has aria-describedby");
+  const ids = described[1].split(" ");
+  assert.ok(ids.includes("caller"));
+  assert.ok(ids.length >= 3);
+  for (const id of ids.slice(1)) {
+    assert.ok(html.includes(`id="${id}"`), `missing id ${id}`);
   }
 });
 
-test("text and password fields preserve labels, describedby and data slots in both modes", () => {
+test("text and password fields preserve labels, describedby and data slots", () => {
   const text = h(TextField, {
     id: "name-field",
     label: "Name",
@@ -372,18 +315,17 @@ test("text and password fields preserve labels, describedby and data slots in bo
     error: "Required",
     "aria-describedby": "external",
   });
-  for (const html of bothModes(text)) {
-    assert.match(html, /data-slot="text-field"/);
-    assert.match(html, /class="kt-field"/);
-    assert.match(html, /data-slot="input"/);
-    assert.match(html, /<label[^>]*for="name-field"[^>]*>Name<\/label>/);
-    assert.match(html, /id="name-field"/);
-    assert.match(html, /aria-invalid="true"/);
-    assert.match(html, /aria-describedby="external name-field-note"/);
-    assert.match(html, /id="name-field-note"/);
-    assert.match(html, /role="alert"/);
-    assert.match(html, />Required</);
-  }
+  const textHtml = provider(text);
+  assert.match(textHtml, /data-slot="text-field"/);
+  assert.match(textHtml, /class="kt-field"/);
+  assert.match(textHtml, /data-slot="input"/);
+  assert.match(textHtml, /<label[^>]*for="name-field"[^>]*>Name<\/label>/);
+  assert.match(textHtml, /id="name-field"/);
+  assert.match(textHtml, /aria-invalid="true"/);
+  assert.match(textHtml, /aria-describedby="external name-field-note"/);
+  assert.match(textHtml, /id="name-field-note"/);
+  assert.match(textHtml, /role="alert"/);
+  assert.match(textHtml, />Required</);
 
   const password = h(PasswordField, {
     id: "pw",
@@ -391,28 +333,26 @@ test("text and password fields preserve labels, describedby and data slots in bo
     name: "password",
     hint: "Secret",
   });
-  for (const html of bothModes(password)) {
-    assert.match(html, /data-slot="password-field"/);
-    assert.match(html, /data-slot="input"/);
-    assert.match(html, /type="password"/);
-    assert.match(html, /id="pw"/);
-    assert.match(html, /aria-label="Show password"/);
-    assert.match(html, /aria-controls="pw"/);
-    assert.match(html, /aria-describedby="pw-note"/);
-  }
+  const passwordHtml = provider(password);
+  assert.match(passwordHtml, /data-slot="password-field"/);
+  assert.match(passwordHtml, /data-slot="input"/);
+  assert.match(passwordHtml, /type="password"/);
+  assert.match(passwordHtml, /id="pw"/);
+  assert.match(passwordHtml, /aria-label="Show password"/);
+  assert.match(passwordHtml, /aria-controls="pw"/);
+  assert.match(passwordHtml, /aria-describedby="pw-note"/);
 
   const disabled = h(PasswordField, {
     id: "pw2",
     label: "Password",
     disabled: true,
   });
-  for (const html of bothModes(disabled)) {
-    const button = html.match(/<button[^>]*aria-label="Show password"[^>]*>/)?.[0] ?? "";
-    assert.match(button, /disabled=""/);
-  }
+  const disabledHtml = provider(disabled);
+  const button = disabledHtml.match(/<button[^>]*aria-label="Show password"[^>]*>/)?.[0] ?? "";
+  assert.match(button, /disabled=""/);
 });
 
-test("number input keeps spinbutton, step, affix and precision behavior in both modes", () => {
+test("number input keeps spinbutton, step, affix and precision behavior", () => {
   const number = h(NumberInput, {
     id: "count",
     name: "count",
@@ -427,27 +367,26 @@ test("number input keeps spinbutton, step, affix and precision behavior in both 
     hint: "Whole",
     "aria-describedby": "external",
   });
-  for (const html of bothModes(number)) {
-    assert.match(html, /data-slot="number-input"/);
-    assert.match(html, /data-slot="input"/);
-    assert.match(html, /role="spinbutton"/);
-    assert.match(html, /inputmode="decimal"/i);
-    assert.match(html, /type="text"/);
-    assert.match(html, /value="3"/);
-    assert.match(html, /aria-valuenow="3"/);
-    assert.match(html, /aria-valuemin="0"/);
-    assert.match(html, /aria-valuemax="10"/);
-    assert.match(html, /aria-valuetext="3"/);
-    assert.match(html, /aria-describedby="external [^"]+"/);
-    assert.match(html, /kt-numberinput-affix[^>]*>\$/);
-    assert.match(html, /kt-numberinput-suffix[^>]*>kg</);
-    assert.match(html, /aria-label="Decrease count"/);
-    assert.match(html, /aria-label="Increase count"/);
-    assert.match(html, /type="hidden" name="count" value="3"/);
-  }
+  const html = provider(number);
+  assert.match(html, /data-slot="number-input"/);
+  assert.match(html, /data-slot="input"/);
+  assert.match(html, /role="spinbutton"/);
+  assert.match(html, /inputmode="decimal"/i);
+  assert.match(html, /type="text"/);
+  assert.match(html, /value="3"/);
+  assert.match(html, /aria-valuenow="3"/);
+  assert.match(html, /aria-valuemin="0"/);
+  assert.match(html, /aria-valuemax="10"/);
+  assert.match(html, /aria-valuetext="3"/);
+  assert.match(html, /aria-describedby="external [^"]+"/);
+  assert.match(html, /kt-numberinput-affix[^>]*>\$/);
+  assert.match(html, /kt-numberinput-suffix[^>]*>kg</);
+  assert.match(html, /aria-label="Decrease count"/);
+  assert.match(html, /aria-label="Increase count"/);
+  assert.match(html, /type="hidden" name="count" value="3"/);
 });
 
-test("search field keeps clear, loading and status behavior in both modes", () => {
+test("search field keeps clear, loading and status behavior", () => {
   const search = h(SearchField, {
     id: "search",
     label: "Search",
@@ -457,22 +396,21 @@ test("search field keeps clear, loading and status behavior in both modes", () =
     hint: "Find",
     "aria-describedby": "external",
   });
-  for (const html of bothModes(search)) {
-    assert.match(html, /data-slot="search-field"/);
-    assert.match(html, /data-slot="input"/);
-    assert.match(html, /data-size="sm"/);
-    assert.match(html, /data-loading="true"/);
-    assert.match(html, /type="search"/);
-    assert.match(html, /value="query"/);
-    assert.match(html, /aria-busy="true"/);
-    assert.match(html, /aria-label="Clear search"/);
-    assert.match(html, /kt-searchfield-spinner/);
-    assert.match(html, /role="status"[^>]*>Searching/);
-    assert.match(html, /aria-describedby="external [^"]+"/);
-  }
+  const html = provider(search);
+  assert.match(html, /data-slot="search-field"/);
+  assert.match(html, /data-slot="input"/);
+  assert.match(html, /data-size="sm"/);
+  assert.match(html, /data-loading="true"/);
+  assert.match(html, /type="search"/);
+  assert.match(html, /value="query"/);
+  assert.match(html, /aria-busy="true"/);
+  assert.match(html, /aria-label="Clear search"/);
+  assert.match(html, /kt-searchfield-spinner/);
+  assert.match(html, /role="status"[^>]*>Searching/);
+  assert.match(html, /aria-describedby="external [^"]+"/);
 });
 
-test("validated field keeps async validation hooks, error and clear behavior in both modes", () => {
+test("validated field keeps async validation hooks, error and clear behavior", () => {
   const field = h(ValidatedField, {
     id: "email-v",
     label: "Email",
@@ -484,36 +422,38 @@ test("validated field keeps async validation hooks, error and clear behavior in 
     containerClassName: "extra",
     "aria-describedby": "external",
   });
-  for (const html of bothModes(field)) {
-    assert.match(html, /data-slot="validated-field"/);
-    assert.match(html, /class="kt-field kt-validated extra"/);
-    assert.match(html, /data-slot="input"/);
-    assert.match(html, /data-status="invalid"/);
-    assert.match(html, /id="email-v"/);
-    assert.match(html, /aria-invalid="true"/);
-    assert.match(html, /aria-required="true"/);
-    assert.match(html, /aria-label="Clear field"/);
-    assert.match(html, /aria-describedby="external [^"]+"/);
-    assert.match(html, /role="alert"/);
-    assert.match(html, /role="status"/);
-    assert.match(html, /aria-live="polite"/);
-  }
+  const html = provider(field);
+  assert.match(html, /data-slot="validated-field"/);
+  assert.match(html, /class="kt-field kt-validated extra"/);
+  assert.match(html, /data-slot="input"/);
+  assert.match(html, /data-status="invalid"/);
+  assert.match(html, /id="email-v"/);
+  assert.match(html, /aria-invalid="true"/);
+  assert.match(html, /aria-required="true"/);
+  assert.match(html, /aria-label="Clear field"/);
+  assert.match(html, /aria-describedby="external [^"]+"/);
+  assert.match(html, /role="alert"/);
+  assert.match(html, /role="status"/);
+  assert.match(html, /aria-live="polite"/);
 
   const fieldsSource = source("fields.tsx");
-  for (const part of [
-    "AbortController",
-    "validateOn",
-    "debounce",
-    "onValidate",
-    "validMessage",
-    "validating",
-    "Checking…",
+  assert.match(fieldsSource, /useDesignKit/);
+  for (const component of [
+    "FieldGroup",
+    "TextField",
+    "PasswordField",
+    "NumberInput",
+    "SearchField",
+    "ValidatedField",
+    "TagInput",
+    "Slider",
   ]) {
-    assert.ok(fieldsSource.includes(part), part);
+    assert.match(fieldsSource, new RegExp(`kit\\.${component}\\b`), component);
   }
+  assert.doesNotMatch(fieldsSource, /Fallback/);
 });
 
-test("tag input keeps chips, hidden values, clear and suggestions in both modes", () => {
+test("tag input keeps chips, hidden values, clear and suggestions", () => {
   const tags = h(TagInput, {
     id: "tags",
     label: "Tags",
@@ -523,21 +463,20 @@ test("tag input keeps chips, hidden values, clear and suggestions in both modes"
     hint: "Use commas",
     "aria-describedby": "external",
   });
-  for (const html of bothModes(tags)) {
-    assert.match(html, /data-slot="tag-input"/);
-    assert.match(html, /data-slot="input"/);
-    assert.match(html, /role="combobox"/);
-    assert.match(html, /aria-autocomplete="list"/);
-    assert.match(html, /aria-label="Remove alpha"/);
-    assert.match(html, /aria-label="Remove beta"/);
-    assert.match(html, /aria-label="Clear all tags"/);
-    assert.match(html, /type="hidden" name="tags" value="alpha"/);
-    assert.match(html, /type="hidden" name="tags" value="beta"/);
-    assert.match(html, /aria-describedby="external [^"]+"/);
-  }
+  const html = provider(tags);
+  assert.match(html, /data-slot="tag-input"/);
+  assert.match(html, /data-slot="input"/);
+  assert.match(html, /role="combobox"/);
+  assert.match(html, /aria-autocomplete="list"/);
+  assert.match(html, /aria-label="Remove alpha"/);
+  assert.match(html, /aria-label="Remove beta"/);
+  assert.match(html, /aria-label="Clear all tags"/);
+  assert.match(html, /type="hidden" name="tags" value="alpha"/);
+  assert.match(html, /type="hidden" name="tags" value="beta"/);
+  assert.match(html, /aria-describedby="external [^"]+"/);
 });
 
-test("slider keeps fill marks, output and aria contract in both modes", () => {
+test("slider keeps fill marks, output and aria contract", () => {
   const slider = h(Slider, {
     id: "opacity",
     label: "Opacity",
@@ -554,29 +493,26 @@ test("slider keeps fill marks, output and aria contract in both modes", () => {
     hint: "Adjust",
     "aria-describedby": "external",
   });
-  for (const html of bothModes(slider)) {
-    assert.match(html, /data-slot="slider"/);
-    assert.match(html, /data-slot="slider-input"/);
-    assert.match(html, /type="range"/);
-    assert.match(html, /value="50"/);
-    assert.match(html, /min="0"/);
-    assert.match(html, /max="100"/);
-    assert.match(html, /step="5"/);
-    assert.match(html, /aria-valuetext="50%"/);
-    assert.match(html, /aria-describedby="external [^"]+"/);
-    assert.match(html, /kt-slider-marks/);
-    assert.match(html, /data-edge="min"/);
-    assert.match(html, /data-edge="max"/);
-    assert.match(html, />Min</);
-    assert.match(html, />Max</);
-    assert.match(html, />50%</);
-  }
+  const html = provider(slider);
+  assert.match(html, /data-slot="slider"/);
+  assert.match(html, /data-slot="slider-input"/);
+  assert.match(html, /type="range"/);
+  assert.match(html, /value="50"/);
+  assert.match(html, /min="0"/);
+  assert.match(html, /max="100"/);
+  assert.match(html, /step="5"/);
+  assert.match(html, /aria-valuetext="50%"/);
+  assert.match(html, /aria-describedby="external [^"]+"/);
+  assert.match(html, /kt-slider-marks/);
+  assert.match(html, /data-edge="min"/);
+  assert.match(html, /data-edge="max"/);
+  assert.match(html, />Min</);
+  assert.match(html, />Max</);
+  assert.match(html, />50%</);
 
-  const invalid = h(Slider, { label: "Opacity", value: 10, error: "Too low" });
-  for (const html of bothModes(invalid)) {
-    assert.match(html, /aria-invalid="true"/);
-    assert.match(html, /role="alert"/);
-  }
+  const invalid = provider(h(Slider, { label: "Opacity", value: 10, error: "Too low" }));
+  assert.match(invalid, /aria-invalid="true"/);
+  assert.match(invalid, /role="alert"/);
 });
 
 test("multi-select keeps its bespoke Radix listbox, unstyled popover and hidden values", () => {
@@ -592,16 +528,15 @@ test("multi-select keeps its bespoke Radix listbox, unstyled popover and hidden 
     hint: "Pick",
     "aria-describedby": "external",
   });
-  for (const html of bothModes(multi)) {
-    assert.match(html, /data-slot="multi-select"/);
-    assert.match(html, /role="combobox"/);
-    assert.match(html, /id="roles-trigger"/);
-    assert.match(html, /aria-describedby="external [^"]+"/);
-    assert.match(html, /Alpha/);
-    assert.match(html, /Remove Alpha/);
-    assert.match(html, /data-slot="popover-anchor"/);
-    assert.match(html, /type="hidden" name="roles" value="a"/);
-  }
+  const html = provider(multi);
+  assert.match(html, /data-slot="multi-select"/);
+  assert.match(html, /role="combobox"/);
+  assert.match(html, /id="roles-trigger"/);
+  assert.match(html, /aria-describedby="external [^"]+"/);
+  assert.match(html, /Alpha/);
+  assert.match(html, /Remove Alpha/);
+  assert.match(html, /data-slot="popover-anchor"/);
+  assert.match(html, /type="hidden" name="roles" value="a"/);
 
   const fieldsSource = source("fields.tsx");
   assert.doesNotMatch(fieldsSource, /kit\.MultiSelect/);
@@ -639,6 +574,5 @@ test("form-adapters.css stays scoped to .kt-design inside @layer components", ()
   assert.match(css, /box-shadow: var\(--kt-shadow-3\)/);
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
   assert.doesNotMatch(css, /!important/);
-  assert.doesNotMatch(css, /data-kt-pilot/);
   assert.doesNotMatch(css, /(^|\n)\s*\.kt-form-/);
 });

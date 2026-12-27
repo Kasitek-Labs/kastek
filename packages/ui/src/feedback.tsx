@@ -1,11 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { PiLock as LockIcon, PiWarning as TriangleAlertIcon } from "react-icons/pi";
 
 import { Badge } from "./badge.js";
 import { Button } from "./button.js";
-import { useDesignPilotKit } from "./pilot-kit.js";
+import { useDesignKit } from "./pilot-kit.js";
 import { cn } from "./utils.js";
 
 export type FeedbackTone = "info" | "success" | "warning" | "error";
@@ -248,41 +247,19 @@ export function EmptyState({
   tone,
   className,
 }: EmptyStateProps) {
-  const kit = useDesignPilotKit();
+  const kit = useDesignKit();
   const body = description ?? children;
-  if (kit) {
-    return (
-      <kit.EmptyState
-        data-slot="empty-state"
-        title={title}
-        description={body}
-        icon={icon}
-        actions={actions}
-        headingLevel={headingLevel}
-        tone={tone}
-        className={className}
-      />
-    );
-  }
   return (
-    <div data-slot="empty-state" className={cn("kt-empty-state", className)}>
-      {icon !== null && icon !== undefined ? (
-        <span
-          className="kt-empty-icon"
-          data-tone={tone ?? "accent"}
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
-      ) : null}
-      {React.createElement(
-        `h${headingLevel}`,
-        { className: "kt-empty-title" },
-        title,
-      )}
-      {body ? <p className="kt-empty-desc">{body}</p> : null}
-      {actions ? <div className="kt-empty-actions">{actions}</div> : null}
-    </div>
+    <kit.EmptyState
+      data-slot="empty-state"
+      title={title}
+      description={body}
+      icon={icon}
+      actions={actions}
+      headingLevel={headingLevel}
+      tone={tone}
+      className={className}
+    />
   );
 }
 
@@ -329,33 +306,19 @@ export function Spinner({
   "data-slot": dataSlot,
   ...props
 }: SpinnerProps) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <kit.Spinner
-        {...props}
-        size={size}
-        label={label}
-        className={className}
-        role={role}
-        aria-label={ariaLabel}
-        data-slot={dataSlot ?? "spinner"}
-      >
-        {children}
-      </kit.Spinner>
-    );
-  }
+  const kit = useDesignKit();
   return (
-    <span
+    <kit.Spinner
       {...props}
+      size={size}
+      label={label}
+      className={className}
+      role={role}
+      aria-label={ariaLabel}
       data-slot={dataSlot ?? "spinner"}
-      role={role ?? "status"}
-      aria-label={ariaLabel ?? label ?? (children ? undefined : "Loading")}
-      className={cn("kt-spinner-wrap", className)}
     >
-      <span className="kt-spinner" data-size={size} aria-hidden="true" />
-      {children ? <span className="kt-spinner-text">{children}</span> : null}
-    </span>
+      {children}
+    </kit.Spinner>
   );
 }
 
@@ -408,7 +371,7 @@ export function ErrorState({
   onRetry,
   retryLabel = "Retry",
 }: ErrorStateProps) {
-  const kit = useDesignPilotKit();
+  const kit = useDesignKit();
   const resolvedActions =
     actions ??
     (onRetry ? (
@@ -416,42 +379,17 @@ export function ErrorState({
         {retryLabel}
       </Button>
     ) : undefined);
-  const resolvedIcon =
-    icon === null ? null : (icon ?? <TriangleAlertIcon aria-hidden="true" />);
-  if (kit) {
-    return (
-      <kit.ErrorState
-        data-slot="error-state"
-        title={title}
-        description={description}
-        code={code}
-        icon={resolvedIcon}
-        actions={resolvedActions}
-        headingLevel={headingLevel}
-        className={className}
-      />
-    );
-  }
   return (
-    <div data-slot="error-state" className={cn("kt-error-state", className)}>
-      {resolvedIcon !== null ? (
-        <span className="kt-empty-icon" data-tone="danger" aria-hidden="true">
-          {resolvedIcon}
-        </span>
-      ) : null}
-      <div className="kt-error-copy">
-        {React.createElement(
-          `h${headingLevel}`,
-          { className: "kt-empty-title" },
-          title,
-        )}
-        {description ? <p className="kt-empty-desc">{description}</p> : null}
-        {code ? <code className="kt-error-code">{code}</code> : null}
-      </div>
-      {resolvedActions ? (
-        <div className="kt-error-actions">{resolvedActions}</div>
-      ) : null}
-    </div>
+    <kit.ErrorState
+      data-slot="error-state"
+      title={title}
+      description={description}
+      code={code}
+      icon={icon}
+      actions={resolvedActions}
+      headingLevel={headingLevel}
+      className={className}
+    />
   );
 }
 
@@ -476,60 +414,21 @@ export function PermissionDenied({
   className,
   ...props
 }: PermissionDeniedProps) {
-  const kit = useDesignPilotKit();
-  const uid = React.useId();
-  const headingId = `kt-denied-${uid.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const kit = useDesignKit();
   const { "aria-labelledby": labelledBy, ...rest } = props;
-  const resolvedIcon =
-    icon === null ? null : (icon ?? <LockIcon aria-hidden="true" />);
-  if (kit) {
-    return (
-      <kit.PermissionDenied
-        {...rest}
-        title={title}
-        description={description}
-        icon={resolvedIcon}
-        actions={actions}
-        meta={meta}
-        headingLevel={headingLevel}
-        className={className}
-        data-slot="permission-denied"
-        aria-labelledby={labelledBy}
-      />
-    );
-  }
   return (
-    <div
+    <kit.PermissionDenied
       {...rest}
+      title={title}
+      description={description}
+      icon={icon}
+      actions={actions}
+      meta={meta}
+      headingLevel={headingLevel}
+      className={className}
       data-slot="permission-denied"
-      className={cn("kt-denied", className)}
-      aria-labelledby={labelledBy ?? headingId}
-    >
-      {resolvedIcon !== null ? (
-        <span className="kt-empty-icon" data-tone="info" aria-hidden="true">
-          {resolvedIcon}
-        </span>
-      ) : null}
-      {React.createElement(
-        `h${headingLevel}`,
-        { id: headingId, className: "kt-denied-title" },
-        title,
-      )}
-      {description ? <p className="kt-denied-desc">{description}</p> : null}
-      {actions ? <div className="kt-empty-actions">{actions}</div> : null}
-      {meta && meta.length > 0 ? (
-        <div className="kt-denied-meta">
-          {meta.map((item, index) => (
-            <React.Fragment key={index}>
-              {index > 0 ? (
-                <span className="kt-denied-sep" aria-hidden="true" />
-              ) : null}
-              <span>{item}</span>
-            </React.Fragment>
-          ))}
-        </div>
-      ) : null}
-    </div>
+      aria-labelledby={labelledBy}
+    />
   );
 }
 
