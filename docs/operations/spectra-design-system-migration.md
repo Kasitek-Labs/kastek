@@ -828,14 +828,25 @@ Owner: integration owner (coordinate with all workers); no behavior additions.
 
 - [ ] Delete `styles.css`, `console-fonts.css`, local `Icon`/`icons.ts`, dead local primitives/CSS
       and unused legacy classes/dependencies; remove `styles.css` import from `main.tsx`. Keep
-      `landing.css`, `spectra-auth.css`, `landing-fonts.css`.
+      `landing.css`, `spectra-auth.css`, `landing-fonts.css`. (Partial source cleanup: removed
+      proven-dead `.btn*`, `.modal*` except live `.modal-actions`, `.palette-*`, `.nav-open`/
+      `.nav-scrim` rules and media references; deleted unimported `console-fonts.css`; aligned
+      console accent/status tokens to shared `--kt-*` with scoped fallbacks and removed
+      `@source "../tests/fixtures"` from `console.css`. `styles.css` live domain layouts, local
+      `Icon` alias adapter and `styles.css` import remain pending documented exceptions/removal.)
 - [ ] Static scan for forbidden patterns: direct `@kasitek/design` imports in Spectra,
       `@kasitek/product-lab`, `dangerouslySetInnerHTML` for icons, native `alert`/`confirm`/`prompt`
       or native `<dialog>` mixing, legacy class/selector remnants, unlayered console `:root`/`html`/
       `body`/`*` controls, color literals outside approved assets, duplicate providers, Tailwind
-      missing CSS/classes.
-- [ ] Update internal/package docs and design-system docs/changelog in the same change; record
-      accepted native/domain exceptions with file, control and reason.
+      missing CSS/classes. (Source-only scans for removed selectors and `console-fonts` consumers
+      are clean; full forbidden-pattern/color-literal/Tailwind build scan remains open.)
+- [ ] Update internal/package docs and design-system docs/changelog in the same change.
+      (Internal/package docs and design-system changelog remain for the integration owner.)
+- [x] Record accepted native/domain exceptions with file, control and reason. (Exceptions log at
+      `docs/operations/spectra-design-exceptions.md`: 27 native `<details>` across 11 files,
+      `MetaGrid`/domain layouts, 24 icon aliases/fallback plus local `Brand` lockup,
+      metrics/loading/feedback decisions, `DirectBaselinesPage` unrouted export, and public
+      boundary/token classification. Owner sign-off and browser verification remain open.)
 - [ ] Update the release record (section 7.4), rollback rehearsal and evidence ledger; confirm zero
       console errors and no unintended visual noise or layout churn outside the approved checkpoints.
 
@@ -1100,7 +1111,7 @@ checks.
 | Managed core | P4 core batch + CodeBlock follow-up (this commit) | Managed core pages | Overview, Runs, Baselines, Suites, Targets, Settings (incl. shared AppearanceSettings), trial-trajectory buttons, run-inspection/trial-verification/trajectory/Targets CodeBlock adoption | P4 source committed with bounded typecheck previously passed; CodeBlock follow-up syntax-parsed and `git diff --check` clean; typecheck/browser journey/selector updates pending | Native `<details>` disclosures and semantic `<dl>` domain structures retained (no shared disclosure adapter); browser checks pending |
 | Workflow pages | P5 workflow batch (this commit) | Workflow pages | Profiles, Plans + PlanBuilder, Library, Triage, Captures, Connections + IntegrationsPanel, Environments | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; shared MultiSelect/CodeDiff/CodeBlock adopted; browser workflow checks pending | `<details>` disclosures retained (no shared disclosure adapter); browser selector migration pending |
 | Direct/servers | P6 direct batch (this commit) | Direct workspace + servers | Servers pairing/saved rows/confirmations; Direct inline run/results/connection/baselines | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; no raw controls/pre left in Direct/Servers | `DirectBaselinesPage` migrated in place and retained (unrouted, pending consumer review); DPoP/token protocol untouched; browser direct checks pending selector updates |
-| Legacy removal | | | | | |
+| Legacy removal (partial source cleanup) | this commit (source cleanup batch) | Foundation/shell source cleanup | Dead legacy modal/palette/nav/button CSS removal, `console-fonts.css` deletion, `console.css` fixture-source fix, console accent/status token alignment with public isolation fallback, exceptions log | Static source checks: removed-selector scan clean (only live `.modal-actions` remains), `console-fonts` consumer scan clean, `git diff --check` clean; no build/typecheck/browser run in this source-only batch; typography/CSS proof/browser/Docker verification remain open | `styles.css` live domain layouts and local `Icon` alias adapter retained; `DirectBaselinesPage` export retained unrouted pending owner decision; fixture-only Tailwind utilities `max-w-5xl`/`md:grid-cols-2` may need fixture-local source scanning; full P7 verification/release/rollback open |
 | Final verification | | | | | |
 
 | Execution started | 2026-12-27 | Three source workers split across OpenDesign, OpenKodo and OpenCode Go DeepSeek Flash 1214. Dark console default retained; shared Spectra accent adopted. | Builds/browser verification queued sequentially after foundation commits. |

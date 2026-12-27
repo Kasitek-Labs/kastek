@@ -25,7 +25,6 @@
 
 @source ".";
 @source "../../../../packages/ui/src";
-@source "../tests/fixtures";
 
 @layer base {
   :root {
