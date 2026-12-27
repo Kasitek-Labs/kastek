@@ -148,6 +148,27 @@
     font-size: var(--kt-caption);
   }
 
+  .cloud-scope-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .cloud-scope-sep {
+    color: var(--kt-muted);
+  }
+
+  .cloud-scope-link {
+    color: var(--kt-muted);
+    text-decoration: none;
+  }
+
+  .cloud-scope-link:hover {
+    color: var(--kt-ink);
+    text-decoration: underline;
+  }
+
   /* Quiet list rows */
   .cloud-list {
     display: flex;

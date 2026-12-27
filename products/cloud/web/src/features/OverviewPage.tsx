@@ -428,28 +428,28 @@ export function OverviewPage({ selectedHostId }: { selectedHostId?: string | nul
     }
     const endpoint = host.endpointUrl?.replace(/^https?:\/\//, "");
     const scope = (
-      <span className="ov-scope-inner">
+      <span className="cloud-scope-inner">
         <Icon name="Server" size={12} />
         <span>{host.name}</span>
         {endpoint ? (
           <>
-            <span className="ov-scope-sep" aria-hidden="true">
+            <span className="cloud-scope-sep" aria-hidden="true">
               ·
             </span>
-            <span className="mono">{endpoint}</span>
+            <span className="font-mono">{endpoint}</span>
           </>
         ) : null}
-        <Link to={`/settings/connections/${host.id}`} className="ov-scope-link">
+        <Link to={`/settings/connections/${host.id}`} className="cloud-scope-link">
           Connection
         </Link>
-        <span className="ov-scope-sep" aria-hidden="true">
+        <span className="cloud-scope-sep" aria-hidden="true">
           ·
         </span>
         <a
           href={docsHelpUrl("nexus", "failed-run")}
           target="_blank"
           rel="noreferrer noopener"
-          className="ov-scope-link"
+          className="cloud-scope-link"
         >
           Run help
         </a>
@@ -575,7 +575,7 @@ function CompactCloudOverview({
             <Icon
               name="RefreshCw"
               size={15}
-              className={loading ? "is-spinning" : undefined}
+              className={loading ? "animate-spin motion-reduce:animate-none" : undefined}
             />
           </Button>
         </PageHeaderActions>
