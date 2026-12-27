@@ -1,21 +1,20 @@
 import { Links, Meta, Outlet, Scripts, ScrollRestoration, useRouteError, isRouteErrorResponse, Link, useNavigation } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { ConfirmationProvider } from "@kasitek-labs/ui/confirmation-provider";
-import { Toaster } from "@kasitek-labs/ui/sonner";
 import { queryClient } from "./lib/query-client";
 import PwaRegister from "./components/pwa-register";
-import "@fontsource-variable/geist";
-import "@fontsource-variable/geist-mono";
-import "./app/globals.css";
 
 const themeInitScript = `
 (() => {
   const root = document.documentElement;
   let stored = null;
-  try { stored = localStorage.getItem("kasitek-lab-theme"); } catch {}
+  try {
+    stored = localStorage.getItem("kasitek-dashboard-theme");
+    if (stored === null) stored = localStorage.getItem("kasitek-lab-theme");
+  } catch {}
   const mode = stored === "dark" || stored === "system" ? stored : "light";
   const resolved = mode === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;
   root.dataset.theme = resolved;
+  root.dataset.themeMode = mode;
   root.classList.toggle("dark", resolved === "dark");
   root.style.colorScheme = resolved;
 })();
@@ -34,7 +33,7 @@ function NavigationProgress() {
   return navigation.state === "idle" ? null : <div role="progressbar" aria-label="Loading page" className="fixed inset-x-0 top-0 z-[100] h-1 animate-pulse bg-primary" />;
 }
 export default function App() {
-  return <QueryClientProvider client={queryClient}><ConfirmationProvider><NavigationProgress /><Outlet /></ConfirmationProvider><PwaRegister /><Toaster /></QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}><NavigationProgress /><Outlet /><PwaRegister /></QueryClientProvider>;
 }
 export function HydrateFallback() {
   return <main className="mx-auto max-w-7xl space-y-6 p-8" aria-label="Loading workspace" aria-busy="true"><div className="h-8 w-48 animate-pulse rounded bg-secondary" /><div className="h-48 animate-pulse rounded bg-secondary" /></main>;

@@ -75,7 +75,7 @@ test("opens contact details and returns to the conversation list on mobile", asy
 
 test("persists an accessible composer reply through the controlled API", async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.addInitScript(() => localStorage.setItem("kasitek-theme", "dark"));
+  await page.addInitScript(() => localStorage.setItem("kasitek-dashboard-theme", "dark"));
   await page.goto("/inbox?conversation=fixture-inbox");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const contact = page.getByRole("complementary", { name: "Contact details", exact: true });

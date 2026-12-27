@@ -191,7 +191,7 @@ test("saves a content draft from the complete composer and reloads it", async ({
 for (const width of [390, 768, 1440]) for (const colorScheme of ["light", "dark"] as const) test(`edits an unconnected Facebook draft at ${width}px in ${colorScheme}`, async ({ page, request }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme });
-  await page.addInitScript(theme => localStorage.setItem("kasitek-theme", theme), colorScheme);
+  await page.addInitScript(theme => localStorage.setItem("kasitek-dashboard-theme", theme), colorScheme);
   await page.route("**/api/social/channels", route => route.fulfill({ json: { channels: [] } }));
   const text = `Unconnected Facebook draft ${width} ${colorScheme}`;
   await page.goto("/content");
@@ -548,7 +548,7 @@ for (const width of [390, 1440]) for (const removePhoto of [false, true]) test(`
 
 test("reorders composer media and saves the visible publishing order", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 950 });
-  await page.addInitScript(() => localStorage.setItem("kasitek-theme", "dark"));
+  await page.addInitScript(() => localStorage.setItem("kasitek-dashboard-theme", "dark"));
   await page.route("**/api/social/channels", route => route.fulfill({ json: { channels: [] } }));
   let uploaded = 0;
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=", "base64");

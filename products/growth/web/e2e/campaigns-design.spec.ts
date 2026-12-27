@@ -34,7 +34,7 @@ for (const scenario of [
   await mkdir(proof, {recursive:true});
   await page.setViewportSize(scenario);
   await page.emulateMedia({colorScheme:scenario.theme, reducedMotion:"reduce"});
-  await page.addInitScript(theme => localStorage.setItem("kasitek-theme",theme),scenario.theme);
+  await page.addInitScript(theme => localStorage.setItem("kasitek-dashboard-theme",theme),scenario.theme);
   const errors:string[]=[]; page.on("pageerror",e=>errors.push(e.message));
   await page.goto("/campaigns");
   await expect(page.getByRole("heading",{name:"Campaigns",exact:true})).toBeVisible();
