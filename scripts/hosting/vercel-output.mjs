@@ -100,7 +100,7 @@ export function createVercelRoutes(product, {
   if (product === 'agency' && agencyLegacyRedirect) {
     for (const legacyOrigin of legacy) {
       routes.push({
-        src: '/([^.]*)',
+        src: '/(.*)',
         has: [{ type: 'host', value: escape(legacyOrigin.host) }],
         methods: ['GET', 'HEAD'],
         status: 308,

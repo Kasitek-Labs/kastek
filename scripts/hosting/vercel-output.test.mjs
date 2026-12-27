@@ -75,7 +75,7 @@ test('Agency canonical Vessel host keeps legacy portal and wildcard routing with
   const redirected = createVercelRoutes('agency', { ...canonical, agencyLegacyRedirect: true });
   const legacyRedirect = redirected.routes.find(rule => rule.status === 308 && rule.has?.[0]?.type === 'host');
   assert.deepEqual(legacyRedirect, {
-    src: '/([^.]*)',
+    src: '/(.*)',
     has: [{ type: 'host', value: 'portal\\.kasitek\\.co\\.za' }],
     methods: ['GET', 'HEAD'],
     status: 308,
