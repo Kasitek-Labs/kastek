@@ -12,9 +12,8 @@
  * `gap-4`, `rounded-md`, `bg-surface-2`, `text-xs`) always override these
  * adapter defaults.
  *
- * Wire into the lazy design entry (e.g. `packages/ui/src/design.css` or
- * `packages/dashboard/src/shared/design/pilot-theme.css`) so these styles are
- * only loaded when the design pilot is active.
+ * Imported by the canonical design stylesheet (`design.css`) so these rules
+ * load with the shared design tokens inside every provider root.
  */
 
 @layer components {

@@ -125,8 +125,8 @@
   padding: 0.4em;
 }
 
-/* AssistantTopbarButton stays owned by the assistant module; align its legacy
-   button class with the surrounding design ghost icon buttons in the pilot. */
+/* AssistantTopbarButton stays owned by the assistant module; align its local
+   button class with the surrounding design ghost icon buttons in the dashboard. */
 .kt-design[data-dashboard-root] .kasitek-pilot-actions .lab-icon-button {
   position: relative;
   display: inline-flex;

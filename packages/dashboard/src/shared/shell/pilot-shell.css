@@ -185,7 +185,7 @@
   display: none;
 }
 
-/* Pilot account trigger (design AccountMenu adapter) inside the sidebar footer. */
+/* Account trigger (design AccountMenu adapter) inside the sidebar footer. */
 .kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .kt-account-trigger {

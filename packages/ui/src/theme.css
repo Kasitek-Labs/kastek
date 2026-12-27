@@ -7,29 +7,22 @@
   --canvas: #FFFFFF;
   --surface: #FFFFFF;
   --surface-2: #F5F6F7;
-  --surface-3: #EBEDEF;
   --line: #E8EAED;
   --line-strong: #D5D9DE;
   --ink-1: #191B1F;
   --ink-2: #62686F;
   --ink-3: #8B9198;
   --brand: #2569D2;
-  --brand-strong: #1C56B3;
   --brand-soft: rgba(37, 105, 210, 0.09);
-  --brand-2: #3D7EDB;
   --success: #08794C;
   --warning: #985000;
   --danger: #E11D48;
   --info: #0284C7;
   --v-shadow-card: 0 1px 2px rgba(16, 24, 40, .05);
-  --v-shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, .18);
-  --v-shadow-glow: none;
-  --v-card-gradient: none;
 
   --background: var(--canvas);
   --foreground: var(--ink-1);
   --card: var(--surface);
-  --card-foreground: var(--ink-1);
   --popover: var(--surface);
   --popover-foreground: var(--ink-1);
   --primary: var(--brand);
@@ -39,9 +32,7 @@
   --muted: var(--surface-2);
   --muted-foreground: var(--ink-2);
   --accent: var(--brand-soft);
-  --accent-foreground: var(--ink-1);
   --destructive: var(--danger);
-  --destructive-foreground: #ffffff;
   --border: var(--line);
   --input: var(--line-strong);
   --ring: var(--brand);
@@ -54,40 +45,16 @@
   --status-danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
   --chart-1: #6366F1;
   --chart-2: #22D3EE;
-  --chart-3: #A78BFA;
-  --chart-4: #34D399;
-  --chart-5: #FBBF24;
-  --chart-6: #FB7185;
   --radius: 0.625rem;
-  --sidebar: var(--surface);
-  --sidebar-foreground: var(--ink-1);
   --sidebar-primary: var(--brand);
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: var(--brand-soft);
-  --sidebar-accent-foreground: var(--ink-1);
-  --sidebar-border: var(--line);
   --sidebar-ring: var(--brand);
   --shadow-panel: var(--v-shadow-card);
-  --shadow-floating: var(--v-shadow-pop);
   --overlay: rgba(0, 0, 0, 0.40);
-  --z-topbar: 30;
-  --z-mobile-topbar: 40;
   --z-overlay: 50;
   --z-popover: 60;
-  --z-floating: 70;
   --z-toast: 80;
-  --z-tour: 90;
-  --density-card-padding: 20px;
-  --density-table-row: 44px;
-  --density-control-height: 36px;
-
-  /* Shared motion */
-  --v-motion-fast: 150ms;
-  --v-motion-theme: 220ms;
-  --v-motion-shell: 250ms;
-  --v-motion-content: 400ms;
-  --v-motion-ease: ease;
-  --v-motion-page-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
   color-scheme: light;
 }
@@ -98,29 +65,22 @@
   --canvas: #111316;
   --surface: #16191D;
   --surface-2: #202328;
-  --surface-3: #2A2E33;
   --line: #2C3036;
   --line-strong: #3B4149;
   --ink-1: #F2F3F5;
   --ink-2: #A5ABB3;
   --ink-3: #7F868F;
   --brand: #5099F8;
-  --brand-strong: #1E60C8;
   --brand-soft: rgba(66, 142, 244, 0.15);
-  --brand-2: #81B6FF;
   --success: #34D399;
   --warning: #FBBF24;
   --danger: #FB7185;
   --info: #38BDF8;
   --v-shadow-card: 0 1px 2px rgba(0, 0, 0, .12);
-  --v-shadow-pop: 0 16px 48px rgba(0, 0, 0, .55);
-  --v-shadow-glow: none;
-  --v-card-gradient: none;
 
   --background: var(--canvas);
   --foreground: var(--ink-1);
   --card: var(--surface);
-  --card-foreground: var(--ink-1);
   --popover: var(--surface);
   --popover-foreground: var(--ink-1);
   --primary: var(--brand);
@@ -130,9 +90,7 @@
   --muted: var(--surface-2);
   --muted-foreground: var(--ink-2);
   --accent: var(--brand-soft);
-  --accent-foreground: var(--ink-1);
   --destructive: var(--danger);
-  --destructive-foreground: #ffffff;
   --border: var(--line);
   --input: var(--line-strong);
   --ring: var(--brand);
@@ -145,56 +103,30 @@
   --status-danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
   --chart-1: #6366F1;
   --chart-2: #22D3EE;
-  --chart-3: #A78BFA;
-  --chart-4: #34D399;
-  --chart-5: #FBBF24;
-  --chart-6: #FB7185;
-  --sidebar: var(--surface);
-  --sidebar-foreground: var(--ink-1);
   --sidebar-primary: var(--brand);
   --sidebar-primary-foreground: #101820;
   --sidebar-accent: var(--brand-soft);
-  --sidebar-accent-foreground: var(--ink-1);
-  --sidebar-border: var(--line);
   --sidebar-ring: var(--brand);
   --shadow-panel: var(--v-shadow-card);
-  --shadow-floating: var(--v-shadow-pop);
   --overlay: rgba(0, 0, 0, 0.40);
-  --density-card-padding: 20px;
-  --density-table-row: 44px;
-  --density-control-height: 36px;
   color-scheme: dark;
-}
-
-:root[data-density="compact"],
-.kt-design[data-density="compact"] {
-  --density-card-padding: 14px;
-  --density-table-row: 36px;
-  --density-control-height: 34px;
-}
-
-.kt-design[data-density="comfortable"] {
-  --density-card-padding: 20px;
-  --density-table-row: 44px;
-  --density-control-height: 36px;
 }
 
 /*
  * Canonical provider-root compatibility aliases.
  *
- * Product stylesheets still consume the legacy workspace token names in
+ * Product stylesheets still consume these legacy workspace token names in
  * places; map them onto the shared --kt-* tokens inside the canonical
- * .kt-design root (and its provider-owned portal root) so appearance, accent,
- * density and motion follow the provider instead of the document-level
- * fallback palette above. Keep the :root palette and --radius alias until all
- * consumer CSS has migrated.
+ * .kt-design root (and its provider-owned portal root) so appearance and
+ * accent follow the provider instead of the document-level fallback palette
+ * above. Only aliases with live consumers (dashboard base/feature CSS, Agents,
+ * Spectra and the tenant-theme contract) are retained.
  */
 .kt-design {
   --canvas: var(--kt-bg);
   --background: var(--kt-bg);
   --surface: var(--kt-surface);
   --surface-2: var(--kt-hover);
-  --surface-3: color-mix(in srgb, var(--kt-hover) 78%, var(--kt-strong));
   --line: var(--kt-line);
   --line-strong: var(--kt-strong);
   --ink-1: var(--kt-ink);
@@ -203,7 +135,6 @@
   --foreground: var(--kt-ink);
   --muted-foreground: var(--kt-muted);
   --card: var(--kt-surface);
-  --card-foreground: var(--kt-ink);
   --popover: var(--kt-surface);
   --popover-foreground: var(--kt-ink);
   --primary: var(--kt-accent);
@@ -212,16 +143,12 @@
   --secondary-foreground: var(--kt-ink);
   --muted: var(--kt-hover);
   --accent: var(--kt-soft);
-  --accent-foreground: var(--kt-ink);
   --destructive: var(--kt-red);
-  --destructive-foreground: var(--kt-on-accent);
   --border: var(--kt-line);
   --input: var(--kt-line);
   --ring: var(--kt-accent);
   --brand: var(--kt-accent);
-  --brand-strong: color-mix(in srgb, var(--kt-accent) 82%, var(--kt-ink));
   --brand-soft: var(--kt-soft);
-  --brand-2: var(--kt-accent);
   --success: var(--kt-green);
   --warning: var(--kt-warning);
   --danger: var(--kt-red);
@@ -235,26 +162,12 @@
   --status-danger-soft: color-mix(in srgb, var(--kt-red) 12%, transparent);
   --chart-1: var(--kt-accent);
   --chart-2: var(--kt-info);
-  --sidebar: var(--kt-surface);
-  --sidebar-foreground: var(--kt-ink);
   --sidebar-primary: var(--kt-accent);
   --sidebar-primary-foreground: var(--kt-on-accent);
   --sidebar-accent: var(--kt-soft);
-  --sidebar-accent-foreground: var(--kt-ink);
-  --sidebar-border: var(--kt-line);
   --sidebar-ring: var(--kt-accent);
   --v-shadow-card: var(--kt-shadow-1);
-  --v-shadow-pop: var(--kt-shadow-2);
-  --v-shadow-glow: none;
-  --v-card-gradient: none;
   --shadow-panel: var(--kt-shadow-1);
-  --shadow-floating: var(--kt-shadow-2);
-  --v-motion-fast: var(--kt-motion-fast);
-  --v-motion-theme: var(--kt-motion-base);
-  --v-motion-shell: var(--kt-motion-slow);
-  --v-motion-content: var(--kt-motion-slow);
-  --v-motion-ease: var(--kt-motion-ease);
-  --v-motion-page-ease: var(--kt-motion-ease);
 }
 
 @theme inline {
@@ -266,7 +179,6 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
@@ -276,30 +188,20 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-overlay: var(--overlay);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-chart-6: var(--chart-6);
   --radius-sm: calc(var(--radius) - 8px);
   --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 6px);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-status-attention: var(--status-attention);
   --color-status-attention-soft: var(--status-attention-soft);
@@ -312,23 +214,18 @@
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
-  --color-surface-3: var(--surface-3);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-ink-1: var(--ink-1);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-brand: var(--brand);
-  --color-brand-strong: var(--brand-strong);
   --color-brand-soft: var(--brand-soft);
-  --color-brand-2: var(--brand-2);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
   --color-info: var(--info);
   --shadow-card: var(--v-shadow-card);
-  --shadow-pop: var(--v-shadow-pop);
-  --shadow-glow: var(--v-shadow-glow);
 
 }
 
