@@ -560,30 +560,9 @@
     text-decoration: none;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .workspace-block {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 8px 9px;
+  :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar-workspace-switcher {
+    width: 100%;
     margin-bottom: 8px;
-    border: 1px solid color-mix(in srgb, var(--kt-ink) 9%, transparent);
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .workspace-label {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--kt-muted);
-    font-weight: 500;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .workspace-meta {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    flex-wrap: wrap;
   }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) .search-trigger {

@@ -3,13 +3,12 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 
 import { BrandLockup, BrandMark } from "@kasitek-labs/ui/brand";
 import { Button } from "@kasitek-labs/ui/button";
 import { Icon, type IconName } from "@kasitek-labs/ui/icons";
-import { Label } from "@kasitek-labs/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { WorkspaceSwitcher } from "@kasitek-labs/ui/shell";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@kasitek-labs/ui/sheet";
 import { Sidebar, type SidebarSection } from "@kasitek-labs/ui/sidebar";
 import { useSpectra } from "./state/session";
 import { useWorkflow } from "./state/workflow";
-import { Loading, RolePill } from "./components/ui";
+import { Loading } from "./components/ui";
 import { ConfirmDialog, SearchPalette, type PaletteLink } from "./components/workflow";
 import { NewRunModalProvider, useNewRunModal } from "./components/NewRunModal";
 import { LandingPage } from "./pages/Landing";
@@ -252,38 +251,25 @@ function ManagedShellContent() {
   };
 
   const workspaceBlock = (
-    <div className="workspace-block">
-      <Label className="workspace-label" htmlFor="workspace-switcher">
-        Workspace
-      </Label>
-      <Select
-        value={activeWorkspace.id}
-        onValueChange={(nextId) => {
-          if (isMobile) setNavOpen(false);
-          if (dirty) {
-            setPendingWorkspace(nextId);
-            return;
-          }
-          selectWorkspace(nextId);
-          navigate("/overview");
-        }}
-      >
-        <SelectTrigger id="workspace-switcher" aria-label="Switch workspace" className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {workspaces.map((workspace) => (
-            <SelectItem key={workspace.id} value={workspace.id}>
-              {workspace.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <div className="workspace-meta">
-        <RolePill role={activeWorkspace.role} />
-        <span className="muted small">{activeWorkspace.kind === "personal" ? "Personal" : "Team"}</span>
-      </div>
-    </div>
+    <WorkspaceSwitcher
+      className="sidebar-workspace-switcher"
+      label="Switch workspace"
+      value={activeWorkspace.id}
+      workspaces={workspaces.map((workspace) => ({
+        id: workspace.id,
+        name: workspace.name,
+        description: `${workspace.role} · ${workspace.kind === "personal" ? "Personal" : "Team"}`,
+      }))}
+      onChange={(nextId) => {
+        if (isMobile) setNavOpen(false);
+        if (dirty) {
+          setPendingWorkspace(nextId);
+          return;
+        }
+        selectWorkspace(nextId);
+        navigate("/overview");
+      }}
+    />
   );
 
   const sidebarFooter = (
