@@ -16,6 +16,7 @@ import {
   DEFAULT_SHARED_APPEARANCE,
   clearSharedDesignStorage,
   getSystemPrefersDark,
+  getSystemPrefersReducedMotion,
   normalizeSharedAppearance,
   readSharedDesignStorage,
   resolveSharedDesignStoragePrefix,
@@ -53,6 +54,7 @@ export {
   SHARED_DESIGN_SIZE_MIN,
   clearSharedDesignStorage,
   getSystemPrefersDark,
+  getSystemPrefersReducedMotion,
   normalizeSharedAppearance,
   readSharedDesignStorage,
   resolveSharedDesignStoragePrefix,
@@ -300,9 +302,42 @@ export function SharedDesignProvider({
 
   const resolvedTheme = resolveSharedTheme(current.theme, systemPrefersDark);
 
+  const [systemPrefersReducedMotion, setSystemPrefersReducedMotion] =
+    React.useState<boolean>(() => getSystemPrefersReducedMotion());
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    let query: MediaQueryList;
+    try {
+      query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    } catch {
+      return;
+    }
+    const update = () => setSystemPrefersReducedMotion(query.matches);
+    update();
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", update);
+      return () => query.removeEventListener("change", update);
+    }
+    query.addListener(update);
+    return () => query.removeListener(update);
+  }, []);
+
+  const effectiveMotion =
+    current.motion === "reduce" ||
+    (current.motion === "system" && systemPrefersReducedMotion)
+      ? "reduce"
+      : "system";
+  const effectiveAppearance = React.useMemo<SharedDesignAppearance>(
+    () => ({ ...current, motion: effectiveMotion }),
+    [current, effectiveMotion],
+  );
+
   const ownerId = React.useRef<symbol>(Symbol("shared-design-provider")).current;
   const currentRef = React.useRef(current);
-  currentRef.current = current;
+  currentRef.current = effectiveAppearance;
   const resolvedThemeRef = React.useRef(resolvedTheme);
   resolvedThemeRef.current = resolvedTheme;
   const [portalContainer, setPortalContainer] = React.useState<HTMLElement | null>(
@@ -324,8 +359,8 @@ export function SharedDesignProvider({
 
   React.useEffect(() => {
     if (!portalContainer) return;
-    acquireSharedDesignPortal(ownerId, current, resolvedTheme);
-  }, [ownerId, portalContainer, current, resolvedTheme]);
+    acquireSharedDesignPortal(ownerId, effectiveAppearance, resolvedTheme);
+  }, [ownerId, portalContainer, effectiveAppearance, resolvedTheme]);
 
   const contextValue = React.useMemo<SharedDesignContextValue>(
     () => ({
@@ -358,7 +393,7 @@ export function SharedDesignProvider({
       contentSize={current.contentSize}
       codeSize={current.codeSize}
       contrast={current.contrast}
-      motion={current.motion}
+      motion={effectiveAppearance.motion}
       className={className}
       style={style}
     >

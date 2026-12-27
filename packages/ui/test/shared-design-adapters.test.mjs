@@ -403,7 +403,7 @@ test("shell fallbacks stay semantic and do not leak custom props to DOM", () => 
   );
   assert.match(offline, /data-slot="offline-state"/);
   assert.match(offline, /data-compact="true"/);
-  assert.doesNotMatch(offline, /retrying=|compact=|headingLevel=/);
+  assert.doesNotMatch(offline, /\s(?:retrying|compact|headingLevel)=/);
 });
 
 test("DataTable uses shared semantic table and pagination adapters", () => {

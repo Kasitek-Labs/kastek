@@ -80,7 +80,7 @@ export function normalizeSharedAppearance(
   input?: Partial<SharedDesignAppearance> | Record<string, unknown> | null,
   base: SharedDesignAppearance = DEFAULT_SHARED_APPEARANCE,
 ): SharedDesignAppearance {
-  const source = isRecord(input) ? input : {};
+  const source: Record<string, unknown> = isRecord(input) ? input : {};
   const themeSource = source.theme !== undefined ? source.theme : source.mode;
   const motionSource =
     source.motion !== undefined
@@ -136,6 +136,17 @@ export function getSystemPrefersDark(): boolean {
   }
   try {
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  } catch {
+    return false;
+  }
+}
+
+export function getSystemPrefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch {
     return false;
   }

@@ -953,7 +953,6 @@ export function DataTable<Row, KeyName extends string = string>({
                 pageCount={pageCount}
                 onPageChange={pagination.onPageChange}
                 label={pagination.label ?? `${label} pagination`}
-                showStatus={false}
                 disabled={loading}
               />
             </div>

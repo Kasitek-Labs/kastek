@@ -7,6 +7,7 @@ import {
   SHARED_DESIGN_ACCENTS,
   SharedDesignProvider,
   clearSharedDesignStorage,
+  getSystemPrefersReducedMotion,
   normalizeSharedAppearance,
   readSharedDesignStorage,
   resolveSharedDesignStoragePrefix,
@@ -118,6 +119,7 @@ test("shared appearance defaults preserve existing provider defaults and validat
   assert.equal(resolveSharedTheme("system", false), "light");
   assert.equal(resolveSharedTheme("light", true), "light");
   assert.equal(resolveSharedTheme("dark", false), "dark");
+  assert.equal(getSystemPrefersReducedMotion(), false);
   assert.equal(sharedSizeToRem(14), "0.875rem");
 });
 
@@ -259,12 +261,13 @@ function ContextProbe() {
 
 test("SharedDesignProvider maps full appearance props and context additively", () => {
   const defaults = render(h(SharedDesignProvider, null, h(ContextProbe)));
+  const defaultsRoot = defaults.slice(0, defaults.indexOf(">") + 1);
   assert.match(defaults, /class="kt-design[^"]*"/);
   assert.match(defaults, /data-mode="light"/);
   assert.match(defaults, /data-accent="teal"/);
   assert.match(defaults, /data-density="comfortable"/);
-  assert.doesNotMatch(defaults, /data-contrast=/);
-  assert.doesNotMatch(defaults, /data-motion=/);
+  assert.doesNotMatch(defaultsRoot, /data-contrast=/);
+  assert.doesNotMatch(defaultsRoot, /data-motion=/);
   assert.match(defaults, /--kt-ui:0.875rem/);
   assert.match(defaults, /data-default-accent="teal"/);
 

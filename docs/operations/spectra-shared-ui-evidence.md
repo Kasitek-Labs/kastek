@@ -157,3 +157,24 @@ Pending (not run in the source-only phase, per guardrails):
   product-name/“by KasiTek” lockup component is not part of upstream `@kasitek/design/brand` and
   was not copied into `packages/ui`.
 - No upstream design source change or alpha publish was needed for this P1 slice.
+
+## Execution verification and fixes (2026-12-27)
+
+The parent-owned bounded verification slot ran on Node `v24.22.3` under
+`systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0`:
+
+- `pnpm install --frozen-lockfile` passed; the Spectra workspace links now resolve
+  `@kasitek-labs/ui`, `tailwindcss`, `@tailwindcss/vite` and `tw-animate-css`.
+- `pnpm --filter @kasitek-labs/ui build` and `typecheck` passed after fixing the union type in
+  `normalizeSharedAppearance` (`design-appearance.ts`).
+- `pnpm --filter @kasitek-labs/ui test` passes 102/102 after:
+  - fixing two over-broad assertions in `shared-design-adapters.test.mjs` and
+    `shared-design-provider.test.mjs` so they inspect the intended DOM attributes/root element;
+  - letting `DataTable` render the shared pagination status (`Page N of M`);
+  - resolving `motion: "system"` through `matchMedia("(prefers-reduced-motion: reduce)")` and
+    mirroring the effective motion to the provider-owned portal root, with exported
+    `getSystemPrefersReducedMotion` helper and test.
+- Evidence logs: `/tmp/opencode/ui-build-test.log`, `/tmp/opencode/ui-test-rerun.log`,
+  `/tmp/opencode/ui-test-after-motion.log`.
+- CSS proof gate and downstream adapter integration are recorded in
+  `docs/operations/spectra-baseline-evidence.md` and `docs/operations/spectra-foundation-evidence.md`.
