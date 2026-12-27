@@ -18,8 +18,11 @@
     "jsx": "react-jsx",
     "incremental": true,
     "paths": {
+      "@kasitek/product-lab/mount": [
+        "../../../packages/dashboard/src/mount.tsx"
+      ],
       "@/*": [
-        "./src/*"
+        "../../../packages/dashboard/src/*"
       ]
     },
     "rootDirs": [

@@ -1,4 +1,4 @@
-import { apiUrl } from "@/lib/server-api";
+import { apiUrl } from "./server-api";
 
 export function safeReturnTo(value: string | null | undefined) {
   if (!value || !value.startsWith("/") || value.startsWith("//") || /[\\\x00-\x20]/.test(value)) {

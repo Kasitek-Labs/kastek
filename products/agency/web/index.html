@@ -1,1 +1,30 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="description" content="Create and manage your white-label business with Vessel." /><title>Vessel by KasiTek — White-label agency platform</title><link rel="icon" href="/vessel/icons/favicon.ico" sizes="any" /><link rel="icon" type="image/svg+xml" href="/vessel/icons/favicon.svg" /><link rel="apple-touch-icon" href="/vessel/icons/apple-touch-icon.png" /></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Create and manage your white-label business with Vessel." />
+    <meta name="theme-color" content="#111316" />
+    <title>Vessel by KasiTek — Client workspaces</title>
+    <link rel="icon" href="/vessel/icons/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/vessel/icons/favicon.svg" />
+    <link rel="apple-touch-icon" href="/vessel/icons/apple-touch-icon.png" />
+    <script>
+      try {
+        var theme = localStorage.getItem("kasitek-lab-theme");
+        if (
+          theme === "dark" ||
+          (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+        ) {
+          document.documentElement.style.colorScheme = "dark";
+          document.documentElement.dataset.theme = "dark";
+          document.documentElement.classList.add("dark");
+        }
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,6 +1,6 @@
 import { redirect, useLoaderData, type ClientLoaderFunctionArgs } from "react-router";
-import { getCoreSession } from "@/lib/core-auth";
-import { OAuthConsent, type OAuthConsentData } from "@/components/dashboard/developers/oauth-consent";
+import { getCoreSession } from "../../../../lib/core-auth";
+import { OAuthConsent, type OAuthConsentData } from "../../../../components/dashboard/developers/oauth-consent";
 
 export function meta() { return [{title:"Connect agent | Ripple"},{name:"robots",content:"noindex, nofollow"}]; }
 export async function clientLoader({request}: ClientLoaderFunctionArgs) {
@@ -13,4 +13,14 @@ export async function clientLoader({request}: ClientLoaderFunctionArgs) {
   if (!response.ok) return {requestId,data:null,error:response.status === 404 ? "This connection request expired or is unavailable." : "Could not load this connection. Try again."};
   return {requestId,data:await response.json() as OAuthConsentData,error:""};
 }
-export default function OAuthConsentPage() { const data=useLoaderData<typeof clientLoader>(); return <OAuthConsent key={data.requestId} {...data} />; }
+export default function OAuthConsentPage() {
+  const data = useLoaderData<typeof clientLoader>();
+  return (
+    <main className="flex min-h-[100dvh] items-center justify-center bg-background p-4 sm:p-6">
+      <div className="w-full max-w-md space-y-6 rounded-xl border border-border bg-card p-6">
+        <img src="/ripple/svg/ripple-mark-on-light.svg" alt="Ripple" width={36} height={36} className="size-9" />
+        <OAuthConsent key={data.requestId} {...data} />
+      </div>
+    </main>
+  );
+}

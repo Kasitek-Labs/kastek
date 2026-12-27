@@ -1,5 +1,5 @@
-import { getWorkspaceContext } from "@/lib/core-auth";
-import { fetchCoreJson } from "@/lib/core-server-api";
+import { getWorkspaceContext } from "./core-auth";
+import { fetchCoreJson } from "./core-server-api";
 
 export type OrgRole = "OWNER" | "ADMIN" | "MEMBER";
 

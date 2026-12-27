@@ -1,6 +1,6 @@
 import { useLoaderData, type ClientLoaderFunctionArgs } from "react-router";
-import { fetchCoreJson } from "@/lib/core-server-api";
-import { getCoreSession } from "@/lib/core-auth";
+import { fetchCoreJson } from "../../../lib/core-server-api";
+import { getCoreSession } from "../../../lib/core-auth";
 import { EarlyAccessActivation } from "./early-access-activation";
 
 export async function clientLoader(route: ClientLoaderFunctionArgs) {

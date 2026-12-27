@@ -124,7 +124,8 @@
       "code"
     ],
     "redirect_uris": [
-      "http://localhost:3031/api/tenant/api/partner/auth/callback"
+      "http://localhost:3031/api/tenant/api/partner/auth/callback",
+      "http://localhost:3010/api/tenant/api/partner/auth/callback"
     ],
     "scope": "openid profile email offline_access",
     "token_endpoint_auth_method": "client_secret_basic",

@@ -95,7 +95,7 @@ agents receive the new tools through the existing explicit defaults-upgrade acti
 
 ## Shared dashboard simulation
 
-The separate `kasitek-frontend` Content Studio uses workspace-scoped browser data.
+The shared `packages/dashboard` Content Studio uses workspace-scoped browser data.
 Its review stages are captured on submission. An internal approval can advance
 a Vessel submission to client review without authorizing delivery. Changing a
 default policy leaves pending stages intact.

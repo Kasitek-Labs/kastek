@@ -1,4 +1,4 @@
-import { queryClient, requestScope } from "@/lib/query-client";
+import { queryClient, requestScope } from "./query-client";
 
 export class ApiError extends Error {
   constructor(public status: number, public path: string) {

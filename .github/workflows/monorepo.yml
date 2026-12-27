@@ -42,6 +42,7 @@ jobs:
             'product-telemetry': ('services/product-telemetry/', 'pnpm --filter @kasitek/product-telemetry build && pnpm --filter @kasitek/product-telemetry test'),
             'labs-site': ('apps/labs-site/', 'pnpm --filter labs build'),
             'admin-site': ('apps/admin-site/', 'pnpm --filter @kasitek/admin-site build'),
+            'demo': ('apps/demo/', 'pnpm --filter @kasitek/product-lab typecheck && pnpm --filter @kasitek/product-lab test && pnpm --filter @kasitek/demo typecheck && pnpm --filter @kasitek/demo build'),
             'spectra': ('products/spectra/', 'pnpm build:spectra'),
           }
           selected = [{'name': name, 'command': command} for name, (prefix, command) in groups.items() if shared or any(p.startswith(prefix) for p in paths)]

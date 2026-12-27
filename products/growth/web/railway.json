@@ -9,7 +9,9 @@
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",
       "tsconfig.shared.json",
-      "packages/ui/**"
+      "packages/ui/**",
+      "packages/dashboard/**",
+      "packages/docs-help/**"
     ]
   },
   "deploy": {

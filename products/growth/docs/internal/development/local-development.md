@@ -227,9 +227,8 @@ variables are absent or `OTEL_SDK_DISABLED=true`. For Collector operation, see t
 
 ## Local Phase 5 marketing acceptance stack
 
-The shared `kasitek-frontend` dashboard has a committed local-only Phase 5 real-stack runner at
-`kasitek-frontend/packages/dashboard/test/e2e/phase5-stack.sh`. It is separate from the older
-`products/growth/web` commands above and uses its own local ports and disposable database:
+The shared `packages/dashboard` dashboard has a committed local-only Phase 5 real-stack runner at
+`packages/dashboard/test/e2e/phase5-stack.sh`. It uses its own local ports and disposable database:
 
 | Service | Local address / database |
 | --- | --- |
@@ -238,7 +237,7 @@ The shared `kasitek-frontend` dashboard has a committed local-only Phase 5 real-
 | Disposable PostgreSQL database | `postgresql://postgres@127.0.0.1:55432/phase5_accept` |
 | Media storage | `/tmp/opencode/phase5-media` |
 
-Run the fully self-contained real-stack check from `kasitek-frontend`:
+Run the fully self-contained real-stack check from the repository root:
 
 ```bash
 pnpm --filter @kasitek/product-lab test:e2e:real-stack

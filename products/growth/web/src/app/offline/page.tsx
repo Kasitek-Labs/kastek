@@ -1,4 +1,4 @@
-import { MotionReveal } from "@/components/ui/motion-reveal";
+import { MotionReveal } from "@kasitek-labs/ui/motion-reveal";
 
 export default function OfflinePage() {
   return (

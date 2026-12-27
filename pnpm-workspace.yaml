@@ -28,10 +28,8 @@ packages:
   - services/channels
   - services/operations
   - services/product-telemetry
-  - kasitek-frontend/packages/dashboard
-  - kasitek-frontend/apps/growth
-  - kasitek-frontend/apps/agency
-  - kasitek-frontend/apps/demo
+  - packages/dashboard
+  - apps/demo
 
 onlyBuiltDependencies:
   - '@prisma/client'

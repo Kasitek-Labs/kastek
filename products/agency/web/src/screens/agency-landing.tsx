@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
-import Link from "@/lib/link";
-import "@/styles/agency-landing-fonts.css";
-import "@/styles/agency-landing.css";
+import { Link } from "react-router";
+import "../styles/agency-landing-fonts.css";
+import "../styles/agency-landing.css";
 
 type Row = [string, string];
 
@@ -159,7 +159,7 @@ export default function AgencyLandingScreen() {
           </div>
           <div className="right">
             <button type="button" onClick={() => setModal("about")}>How it works</button>
-            <Link href="/login?audience=partner">
+            <Link to="/login?audience=partner">
               Sign in
               <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6">
                 <path d="M4 16 16 4M5 4h11v11" />
@@ -171,7 +171,7 @@ export default function AgencyLandingScreen() {
           <div className="copy">
             <h1>Give clients<br />a place of<br />their own.</h1>
             <p>Bring leads, conversations and reports together in a private client portal that carries your agency’s brand.</p>
-            <Link className="cta" href="/register">
+            <Link className="cta" to="/register">
               Get started
               <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.5">
                 <path d="M2 10h15m-6-6 6 6-6 6" />
