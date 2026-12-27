@@ -13,17 +13,26 @@ function useDocumentTheme() {
 
   React.useEffect(() => {
     const root = document.documentElement
-    const updateTheme = () => setTheme(root.dataset.theme === "dark" ? "dark" : "light")
+    const updateTheme = () =>
+      setTheme(
+        root.dataset.theme === "dark" || root.classList.contains("dark")
+          ? "dark"
+          : "light",
+      )
     updateTheme()
     const observer = new MutationObserver(updateTheme)
-    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] })
+    observer.observe(root, {
+      attributes: true,
+      attributeFilter: ["data-theme", "class"],
+    })
     return () => observer.disconnect()
   }, [])
 
   return theme
 }
 
-// The lazy feedback stylesheet scopes toast colours to the active portal root.
+// The canonical feedback stylesheet scopes toast colours to the active
+// `.kt-design` provider root or its provider-owned portal root.
 function Toaster({
   className,
   style,

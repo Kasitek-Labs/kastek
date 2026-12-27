@@ -166,17 +166,102 @@
   color-scheme: dark;
 }
 
-:root[data-density="compact"] {
+:root[data-density="compact"],
+.kt-design[data-density="compact"] {
   --density-card-padding: 14px;
   --density-table-row: 36px;
   --density-control-height: 34px;
 }
 
+.kt-design[data-density="comfortable"] {
+  --density-card-padding: 20px;
+  --density-table-row: 44px;
+  --density-control-height: 36px;
+}
+
+/*
+ * Canonical provider-root compatibility aliases.
+ *
+ * Product stylesheets still consume the legacy workspace token names in
+ * places; map them onto the shared --kt-* tokens inside the canonical
+ * .kt-design root (and its provider-owned portal root) so appearance, accent,
+ * density and motion follow the provider instead of the document-level
+ * fallback palette above. Keep the :root palette and --radius alias until all
+ * consumer CSS has migrated.
+ */
+.kt-design {
+  --canvas: var(--kt-bg);
+  --background: var(--kt-bg);
+  --surface: var(--kt-surface);
+  --surface-2: var(--kt-hover);
+  --surface-3: color-mix(in srgb, var(--kt-hover) 78%, var(--kt-strong));
+  --line: var(--kt-line);
+  --line-strong: var(--kt-strong);
+  --ink-1: var(--kt-ink);
+  --ink-2: var(--kt-muted);
+  --ink-3: color-mix(in srgb, var(--kt-muted) 78%, transparent);
+  --foreground: var(--kt-ink);
+  --muted-foreground: var(--kt-muted);
+  --card: var(--kt-surface);
+  --card-foreground: var(--kt-ink);
+  --popover: var(--kt-surface);
+  --popover-foreground: var(--kt-ink);
+  --primary: var(--kt-accent);
+  --primary-foreground: var(--kt-on-accent);
+  --secondary: var(--kt-hover);
+  --secondary-foreground: var(--kt-ink);
+  --muted: var(--kt-hover);
+  --accent: var(--kt-soft);
+  --accent-foreground: var(--kt-ink);
+  --destructive: var(--kt-red);
+  --destructive-foreground: var(--kt-on-accent);
+  --border: var(--kt-line);
+  --input: var(--kt-line);
+  --ring: var(--kt-accent);
+  --brand: var(--kt-accent);
+  --brand-strong: color-mix(in srgb, var(--kt-accent) 82%, var(--kt-ink));
+  --brand-soft: var(--kt-soft);
+  --brand-2: var(--kt-accent);
+  --success: var(--kt-green);
+  --warning: var(--kt-warning);
+  --danger: var(--kt-red);
+  --info: var(--kt-info);
+  --status-attention: var(--kt-warning);
+  --status-attention-soft: color-mix(in srgb, var(--kt-warning) 12%, transparent);
+  --status-success: var(--kt-green);
+  --status-success-soft: color-mix(in srgb, var(--kt-green) 12%, transparent);
+  --status-info: var(--kt-info);
+  --status-info-soft: color-mix(in srgb, var(--kt-info) 12%, transparent);
+  --status-danger-soft: color-mix(in srgb, var(--kt-red) 12%, transparent);
+  --chart-1: var(--kt-accent);
+  --chart-2: var(--kt-info);
+  --sidebar: var(--kt-surface);
+  --sidebar-foreground: var(--kt-ink);
+  --sidebar-primary: var(--kt-accent);
+  --sidebar-primary-foreground: var(--kt-on-accent);
+  --sidebar-accent: var(--kt-soft);
+  --sidebar-accent-foreground: var(--kt-ink);
+  --sidebar-border: var(--kt-line);
+  --sidebar-ring: var(--kt-accent);
+  --v-shadow-card: var(--kt-shadow-1);
+  --v-shadow-pop: var(--kt-shadow-2);
+  --v-shadow-glow: none;
+  --v-card-gradient: none;
+  --shadow-panel: var(--kt-shadow-1);
+  --shadow-floating: var(--kt-shadow-2);
+  --v-motion-fast: var(--kt-motion-fast);
+  --v-motion-theme: var(--kt-motion-base);
+  --v-motion-shell: var(--kt-motion-slow);
+  --v-motion-content: var(--kt-motion-slow);
+  --v-motion-ease: var(--kt-motion-ease);
+  --v-motion-page-ease: var(--kt-motion-ease);
+}
+
 @theme inline {
-  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-serif: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist, var(--kt-font-sans, ui-sans-serif)), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono, var(--kt-font-mono, ui-monospace)), ui-monospace, monospace;
+  --font-serif: var(--font-geist, var(--kt-font-sans, ui-sans-serif)), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-geist, var(--kt-font-sans, ui-sans-serif)), ui-sans-serif, system-ui, sans-serif;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);

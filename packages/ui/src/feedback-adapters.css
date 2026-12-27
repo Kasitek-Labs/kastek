@@ -2,23 +2,20 @@
  * Scoped design-token styles for feedback adapters (Sonner, MotionReveal and
  * the Radix-backed Progress adapter).
  *
- * Sonner is mounted above SharedDesignProvider, so its scope comes from the
- * body portal root (`body.kt-design.kasitek-design-pilot-portal-root`) that
- * DashboardDesignProvider owns while the pilot is active. That body selector
- * stays until the dashboard migrates to the shared portal root (C0.4).
- * Everything stays in `@layer components` so consumer Tailwind utilities keep
- * overriding defaults.
+ * Sonner renders inside the provider tree or into the provider-owned shared
+ * portal root (`.kt-design[data-shared-design-portal-root]`), which mirrors
+ * provider appearance attributes; `.kt-design` scope covers both without a
+ * document body class. Everything stays in `@layer components` so consumer
+ * Tailwind utilities keep overriding defaults.
  *
- * Wire this file into the lazy design entry alongside design.css.
+ * Imported by the canonical design stylesheet (`design.css`).
  */
 
 @layer components {
-  body.kt-design.kasitek-design-pilot-portal-root [data-sonner-toaster],
   .kt-design [data-sonner-toaster] {
     font-family: var(--kt-font-sans);
   }
 
-  body.kt-design.kasitek-design-pilot-portal-root [data-sonner-toast],
   .kt-design [data-sonner-toast] {
     --normal-bg: var(--kt-surface);
     --normal-text: var(--kt-ink);
@@ -71,9 +68,7 @@
   .kt-design[data-motion="reduce"] [data-sonner-toast],
   .kt-design[data-motion="reduce"] [data-sonner-toaster],
   .kt-design[data-motion="reduce"] .kt-feedback-motion,
-  .kt-design[data-motion="reduce"] .kt-feedback-progress [data-slot="progress-indicator"],
-  body.kt-design.kasitek-design-pilot-portal-root[data-motion="reduce"] [data-sonner-toast],
-  body.kt-design.kasitek-design-pilot-portal-root[data-motion="reduce"] [data-sonner-toaster] {
+  .kt-design[data-motion="reduce"] .kt-feedback-progress [data-slot="progress-indicator"] {
     animation: none;
     transition: none;
   }
