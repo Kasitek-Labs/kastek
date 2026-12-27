@@ -697,7 +697,7 @@ Owner: shared-design worker; do not edit Spectra product pages in this phase.
 
 Owner: foundation/shell worker; integrate with shared-design owner for package/API.
 
-- [ ] Update Spectra package dependencies/scripts, Vite Tailwind plugin, new layered console
+- [x] Update Spectra package dependencies/scripts, Vite Tailwind plugin, new layered console
       stylesheet entry, provider/ConfirmationProvider/Toaster root, storage/appearance preview
       (console.css/provider foundation), icon/brand adapter scaffolding. Do not yet migrate pages
       beyond what the pilot requires.
@@ -1059,3 +1059,5 @@ checks.
 | Final verification | | | | | |
 
 | Execution started | 2026-12-27 | Three source workers split across OpenDesign, OpenKodo and OpenCode Go DeepSeek Flash 1214. Dark console default retained; shared Spectra accent adopted. | Builds/browser verification queued sequentially after foundation commits. |
+
+| P2 source foundation | 540a5f117, f3cff357e | Managed/direct/public roots | Added Tailwind compiler, layered shared styles, single shared provider and public appearance isolation. | Source committed; lockfile, shared provider extensions and CSS proof execution pending. No runtime pass claimed. |
