@@ -1,0 +1,66 @@
+name: Deploy Nexus runtime
+
+on:
+  workflow_dispatch:
+    inputs:
+      agents_tag:
+        description: "Tag in ghcr.io/kasitek-labs/agents to pin and deploy (blank = keep current)"
+        required: false
+        default: main
+        type: string
+      engine_tag:
+        description: "Tag in ghcr.io/kasitek-labs/execution to pin and deploy (blank = keep current)"
+        required: false
+        default: main
+        type: string
+      dry_run:
+        description: "Resolve digests and print planned compose diff without deploying"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-nexus-runtime
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    name: Deploy Nexus Agent Server and Execution Engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://nexus-agents.kasitek.co.za
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Pin immutable GHCR digests and deploy via Coolify
+        env:
+          COOLIFY_BASE_URL: ${{ secrets.COOLIFY_BASE_URL }}
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          NEXUS_AGENTS_COOLIFY_SERVICE_UUID: ilufr0ck0yseyv6alrebgkln
+          AGENTS_TAG: ${{ inputs.agents_tag }}
+          ENGINE_TAG: ${{ inputs.engine_tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$AGENTS_TAG" ]; then
+            args+=(--agents-tag "$AGENTS_TAG")
+          fi
+          if [ -n "$ENGINE_TAG" ]; then
+            args+=(--engine-tag "$ENGINE_TAG")
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          node scripts/hosting/deploy-nexus-runtime.mjs "${args[@]}"
