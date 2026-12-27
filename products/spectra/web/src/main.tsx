@@ -6,7 +6,7 @@ import { SpectraProvider } from "./state/session";
 import { WorkflowProvider } from "./state/workflow";
 import { bootstrapSpectraAppearance } from "./design/appearance";
 import { SpectraDesignFoundation } from "./design/SpectraDesignFoundation";
-import "./design/console.css";
+import "./console.css";
 
 bootstrapSpectraAppearance();
 

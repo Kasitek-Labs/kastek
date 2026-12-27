@@ -17,7 +17,7 @@ backend files were changed.
 - `products/spectra/web/vite.config.ts`
   - Registered `tailwindcss()` alongside the existing React plugin. Existing proxy, HTTPS,
     port, strictPort, alias, and preview behavior is unchanged.
-- `products/spectra/web/src/design/console.css` (new console stylesheet entry)
+- `products/spectra/web/src/console.css` (new console stylesheet entry)
   - Declares `@layer theme, base, legacy-console, components, utilities;` so the captured
     legacy layer cannot override shared components or Tailwind utilities.
   - Imports Tailwind theme/utilities layers (no Tailwind preflight), `tw-animate-css`,
@@ -47,7 +47,7 @@ backend files were changed.
   - Applies route-based surface classes (`spectra-console-root`,
     `spectra-public-surface`/`spectra-console-surface`, `dark`).
 - `products/spectra/web/src/main.tsx`
-  - Bootstraps appearance before render, imports only the new `design/console.css` entry, and
+  - Bootstraps appearance before render, imports only the new `console.css` entry, and
     composes `BrowserRouter > SpectraProvider > WorkflowProvider >
     SpectraDesignFoundation > App`.
   - Removed direct `console-fonts.css`/`styles.css` imports.

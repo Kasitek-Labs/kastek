@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "../../src/design/console.css";
+import "../../src/console.css";
 import { SpectraCssProof, type SpectraProofAccent } from "./css-proof";
 
 const params = new URLSearchParams(window.location.search);
