@@ -1,4 +1,4 @@
-import { Plug } from "lucide-react";
+import { Icon } from "@kasitek-labs/ui/icons";
 import { brandInitials } from "./providerConnections";
 import openaiIcon from "./provider-icons/openai.svg?raw";
 import openrouterIcon from "./provider-icons/openrouter.svg?raw";
@@ -87,7 +87,7 @@ export function ProviderIcon({ brandId, name, size = 24 }: { brandId: string; na
   if (brandId === "custom") {
     return (
       <span className="provider-icon" aria-hidden="true" style={{ width: size, height: size }}>
-        <Plug size={Math.round(size * 0.8)} strokeWidth={1.8} />
+        <Icon name="Plug" size={Math.round(size * 0.8)} strokeWidth={1.8} />
       </span>
     );
   }

@@ -1,22 +1,57 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@kasitek-labs/ui/button";
 import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  ChevronRight,
-  Copy,
-  KeyRound,
-  Plug,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@kasitek-labs/ui/card";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { CodeBlock } from "@kasitek-labs/ui/code";
+import {
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { EmptyState, Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field, PasswordField, TextField } from "@kasitek-labs/ui/fields";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import {
+  PageHeader,
+  PageHeaderActions,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsUi } from "../context";
 import { apiV1, errorMessage, isApiError } from "../api";
 import type { ApplicationFixture } from "../types";
-import { Badge, Button, EmptyState, Field, Modal, PasswordField, cx } from "../primitives";
 import { ToolIcon } from "../ToolIcon";
 import { endpointHost, useTransportEpoch } from "../providerConnections";
 import { oauthAppUseLabel } from "../oauthApps";
@@ -646,519 +681,516 @@ export function ApplicationsScreen() {
 
   return (
     <>
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Tools</h1>
-        </div>
-        <div className="page-actions">
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Tools</PageHeaderTitle>
+        </PageHeaderContent>
+        <PageHeaderActions>
           <Button
-            variant="primary"
+            type="button"
+            variant="default"
             onClick={openConnectPicker}
             disabled={!canManage}
             title={!canManage ? "Owner or admin access is required" : undefined}
           >
-            <Plus size={15} /> Connect tool
+            <Icon name="Plus" size={15} /> Connect tool
           </Button>
-        </div>
-      </div>
+        </PageHeaderActions>
+      </PageHeader>
 
-      <div className="subtabs" role="tablist" aria-label="Tool sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "discover"}
-          className={cx("pill-filter", tab === "discover" && "active")}
-          onClick={() => setTab("discover")}
-        >
-          Discover<span className="faint"> {catalogue.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "connected"}
-          className={cx("pill-filter", tab === "connected" && "active")}
-          onClick={() => setTab("connected")}
-        >
-          Connected{mcpConnections.length > 0 ? <span className="faint"> {mcpConnections.length}</span> : null}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "http"}
-          className={cx("pill-filter", tab === "http" && "active")}
-          onClick={() => setTab("http")}
-        >
-          HTTP{applications.length > 0 ? <span className="faint"> {applications.length}</span> : null}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "apps"}
-          className={cx("pill-filter", tab === "apps" && "active")}
-          onClick={() => setTab("apps")}
-        >
-          Apps{manifests.length > 0 ? <span className="faint"> {manifests.length}</span> : null}
-        </button>
-      </div>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as ToolsTab)}>
+        <TabsList aria-label="Tool sections">
+          <TabsTrigger value="discover">
+            Discover<span className="faint"> {catalogue.length}</span>
+          </TabsTrigger>
+          <TabsTrigger value="connected">
+            Connected{mcpConnections.length > 0 ? <span className="faint"> {mcpConnections.length}</span> : null}
+          </TabsTrigger>
+          <TabsTrigger value="http">
+            HTTP{applications.length > 0 ? <span className="faint"> {applications.length}</span> : null}
+          </TabsTrigger>
+          <TabsTrigger value="apps">
+            Apps{manifests.length > 0 ? <span className="faint"> {manifests.length}</span> : null}
+          </TabsTrigger>
+        </TabsList>
 
-      {tab === "discover" ? (
-        <div className="stack" style={{ gap: 18 }}>
-          {mcpError ? (
-            <div className="callout callout-warning" role="alert">
-              <AlertTriangle size={16} />
-              <div>{mcpError}</div>
-            </div>
-          ) : null}
+        <TabsContent value="discover">
+          <div className="stack" style={{ gap: 18 }}>
+            {mcpError ? (
+              <Notice tone="warning" role="alert">
+                {mcpError}
+              </Notice>
+            ) : null}
 
-          {mcpConnections.length > 0 ? (
-            <section className="tool-catalogue-section">
-              <div className="tool-catalogue-section-head">
-                <h2 className="card-title">
-                  Installed <span className="faint">{mcpConnections.length}</span>
-                </h2>
-                <button
-                  type="button"
-                  className="chip-btn"
-                  onClick={() => setTab("connected")}
-                >
-                  Manage
-                </button>
-              </div>
-              <div className="tool-installed-grid">
-                {mcpConnections.map((connection) => (
-                  <button
-                    key={connection.id}
-                    type="button"
-                    className="tool-installed-card"
-                    onClick={() => setTab("connected")}
-                  >
-                    <span className="tool-catalogue-icon" aria-hidden="true">
-                      <ToolIcon
-                        id={connection.catalogueId}
-                        name={connection.name}
-                        iconData={connection.iconData}
-                        size={22}
-                      />
-                    </span>
-                    <span className="tool-installed-main">
-                      <span className="cell-title">{connection.name}</span>
-                      <span className="cell-sub">
-                        {endpointHost(connection.serverUrl)}
-                        {connection.toolCount > 0
-                          ? ` · ${connection.toolCount} tool${connection.toolCount === 1 ? "" : "s"}`
-                          : ""}
+            {mcpConnections.length > 0 ? (
+              <section className="tool-catalogue-section">
+                <div className="tool-catalogue-section-head">
+                  <h2 className="card-title">
+                    Installed <span className="faint">{mcpConnections.length}</span>
+                  </h2>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setTab("connected")}>
+                    Manage
+                  </Button>
+                </div>
+                <div className="tool-installed-grid">
+                  {mcpConnections.map((connection) => (
+                    <Button
+                      key={connection.id}
+                      type="button"
+                      variant="ghost"
+                      className="tool-installed-card"
+                      onClick={() => setTab("connected")}
+                    >
+                      <span className="tool-catalogue-icon" aria-hidden="true">
+                        <ToolIcon
+                          id={connection.catalogueId}
+                          name={connection.name}
+                          iconData={connection.iconData}
+                          size={22}
+                        />
                       </span>
-                    </span>
-                    <span className="tool-installed-meta">
-                      <Badge tone={mcpStatusTone(connection.status)}>
-                        {mcpStatusLabel(connection.status)}
-                      </Badge>
-                      <ChevronRight size={14} color="var(--muted)" aria-hidden="true" />
-                    </span>
-                  </button>
+                      <span className="tool-installed-main">
+                        <span className="cell-title">{connection.name}</span>
+                        <span className="cell-sub">
+                          {endpointHost(connection.serverUrl)}
+                          {connection.toolCount > 0
+                            ? ` · ${connection.toolCount} tool${connection.toolCount === 1 ? "" : "s"}`
+                            : ""}
+                        </span>
+                      </span>
+                      <span className="tool-installed-meta">
+                        <StatusPill
+                          status={connection.status}
+                          tone={mcpStatusTone(connection.status)}
+                          label={mcpStatusLabel(connection.status)}
+                        />
+                        <Icon name="ChevronRight" size={14} style={{ color: "var(--kt-muted)" }} aria-hidden="true" />
+                      </span>
+                    </Button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            <section className="tool-catalogue-section">
+              <div className="tool-catalogue-toolbar">
+                <div className="search-field">
+                  <Icon name="Search" size={14} aria-hidden="true" />
+                  <Input
+                    type="search"
+                    placeholder="Search connectors"
+                    aria-label="Search connectors"
+                    value={discoverSearch}
+                    onChange={(event) => setDiscoverSearch(event.target.value)}
+                  />
+                </div>
+                <div className="row wrap" style={{ gap: 6 }}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canManage}
+                    onClick={() => {
+                      setMcpFormError(null);
+                      setMcpCreateOpen(true);
+                    }}
+                  >
+                    <Icon name="Plus" size={14} /> Custom MCP
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canManage}
+                    onClick={() => {
+                      setHttpError(null);
+                      setHttpOpen(true);
+                    }}
+                  >
+                    <Icon name="Plus" size={14} /> HTTP
+                  </Button>
+                </div>
+              </div>
+
+              <div
+                className="row wrap"
+                role="group"
+                aria-label="Filter connectors by category"
+                style={{ gap: 6 }}
+              >
+                {discoverCategories.map((category) => (
+                  <Button
+                    key={category}
+                    type="button"
+                    size="sm"
+                    variant={discoverCategory === category ? "default" : "outline"}
+                    aria-pressed={discoverCategory === category}
+                    onClick={() => setDiscoverCategory(category)}
+                  >
+                    {category}
+                  </Button>
                 ))}
               </div>
-            </section>
-          ) : null}
 
-          <section className="tool-catalogue-section">
-            <div className="tool-catalogue-toolbar">
-              <div className="search-field">
-                <Search aria-hidden="true" />
-                <input
-                  className="search-input"
-                  type="search"
-                  placeholder="Search connectors"
-                  aria-label="Search connectors"
-                  value={discoverSearch}
-                  onChange={(event) => setDiscoverSearch(event.target.value)}
-                />
+              <div className="tool-catalogue-section-head" style={{ marginTop: 4 }}>
+                <h2 className="card-title">
+                  All connectors{" "}
+                  <span className="faint">
+                    {filteredDiscoverCatalogue.length +
+                      (showDiscoverCustomCards.mcp ? 1 : 0) +
+                      (showDiscoverCustomCards.http ? 1 : 0)}
+                  </span>
+                </h2>
               </div>
-              <div className="row wrap" style={{ gap: 6 }}>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={!canManage}
-                  onClick={() => {
-                    setMcpFormError(null);
-                    setMcpCreateOpen(true);
-                  }}
-                >
-                  <Plus size={14} /> Custom MCP
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={!canManage}
-                  onClick={() => {
-                    setHttpError(null);
-                    setHttpOpen(true);
-                  }}
-                >
-                  <Plus size={14} /> HTTP
-                </Button>
-              </div>
-            </div>
 
-            <div
-              className="row wrap"
-              role="group"
-              aria-label="Filter connectors by category"
-              style={{ gap: 6 }}
-            >
-              {discoverCategories.map((category) => (
-                <button
-                  key={category}
-                  type="button"
-                  className={cx("pill-filter", discoverCategory === category && "active")}
-                  aria-pressed={discoverCategory === category}
-                  onClick={() => setDiscoverCategory(category)}
-                >
-                  {category}
-                </button>
-              ))}
-            </div>
-
-            <div className="tool-catalogue-section-head" style={{ marginTop: 4 }}>
-              <h2 className="card-title">
-                All connectors{" "}
-                <span className="faint">
-                  {filteredDiscoverCatalogue.length +
-                    (showDiscoverCustomCards.mcp ? 1 : 0) +
-                    (showDiscoverCustomCards.http ? 1 : 0)}
-                </span>
-              </h2>
-            </div>
-
-            <div className="tool-catalogue-grid" aria-label="Default tool connectors">
-              {filteredDiscoverCatalogue.map((entry) => {
-                const installedCount = connectionCountsByCatalogue.get(entry.id) ?? 0;
-                return (
-                  <button
-                    key={entry.id}
+              <div className="tool-catalogue-grid" aria-label="Default tool connectors">
+                {filteredDiscoverCatalogue.map((entry) => {
+                  const installedCount = connectionCountsByCatalogue.get(entry.id) ?? 0;
+                  return (
+                    <Button
+                      key={entry.id}
+                      type="button"
+                      variant="ghost"
+                      className="tool-catalogue-card"
+                      disabled={!canManage}
+                      title={
+                        canManage
+                          ? `Connect ${entry.name}`
+                          : "Owner or admin access is required to connect a tool"
+                      }
+                      onClick={() => openCatalogueForm(entry)}
+                    >
+                      <span className="tool-catalogue-icon" aria-hidden="true">
+                        <ToolIcon id={entry.id} name={entry.name} size={24} />
+                      </span>
+                      <span className="tool-catalogue-main">
+                        <span className="tool-catalogue-name">
+                          {entry.name}
+                          {installedCount > 0 ? (
+                            <span className="tool-catalogue-installed">
+                              Connected ×{installedCount}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="tool-catalogue-desc">{entry.description}</span>
+                      </span>
+                      <span className="tool-catalogue-action" aria-hidden="true">
+                        <Icon name="Plus" size={16} />
+                      </span>
+                    </Button>
+                  );
+                })}
+                {showDiscoverCustomCards.mcp ? (
+                  <Button
                     type="button"
+                    variant="ghost"
                     className="tool-catalogue-card"
                     disabled={!canManage}
-                    title={
-                      canManage
-                        ? `Connect ${entry.name}`
-                        : "Owner or admin access is required to connect a tool"
-                    }
-                    onClick={() => openCatalogueForm(entry)}
+                    onClick={() => {
+                      setMcpFormError(null);
+                      setMcpCreateOpen(true);
+                    }}
                   >
                     <span className="tool-catalogue-icon" aria-hidden="true">
-                      <ToolIcon id={entry.id} name={entry.name} size={24} />
+                      <ToolIcon id="custom-mcp" name="Custom MCP" size={24} />
                     </span>
                     <span className="tool-catalogue-main">
-                      <span className="tool-catalogue-name">
-                        {entry.name}
-                        {installedCount > 0 ? (
-                          <span className="tool-catalogue-installed">
-                            Connected ×{installedCount}
-                          </span>
-                        ) : null}
+                      <span className="tool-catalogue-name">Custom MCP</span>
+                      <span className="tool-catalogue-desc">
+                        Connect any remote MCP server by URL.
                       </span>
-                      <span className="tool-catalogue-desc">{entry.description}</span>
                     </span>
                     <span className="tool-catalogue-action" aria-hidden="true">
-                      <Plus size={16} />
+                      <Icon name="Plus" size={16} />
                     </span>
-                  </button>
-                );
-              })}
-              {showDiscoverCustomCards.mcp ? (
-                <button
+                  </Button>
+                ) : null}
+                {showDiscoverCustomCards.http ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="tool-catalogue-card"
+                    disabled={!canManage}
+                    onClick={() => {
+                      setHttpError(null);
+                      setHttpOpen(true);
+                    }}
+                  >
+                    <span className="tool-catalogue-icon" aria-hidden="true">
+                      <ToolIcon id="http" name="HTTP connection" size={24} />
+                    </span>
+                    <span className="tool-catalogue-main">
+                      <span className="tool-catalogue-name">HTTP connection</span>
+                      <span className="tool-catalogue-desc">
+                        Connect an internal or external HTTP API.
+                      </span>
+                    </span>
+                    <span className="tool-catalogue-action" aria-hidden="true">
+                      <Icon name="Plus" size={16} />
+                    </span>
+                  </Button>
+                ) : null}
+                {filteredDiscoverCatalogue.length === 0 &&
+                !showDiscoverCustomCards.mcp &&
+                !showDiscoverCustomCards.http ? (
+                  <div className="provider-picker-empty muted" role="status">
+                    No matching connectors
+                  </div>
+                ) : null}
+              </div>
+            </section>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="connected">
+          <div className="stack">
+            {mcpError ? (
+              <Notice tone="warning" role="alert">
+                {mcpError}
+              </Notice>
+            ) : null}
+
+            {mcpLoading && mcpConnections.length === 0 ? (
+              <Card>
+                <CardContent>
+                  <Loading label="Loading tools…" />
+                </CardContent>
+              </Card>
+            ) : mcpConnections.length === 0 ? (
+              <Card>
+                <EmptyState
+                  icon={<Icon name="Plug" size={20} />}
+                  title="No tools connected"
+                  description="Connect services like Linear, GitHub, or Slack, then link them to agents."
+                  actions={
+                    <Button type="button" variant="default" onClick={openConnectPicker} disabled={!canManage}>
+                      <Icon name="Plus" size={15} /> Connect tool
+                    </Button>
+                  }
+                />
+              </Card>
+            ) : (
+              <div className="provider-connection-grid">
+                {mcpConnections.map((connection) => {
+                  const isBusy = mcpBusyId === connection.id;
+                  const host = endpointHost(connection.serverUrl);
+                  const identity = connection.accountEmail || connection.accountLabel;
+                  const title = identity || connection.name;
+                  const subParts: string[] = [];
+                  if (identity && connection.name && connection.name.toLowerCase() !== identity.toLowerCase()) {
+                    subParts.push(connection.name);
+                  }
+                  subParts.push(host);
+                  if (connection.toolCount > 0) {
+                    subParts.push(`${connection.toolCount} tool${connection.toolCount === 1 ? "" : "s"}`);
+                  }
+                  return (
+                    <Card key={connection.id} className="provider-connection-card">
+                      <CardContent>
+                        <div className="provider-connection-head">
+                          <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                            <span className="provider-brand-tile" aria-hidden="true">
+                              <ToolIcon
+                                id={connection.catalogueId}
+                                name={connection.name}
+                                iconData={connection.iconData}
+                                size={20}
+                              />
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div className="cell-title" title={title}>{title}</div>
+                              <div className="cell-sub">{subParts.join(" · ")}</div>
+                            </div>
+                          </div>
+                          <div className="provider-badge-row">
+                            <StatusPill
+                              status={connection.status}
+                              tone={mcpStatusTone(connection.status)}
+                              label={mcpStatusLabel(connection.status)}
+                            />
+                          </div>
+                        </div>
+
+                        {connection.lastError ? (
+                          <Notice tone="warning">
+                            {connection.lastError}
+                          </Notice>
+                        ) : null}
+
+                        {canManage ? (
+                          <div className="row wrap provider-connection-actions">
+                            {connection.authType === "oauth" ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={connection.status === "connected" ? "outline" : "default"}
+                                  disabled={Boolean(mcpBusyId)}
+                                  onClick={() => void startMcpOAuth(connection)}
+                                >
+                                  {connection.status === "connected" || connection.status === "needs_auth"
+                                    ? "Reconnect"
+                                    : "Connect OAuth"}
+                                </Button>
+                                {connection.status === "connected" ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={Boolean(mcpBusyId)}
+                                    onClick={() => void disconnectMcpOAuth(connection)}
+                                  >
+                                    Disconnect
+                                  </Button>
+                                ) : null}
+                              </>
+                            ) : null}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={Boolean(mcpBusyId)}
+                              onClick={() => void discoverMcp(connection)}
+                            >
+                              <Icon name="RefreshCw" size={13} /> {isBusy ? "Discovering…" : "Discover tools"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={Boolean(mcpBusyId)}
+                              onClick={() => {
+                                setRemoveError(null);
+                                setRemoveTarget(connection);
+                              }}
+                            >
+                              <Icon name="Trash2" size={13} /> Remove
+                            </Button>
+                          </div>
+                        ) : null}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="http">
+          <div className="stack">
+            <div className="row-between wrap">
+              <div className="row wrap" role="group" aria-label="Filter HTTP connections" style={{ gap: 6 }}>
+                <Button
                   type="button"
-                  className="tool-catalogue-card"
-                  disabled={!canManage}
-                  onClick={() => {
-                    setMcpFormError(null);
-                    setMcpCreateOpen(true);
-                  }}
+                  size="sm"
+                  variant={filter === "all" ? "default" : "outline"}
+                  aria-pressed={filter === "all"}
+                  onClick={() => setFilter("all")}
                 >
-                  <span className="tool-catalogue-icon" aria-hidden="true">
-                    <ToolIcon id="custom-mcp" name="Custom MCP" size={24} />
-                  </span>
-                  <span className="tool-catalogue-main">
-                    <span className="tool-catalogue-name">Custom MCP</span>
-                    <span className="tool-catalogue-desc">
-                      Connect any remote MCP server by URL.
-                    </span>
-                  </span>
-                  <span className="tool-catalogue-action" aria-hidden="true">
-                    <Plus size={16} />
-                  </span>
-                </button>
-              ) : null}
-              {showDiscoverCustomCards.http ? (
-                <button
+                  All <span className="faint">{applications.length}</span>
+                </Button>
+                <Button
                   type="button"
-                  className="tool-catalogue-card"
+                  size="sm"
+                  variant={filter === "attention" ? "default" : "outline"}
+                  aria-pressed={filter === "attention"}
+                  onClick={() => setFilter("attention")}
+                >
+                  Needs attention <span className="faint">{attentionCount}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={filter === "connected" ? "default" : "outline"}
+                  aria-pressed={filter === "connected"}
+                  onClick={() => setFilter("connected")}
+                >
+                  Connected <span className="faint">{applications.length - attentionCount}</span>
+                </Button>
+              </div>
+              {runtimeMode === "live" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
                   disabled={!canManage}
+                  title={!canManage ? "Workspace admin access is required to create HTTP connections" : undefined}
                   onClick={() => {
                     setHttpError(null);
                     setHttpOpen(true);
                   }}
                 >
-                  <span className="tool-catalogue-icon" aria-hidden="true">
-                    <ToolIcon id="http" name="HTTP connection" size={24} />
-                  </span>
-                  <span className="tool-catalogue-main">
-                    <span className="tool-catalogue-name">HTTP connection</span>
-                    <span className="tool-catalogue-desc">
-                      Connect an internal or external HTTP API.
-                    </span>
-                  </span>
-                  <span className="tool-catalogue-action" aria-hidden="true">
-                    <Plus size={16} />
-                  </span>
-                </button>
+                  <Icon name="Plus" size={14} /> New HTTP connection
+                </Button>
               ) : null}
-              {filteredDiscoverCatalogue.length === 0 &&
-              !showDiscoverCustomCards.mcp &&
-              !showDiscoverCustomCards.http ? (
-                <div className="provider-picker-empty muted" role="status">
-                  No matching connectors
+            </div>
+
+            {attentionCount > 0 ? (
+              <Notice tone="warning">
+                <div>
+                  <strong>
+                    {attentionCount} connection{attentionCount === 1 ? "" : "s"} need attention.
+                  </strong>{" "}
+                  Reconnect to unblock runs and deployments.
                 </div>
-              ) : null}
-            </div>
-          </section>
-        </div>
-      ) : null}
+              </Notice>
+            ) : null}
 
-      {tab === "connected" ? (
-        <div className="stack">
-          {mcpError ? (
-            <div className="callout callout-warning" role="alert">
-              <AlertTriangle size={16} />
-              <div>{mcpError}</div>
-            </div>
-          ) : null}
-
-          {mcpLoading && mcpConnections.length === 0 ? (
-            <div className="empty-state" role="status">
-              <h3>Loading tools…</h3>
-            </div>
-          ) : mcpConnections.length === 0 ? (
-            <div className="card">
+            {fixtureMode === "empty" || applications.length === 0 ? (
+              <Card>
+                <EmptyState
+                  icon={<Icon name="Plug" size={20} />}
+                  title="No HTTP connections"
+                  description="Connect an internal or external HTTP API for tools to call."
+                  actions={
+                    runtimeMode === "live" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!canManage}
+                        onClick={() => {
+                          setHttpError(null);
+                          setHttpOpen(true);
+                        }}
+                      >
+                        <Icon name="Plus" size={15} /> New HTTP connection
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </Card>
+            ) : filteredHttp.length === 0 ? (
               <EmptyState
-                icon={<Plug size={20} />}
-                title="No tools connected"
-                description="Connect services like Linear, GitHub, or Slack, then link them to agents."
-                action={
-                  <Button variant="primary" onClick={openConnectPicker} disabled={!canManage}>
-                    <Plus size={15} /> Connect tool
+                icon={<Icon name="Plug" size={20} />}
+                title="No connections match this filter"
+                description="Try another filter."
+                actions={
+                  <Button type="button" variant="outline" onClick={() => setFilter("all")}>
+                    Clear filter
                   </Button>
                 }
               />
-            </div>
-          ) : (
-            <div className="provider-connection-grid">
-              {mcpConnections.map((connection) => {
-                const isBusy = mcpBusyId === connection.id;
-                const host = endpointHost(connection.serverUrl);
-                const identity = connection.accountEmail || connection.accountLabel;
-                const title = identity || connection.name;
-                const subParts: string[] = [];
-                if (identity && connection.name && connection.name.toLowerCase() !== identity.toLowerCase()) {
-                  subParts.push(connection.name);
-                }
-                subParts.push(host);
-                if (connection.toolCount > 0) {
-                  subParts.push(`${connection.toolCount} tool${connection.toolCount === 1 ? "" : "s"}`);
-                }
-                return (
-                  <article key={connection.id} className="provider-connection-card">
-                    <div className="provider-connection-head">
-                      <div className="row" style={{ gap: 10, minWidth: 0 }}>
-                        <span className="provider-brand-tile" aria-hidden="true">
-                          <ToolIcon
-                            id={connection.catalogueId}
-                            name={connection.name}
-                            iconData={connection.iconData}
-                            size={20}
-                          />
-                        </span>
-                        <div style={{ minWidth: 0 }}>
-                          <div className="cell-title" title={title}>{title}</div>
-                          <div className="cell-sub">{subParts.join(" · ")}</div>
-                        </div>
-                      </div>
-                      <div className="provider-badge-row">
-                        <Badge tone={mcpStatusTone(connection.status)}>{mcpStatusLabel(connection.status)}</Badge>
-                      </div>
-                    </div>
-
-                    {connection.lastError ? (
-                      <div className="callout callout-warning" style={{ marginTop: 10 }}>
-                        <AlertTriangle size={15} />
-                        <div>{connection.lastError}</div>
-                      </div>
-                    ) : null}
-
-                    {canManage ? (
-                      <div className="row wrap provider-connection-actions">
-                        {connection.authType === "oauth" ? (
-                          <>
-                            <Button
-                              size="sm"
-                              variant={connection.status === "connected" ? "secondary" : "primary"}
-                              disabled={Boolean(mcpBusyId)}
-                              onClick={() => void startMcpOAuth(connection)}
-                            >
-                              {connection.status === "connected" || connection.status === "needs_auth"
-                                ? "Reconnect"
-                                : "Connect OAuth"}
-                            </Button>
-                            {connection.status === "connected" ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={Boolean(mcpBusyId)}
-                                onClick={() => void disconnectMcpOAuth(connection)}
-                              >
-                                Disconnect
-                              </Button>
-                            ) : null}
-                          </>
-                        ) : null}
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={Boolean(mcpBusyId)}
-                          onClick={() => void discoverMcp(connection)}
-                        >
-                          <RefreshCw size={13} /> {isBusy ? "Discovering…" : "Discover tools"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={Boolean(mcpBusyId)}
-                          onClick={() => {
-                            setRemoveError(null);
-                            setRemoveTarget(connection);
-                          }}
-                        >
-                          <Trash2 size={13} /> Remove
-                        </Button>
-                      </div>
-                    ) : null}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {tab === "http" ? (
-        <div className="stack">
-          <div className="row-between wrap">
-            <div className="subtabs" style={{ marginBottom: 0 }} aria-label="Filter HTTP connections">
-              <button
-                type="button"
-                className={cx("pill-filter", filter === "all" && "active")}
-                onClick={() => setFilter("all")}
-              >
-                All <span className="faint">{applications.length}</span>
-              </button>
-              <button
-                type="button"
-                className={cx("pill-filter", filter === "attention" && "active")}
-                onClick={() => setFilter("attention")}
-              >
-                Needs attention <span className="faint">{attentionCount}</span>
-              </button>
-              <button
-                type="button"
-                className={cx("pill-filter", filter === "connected" && "active")}
-                onClick={() => setFilter("connected")}
-              >
-                Connected <span className="faint">{applications.length - attentionCount}</span>
-              </button>
-            </div>
-            {runtimeMode === "live" ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!canManage}
-                title={!canManage ? "Workspace admin access is required to create HTTP connections" : undefined}
-                onClick={() => {
-                  setHttpError(null);
-                  setHttpOpen(true);
-                }}
-              >
-                <Plus size={14} /> New HTTP connection
-              </Button>
-            ) : null}
-          </div>
-
-          {attentionCount > 0 ? (
-            <div className="callout callout-warning">
-              <AlertTriangle size={16} />
-              <div>
-                <strong>
-                  {attentionCount} connection{attentionCount === 1 ? "" : "s"} need attention.
-                </strong>{" "}
-                Reconnect to unblock runs and deployments.
-              </div>
-            </div>
-          ) : null}
-
-          {fixtureMode === "empty" || applications.length === 0 ? (
-            <div className="card">
-              <EmptyState
-                icon={<Plug size={20} />}
-                title="No HTTP connections"
-                description="Connect an internal or external HTTP API for tools to call."
-                action={
-                  runtimeMode === "live" ? (
-                    <Button
-                      variant="secondary"
-                      disabled={!canManage}
-                      onClick={() => {
-                        setHttpError(null);
-                        setHttpOpen(true);
-                      }}
-                    >
-                      <Plus size={15} /> New HTTP connection
-                    </Button>
-                  ) : undefined
-                }
-              />
-            </div>
-          ) : filteredHttp.length === 0 ? (
-            <EmptyState
-              icon={<Plug size={20} />}
-              title="No connections match this filter"
-              description="Try another filter."
-              action={
-                <Button variant="secondary" onClick={() => setFilter("all")}>
-                  Clear filter
-                </Button>
-              }
-            />
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Connection</th>
-                    <th className="hide-mobile">Kind</th>
-                    <th>Credential</th>
-                    <th className="hide-mobile">Used by</th>
-                    <th className="hide-mobile">Last checked</th>
-                    <th className="hide-mobile" aria-label="Open" />
-                  </tr>
-                </thead>
-                <tbody>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Connection</TableHead>
+                    <TableHead className="hide-mobile">Kind</TableHead>
+                    <TableHead>Credential</TableHead>
+                    <TableHead className="hide-mobile">Used by</TableHead>
+                    <TableHead className="hide-mobile">Last checked</TableHead>
+                    <TableHead className="hide-mobile" aria-label="Open" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {filteredHttp.map((application) => (
-                    <tr
+                    <TableRow
                       key={application.id}
                       className="clickable"
                       onClick={() => navigate(`/tools/${application.id}`)}
                     >
-                      <td>
+                      <TableCell>
                         <div className="agent-name-cell">
                           <span className="agent-icon" aria-hidden="true">
                             <ToolIcon id="http" size={16} />
@@ -1168,14 +1200,16 @@ export function ApplicationsScreen() {
                             <div className="cell-sub">{application.description}</div>
                           </div>
                         </div>
-                      </td>
-                      <td className="hide-mobile">{application.kind}</td>
-                      <td>
-                        <Badge tone={credentialTone(application.credentialStatus)}>
-                          {credentialLabel(application.credentialStatus)}
-                        </Badge>
-                      </td>
-                      <td className="hide-mobile">
+                      </TableCell>
+                      <TableCell className="hide-mobile">{application.kind}</TableCell>
+                      <TableCell>
+                        <StatusPill
+                          status={application.credentialStatus}
+                          tone={credentialTone(application.credentialStatus)}
+                          label={credentialLabel(application.credentialStatus)}
+                        />
+                      </TableCell>
+                      <TableCell className="hide-mobile">
                         {application.usedBy.length === 0 ? (
                           <span className="faint">Unused</span>
                         ) : (
@@ -1183,10 +1217,11 @@ export function ApplicationsScreen() {
                             {application.usedBy.length} agent{application.usedBy.length === 1 ? "" : "s"}
                           </span>
                         )}
-                      </td>
-                      <td className="hide-mobile">{application.lastChecked}</td>
-                      <td className="hide-mobile" style={{ textAlign: "right" }}>
+                      </TableCell>
+                      <TableCell className="hide-mobile">{application.lastChecked}</TableCell>
+                      <TableCell className="hide-mobile" style={{ textAlign: "right" }}>
                         <Button
+                          type="button"
                           size="sm"
                           variant="ghost"
                           onClick={(event) => {
@@ -1194,221 +1229,357 @@ export function ApplicationsScreen() {
                             navigate(`/tools/${application.id}`);
                           }}
                         >
-                          Open <ChevronRight size={14} />
+                          Open <Icon name="ChevronRight" size={14} />
                         </Button>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      ) : null}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+        </TabsContent>
 
-      {tab === "apps" ? (
-        <section className="card card-pad">
-          <div className="row-between wrap" style={{ alignItems: "flex-start", marginBottom: 12 }}>
-            <h2 className="card-title">Registered applications</h2>
-            {runtimeMode === "live" ? (
-              <div className="row wrap">
-                <Button size="sm" variant="ghost" onClick={() => void loadManifests()}>
-                  Refresh
-                </Button>
+        <TabsContent value="apps">
+          <Card>
+            <CardHeader>
+              <div className="row-between wrap" style={{ alignItems: "flex-start" }}>
+                <CardTitle role="heading" aria-level={2}>Registered applications</CardTitle>
+                {runtimeMode === "live" ? (
+                  <div className="row wrap">
+                    <Button type="button" size="sm" variant="ghost" onClick={() => void loadManifests()}>
+                      Refresh
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!canManage}
+                      title={!canManage ? "Workspace admin access is required to register manifests" : undefined}
+                      onClick={() => {
+                        setManifestText("");
+                        setManifestErrors([]);
+                        setManifestValidation(null);
+                        setRegisterOpen(true);
+                      }}
+                    >
+                      Register manifest
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {manifestError ? (
+                <Notice tone="warning">
+                  Application manifests could not be loaded: {manifestError}
+                </Notice>
+              ) : manifests.length === 0 ? (
+                <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
+                  No application manifests registered yet.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Application</TableHead>
+                      <TableHead>Version</TableHead>
+                      <TableHead>Tools</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead aria-label="Actions" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {manifests.map((manifest) => {
+                      const manifestBody = (manifest.manifest ?? {}) as Record<string, unknown>;
+                      const tools = Array.isArray(manifestBody.tools) ? manifestBody.tools.length : 0;
+                      const enabled = manifest.enabled !== false;
+                      return (
+                        <TableRow key={String(manifest.id)}>
+                          <TableCell>
+                            <div className="cell-title">
+                              {String(manifestBody.title ?? manifestBody.name ?? manifest.name ?? "Application")}
+                            </div>
+                            <div className="cell-sub">{String(manifestBody.description ?? manifestBody.name ?? "")}</div>
+                          </TableCell>
+                          <TableCell className="mono">{String(manifest.version ?? manifestBody.version ?? "—")}</TableCell>
+                          <TableCell>{tools} tools</TableCell>
+                          <TableCell>
+                            <StatusPill
+                              status={enabled ? "enabled" : "disabled"}
+                              tone={enabled ? "success" : "neutral"}
+                              label={enabled ? "Enabled" : "Disabled"}
+                            />
+                          </TableCell>
+                          <TableCell style={{ textAlign: "right" }}>
+                            {enabled ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={!canManage || manifestBusy}
+                                onClick={() => {
+                                  setManifestBusy(true);
+                                  void apiV1(
+                                    "POST",
+                                    `/v1/applications/${encodeURIComponent(String(manifest.id))}/disable`,
+                                    {},
+                                  )
+                                    .then(async () => {
+                                      await loadManifests();
+                                      pushToast("Application manifest disabled.");
+                                    })
+                                    .catch((error) => pushToast(errorMessage(error), "danger"))
+                                    .finally(() => setManifestBusy(false));
+                                }}
+                              >
+                                Disable
+                              </Button>
+                            ) : (
+                              <span className="faint" style={{ fontSize: 12 }}>
+                                Disabled
+                              </span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog
+        open={pickerOpen && canManage}
+        onOpenChange={(next) => {
+          if (!next) setPickerOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Connect tool</DialogTitle>
+          </DialogHeader>
+          <div className="provider-picker">
+            <div className="search-field">
+              <Icon name="Search" size={14} aria-hidden="true" />
+              <Input
+                ref={pickerInputRef}
+                type="search"
+                placeholder="Search tools"
+                aria-label="Search tools"
+                value={pickerSearch}
+                onChange={(event) => setPickerSearch(event.target.value)}
+              />
+            </div>
+            <div
+              className="row wrap"
+              role="group"
+              aria-label="Filter tools by category"
+              style={{ gap: 6 }}
+            >
+              {pickerCategories.map((category) => (
                 <Button
+                  key={category}
+                  type="button"
                   size="sm"
-                  variant="secondary"
-                  disabled={!canManage}
-                  title={!canManage ? "Workspace admin access is required to register manifests" : undefined}
+                  variant={pickerCategory === category ? "default" : "outline"}
+                  aria-pressed={pickerCategory === category}
+                  onClick={() => setPickerCategory(category)}
+                >
+                  {category}
+                </Button>
+              ))}
+            </div>
+            <div className="provider-picker-grid" role="list" aria-label="Tools catalogue">
+              {filteredCatalogue.map((entry) => (
+                <Button
+                  key={entry.id}
+                  type="button"
+                  variant="ghost"
+                  className="provider-pick-card"
+                  style={{ width: "100%", textAlign: "left" }}
+                  onClick={() => openCatalogueForm(entry)}
+                >
+                  <ToolIcon id={entry.id} name={entry.name} size={22} />
+                  <span className="provider-pick-name">{entry.name}</span>
+                </Button>
+              ))}
+              {showCustomCards.mcp ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="provider-pick-card"
+                  style={{ width: "100%", textAlign: "left" }}
                   onClick={() => {
-                    setManifestText("");
-                    setManifestErrors([]);
-                    setManifestValidation(null);
-                    setRegisterOpen(true);
+                    setPickerOpen(false);
+                    setMcpFormError(null);
+                    setMcpCreateOpen(true);
                   }}
                 >
-                  Register manifest
+                  <ToolIcon id="custom-mcp" size={22} />
+                  <span className="provider-pick-name">Custom MCP</span>
                 </Button>
-              </div>
-            ) : null}
-          </div>
-          {manifestError ? (
-            <div className="callout callout-warning" style={{ marginBottom: 12 }}>
-              <AlertTriangle size={16} />
-              <div>Application manifests could not be loaded: {manifestError}</div>
+              ) : null}
+              {showCustomCards.http ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="provider-pick-card"
+                  style={{ width: "100%", textAlign: "left" }}
+                  onClick={() => {
+                    setPickerOpen(false);
+                    setHttpError(null);
+                    setHttpOpen(true);
+                  }}
+                >
+                  <ToolIcon id="http" size={22} />
+                  <span className="provider-pick-name">HTTP connection</span>
+                </Button>
+              ) : null}
+              {filteredCatalogue.length === 0 && !showCustomCards.mcp && !showCustomCards.http ? (
+                <div role="status" className="provider-picker-empty muted">
+                  No matching tools
+                </div>
+              ) : null}
             </div>
-          ) : manifests.length === 0 ? (
-            <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
-              No application manifests registered yet.
-            </p>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Application</th>
-                    <th>Version</th>
-                    <th>Tools</th>
-                    <th>Status</th>
-                    <th aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {manifests.map((manifest) => {
-                    const manifestBody = (manifest.manifest ?? {}) as Record<string, unknown>;
-                    const tools = Array.isArray(manifestBody.tools) ? manifestBody.tools.length : 0;
-                    const enabled = manifest.enabled !== false;
-                    return (
-                      <tr key={String(manifest.id)}>
-                        <td>
-                          <div className="cell-title">
-                            {String(manifestBody.title ?? manifestBody.name ?? manifest.name ?? "Application")}
-                          </div>
-                          <div className="cell-sub">{String(manifestBody.description ?? manifestBody.name ?? "")}</div>
-                        </td>
-                        <td className="mono">{String(manifest.version ?? manifestBody.version ?? "—")}</td>
-                        <td>{tools} tools</td>
-                        <td>
-                          <Badge tone={enabled ? "success" : "neutral"}>{enabled ? "Enabled" : "Disabled"}</Badge>
-                        </td>
-                        <td style={{ textAlign: "right" }}>
-                          {enabled ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={!canManage || manifestBusy}
-                              onClick={() => {
-                                setManifestBusy(true);
-                                void apiV1(
-                                  "POST",
-                                  `/v1/applications/${encodeURIComponent(String(manifest.id))}/disable`,
-                                  {},
-                                )
-                                  .then(async () => {
-                                    await loadManifests();
-                                    pushToast("Application manifest disabled.");
-                                  })
-                                  .catch((error) => pushToast(errorMessage(error), "danger"))
-                                  .finally(() => setManifestBusy(false));
-                              }}
-                            >
-                              Disable
-                            </Button>
-                          ) : (
-                            <span className="faint" style={{ fontSize: 12 }}>
-                              Disabled
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      <Modal open={pickerOpen && canManage} title="Connect tool" onClose={() => setPickerOpen(false)} size="lg">
-        <div className="provider-picker">
-          <div className="search-field">
-            <Search aria-hidden="true" />
-            <input
-              ref={pickerInputRef}
-              className="search-input"
-              type="search"
-              placeholder="Search tools"
-              aria-label="Search tools"
-              value={pickerSearch}
-              onChange={(event) => setPickerSearch(event.target.value)}
-            />
-          </div>
-          <div
-            className="row wrap"
-            role="group"
-            aria-label="Filter tools by category"
-            style={{ gap: 6 }}
-          >
-            {pickerCategories.map((category) => (
-              <button
-                key={category}
-                type="button"
-                className={cx("pill-filter", pickerCategory === category && "active")}
-                aria-pressed={pickerCategory === category}
-                onClick={() => setPickerCategory(category)}
-              >
-                {category}
-              </button>
-            ))}
-          </div>
-          <div className="provider-picker-grid" role="list" aria-label="Tools catalogue">
-            {filteredCatalogue.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                className="provider-pick-card"
-                style={{ width: "100%", textAlign: "left" }}
-                onClick={() => openCatalogueForm(entry)}
-              >
-                <ToolIcon id={entry.id} name={entry.name} size={22} />
-                <span className="provider-pick-name">{entry.name}</span>
-              </button>
-            ))}
-            {showCustomCards.mcp ? (
-              <button
-                type="button"
-                className="provider-pick-card"
-                style={{ width: "100%", textAlign: "left" }}
-                onClick={() => {
-                  setPickerOpen(false);
-                  setMcpFormError(null);
-                  setMcpCreateOpen(true);
-                }}
-              >
-                <ToolIcon id="custom-mcp" size={22} />
-                <span className="provider-pick-name">Custom MCP</span>
-              </button>
-            ) : null}
-            {showCustomCards.http ? (
-              <button
-                type="button"
-                className="provider-pick-card"
-                style={{ width: "100%", textAlign: "left" }}
-                onClick={() => {
-                  setPickerOpen(false);
-                  setHttpError(null);
-                  setHttpOpen(true);
-                }}
-              >
-                <ToolIcon id="http" size={22} />
-                <span className="provider-pick-name">HTTP connection</span>
-              </button>
-            ) : null}
-            {filteredCatalogue.length === 0 && !showCustomCards.mcp && !showCustomCards.http ? (
-              <div role="status" className="provider-picker-empty muted">
-                No matching tools
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </Modal>
-
-      <Modal
+      <Dialog
         open={selectedCatalogue !== null}
-        title={selectedCatalogue ? `Connect ${selectedCatalogue.name}` : "Connect tool"}
-        description={selectedCatalogue?.description}
-        onClose={() => {
-          if (catSubmitting) return;
-          setSelectedCatalogue(null);
+        onOpenChange={(next) => {
+          if (!next) {
+            if (catSubmitting) return;
+            setSelectedCatalogue(null);
+          }
         }}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setSelectedCatalogue(null)} disabled={catSubmitting}>
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {selectedCatalogue ? `Connect ${selectedCatalogue.name}` : "Connect tool"}
+            </DialogTitle>
+            {selectedCatalogue?.description ? (
+              <DialogDescription>{selectedCatalogue.description}</DialogDescription>
+            ) : null}
+          </DialogHeader>
+          {catError ? (
+            <Notice tone="error" role="alert">
+              {catError}
+            </Notice>
+          ) : null}
+          {selectedCatalogue ? (
+            <div className="stack" style={{ gap: 12 }}>
+              <TextField
+                id="catalogue-connection-name"
+                label="Connection name"
+                hint="A label to tell connections apart. The authorized account email is shown automatically once connected."
+                value={catName}
+                onChange={(event) => setCatName(event.target.value)}
+                placeholder={`${selectedCatalogue.name} — Workspace`}
+                autoFocus
+              />
+              <Field label="Authentication" htmlFor="catalogue-auth-type">
+                <Select
+                  value={catAuthType}
+                  onValueChange={(value) => setCatAuthType(value as "oauth" | "bearer")}
+                >
+                  <SelectTrigger id="catalogue-auth-type" aria-label="Authentication" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="oauth">OAuth 2.1</SelectItem>
+                    <SelectItem value="bearer">Bearer token</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              {catAuthType === "oauth" &&
+              selectedCatalogue.registration === "pre_registered" &&
+              runtimeMode === "live" ? (
+                selectedCatalogue.oauthApp?.configured ? (
+                  <Notice tone="info">
+                    {oauthAppUseLabel(selectedCatalogue.oauthApp)}
+                  </Notice>
+                ) : (
+                  <Notice tone="warning" role="status">
+                    <div className="stack" style={{ gap: 8 }}>
+                      <div>{selectedCatalogue.name} isn’t configured yet</div>
+                      {selectedCatalogue.oauthApp?.callbackUrl ? (
+                        <div className="row wrap" style={{ gap: 8 }}>
+                          <Input
+                            className="mono"
+                            value={selectedCatalogue.oauthApp.callbackUrl}
+                            readOnly
+                            aria-label="OAuth callback URL"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              void navigator.clipboard
+                                ?.writeText(selectedCatalogue.oauthApp!.callbackUrl)
+                                .then(() => pushToast("Callback URL copied."));
+                            }}
+                          >
+                            <Icon name="Copy" size={13} /> Copy
+                          </Button>
+                        </div>
+                      ) : null}
+                      <div>
+                        {selectedCatalogue.setupNote ??
+                          "Configure an OAuth app in Settings → OAuth apps."}
+                      </div>
+                      {canManageOAuthApps ? (
+                        <div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSelectedCatalogue(null);
+                              navigate("/settings/oauth-apps");
+                            }}
+                          >
+                            Configure OAuth app
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </Notice>
+                )
+              ) : null}
+              {catAuthType === "bearer" ? (
+                <PasswordField
+                  id="catalogue-bearer-token"
+                  label="Bearer token"
+                  value={catToken}
+                  onChange={(event) => setCatToken(event.target.value)}
+                  autoComplete="off"
+                  placeholder="Paste token"
+                />
+              ) : null}
+              <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                <Checkbox
+                  id="catalogue-require-approval"
+                  checked={catRequireApproval}
+                  onCheckedChange={(checked) => setCatRequireApproval(checked === true)}
+                />
+                <Label htmlFor="catalogue-require-approval">Require approval for tool calls</Label>
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSelectedCatalogue(null)} disabled={catSubmitting}>
               Cancel
             </Button>
             <Button
-              variant="primary"
+              type="button"
+              variant="default"
               onClick={() => void submitCatalogueConnection()}
               disabled={
                 catSubmitting ||
@@ -1424,276 +1595,228 @@ export function ApplicationsScreen() {
                   ? "Save & connect"
                   : "Connect"}
             </Button>
-          </>
-        }
-      >
-        {catError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{catError}</div>
-          </div>
-        ) : null}
-        {selectedCatalogue ? (
-          <div className="stack" style={{ gap: 12 }}>
-            <Field
-              label="Connection name"
-              hint="A label to tell connections apart. The authorized account email is shown automatically once connected."
-            >
-              <input
-                className="text-input"
-                value={catName}
-                onChange={(event) => setCatName(event.target.value)}
-                placeholder={`${selectedCatalogue.name} — Workspace`}
-                autoFocus
-              />
-            </Field>
-            <Field label="Authentication">
-              <select
-                className="select-input"
-                style={{ width: "100%" }}
-                value={catAuthType}
-                onChange={(event) => setCatAuthType(event.target.value as "oauth" | "bearer")}
-              >
-                <option value="oauth">OAuth 2.1</option>
-                <option value="bearer">Bearer token</option>
-              </select>
-            </Field>
-            {catAuthType === "oauth" &&
-            selectedCatalogue.registration === "pre_registered" &&
-            runtimeMode === "live" ? (
-              selectedCatalogue.oauthApp?.configured ? (
-                <div className="callout callout-info">
-                  <ShieldCheck size={16} />
-                  <div>{oauthAppUseLabel(selectedCatalogue.oauthApp)}</div>
-                </div>
-              ) : (
-                <div className="callout callout-warning" role="status">
-                  <AlertTriangle size={16} />
-                  <div className="stack" style={{ gap: 8 }}>
-                    <div>{selectedCatalogue.name} isn’t configured yet</div>
-                    {selectedCatalogue.oauthApp?.callbackUrl ? (
-                      <div className="row wrap" style={{ gap: 8 }}>
-                        <input
-                          className="text-input mono"
-                          value={selectedCatalogue.oauthApp.callbackUrl}
-                          readOnly
-                          aria-label="OAuth callback URL"
-                        />
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            void navigator.clipboard
-                              ?.writeText(selectedCatalogue.oauthApp!.callbackUrl)
-                              .then(() => pushToast("Callback URL copied."));
-                          }}
-                        >
-                          <Copy size={13} /> Copy
-                        </Button>
-                      </div>
-                    ) : null}
-                    <div>
-                      {selectedCatalogue.setupNote ??
-                        "Configure an OAuth app in Settings → OAuth apps."}
-                    </div>
-                    {canManageOAuthApps ? (
-                      <div>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            setSelectedCatalogue(null);
-                            navigate("/settings/oauth-apps");
-                          }}
-                        >
-                          Configure OAuth app
-                        </Button>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              )
-            ) : null}
-            {catAuthType === "bearer" ? (
-              <PasswordField
-                id="catalogue-bearer-token"
-                label="Bearer token"
-                value={catToken}
-                onChange={setCatToken}
-                autoComplete="off"
-                placeholder="Paste token"
-              />
-            ) : null}
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={catRequireApproval}
-                onChange={(event) => setCatRequireApproval(event.target.checked)}
-              />
-              <span>Require approval for tool calls</span>
-            </label>
-          </div>
-        ) : null}
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={removeTarget !== null}
-        title={removeTarget ? `Remove ${removeTarget.name}?` : "Remove connection"}
-        description="Agents linked to this connection will lose access to its tools."
-        onClose={() => {
-          if (removing) return;
-          setRemoveTarget(null);
+        onOpenChange={(next) => {
+          if (!next) {
+            if (removing) return;
+            setRemoveTarget(null);
+          }
         }}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setRemoveTarget(null)} disabled={removing}>
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {removeTarget ? `Remove ${removeTarget.name}?` : "Remove connection"}
+            </DialogTitle>
+            <DialogDescription>
+              Agents linked to this connection will lose access to its tools.
+            </DialogDescription>
+          </DialogHeader>
+          {removeError ? (
+            <Notice tone="error" role="alert">
+              {removeError}
+            </Notice>
+          ) : (
+            <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+              Stored credentials for <strong style={{ color: "var(--kt-ink)" }}>{removeTarget?.name}</strong> will be deleted from this Agent Server.
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => void confirmRemoveMcp()} disabled={removing}>
+            <Button type="button" variant="destructive" onClick={() => void confirmRemoveMcp()} disabled={removing}>
               {removing ? "Removing…" : "Remove"}
             </Button>
-          </>
-        }
-      >
-        {removeError ? (
-          <div className="callout callout-danger" role="alert">
-            <AlertTriangle size={16} />
-            <div>{removeError}</div>
-          </div>
-        ) : (
-          <p className="muted" style={{ fontSize: 13, margin: 0 }}>
-            Stored credentials for <strong style={{ color: "var(--ink)" }}>{removeTarget?.name}</strong> will be deleted from this Agent Server.
-          </p>
-        )}
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={mcpCreateOpen}
-        title="Custom MCP connection"
-        description="Secrets are encrypted on this Agent Server."
-        onClose={() => setMcpCreateOpen(false)}
-        size="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setMcpCreateOpen(false)} disabled={mcpCreating}>Cancel</Button>
-            <Button variant="primary" onClick={() => void createMcpConnection()} disabled={mcpCreating}>
-              {mcpCreating ? "Creating…" : "Create connection"}
-            </Button>
-          </>
-        }
+        onOpenChange={(next) => {
+          if (!next) setMcpCreateOpen(false);
+        }}
       >
-        {mcpFormError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{mcpFormError}</div>
-          </div>
-        ) : null}
-        <div className="section-grid">
-          <Field label="Name">
-            <input
-              className="text-input"
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Custom MCP connection</DialogTitle>
+            <DialogDescription>Secrets are encrypted on this Agent Server.</DialogDescription>
+          </DialogHeader>
+          {mcpFormError ? (
+            <Notice tone="error" role="alert">
+              {mcpFormError}
+            </Notice>
+          ) : null}
+          <div className="section-grid">
+            <TextField
+              id="mcp-connection-name"
+              label="Name"
               value={mcpForm.name}
               onChange={(event) => setMcpForm({ ...mcpForm, name: event.target.value })}
               placeholder="e.g. Field MCP"
               autoFocus
             />
-          </Field>
-          <Field label="Server URL">
-            <input
-              className="text-input"
+            <TextField
+              id="mcp-connection-server-url"
+              label="Server URL"
               value={mcpForm.serverUrl}
               onChange={(event) => setMcpForm({ ...mcpForm, serverUrl: event.target.value })}
               placeholder="https://mcp.example.com/mcp"
             />
-          </Field>
-          <Field label="Transport">
-            <select
-              className="select-input"
-              style={{ width: "100%" }}
-              value={mcpForm.transport}
-              onChange={(event) => setMcpForm({ ...mcpForm, transport: event.target.value as "streamable_http" | "sse" })}
-            >
-              <option value="streamable_http">streamable_http</option>
-              <option value="sse">sse</option>
-            </select>
-          </Field>
-          <Field label="Authentication">
-            <select
-              className="select-input"
-              style={{ width: "100%" }}
-              value={mcpForm.authType}
-              onChange={(event) => setMcpForm({ ...mcpForm, authType: event.target.value as "none" | "bearer" | "oauth" })}
-            >
-              <option value="none">None</option>
-              <option value="bearer">Bearer token</option>
-              <option value="oauth">OAuth 2.1</option>
-            </select>
-          </Field>
-        </div>
-        <Field label="Description" optional>
-          <input
-            className="text-input"
+            <Field label="Transport" htmlFor="mcp-connection-transport">
+              <Select
+                value={mcpForm.transport}
+                onValueChange={(value) => setMcpForm({ ...mcpForm, transport: value as "streamable_http" | "sse" })}
+              >
+                <SelectTrigger id="mcp-connection-transport" aria-label="Transport" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="streamable_http">streamable_http</SelectItem>
+                  <SelectItem value="sse">sse</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Authentication" htmlFor="mcp-connection-auth">
+              <Select
+                value={mcpForm.authType}
+                onValueChange={(value) => setMcpForm({ ...mcpForm, authType: value as "none" | "bearer" | "oauth" })}
+              >
+                <SelectTrigger id="mcp-connection-auth" aria-label="Authentication" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">None</SelectItem>
+                  <SelectItem value="bearer">Bearer token</SelectItem>
+                  <SelectItem value="oauth">OAuth 2.1</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+          <TextField
+            id="mcp-connection-description"
+            label="Description"
+            hint="Optional"
             value={mcpForm.description}
             onChange={(event) => setMcpForm({ ...mcpForm, description: event.target.value })}
             placeholder="What this MCP server provides"
           />
-        </Field>
-        {mcpForm.authType === "bearer" ? (
-          <PasswordField
-            id="mcp-bearer-token"
-            label="Bearer token"
-            value={mcpForm.token}
-            onChange={(value) => setMcpForm({ ...mcpForm, token: value })}
-            autoComplete="off"
-            placeholder="Bearer token"
-          />
-        ) : null}
-        {mcpForm.authType === "oauth" ? (
-          <Field
-            label="Scope hint"
-            optional
-            hint="Only needed when the server does not advertise scopes in discovery."
-          >
-            <input
-              className="text-input"
+          {mcpForm.authType === "bearer" ? (
+            <PasswordField
+              id="mcp-bearer-token"
+              label="Bearer token"
+              value={mcpForm.token}
+              onChange={(event) => setMcpForm({ ...mcpForm, token: event.target.value })}
+              autoComplete="off"
+              placeholder="Bearer token"
+            />
+          ) : null}
+          {mcpForm.authType === "oauth" ? (
+            <TextField
+              id="mcp-connection-scope"
+              label="Scope hint"
+              hint="Only needed when the server does not advertise scopes in discovery. Optional."
               value={mcpForm.scope}
               onChange={(event) => setMcpForm({ ...mcpForm, scope: event.target.value })}
               placeholder="e.g. tools:read"
             />
-          </Field>
-        ) : null}
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={mcpForm.requiresApproval}
-            onChange={(event) => setMcpForm({ ...mcpForm, requiresApproval: event.target.checked })}
-          />
-          <span>Require approval for tool calls from this connection</span>
-        </label>
-      </Modal>
+          ) : null}
+          <div className="row" style={{ gap: 8, alignItems: "center" }}>
+            <Checkbox
+              id="mcp-require-approval"
+              checked={mcpForm.requiresApproval}
+              onCheckedChange={(checked) => setMcpForm({ ...mcpForm, requiresApproval: checked === true })}
+            />
+            <Label htmlFor="mcp-require-approval">Require approval for tool calls from this connection</Label>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setMcpCreateOpen(false)} disabled={mcpCreating}>Cancel</Button>
+            <Button type="button" variant="default" onClick={() => void createMcpConnection()} disabled={mcpCreating}>
+              {mcpCreating ? "Creating…" : "Create connection"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={mcpDiscovery !== null}
-        title={mcpDiscovery ? `Discovery · ${mcpDiscovery.name}` : "MCP discovery"}
-        description="Accepting updates the catalog available to agents."
-        onClose={() => setMcpDiscovery(null)}
-        size="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setMcpDiscovery(null)} disabled={Boolean(mcpBusyId)}>
+        onOpenChange={(next) => {
+          if (!next) setMcpDiscovery(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {mcpDiscovery ? `Discovery · ${mcpDiscovery.name}` : "MCP discovery"}
+            </DialogTitle>
+            <DialogDescription>Accepting updates the catalog available to agents.</DialogDescription>
+          </DialogHeader>
+          {mcpDiscoveryError ? (
+            <Notice tone="error" role="alert">
+              {mcpDiscoveryError}
+            </Notice>
+          ) : null}
+          {discoverySummary ? (
+            <div className="stack" style={{ gap: 10 }}>
+              <div className="provider-capability-row">
+                <StatusPill status="added" tone="success" label={`${discoverySummary.added.length} added`} />
+                <StatusPill status="changed" tone="info" label={`${discoverySummary.changed.length} changed`} />
+                <StatusPill
+                  status="removed"
+                  tone={discoverySummary.removed.length > 0 ? "warning" : "neutral"}
+                  label={`${discoverySummary.removed.length} removed`}
+                />
+                <StatusPill status="unchanged" tone="neutral" label={`${discoverySummary.unchangedCount} unchanged`} />
+                {discoverySummary.acceptedCount > 0 ? (
+                  <StatusPill status="accepted" tone="neutral" label={`${discoverySummary.acceptedCount} accepted`} />
+                ) : null}
+              </div>
+              {discoverySummary.added.length > 0 ? (
+                <div className="cell-sub">
+                  <strong>Added:</strong> <span className="mono">{discoverySummary.added.join(", ")}</span>
+                </div>
+              ) : null}
+              {discoverySummary.changed.length > 0 ? (
+                <div className="cell-sub">
+                  <strong>Changed:</strong> <span className="mono">{discoverySummary.changed.join(", ")}</span>
+                </div>
+              ) : null}
+              {discoverySummary.removed.length > 0 ? (
+                <div className="cell-sub">
+                  <strong>Removed:</strong> <span className="mono">{discoverySummary.removed.join(", ")}</span>
+                </div>
+              ) : null}
+              <Disclosure summary="Raw discovery JSON" className="muted-box">
+                <CodeBlock
+                  code={JSON.stringify(mcpDiscovery?.payload ?? {}, null, 2)}
+                  language="json"
+                />
+              </Disclosure>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setMcpDiscovery(null)} disabled={Boolean(mcpBusyId)}>
               Close
             </Button>
             {discoverySummary?.hasPending ? (
               <>
                 <Button
-                  variant="secondary"
+                  type="button"
+                  variant="outline"
                   onClick={() => void decideMcpDiscovery("reject")}
                   disabled={!canManage || Boolean(mcpBusyId)}
                 >
                   Reject pending
                 </Button>
                 <Button
-                  variant="primary"
+                  type="button"
+                  variant="default"
                   onClick={() => void decideMcpDiscovery("accept")}
                   disabled={!canManage || Boolean(mcpBusyId)}
                 >
@@ -1701,146 +1824,124 @@ export function ApplicationsScreen() {
                 </Button>
               </>
             ) : null}
-          </>
-        }
-      >
-        {mcpDiscoveryError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{mcpDiscoveryError}</div>
-          </div>
-        ) : null}
-        {discoverySummary ? (
-          <div className="stack" style={{ gap: 10 }}>
-            <div className="provider-capability-row">
-              <Badge tone="success">{discoverySummary.added.length} added</Badge>
-              <Badge tone="info">{discoverySummary.changed.length} changed</Badge>
-              <Badge tone={discoverySummary.removed.length > 0 ? "warning" : "neutral"}>
-                {discoverySummary.removed.length} removed
-              </Badge>
-              <Badge tone="neutral">{discoverySummary.unchangedCount} unchanged</Badge>
-              {discoverySummary.acceptedCount > 0 ? (
-                <Badge tone="neutral">{discoverySummary.acceptedCount} accepted</Badge>
-              ) : null}
-            </div>
-            {discoverySummary.added.length > 0 ? (
-              <div className="cell-sub">
-                <strong>Added:</strong> <span className="mono">{discoverySummary.added.join(", ")}</span>
-              </div>
-            ) : null}
-            {discoverySummary.changed.length > 0 ? (
-              <div className="cell-sub">
-                <strong>Changed:</strong> <span className="mono">{discoverySummary.changed.join(", ")}</span>
-              </div>
-            ) : null}
-            {discoverySummary.removed.length > 0 ? (
-              <div className="cell-sub">
-                <strong>Removed:</strong> <span className="mono">{discoverySummary.removed.join(", ")}</span>
-              </div>
-            ) : null}
-            <details className="muted-box">
-              <summary style={{ cursor: "pointer", fontSize: 12.5, fontWeight: 600 }}>
-                Raw discovery JSON
-              </summary>
-              <pre className="code-block" style={{ marginTop: 8 }}>
-                {JSON.stringify(mcpDiscovery?.payload ?? {}, null, 2)}
-              </pre>
-            </details>
-          </div>
-        ) : null}
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={httpOpen}
-        title="New HTTP connection"
-        description="Secrets stay server-side."
-        onClose={() => setHttpOpen(false)}
-        size="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setHttpOpen(false)} disabled={httpBusy}>Cancel</Button>
-            <Button variant="primary" onClick={() => void createHttpConnection()} disabled={httpBusy}>
+        onOpenChange={(next) => {
+          if (!next) setHttpOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>New HTTP connection</DialogTitle>
+            <DialogDescription>Secrets stay server-side.</DialogDescription>
+          </DialogHeader>
+          {httpError ? (
+            <Notice tone="error" role="alert">
+              {httpError}
+            </Notice>
+          ) : null}
+          <div className="section-grid">
+            <TextField
+              id="http-connection-name"
+              label="Name"
+              value={httpName}
+              onChange={(event) => setHttpName(event.target.value)}
+              placeholder="e.g. Billing service"
+              autoFocus
+            />
+            <TextField
+              id="http-connection-base-url"
+              label="Base URL"
+              value={httpBaseUrl}
+              onChange={(event) => setHttpBaseUrl(event.target.value)}
+              placeholder="https://billing.example.com"
+            />
+            <TextField
+              id="http-connection-health-path"
+              label="Health path"
+              hint="Optional"
+              value={httpHealthPath}
+              onChange={(event) => setHttpHealthPath(event.target.value)}
+              placeholder="/health"
+            />
+            <TextField
+              id="http-connection-secret-ref"
+              label="Secret reference ID"
+              hint="Optional"
+              value={httpSecretRefId}
+              onChange={(event) => setHttpSecretRefId(event.target.value)}
+              placeholder="secret ref ID"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setHttpOpen(false)} disabled={httpBusy}>Cancel</Button>
+            <Button type="button" variant="default" onClick={() => void createHttpConnection()} disabled={httpBusy}>
               {httpBusy ? "Creating…" : "Create HTTP connection"}
             </Button>
-          </>
-        }
-      >
-        {httpError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{httpError}</div>
-          </div>
-        ) : null}
-        <div className="section-grid">
-          <Field label="Name">
-            <input className="text-input" value={httpName} onChange={(event) => setHttpName(event.target.value)} placeholder="e.g. Billing service" autoFocus />
-          </Field>
-          <Field label="Base URL">
-            <input className="text-input" value={httpBaseUrl} onChange={(event) => setHttpBaseUrl(event.target.value)} placeholder="https://billing.example.com" />
-          </Field>
-          <Field label="Health path" optional>
-            <input className="text-input" value={httpHealthPath} onChange={(event) => setHttpHealthPath(event.target.value)} placeholder="/health" />
-          </Field>
-          <Field label="Secret reference ID" optional>
-            <input className="text-input" value={httpSecretRefId} onChange={(event) => setHttpSecretRefId(event.target.value)} placeholder="secret ref ID" />
-          </Field>
-        </div>
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={registerOpen}
-        title="Register application manifest"
-        description="Validate, then register an immutable digest."
-        onClose={() => setRegisterOpen(false)}
-        size="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setRegisterOpen(false)} disabled={manifestBusy}>Cancel</Button>
-            <Button variant="secondary" onClick={() => void runValidateManifest()} disabled={manifestBusy}>
+        onOpenChange={(next) => {
+          if (!next) setRegisterOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Register application manifest</DialogTitle>
+            <DialogDescription>Validate, then register an immutable digest.</DialogDescription>
+          </DialogHeader>
+          {manifestValidation ? (
+            <Notice tone="success" role="status">
+              {manifestValidation}
+            </Notice>
+          ) : null}
+          {manifestErrors.length > 0 ? (
+            <Notice tone="error" role="alert">
+              <div>
+                <strong>Validation failed</strong>
+                <ul className="plain-list" style={{ marginTop: 6 }}>
+                  {manifestErrors.slice(0, 8).map((error, index) => (
+                    <li key={index} style={{ fontSize: 12.5 }}>
+                      <span className="mono">{error.path ?? error.code ?? "error"}</span>: {error.message ?? "invalid"}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </Notice>
+          ) : null}
+          <Field label="Manifest (JSON)" htmlFor="application-manifest-json">
+            <Textarea
+              id="application-manifest-json"
+              className="mono"
+              style={{ minHeight: 320, fontSize: 12 }}
+              value={manifestText}
+              onChange={(event) => {
+                setManifestText(event.target.value);
+                setManifestErrors([]);
+                setManifestValidation(null);
+              }}
+              spellCheck={false}
+              placeholder='{ "kind": "Application", "name": "field", "version": "1.0.0", ... }'
+            />
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRegisterOpen(false)} disabled={manifestBusy}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => void runValidateManifest()} disabled={manifestBusy}>
               Validate
             </Button>
-            <Button variant="primary" onClick={() => void registerManifest()} disabled={manifestBusy || manifestText.trim() === ""}>
+            <Button type="button" variant="default" onClick={() => void registerManifest()} disabled={manifestBusy || manifestText.trim() === ""}>
               {manifestBusy ? "Working…" : "Register manifest"}
             </Button>
-          </>
-        }
-      >
-        {manifestValidation ? (
-          <div className="callout callout-success" role="status" style={{ marginBottom: 12 }}>
-            <CheckCircle2 size={16} />
-            <div>{manifestValidation}</div>
-          </div>
-        ) : null}
-        {manifestErrors.length > 0 ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>
-              <strong>Validation failed</strong>
-              <ul className="plain-list" style={{ marginTop: 6 }}>
-                {manifestErrors.slice(0, 8).map((error, index) => (
-                  <li key={index} style={{ fontSize: 12.5 }}>
-                    <span className="mono">{error.path ?? error.code ?? "error"}</span>: {error.message ?? "invalid"}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        ) : null}
-        <Field label="Manifest (JSON)">
-          <textarea
-            className="textarea-input"
-            style={{ minHeight: 320, fontFamily: "var(--font-mono)", fontSize: 12 }}
-            value={manifestText}
-            onChange={(event) => {
-              setManifestText(event.target.value);
-              setManifestErrors([]);
-              setManifestValidation(null);
-            }}
-            spellCheck={false}
-            placeholder='{ "kind": "Application", "name": "field", "version": "1.0.0", ... }'
-          />
-        </Field>
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -1919,12 +2020,12 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
   if (!application) {
     return (
       <EmptyState
-        icon={<Plug size={20} />}
+        icon={<Icon name="Plug" size={20} />}
         title="Application not found"
         description="It may have been disconnected."
-        action={
-          <Button variant="secondary" onClick={() => navigate("/tools")}>
-            <ArrowLeft size={15} /> Back to Tools
+        actions={
+          <Button type="button" variant="outline" onClick={() => navigate("/tools")}>
+            <Icon name="ArrowLeft" size={15} /> Back to Tools
           </Button>
         }
       />
@@ -2055,27 +2156,32 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
   return (
     <>
       <div className="breadcrumbs">
-        <button type="button" onClick={() => navigate("/tools")}>
+        <Button type="button" variant="ghost" size="sm" onClick={() => navigate("/tools")}>
           Tools
-        </button>
-        <ChevronRight size={13} />
+        </Button>
+        <Icon name="ChevronRight" size={13} />
         <span>{application.name}</span>
       </div>
-      <div className="page-head">
-        <div className="page-title-block">
+      <PageHeader>
+        <PageHeaderContent>
           <div className="row wrap" style={{ gap: 9 }}>
-            <h1 className="page-title">{application.name}</h1>
-            <Badge tone={credentialTone(application.credentialStatus)}>
-              {credentialLabel(application.credentialStatus)}
-            </Badge>
-            {runtimeMode === "live" && liveKind ? <Badge tone="neutral">{liveKind} connection</Badge> : null}
+            <PageHeaderTitle>{application.name}</PageHeaderTitle>
+            <StatusPill
+              status={application.credentialStatus}
+              tone={credentialTone(application.credentialStatus)}
+              label={credentialLabel(application.credentialStatus)}
+            />
+            {runtimeMode === "live" && liveKind ? (
+              <StatusPill status="connection" tone="neutral" label={`${liveKind} connection`} />
+            ) : null}
           </div>
           <p className="page-subtitle">{application.description}</p>
-        </div>
-        <div className="page-actions">
+        </PageHeaderContent>
+        <PageHeaderActions>
           {runtimeMode === "live" ? (
             <Button
-              variant="secondary"
+              type="button"
+              variant="outline"
               disabled={!canManage || testing}
               title={!canManage ? "Owner or admin access is required to test a connection" : undefined}
               onClick={() => {
@@ -2102,231 +2208,265 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
               {testing ? "Testing…" : "Test connection"}
             </Button>
           ) : null}
-          <Button variant="secondary" onClick={() => navigate("/tools")}>
-            <ArrowLeft size={14} /> All tools
+          <Button type="button" variant="outline" onClick={() => navigate("/tools")}>
+            <Icon name="ArrowLeft" size={14} /> All tools
           </Button>
-        </div>
-      </div>
+        </PageHeaderActions>
+      </PageHeader>
 
       {testResult ? (
-        <div className={`callout ${testResult.startsWith("Test failed") ? "callout-danger" : "callout-info"}`} style={{ marginBottom: 16 }} role="status">
-          <Plug size={16} />
-          <div>{testResult}</div>
-        </div>
+        <Notice
+          tone={testResult.startsWith("Test failed") ? "error" : "info"}
+          role="status"
+        >
+          {testResult}
+        </Notice>
       ) : null}
       {detailError ? (
-        <div className="callout callout-warning" style={{ marginBottom: 16 }}>
-          <AlertTriangle size={16} />
-          <div>Connection detail could not be refreshed: {detailError}</div>
-        </div>
+        <Notice tone="warning">
+          Connection detail could not be refreshed: {detailError}
+        </Notice>
       ) : null}
 
       {!isConnected ? (
-        <div className="callout callout-danger" style={{ marginBottom: 16 }}>
-          <AlertTriangle size={16} />
+        <Notice tone="error">
           <div>
             <strong>Credential needs attention.</strong> Reconnect to restore access.
           </div>
-        </div>
+        </Notice>
       ) : null}
 
       <div className="section-grid" style={{ marginBottom: 16 }}>
-        <section className="card card-pad">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Connection details</h2>
+        <Card>
+          <CardHeader>
+            <div className="row-between wrap" style={{ gap: 10 }}>
+              <CardTitle role="heading" aria-level={2}>Connection details</CardTitle>
+              <Icon name="Plug" size={18} style={{ color: "var(--kt-muted)" }} />
             </div>
-            <Plug size={18} color="var(--muted)" />
-          </div>
-          <div className="kv-list">
-            <div className="kv-row">
-              <span className="kv-key">Connection ID</span>
-              <span className="kv-val mono">{application.id}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Authentication</span>
-              <span className="kv-val">{application.auth}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Credential version</span>
-              <span className="kv-val">{runtimeMode === "live" ? `v${credentialVersion}` : "v1"}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Last checked</span>
-              <span className="kv-val">{application.lastChecked}</span>
-            </div>
-            {runtimeMode === "live" && liveDetail?.status ? (
-              <div className="kv-row">
-                <span className="kv-key">Server status</span>
-                <span className="kv-val">{String(liveDetail.status)}</span>
-              </div>
-            ) : null}
-          </div>
-        </section>
+          </CardHeader>
+          <CardContent>
+            <DescriptionList>
+              <DescriptionListItem term="Connection ID">
+                <span className="mono">{application.id}</span>
+              </DescriptionListItem>
+              <DescriptionListItem term="Authentication">
+                {application.auth}
+              </DescriptionListItem>
+              <DescriptionListItem term="Credential version">
+                {runtimeMode === "live" ? `v${credentialVersion}` : "v1"}
+              </DescriptionListItem>
+              <DescriptionListItem term="Last checked">
+                {application.lastChecked}
+              </DescriptionListItem>
+              {runtimeMode === "live" && liveDetail?.status ? (
+                <DescriptionListItem term="Server status">
+                  {String(liveDetail.status)}
+                </DescriptionListItem>
+              ) : null}
+            </DescriptionList>
+          </CardContent>
+        </Card>
 
-        <section className="card card-pad">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Credential controls</h2>
+        <Card>
+          <CardHeader>
+            <div className="row-between wrap" style={{ gap: 10 }}>
+              <CardTitle role="heading" aria-level={2}>Credential controls</CardTitle>
+              <Icon name="ShieldCheck" size={18} style={{ color: "var(--kt-muted)" }} />
             </div>
-            <ShieldCheck size={18} color="var(--muted)" />
-          </div>
-          <div className="stack" style={{ gap: 10 }}>
-            <Button
-              variant="primary"
-              disabled={!canManage || runtimeMode !== "live"}
-              title={
-                runtimeMode !== "live"
-                  ? "Credential rotation is available on live server connections"
-                  : !canManage
-                    ? "Owner or admin access is required"
-                    : undefined
-              }
-              onClick={() => {
-                setCredentialError(null);
-                setCredentialDialog("rotate");
-              }}
-            >
-              <KeyRound size={14} /> Rotate credential
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={!canManage || runtimeMode !== "live"}
-              title={!canManage ? "Owner or admin access is required" : undefined}
-              onClick={() => {
-                setCredentialError(null);
-                setCredentialDialog("reconnect");
-              }}
-            >
-              Reconnect / review permissions
-            </Button>
-            <Button
-              variant="danger"
-              disabled={!canManage || runtimeMode !== "live"}
-              title={
-                runtimeMode !== "live"
-                  ? "Credential revocation is available on live server connections"
-                  : !canManage
-                    ? "Owner or admin access is required"
-                    : undefined
-              }
-              onClick={() => {
-                setRevokeReason("");
-                setRevokeError(null);
-                setRevokeOpen(true);
-              }}
-            >
-              Revoke credential
-            </Button>
-          </div>
-        </section>
+          </CardHeader>
+          <CardContent>
+            <div className="stack" style={{ gap: 10 }}>
+              <Button
+                type="button"
+                variant="default"
+                disabled={!canManage || runtimeMode !== "live"}
+                title={
+                  runtimeMode !== "live"
+                    ? "Credential rotation is available on live server connections"
+                    : !canManage
+                      ? "Owner or admin access is required"
+                      : undefined
+                }
+                onClick={() => {
+                  setCredentialError(null);
+                  setCredentialDialog("rotate");
+                }}
+              >
+                <Icon name="KeyRound" size={14} /> Rotate credential
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!canManage || runtimeMode !== "live"}
+                title={!canManage ? "Owner or admin access is required" : undefined}
+                onClick={() => {
+                  setCredentialError(null);
+                  setCredentialDialog("reconnect");
+                }}
+              >
+                Reconnect / review permissions
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={!canManage || runtimeMode !== "live"}
+                title={
+                  runtimeMode !== "live"
+                    ? "Credential revocation is available on live server connections"
+                    : !canManage
+                      ? "Owner or admin access is required"
+                      : undefined
+                }
+                onClick={() => {
+                  setRevokeReason("");
+                  setRevokeError(null);
+                  setRevokeOpen(true);
+                }}
+              >
+                Revoke credential
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       {runtimeMode === "live" && liveKind === "http" && canManage && httpDetail ? (
-        <section className="card card-pad" style={{ marginBottom: 16 }}>
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">HTTP connection settings</h2>
+        <Card style={{ marginBottom: 16 }}>
+          <CardHeader>
+            <div className="row-between wrap" style={{ gap: 10 }}>
+              <CardTitle role="heading" aria-level={2}>HTTP connection settings</CardTitle>
+              <div className="row wrap">
+                <Button type="button" size="sm" variant="outline" onClick={openHttpEdit}>Edit</Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => {
+                    setHttpDeleteError(null);
+                    setHttpDeleteOpen(true);
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
             </div>
-            <div className="row wrap">
-              <Button size="sm" variant="secondary" onClick={openHttpEdit}>Edit</Button>
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => {
-                  setHttpDeleteError(null);
-                  setHttpDeleteOpen(true);
-                }}
-              >
-                Delete
-              </Button>
-            </div>
-          </div>
-          <div className="kv-list">
-            <div className="kv-row"><span className="kv-key">Name</span><span className="kv-val">{String(httpDetail.name ?? "—")}</span></div>
-            <div className="kv-row"><span className="kv-key">Base URL</span><span className="kv-val mono">{String(httpDetail.baseUrl ?? "—")}</span></div>
-            <div className="kv-row"><span className="kv-key">Health path</span><span className="kv-val mono">{String(httpDetail.healthPath ?? "—")}</span></div>
-            <div className="kv-row"><span className="kv-key">Revision</span><span className="kv-val">r{String(httpDetail.revision ?? "—")}</span></div>
-            <div className="kv-row"><span className="kv-key">Auth</span><span className="kv-val">{httpDetail.hasAuth === true ? "Secret reference bound" : "No auth configured"}</span></div>
-          </div>
-        </section>
+          </CardHeader>
+          <CardContent>
+            <DescriptionList>
+              <DescriptionListItem term="Name">{String(httpDetail.name ?? "—")}</DescriptionListItem>
+              <DescriptionListItem term="Base URL">
+                <span className="mono">{String(httpDetail.baseUrl ?? "—")}</span>
+              </DescriptionListItem>
+              <DescriptionListItem term="Health path">
+                <span className="mono">{String(httpDetail.healthPath ?? "—")}</span>
+              </DescriptionListItem>
+              <DescriptionListItem term="Revision">r{String(httpDetail.revision ?? "—")}</DescriptionListItem>
+              <DescriptionListItem term="Auth">
+                {httpDetail.hasAuth === true ? "Secret reference bound" : "No auth configured"}
+              </DescriptionListItem>
+            </DescriptionList>
+          </CardContent>
+        </Card>
       ) : null}
 
       <div className="section-grid" style={{ marginBottom: 16 }}>
-        <section className="card card-pad">
-          <h2 className="card-title" style={{ marginBottom: 10 }}>Permission scopes</h2>
-          <ul className="plain-list">
-            {application.permissions.map((permission) => (
-              <li key={permission} className="row" style={{ fontSize: 12.5 }}>
-                <CheckCircle2 size={14} color="var(--success)" />
-                <span>{permission}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section className="card card-pad">
-          <h2 className="card-title" style={{ marginBottom: 10 }}>Affected agents</h2>
-          {affectedAgents.length === 0 ? (
-            <p className="muted" style={{ fontSize: 12.5 }}>No agents use this connection yet.</p>
-          ) : (
-            <div className="stack" style={{ gap: 8 }}>
-              {affectedAgents.map((agent) => (
-                <button
-                  key={agent.id}
-                  type="button"
-                  className="muted-box row-between"
-                  style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                  onClick={() => navigate(`/agents/${agent.id}/chat`)}
-                >
-                  <span>
-                    <span className="cell-title" style={{ display: "block" }}>{agent.name}</span>
-                    <span className="cell-sub">{agent.status.replace(/_/g, " ")}</span>
-                  </span>
-                  <ChevronRight size={14} />
-                </button>
+        <Card>
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>Permission scopes</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="plain-list">
+              {application.permissions.map((permission) => (
+                <li key={permission} className="row" style={{ fontSize: 12.5 }}>
+                  <Icon name="CheckCircle2" size={14} style={{ color: "var(--kt-green)" }} />
+                  <span>{permission}</span>
+                </li>
               ))}
-            </div>
-          )}
-        </section>
+            </ul>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>Affected agents</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {affectedAgents.length === 0 ? (
+              <p className="muted" style={{ fontSize: 12.5 }}>No agents use this connection yet.</p>
+            ) : (
+              <div className="stack" style={{ gap: 8 }}>
+                {affectedAgents.map((agent) => (
+                  <Button
+                    key={agent.id}
+                    type="button"
+                    variant="ghost"
+                    className="muted-box row-between"
+                    style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
+                    onClick={() => navigate(`/agents/${agent.id}/chat`)}
+                  >
+                    <span>
+                      <span className="cell-title" style={{ display: "block" }}>{agent.name}</span>
+                      <span className="cell-sub">{agent.status.replace(/_/g, " ")}</span>
+                    </span>
+                    <Icon name="ChevronRight" size={14} />
+                  </Button>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {runtimeMode === "live" && canManage ? (
-        <section className="card card-pad">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Rotation history</h2>
+        <Card>
+          <CardHeader>
+            <div className="row-between wrap" style={{ gap: 10 }}>
+              <CardTitle role="heading" aria-level={2}>Rotation history</CardTitle>
+              <Button type="button" size="sm" variant="ghost" onClick={() => void loadConnection()}>
+                Refresh
+              </Button>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => void loadConnection()}>
-              Refresh
-            </Button>
-          </div>
-          {rotations.length === 0 ? (
-            <p className="muted" style={{ fontSize: 12.5 }}>No credential rotations recorded yet.</p>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Rotation</th><th>Status</th><th>Expected version</th><th>Created</th><th>Completed</th></tr>
-                </thead>
-                <tbody>
+          </CardHeader>
+          <CardContent>
+            {rotations.length === 0 ? (
+              <p className="muted" style={{ fontSize: 12.5 }}>No credential rotations recorded yet.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Rotation</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Expected version</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableHead>Completed</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {rotations.slice(0, 10).map((rotation) => (
-                    <tr key={String(rotation.id)}>
-                      <td className="mono">{String(rotation.id ?? "").slice(0, 16)}</td>
-                      <td>
-                        <Badge tone={rotation.status === "succeeded" ? "success" : rotation.status === "failed" ? "danger" : "warning"}>
-                          {String(rotation.status ?? "staged")}
-                        </Badge>
-                      </td>
-                      <td>{String(rotation.expectedVersion ?? rotation.expected_version ?? "—")}</td>
-                      <td>{String(rotation.createdAt ?? rotation.created_at ?? "—")}</td>
-                      <td>{String(rotation.completedAt ?? rotation.completed_at ?? "—")}</td>
-                    </tr>
+                    <TableRow key={String(rotation.id)}>
+                      <TableCell className="mono">{String(rotation.id ?? "").slice(0, 16)}</TableCell>
+                      <TableCell>
+                        <StatusPill
+                          status={String(rotation.status ?? "staged")}
+                          tone={
+                            rotation.status === "succeeded"
+                              ? "success"
+                              : rotation.status === "failed"
+                                ? "danger"
+                                : "warning"
+                          }
+                          label={String(rotation.status ?? "staged")}
+                        />
+                      </TableCell>
+                      <TableCell>{String(rotation.expectedVersion ?? rotation.expected_version ?? "—")}</TableCell>
+                      <TableCell>{String(rotation.createdAt ?? rotation.created_at ?? "—")}</TableCell>
+                      <TableCell>{String(rotation.completedAt ?? rotation.completed_at ?? "—")}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
       ) : null}
 
       <CredentialDialog
@@ -2379,113 +2519,132 @@ export function ApplicationDetail({ applicationId }: { applicationId: string }) 
         }}
       />
 
-      <Modal
+      <Dialog
         open={httpEditOpen}
-        title={`Edit HTTP connection · ${application.name}`}
-        description="Changing the base URL requires a health recheck."
-        onClose={() => {
-          if (!httpEditBusy) setHttpEditOpen(false);
+        onOpenChange={(next) => {
+          if (!next && !httpEditBusy) setHttpEditOpen(false);
         }}
-        size="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setHttpEditOpen(false)} disabled={httpEditBusy}>Cancel</Button>
-            <Button variant="primary" onClick={() => void saveHttpConnection()} disabled={httpEditBusy}>
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{`Edit HTTP connection · ${application.name}`}</DialogTitle>
+            <DialogDescription>Changing the base URL requires a health recheck.</DialogDescription>
+          </DialogHeader>
+          {httpEditError ? (
+            <Notice tone="error" role="alert">
+              {httpEditError}
+            </Notice>
+          ) : null}
+          <div className="section-grid">
+            <TextField
+              id="http-edit-name"
+              label="Name"
+              value={httpEditName}
+              onChange={(event) => setHttpEditName(event.target.value)}
+              disabled={httpEditBusy}
+            />
+            <TextField
+              id="http-edit-base-url"
+              label="Base URL"
+              value={httpEditBaseUrl}
+              onChange={(event) => setHttpEditBaseUrl(event.target.value)}
+              disabled={httpEditBusy}
+            />
+            <TextField
+              id="http-edit-health-path"
+              label="Health path"
+              value={httpEditHealthPath}
+              onChange={(event) => setHttpEditHealthPath(event.target.value)}
+              disabled={httpEditBusy}
+            />
+            <TextField
+              id="http-edit-secret-ref"
+              label="Replace secret reference ID"
+              hint="Optional"
+              value={httpEditSecretRefId}
+              onChange={(event) => setHttpEditSecretRefId(event.target.value)}
+              placeholder="secret ref ID"
+              disabled={httpEditBusy}
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setHttpEditOpen(false)} disabled={httpEditBusy}>Cancel</Button>
+            <Button type="button" variant="default" onClick={() => void saveHttpConnection()} disabled={httpEditBusy}>
               {httpEditBusy ? "Saving…" : "Save changes"}
             </Button>
-          </>
-        }
-      >
-        {httpEditError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{httpEditError}</div>
-          </div>
-        ) : null}
-        <div className="section-grid">
-          <Field label="Name">
-            <input className="text-input" value={httpEditName} onChange={(event) => setHttpEditName(event.target.value)} disabled={httpEditBusy} />
-          </Field>
-          <Field label="Base URL">
-            <input className="text-input" value={httpEditBaseUrl} onChange={(event) => setHttpEditBaseUrl(event.target.value)} disabled={httpEditBusy} />
-          </Field>
-          <Field label="Health path">
-            <input className="text-input" value={httpEditHealthPath} onChange={(event) => setHttpEditHealthPath(event.target.value)} disabled={httpEditBusy} />
-          </Field>
-          <Field label="Replace secret reference ID" optional>
-            <input className="text-input" value={httpEditSecretRefId} onChange={(event) => setHttpEditSecretRefId(event.target.value)} placeholder="secret ref ID" disabled={httpEditBusy} />
-          </Field>
-        </div>
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={httpDeleteOpen}
-        title={`Delete HTTP connection · ${application.name}?`}
-        description="Referenced connections are disabled instead of deleted."
-        onClose={() => {
-          if (!httpDeleteBusy) setHttpDeleteOpen(false);
+        onOpenChange={(next) => {
+          if (!next && !httpDeleteBusy) setHttpDeleteOpen(false);
         }}
-        size="sm"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setHttpDeleteOpen(false)} disabled={httpDeleteBusy}>Cancel</Button>
-            <Button variant="danger" onClick={() => void deleteHttpConnection()} disabled={httpDeleteBusy}>
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{`Delete HTTP connection · ${application.name}?`}</DialogTitle>
+            <DialogDescription>Referenced connections are disabled instead of deleted.</DialogDescription>
+          </DialogHeader>
+          {httpDeleteError ? (
+            <Notice tone="error" role="alert">
+              {httpDeleteError}
+            </Notice>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setHttpDeleteOpen(false)} disabled={httpDeleteBusy}>Cancel</Button>
+            <Button type="button" variant="destructive" onClick={() => void deleteHttpConnection()} disabled={httpDeleteBusy}>
               {httpDeleteBusy ? "Deleting…" : "Delete connection"}
             </Button>
-          </>
-        }
-      >
-        {httpDeleteError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{httpDeleteError}</div>
-          </div>
-        ) : null}
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <Modal
+      <Dialog
         open={revokeOpen}
-        title={`Revoke credential for ${application.name}?`}
-        description="Stored secrets are cleared. This cannot be undone."
-        onClose={() => {
-          if (revokeBusy) return;
-          setRevokeOpen(false);
-          setRevokeError(null);
+        onOpenChange={(next) => {
+          if (!next) {
+            if (revokeBusy) return;
+            setRevokeOpen(false);
+            setRevokeError(null);
+          }
         }}
-        size="sm"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setRevokeOpen(false)} disabled={revokeBusy}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={() => void revokeLiveCredential()} disabled={revokeBusy}>
-              {revokeBusy ? "Revoking…" : "Revoke credential"}
-            </Button>
-          </>
-        }
       >
-        {revokeError ? (
-          <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-            <AlertTriangle size={16} />
-            <div>{revokeError}</div>
-          </div>
-        ) : null}
-        <div className="callout callout-warning" style={{ marginBottom: 12 }}>
-          <AlertTriangle size={16} />
-          <div>
-            <strong>Live impact.</strong> Bound tools will fail until reconnected.
-          </div>
-        </div>
-        <Field label="Reason" optional>
-          <input
-            className="text-input"
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{`Revoke credential for ${application.name}?`}</DialogTitle>
+            <DialogDescription>Stored secrets are cleared. This cannot be undone.</DialogDescription>
+          </DialogHeader>
+          {revokeError ? (
+            <Notice tone="error" role="alert">
+              {revokeError}
+            </Notice>
+          ) : null}
+          <Notice tone="warning">
+            <div>
+              <strong>Live impact.</strong> Bound tools will fail until reconnected.
+            </div>
+          </Notice>
+          <TextField
+            id="revoke-credential-reason"
+            label="Reason"
+            hint="Optional"
             value={revokeReason}
             onChange={(event) => setRevokeReason(event.target.value)}
             placeholder="e.g. suspected key exposure"
             disabled={revokeBusy}
           />
-        </Field>
-      </Modal>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRevokeOpen(false)} disabled={revokeBusy}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => void revokeLiveCredential()} disabled={revokeBusy}>
+              {revokeBusy ? "Revoking…" : "Revoke credential"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -2569,28 +2728,138 @@ function CredentialDialog({
   };
 
   return (
-    <Modal
+    <Dialog
       open={open}
-      title={`${actionLabel} for ${application.name}`}
-      description={
-        isLive
-          ? liveKind === "mcp"
-            ? "OAuth MCP servers require reauthorization."
-            : "Validated before switching."
-          : usesToken
-            ? "Stored server-side."
-            : "Review permissions before reconnecting."
-      }
-      onClose={() => {
-        setToken("");
-        setSecretField("");
-        setTokenError("");
-        onClose();
+      onOpenChange={(next) => {
+        if (!next) {
+          setToken("");
+          setSecretField("");
+          setTokenError("");
+          onClose();
+        }
       }}
-      footer={
-        <>
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{`${actionLabel} for ${application.name}`}</DialogTitle>
+          <DialogDescription>
+            {isLive
+              ? liveKind === "mcp"
+                ? "OAuth MCP servers require reauthorization."
+                : "Validated before switching."
+              : usesToken
+                ? "Stored server-side."
+                : "Review permissions before reconnecting."}
+          </DialogDescription>
+        </DialogHeader>
+        {error ? (
+          <Notice tone="error" role="alert">
+            {error}
+          </Notice>
+        ) : null}
+        {isLive ? (
+          <>
+            <Notice tone="info">
+              <span className="mono">{application.id}</span> · credential <strong>v{credentialVersion ?? 0}</strong>
+            </Notice>
+            {liveKind === "mcp" ? (
+              <Notice tone="warning">
+                Bearer tokens can rotate here. OAuth servers require reauthorization.
+              </Notice>
+            ) : null}
+            <PasswordField
+              key={`${application.id}-${liveKind}`}
+              id={liveFieldId}
+              label={liveFieldLabel}
+              value={secretField}
+              onChange={(event) => {
+                setSecretField(event.target.value);
+                if (tokenError) setTokenError("");
+              }}
+              autoComplete="off"
+              placeholder={
+                liveKind === "http"
+                  ? "secret_refs.id to bind"
+                  : liveKind === "secret-ref"
+                    ? "New reference (e.g. path or env reference)"
+                    : "Paste the new credential"
+              }
+              error={tokenError || undefined}
+            />
+            {affectedAgents.length > 0 ? (
+              <div className="muted-box">
+                <div className="field-label" style={{ marginBottom: 4 }}>Affected agents</div>
+                <div className="cell-sub">{affectedAgents.join(", ")}</div>
+              </div>
+            ) : null}
+          </>
+        ) : usesToken ? (
+          <>
+            <div className="row wrap" role="radiogroup" aria-label="Credential method" style={{ gap: 6 }}>
+              <Button
+                type="button"
+                size="sm"
+                role="radio"
+                aria-checked={method === "token"}
+                variant={method === "token" ? "default" : "outline"}
+                onClick={() => setMethod("token")}
+              >
+                API token
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                role="radio"
+                aria-checked={method === "oauth"}
+                variant={method === "oauth" ? "default" : "outline"}
+                onClick={() => setMethod("oauth")}
+              >
+                OAuth connection
+              </Button>
+            </div>
+            {method === "token" ? (
+              <PasswordField
+                key="token-field"
+                id="application-credential-token"
+                label="New API token"
+                value={token}
+                onChange={(event) => {
+                  setToken(event.target.value);
+                  if (tokenError) setTokenError("");
+                }}
+                autoComplete="off"
+                placeholder="Paste the token from the provider"
+                error={tokenError || undefined}
+              />
+            ) : (
+              <Notice tone="info">
+                You will be sent to the provider to approve access.
+              </Notice>
+            )}
+            <div className="muted-box" style={{ marginTop: 12 }}>
+              <div className="field-label" style={{ marginBottom: 4 }}>Affected agents</div>
+              <div className="cell-sub">
+                {affectedAgents.length > 0 ? affectedAgents.join(", ") : "No agents currently reference this application."}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <Notice tone="info">
+              You will be sent to the provider to approve access.
+            </Notice>
+            <div className="muted-box">
+              <div className="field-label" style={{ marginBottom: 4 }}>Affected agents</div>
+              <div className="cell-sub">
+                {affectedAgents.length > 0 ? affectedAgents.join(", ") : "No agents currently reference this application."}
+              </div>
+            </div>
+          </>
+        )}
+        <DialogFooter>
           <Button
-            variant="secondary"
+            type="button"
+            variant="outline"
             disabled={submitting}
             onClick={() => {
               setToken("");
@@ -2601,121 +2870,11 @@ function CredentialDialog({
           >
             Cancel
           </Button>
-          <Button variant="primary" onClick={submit} disabled={submitting}>
+          <Button type="button" variant="default" onClick={submit} disabled={submitting}>
             {submitting ? "Saving…" : actionLabel}
           </Button>
-        </>
-      }
-    >
-      {error ? (
-        <div className="callout callout-danger" role="alert" style={{ marginBottom: 12 }}>
-          <AlertTriangle size={16} />
-          <div>{error}</div>
-        </div>
-      ) : null}
-      {isLive ? (
-        <>
-          <div className="callout callout-info" style={{ marginBottom: 12 }}>
-            <KeyRound size={16} />
-            <div>
-              <span className="mono">{application.id}</span> · credential <strong>v{credentialVersion ?? 0}</strong>
-            </div>
-          </div>
-          {liveKind === "mcp" ? (
-            <div className="callout callout-warning" style={{ marginBottom: 12 }}>
-              <AlertTriangle size={16} />
-              <div>Bearer tokens can rotate here. OAuth servers require reauthorization.</div>
-            </div>
-          ) : null}
-          <PasswordField
-            key={`${application.id}-${liveKind}`}
-            id={liveFieldId}
-            label={liveFieldLabel}
-            value={secretField}
-            onChange={(value) => {
-              setSecretField(value);
-              if (tokenError) setTokenError("");
-            }}
-            autoComplete="off"
-            placeholder={
-              liveKind === "http"
-                ? "secret_refs.id to bind"
-                : liveKind === "secret-ref"
-                  ? "New reference (e.g. path or env reference)"
-                  : "Paste the new credential"
-            }
-            error={tokenError || undefined}
-          />
-          {affectedAgents.length > 0 ? (
-            <div className="muted-box">
-              <div className="field-label" style={{ marginBottom: 4 }}>Affected agents</div>
-              <div className="cell-sub">{affectedAgents.join(", ")}</div>
-            </div>
-          ) : null}
-        </>
-      ) : usesToken ? (
-        <>
-          <div className="subtabs" role="radiogroup" aria-label="Credential method">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={method === "token"}
-              className={cx("pill-filter", method === "token" && "active")}
-              onClick={() => setMethod("token")}
-            >
-              API token
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={method === "oauth"}
-              className={cx("pill-filter", method === "oauth" && "active")}
-              onClick={() => setMethod("oauth")}
-            >
-              OAuth connection
-            </button>
-          </div>
-          {method === "token" ? (
-            <PasswordField
-              key="token-field"
-              id="application-credential-token"
-              label="New API token"
-              value={token}
-              onChange={(value) => {
-                setToken(value);
-                if (tokenError) setTokenError("");
-              }}
-              autoComplete="off"
-              placeholder="Paste the token from the provider"
-              error={tokenError || undefined}
-            />
-          ) : (
-            <div className="callout callout-info">
-              <ShieldCheck size={16} />
-              <div>You will be sent to the provider to approve access.</div>
-            </div>
-          )}
-          <div className="muted-box" style={{ marginTop: 12 }}>
-            <div className="field-label" style={{ marginBottom: 4 }}>Affected agents</div>
-            <div className="cell-sub">
-              {affectedAgents.length > 0 ? affectedAgents.join(", ") : "No agents currently reference this application."}
-            </div>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="callout callout-info" style={{ marginBottom: 12 }}>
-            <ShieldCheck size={16} />
-            <div>You will be sent to the provider to approve access.</div>
-          </div>
-          <div className="muted-box">
-            <div className="field-label" style={{ marginBottom: 4 }}>Affected agents</div>
-            <div className="cell-sub">
-              {affectedAgents.length > 0 ? affectedAgents.join(", ") : "No agents currently reference this application."}
-            </div>
-          </div>
-        </>
-      )}
-    </Modal>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
