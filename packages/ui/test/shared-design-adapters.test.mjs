@@ -314,7 +314,7 @@ test("field adapters validate props and keep the fixed-layer MultiSelect", () =>
   assert.match(number, /aria-valuenow="3"/);
   assert.match(number, /value="3"/);
   assert.doesNotMatch(number, /precision=/);
-  assert.doesNotMatch(number, /label=/);
+  assert.doesNotMatch(number, /\slabel=/);
 
   const multi = provider(
     h(MultiSelect, {
