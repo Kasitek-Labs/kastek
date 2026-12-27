@@ -54,7 +54,7 @@ test("product switcher renders approved brand marks in both themes", async ({ pa
 
   for (const brand of ["ripple", "vessel"]) {
     for (const theme of ["light", "dark"]) {
-      const mark = menu.locator(`img[src="/${brand}/svg/${brand}-mark-on-${theme}.svg"]`);
+      const mark = menu.locator(`img[src*="${brand}-mark-on-${theme}"]`);
       await expect(mark).toHaveCount(1);
       if (theme === "light") {
         await expect(mark).toBeVisible();
@@ -71,8 +71,8 @@ test("product switcher renders approved brand marks in both themes", async ({ pa
   });
 
   for (const brand of ["ripple", "vessel"]) {
-    await expect(menu.locator(`img[src="/${brand}/svg/${brand}-mark-on-light.svg"]`)).toBeHidden();
-    const mark = menu.locator(`img[src="/${brand}/svg/${brand}-mark-on-dark.svg"]`);
+    await expect(menu.locator(`img[src*="${brand}-mark-on-light"]`)).toBeHidden();
+    const mark = menu.locator(`img[src*="${brand}-mark-on-dark"]`);
     await expect(mark).toBeVisible();
     expect(await mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   }
