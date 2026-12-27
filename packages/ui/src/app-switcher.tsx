@@ -2,6 +2,8 @@
 
 import * as React from "react"
 
+import { Badge } from "./badge.js"
+import { Button } from "./button.js"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,7 +12,6 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu.js"
 import { useDesignPilotKit } from "./pilot-kit.js"
-import { cn } from "./utils.js"
 
 export type KasitekAppId = "growth" | "agents" | "agency"
 
@@ -93,16 +94,12 @@ function AppSwitcherGridIcon({ className }: { className?: string }) {
 export function KasitekAppList({ apps }: { apps: KasitekAppLink[] }) {
   const kit = useDesignPilotKit()
   return (
-    <ul
-      data-kt-pilot-nav={kit ? "" : undefined}
-      className={kit ? "kt-nav-app-list" : "flex flex-col gap-0.5"}
-    >
+    <ul className={kit ? "kt-nav-app-list" : "flex flex-col gap-0.5"}>
       {apps.map((app) =>
         app.current ? (
           <li
             key={app.id}
             aria-current="page"
-            data-kt-pilot-nav={kit ? "" : undefined}
             className={
               kit
                 ? "kt-nav-app-item kt-nav-app-item-current"
@@ -139,20 +136,16 @@ export function KasitekAppList({ apps }: { apps: KasitekAppLink[] }) {
                 {app.tagline}
               </span>
             </span>
-            {kit ? (
-              <kit.Badge tone="neutral" className="kt-nav-app-badge">
-                Current
-              </kit.Badge>
-            ) : (
-              <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                Current
-              </span>
-            )}
+            <Badge
+              variant="outline"
+              className={kit ? "kt-nav-app-badge" : undefined}
+            >
+              Current
+            </Badge>
           </li>
         ) : (
           <li
             key={app.id}
-            data-kt-pilot-nav={kit ? "" : undefined}
             className={kit ? "kt-nav-app-item" : undefined}
           >
             <a
@@ -210,7 +203,6 @@ export function AppSwitcher({
   apps: KasitekAppLink[]
   className?: string
 }) {
-  const kit = useDesignPilotKit()
   const ordered = React.useMemo(
     () =>
       [...apps].sort(
@@ -224,23 +216,16 @@ export function AppSwitcher({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {kit ? (
-          <kit.IconButton label={triggerLabel} className={className}>
-            <AppSwitcherGridIcon className="size-4" />
-          </kit.IconButton>
-        ) : (
-          <button
-            type="button"
-            aria-label={triggerLabel}
-            title={triggerLabel}
-            className={cn(
-              "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
-              className,
-            )}
-          >
-            <AppSwitcherGridIcon className="size-4" />
-          </button>
-        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={triggerLabel}
+          title={triggerLabel}
+          className={className}
+        >
+          <AppSwitcherGridIcon className="size-4" />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72 p-1.5">
         <DropdownMenuLabel>Switch apps</DropdownMenuLabel>

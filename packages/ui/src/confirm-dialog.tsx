@@ -41,8 +41,14 @@ export interface ConfirmDialogProps {
   closeOnConfirm?: boolean;
   /** Focus the safe Cancel action by default. */
   initialFocus?: "cancel" | "confirm";
+  /** Additional class names for the dialog content. */
   className?: string;
+  /** Additional class names for the dialog content (kept for compatibility). */
   contentClassName?: string;
+  /** Additional class names for the confirm action. */
+  actionClassName?: string;
+  /** Additional class names for the cancel action. */
+  cancelClassName?: string;
   onError?: (error: unknown) => void;
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
@@ -75,6 +81,8 @@ export function ConfirmDialog({
   initialFocus = "cancel",
   className,
   contentClassName,
+  actionClassName,
+  cancelClassName,
   onError,
   onEscapeKeyDown,
 }: ConfirmDialogProps) {
@@ -154,7 +162,7 @@ export function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
-        className={cn("kt-confirm-dialog", contentClassName)}
+        className={cn("kt-confirm-dialog", className, contentClassName)}
         onEscapeKeyDown={(event) => {
           if (pendingRef.current) {
             event.preventDefault();
@@ -179,8 +187,8 @@ export function ConfirmDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description ? (
             <AlertDialogDescription asChild>
-          <div>{description}</div>
-        </AlertDialogDescription>
+              <div>{description}</div>
+            </AlertDialogDescription>
           ) : null}
         </AlertDialogHeader>
         {children ? <div className="kt-confirm-body">{children}</div> : null}
@@ -193,7 +201,7 @@ export function ConfirmDialog({
           <AlertDialogCancel
             type="button"
             disabled={pending}
-            className={className}
+            className={cancelClassName}
           >
             {cancelLabel}
           </AlertDialogCancel>
@@ -202,7 +210,7 @@ export function ConfirmDialog({
             tone={isDanger ? "danger" : "default"}
             disabled={pending}
             aria-busy={pending || undefined}
-            className={className}
+            className={actionClassName}
             onClick={(event) => {
               event.preventDefault();
               void handleConfirm();

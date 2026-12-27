@@ -13,13 +13,11 @@ function ScrollArea({
   return (
     <ScrollAreaPrimitive.Root
       data-slot="scroll-area"
-      data-kt-pilot-nav={kit ? "" : undefined}
       className={cn("relative", kit && "kt-nav-scroll-area", className)}
       {...props}
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
-        data-kt-pilot-nav={kit ? "" : undefined}
         className={
           kit
             ? "kt-nav-scroll-viewport size-full"
@@ -30,7 +28,7 @@ function ScrollArea({
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />
       <ScrollAreaPrimitive.Corner
-        data-kt-pilot-nav={kit ? "" : undefined}
+        data-slot="scroll-area-corner"
         className={kit ? "kt-nav-scroll-corner" : undefined}
       />
     </ScrollAreaPrimitive.Root>
@@ -46,7 +44,6 @@ function ScrollBar({
   return (
     <ScrollAreaPrimitive.ScrollAreaScrollbar
       data-slot="scroll-area-scrollbar"
-      data-kt-pilot-nav={kit ? "" : undefined}
       orientation={orientation}
       className={cn(
         kit
@@ -62,7 +59,6 @@ function ScrollBar({
     >
       <ScrollAreaPrimitive.ScrollAreaThumb
         data-slot="scroll-area-thumb"
-        data-kt-pilot-nav={kit ? "" : undefined}
         className={
           kit
             ? "kt-nav-scrollbar-thumb"

@@ -264,8 +264,7 @@
   .kt-design .kt-nav-tab[aria-selected="true"]::after {
     content: "";
     position: absolute;
-    left: 6px;
-    right: 6px;
+    inset-inline: 6px;
     bottom: -1px;
     height: 2px;
     border-radius: 2px 2px 0 0;
@@ -292,12 +291,12 @@
   .kt-design .kt-nav-tabs[data-orientation="vertical"] .kt-nav-tab {
     justify-content: flex-start;
     border-radius: 6px 0 0 6px;
-    text-align: left;
+    text-align: start;
   }
 
   .kt-design .kt-nav-tabs[data-orientation="vertical"] .kt-nav-tab[aria-selected="true"]::after {
-    left: auto;
-    right: -1px;
+    inset-inline-start: auto;
+    inset-inline-end: -1px;
     top: 6px;
     bottom: 6px;
     width: 2px;
@@ -371,7 +370,7 @@
     font-size: var(--kt-sm);
     font-weight: 450;
     line-height: 1.35;
-    text-align: left;
+    text-align: start;
     overflow-wrap: anywhere;
     cursor: pointer;
     outline: none;
@@ -404,6 +403,14 @@
 
   .kt-design .kt-nav-menu-checkable {
     padding-inline-start: 2rem;
+  }
+
+  .kt-design .kt-nav-menu-indicator {
+    inset-inline-start: 0.5rem;
+  }
+
+  .kt-design .kt-nav-menu-chevron {
+    margin-inline-start: auto;
   }
 
   .kt-design .kt-nav-menu-item svg {

@@ -71,22 +71,25 @@ export function Pagination({
 
   if (kit) {
     return (
-      <kit.Pagination
-        page={page}
-        pageCount={resolvedCount}
-        onPageChange={onPageChange}
-        siblingCount={siblingCount}
-        label={label}
-        showStatus={showStatus}
-        disabled={disabled}
-        className={className}
-      />
+      <div data-slot="pagination">
+        <kit.Pagination
+          page={page}
+          pageCount={resolvedCount}
+          onPageChange={onPageChange}
+          siblingCount={siblingCount}
+          label={label}
+          showStatus={showStatus}
+          disabled={disabled}
+          className={className}
+        />
+      </div>
     );
   }
 
   const count = Math.max(1, Math.floor(resolvedCount) || 1);
   const current = Math.min(Math.max(1, Math.floor(page) || 1), count);
-  const entries = paginationEntries(current, count, Math.max(0, siblingCount));
+  const sibling = Math.max(0, Math.floor(siblingCount) || 0);
+  const entries = paginationEntries(current, count, sibling);
   const change = (next: number) => {
     if (disabled || next < 1 || next > count || next === current) return;
     onPageChange?.(next);

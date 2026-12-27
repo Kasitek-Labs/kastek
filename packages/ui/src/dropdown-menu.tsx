@@ -30,11 +30,9 @@ function DropdownMenuPortal({
 function DropdownMenuTrigger({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
-      data-kt-pilot-nav={kit ? '' : undefined}
       {...props}
     />
   )
@@ -51,7 +49,6 @@ function DropdownMenuContent({
     <DropdownMenuPrimitive.Portal container={container}>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
-        data-kt-pilot-nav={kit ? '' : undefined}
         sideOffset={sideOffset}
         className={cn(
           kit
@@ -86,7 +83,6 @@ function DropdownMenuItem({
   return (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
-      data-kt-pilot-nav={kit ? '' : undefined}
       data-inset={inset}
       data-variant={variant}
       className={cn(
@@ -110,7 +106,6 @@ function DropdownMenuCheckboxItem({
   return (
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
-      data-kt-pilot-nav={kit ? '' : undefined}
       className={cn(
         kit
           ? 'kt-nav-menu-item kt-nav-menu-checkable'
@@ -120,7 +115,12 @@ function DropdownMenuCheckboxItem({
       checked={checked}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span
+        className={cn(
+          "pointer-events-none absolute flex size-3.5 items-center justify-center",
+          kit ? "kt-nav-menu-indicator" : "left-2",
+        )}
+      >
         <DropdownMenuPrimitive.ItemIndicator>
           <CheckIcon className="size-4" />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -150,7 +150,6 @@ function DropdownMenuRadioItem({
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
-      data-kt-pilot-nav={kit ? '' : undefined}
       className={cn(
         kit
           ? 'kt-nav-menu-item kt-nav-menu-checkable'
@@ -159,7 +158,12 @@ function DropdownMenuRadioItem({
       )}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span
+        className={cn(
+          "pointer-events-none absolute flex size-3.5 items-center justify-center",
+          kit ? "kt-nav-menu-indicator" : "left-2",
+        )}
+      >
         <DropdownMenuPrimitive.ItemIndicator>
           <CircleIcon className="size-2 fill-current" />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -180,7 +184,6 @@ function DropdownMenuLabel({
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
-      data-kt-pilot-nav={kit ? '' : undefined}
       data-inset={inset}
       className={cn(
         kit
@@ -201,7 +204,6 @@ function DropdownMenuSeparator({
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
-      data-kt-pilot-nav={kit ? '' : undefined}
       className={cn(
         kit ? 'kt-nav-menu-separator' : 'bg-border -mx-1 my-1 h-px',
         className,
@@ -219,7 +221,6 @@ function DropdownMenuShortcut({
   return (
     <span
       data-slot="dropdown-menu-shortcut"
-      data-kt-pilot-nav={kit ? '' : undefined}
       className={cn(
         kit
           ? 'kt-nav-menu-shortcut'
@@ -249,7 +250,6 @@ function DropdownMenuSubTrigger({
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
-      data-kt-pilot-nav={kit ? '' : undefined}
       data-inset={inset}
       className={cn(
         kit
@@ -260,7 +260,9 @@ function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto size-4" />
+      <ChevronRightIcon
+        className={cn("size-4", kit ? "kt-nav-menu-chevron" : "ml-auto")}
+      />
     </DropdownMenuPrimitive.SubTrigger>
   )
 }
@@ -273,7 +275,6 @@ function DropdownMenuSubContent({
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
-      data-kt-pilot-nav={kit ? '' : undefined}
       className={cn(
         kit
           ? 'kt-nav-menu kt-nav-menu-sub data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-[var(--z-popover)] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden'

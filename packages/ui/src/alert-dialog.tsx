@@ -3,7 +3,7 @@
 import * as React from "react"
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
-import { buttonVariants } from "./button.js"
+import { Button } from "./button.js"
 import { useDesignPilotKit, useSharedDesignPortalContainer } from "./pilot-kit.js"
 import { cn } from "./utils.js"
 
@@ -31,10 +31,11 @@ function AlertDialogOverlay({ className, ...props }: React.ComponentProps<typeof
   return (
     <AlertDialogPrimitive.Overlay
       data-slot="alert-dialog-overlay"
-      data-kt-pilot-overlay={kit ? "" : undefined}
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[var(--z-overlay)] bg-black/50",
-        kit && "kt-overlay-backdrop bg-[var(--overlay,rgba(0,0,0,0.4))] backdrop-blur-[2px]",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[var(--z-overlay)]",
+        kit
+          ? "kt-overlay-backdrop bg-[var(--overlay,rgba(0,0,0,0.4))] backdrop-blur-[2px]"
+          : "bg-black/50",
         className,
       )}
       {...props}
@@ -55,11 +56,11 @@ function AlertDialogContent({
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
-        data-kt-pilot-overlay={kit ? "" : undefined}
         className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-[var(--z-overlay)] grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-lg border p-4 shadow-lg duration-[var(--v-motion-fast)] sm:max-w-lg sm:p-6",
-          kit &&
-            "kt-overlay-content kt-overlay-alert bg-[var(--kt-surface)] text-[color:var(--kt-ink)] rounded-[14px] shadow-[var(--kt-shadow-3)] outline-none duration-[var(--kt-motion-base)]",
+          "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-[var(--z-overlay)] grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto border p-4 sm:max-w-lg sm:p-6",
+          kit
+            ? "kt-overlay-content kt-overlay-alert bg-[var(--kt-surface)] text-[color:var(--kt-ink)] rounded-[14px] shadow-[var(--kt-shadow-3)] outline-none duration-[var(--kt-motion-base)]"
+            : "bg-background rounded-lg shadow-lg duration-[var(--v-motion-fast)]",
           className,
         )}
         onOpenAutoFocus={(event) => {
@@ -115,64 +116,65 @@ function AlertDialogDescription({ className, ...props }: React.ComponentProps<ty
   )
 }
 
+function actionChild(
+  slot: string,
+  asChild: boolean | undefined,
+  children: React.ReactNode,
+) {
+  if (asChild) {
+    return React.isValidElement(children)
+      ? React.cloneElement(children as React.ReactElement<Record<string, unknown>>, {
+          "data-slot": slot,
+        })
+      : children
+  }
+  return <button data-slot={slot}>{children}</button>
+}
+
 function AlertDialogAction({
   className,
   asChild,
   type,
   tone = "default",
+  children,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Action> & {
   tone?: "default" | "danger"
 }) {
-  const kit = useDesignPilotKit()
-  if (kit && !asChild) {
-    return (
-      <AlertDialogPrimitive.Action asChild>
-        <kit.Button
-          data-slot="alert-dialog-action"
-          {...props}
-          type={type ?? "button"}
-          variant="primary"
-          className={cn(tone === "danger" && "kt-danger", className)}
-        />
-      </AlertDialogPrimitive.Action>
-    )
-  }
   return (
-    <AlertDialogPrimitive.Action
-      asChild={asChild}
-      {...(type !== undefined ? { type } : {})}
-      className={cn(
-        buttonVariants({ variant: tone === "danger" ? "destructive" : "default" }),
-        className,
-      )}
-      {...props}
-    />
+    <AlertDialogPrimitive.Action asChild>
+      <Button
+        asChild
+        {...props}
+        type={type ?? "button"}
+        variant={tone === "danger" ? "destructive" : "default"}
+        className={className}
+      >
+        {actionChild("alert-dialog-action", asChild, children)}
+      </Button>
+    </AlertDialogPrimitive.Action>
   )
 }
 
-function AlertDialogCancel({ className, asChild, type, ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
-  const kit = useDesignPilotKit()
-  if (kit && !asChild) {
-    return (
-      <AlertDialogPrimitive.Cancel asChild>
-        <kit.Button
-          data-slot="alert-dialog-cancel"
-          {...props}
-          type={type ?? "button"}
-          variant="secondary"
-          className={className}
-        />
-      </AlertDialogPrimitive.Cancel>
-    )
-  }
+function AlertDialogCancel({
+  className,
+  asChild,
+  type,
+  children,
+  ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
   return (
-    <AlertDialogPrimitive.Cancel
-      asChild={asChild}
-      {...(type !== undefined ? { type } : {})}
-      className={cn(buttonVariants({ variant: "outline" }), className)}
-      {...props}
-    />
+    <AlertDialogPrimitive.Cancel asChild>
+      <Button
+        asChild
+        {...props}
+        type={type ?? "button"}
+        variant="outline"
+        className={className}
+      >
+        {actionChild("alert-dialog-cancel", asChild, children)}
+      </Button>
+    </AlertDialogPrimitive.Cancel>
   )
 }
 

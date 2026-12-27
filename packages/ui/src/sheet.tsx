@@ -4,6 +4,7 @@ import * as React from "react"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { PiX as XIcon } from "react-icons/pi"
 
+import { Button } from "./button.js"
 import { useDesignPilotKit, useSharedDesignPortalContainer } from "./pilot-kit.js"
 import { cn } from "./utils.js"
 
@@ -38,10 +39,11 @@ function SheetOverlay({
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
-      data-kt-pilot-overlay={kit ? "" : undefined}
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[var(--z-overlay)] bg-black/50",
-        kit && "kt-overlay-backdrop bg-[var(--overlay,rgba(0,0,0,0.4))] backdrop-blur-[2px]",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[var(--z-overlay)]",
+        kit
+          ? "kt-overlay-backdrop bg-[var(--overlay,rgba(0,0,0,0.4))] backdrop-blur-[2px]"
+          : "bg-black/50",
         className
       )}
       {...props}
@@ -66,8 +68,7 @@ function SheetContent({
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"
-        data-kt-pilot-overlay={kit ? "" : undefined}
-        data-side={kit ? side : undefined}
+        data-side={side}
         className={cn(
           kit
             ? "kt-overlay-content kt-overlay-sheet bg-[var(--kt-surface)] text-[color:var(--kt-ink)] data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-[var(--z-overlay)] flex max-h-[100dvh] flex-col gap-4 overflow-y-auto transition ease-[var(--kt-motion-ease)] outline-none data-[state=closed]:duration-[var(--kt-motion-base)] data-[state=open]:duration-[var(--kt-motion-slow)]"
@@ -96,19 +97,22 @@ function SheetContent({
         {...props}
       >
         {children}
-        {kit ? (
-          <SheetPrimitive.Close asChild>
-            <kit.IconButton label="Close" className="kt-overlay-close absolute top-4 right-4">
-              <XIcon className="size-4" />
+        <SheetPrimitive.Close asChild>
+          <Button
+            asChild
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Close"
+            title="Close"
+            className={cn(kit && "kt-overlay-close", "absolute top-4 right-4")}
+          >
+            <button data-slot="sheet-close">
+              <XIcon className="size-4" aria-hidden="true" />
               <span className="sr-only">Close</span>
-            </kit.IconButton>
-          </SheetPrimitive.Close>
-        ) : (
-          <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
-            <XIcon className="size-4" />
-            <span className="sr-only">Close</span>
-          </SheetPrimitive.Close>
-        )}
+            </button>
+          </Button>
+        </SheetPrimitive.Close>
       </SheetPrimitive.Content>
     </SheetPortal>
   )
@@ -119,7 +123,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex flex-col gap-1.5 p-4", kit && "kt-overlay-header kt-overlay-sheet-header", className)}
+      className={cn("flex flex-col gap-1.5 p-4", kit && "kt-overlay-header", className)}
       {...props}
     />
   )
@@ -130,7 +134,7 @@ function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", kit && "kt-overlay-footer kt-overlay-sheet-footer", className)}
+      className={cn("mt-auto flex flex-col gap-2 p-4", kit && "kt-overlay-footer", className)}
       {...props}
     />
   )

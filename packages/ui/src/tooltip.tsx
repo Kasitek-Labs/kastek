@@ -6,27 +6,29 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 import { useDesignPilotKit, useSharedDesignPortalContainer } from './pilot-kit.js'
 import { cn } from './utils.js'
 
+const TooltipProviderContext = React.createContext(false)
+
 function TooltipProvider({
   delayDuration = 0,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
-      delayDuration={delayDuration}
-      {...props}
-    />
+    <TooltipProviderContext.Provider value={true}>
+      <TooltipPrimitive.Provider
+        data-slot="tooltip-provider"
+        delayDuration={delayDuration}
+        {...props}
+      />
+    </TooltipProviderContext.Provider>
   )
 }
 
 function Tooltip({
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return (
-    <TooltipProvider>
-      <TooltipPrimitive.Root data-slot="tooltip" {...props} />
-    </TooltipProvider>
-  )
+  const hasProvider = React.useContext(TooltipProviderContext)
+  const root = <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+  return hasProvider ? root : <TooltipProvider>{root}</TooltipProvider>
 }
 
 function TooltipTrigger({
@@ -47,7 +49,6 @@ function TooltipContent({
     <TooltipPrimitive.Portal container={container}>
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
-        data-kt-pilot-nav={kit ? '' : undefined}
         sideOffset={sideOffset}
         className={cn(
           kit
@@ -59,7 +60,6 @@ function TooltipContent({
       >
         {children}
         <TooltipPrimitive.Arrow
-          data-kt-pilot-nav={kit ? '' : undefined}
           className={cn(
             'size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] z-[var(--z-popover)]',
             kit

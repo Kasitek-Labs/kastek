@@ -12,7 +12,6 @@ function Tabs({
   return (
     <TabsPrimitive.Root
       data-slot="tabs"
-      data-kt-pilot-nav={kit ? "" : undefined}
       className={cn(kit ? "kt-nav-tabs" : "flex flex-col gap-2", className)}
       {...props}
     />
@@ -27,7 +26,6 @@ function TabsList({
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
-      data-kt-pilot-nav={kit ? "" : undefined}
       className={cn(
         kit
           ? "kt-nav-tabs-list"
@@ -47,7 +45,6 @@ function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
-      data-kt-pilot-nav={kit ? "" : undefined}
       className={cn(
         kit
           ? "kt-nav-tab"
@@ -67,7 +64,6 @@ function TabsContent({
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      data-kt-pilot-nav={kit ? "" : undefined}
       className={cn(kit ? "kt-nav-tab-panel" : "flex-1 outline-none", className)}
       {...props}
     />

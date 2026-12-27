@@ -38,6 +38,7 @@ import {
   AppSwitcher,
   KasitekAppList,
   buildKasitekAppLinks,
+  isSafeAppUrl,
 } from "../dist/app-switcher.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,6 +49,11 @@ function pilot(child, value = design) {
 
 function source(file) {
   return fs.readFileSync(path.join(__dirname, "../src", file), "utf8");
+}
+
+function tagFor(html, slot) {
+  const match = html.match(new RegExp(`<[^>]*data-slot="${slot}"[^>]*>`));
+  return match?.[0] ?? "";
 }
 
 test("tabs keep the compound Radix API and adapt only inside pilot scope", () => {
@@ -72,6 +78,9 @@ test("tabs keep the compound Radix API and adapt only inside pilot scope", () =>
   assert.doesNotMatch(flagOff, /kt-nav-/);
   assert.doesNotMatch(flagOff, /data-kt-pilot-nav/);
   assert.match(flagOff, /data-slot="tabs"/);
+  assert.match(flagOff, /data-slot="tabs-list"/);
+  assert.match(flagOff, /data-slot="tabs-trigger"/);
+  assert.match(flagOff, /data-slot="tabs-content"/);
   assert.match(flagOff, /role="tablist"/);
   assert.match(flagOff, /aria-label="Views"/);
   assert.match(flagOff, /aria-selected="true"/);
@@ -86,11 +95,11 @@ test("tabs keep the compound Radix API and adapt only inside pilot scope", () =>
   assert.match(flagOff, /hidden=""/);
 
   const flagOn = pilot(tree);
-  assert.match(flagOn, /data-kt-pilot-nav=""/);
-  assert.match(flagOn, /class="kt-nav-tabs custom-tabs"/);
-  assert.match(flagOn, /class="kt-nav-tabs-list w-full"/);
-  assert.match(flagOn, /class="kt-nav-tab"/);
-  assert.match(flagOn, /class="kt-nav-tab-panel pt-3"/);
+  assert.doesNotMatch(flagOn, /data-kt-pilot-nav/);
+  assert.match(tagFor(flagOn, "tabs"), /class="kt-nav-tabs custom-tabs"/);
+  assert.match(tagFor(flagOn, "tabs-list"), /class="kt-nav-tabs-list w-full"/);
+  assert.match(tagFor(flagOn, "tabs-trigger"), /class="kt-nav-tab"/);
+  assert.match(tagFor(flagOn, "tabs-content"), /class="kt-nav-tab-panel pt-3"/);
   assert.doesNotMatch(flagOn, /bg-muted/);
   assert.match(flagOn, /role="tablist"/);
   assert.match(flagOn, /aria-selected="true"/);
@@ -116,8 +125,7 @@ test("tabs preserve orientation metadata and refs/props spread", () => {
 
   const src = source("tabs.tsx");
   assert.match(src, /useDesignPilotKit/);
-  assert.match(src, /data-kt-pilot-nav=\{kit \? "" : undefined\}/);
-  assert.match(src, /className,\s*\)\}/);
+  assert.doesNotMatch(src, /data-kt-pilot-nav/);
   assert.equal((src.match(/\{\.\.\.props\}/g) ?? []).length, 4);
 });
 
@@ -162,25 +170,27 @@ test("dropdown menu keeps compound exports and trigger semantics", () => {
   assert.equal(flagOff.match(/<button/g)?.length, 1);
 
   const flagOn = pilot(trigger);
-  assert.match(flagOn, /data-kt-pilot-nav=""/);
+  assert.doesNotMatch(flagOn, /data-kt-pilot-nav/);
   assert.match(flagOn, /aria-haspopup="menu"/);
   assert.match(flagOn, /aria-expanded="false"/);
   assert.match(flagOn, /aria-label="Actions"/);
   assert.equal(flagOn.match(/<button/g)?.length, 1);
 });
 
-test("dropdown menu content and items swap to scoped pilot classes without dropping Radix behavior", () => {
+test("dropdown menu content and items use canonical classes with logical indicators", () => {
   const src = source("dropdown-menu.tsx");
   assert.match(src, /useDesignPilotKit/);
-  assert.match(src, /data-kt-pilot-nav=\{kit \? '' : undefined\}/);
-  assert.match(src, /kt-nav-menu/);
+  assert.doesNotMatch(src, /data-kt-pilot-nav/);
+  assert.match(src, /kt-nav-menu\b/);
   assert.match(src, /kt-nav-menu-item/);
   assert.match(src, /kt-nav-menu-checkable/);
+  assert.match(src, /kt-nav-menu-indicator/);
+  assert.match(src, /kt-nav-menu-chevron/);
   assert.match(src, /kt-nav-menu-label/);
   assert.match(src, /kt-nav-menu-separator/);
   assert.match(src, /kt-nav-menu-shortcut/);
   assert.match(src, /kt-nav-menu-sub-trigger/);
-  assert.match(src, /kt-nav-menu-sub/);
+  assert.match(src, /kt-nav-menu-sub\b/);
   assert.match(src, /sideOffset = 4/);
   assert.match(src, /variant = 'default'/);
   assert.match(src, /DropdownMenuPrimitive\.Portal/);
@@ -188,10 +198,15 @@ test("dropdown menu content and items swap to scoped pilot classes without dropp
   assert.match(src, /DropdownMenuPrimitive\.CheckboxItem/);
   assert.match(src, /DropdownMenuPrimitive\.RadioItem/);
   assert.match(src, /DropdownMenuPrimitive\.SubContent/);
-  assert.match(src, /className,\s*\)\}/);
+  assert.match(src, /kit \? "kt-nav-menu-indicator" : "left-2"/);
+  assert.match(src, /kit \? "kt-nav-menu-chevron" : "ml-auto"/);
   assert.match(src, /bg-popover text-popover-foreground/);
   assert.match(src, /focus:bg-accent/);
   assert.match(src, /data-\[variant=destructive\]/);
+
+  const css = source("nav-adapters.css");
+  assert.match(css, /\.kt-design \.kt-nav-menu-indicator\s*\{\s*inset-inline-start:/);
+  assert.match(css, /\.kt-design \.kt-nav-menu-chevron\s*\{\s*margin-inline-start:/);
 });
 
 test("tooltip keeps compound Radix API, portal and arrow while scoping pilot tokens", () => {
@@ -221,17 +236,32 @@ test("tooltip keeps compound Radix API, portal and arrow while scoping pilot tok
   const flagOn = pilot(tree);
   assert.equal(flagOn, flagOff);
 
+  // A surrounding provider keeps its delayDuration instead of a nested default.
+  const provided = pilot(
+    h(
+      TooltipProvider,
+      { delayDuration: 300 },
+      h(
+        Tooltip,
+        { defaultOpen: false },
+        h(TooltipTrigger, { asChild: true }, h("button", { type: "button" }, "Info")),
+      ),
+    ),
+  );
+  assert.equal(provided, flagOff);
+
   const src = source("tooltip.tsx");
   assert.match(src, /useDesignPilotKit/);
   assert.match(src, /delayDuration = 0/);
   assert.match(src, /sideOffset = 0/);
-  assert.match(src, /data-kt-pilot-nav=\{kit \? '' : undefined\}/);
-  assert.match(src, /kt-nav-tooltip/);
+  assert.match(src, /TooltipProviderContext/);
+  assert.match(src, /hasProvider \? root : <TooltipProvider>\{root\}<\/TooltipProvider>/);
+  assert.doesNotMatch(src, /data-kt-pilot-nav/);
+  assert.match(src, /kt-nav-tooltip\b/);
   assert.match(src, /kt-nav-tooltip-arrow/);
   assert.match(src, /TooltipPrimitive\.Portal/);
   assert.match(src, /TooltipPrimitive\.Arrow/);
   assert.match(src, /bg-foreground text-background/);
-  assert.match(src, /className,\s*\)\}/);
 });
 
 test("scroll area retains Radix root, viewport, scrollbar and corner with pilot tokens", () => {
@@ -255,7 +285,7 @@ test("scroll area retains Radix root, viewport, scrollbar and corner with pilot 
   assert.match(flagOff, /Scrollable content/);
 
   const flagOn = pilot(tree);
-  assert.match(flagOn, /data-kt-pilot-nav=""/);
+  assert.doesNotMatch(flagOn, /data-kt-pilot-nav/);
   assert.match(flagOn, /kt-nav-scroll-area/);
   assert.match(flagOn, /kt-nav-scroll-viewport/);
   assert.match(flagOn, /class="relative kt-nav-scroll-area h-40 w-60"/);
@@ -264,35 +294,56 @@ test("scroll area retains Radix root, viewport, scrollbar and corner with pilot 
 
   const src = source("scroll-area.tsx");
   assert.match(src, /useDesignPilotKit/);
+  assert.doesNotMatch(src, /data-kt-pilot-nav/);
   assert.match(src, /kt-nav-scrollbar/);
   assert.match(src, /kt-nav-scrollbar-thumb/);
   assert.match(src, /kt-nav-scroll-corner/);
+  assert.match(src, /data-slot="scroll-area-corner"/);
   assert.match(src, /orientation = "vertical"/);
   assert.match(src, /ScrollAreaPrimitive\.Corner/);
-  assert.match(src, /className,\s*\)\}/);
   assert.equal((src.match(/\{\.\.\.props\}/g) ?? []).length, 2);
 });
 
-test("app switcher preserves link navigation and adopts pilot icon and badge primitives", () => {
+test("app switcher preserves safe links and uses public Button/Badge primitives", () => {
+  assert.equal(isSafeAppUrl("https://ok.example/path"), true);
+  assert.equal(isSafeAppUrl("/workspace"), true);
+  assert.equal(isSafeAppUrl("javascript:alert(1)"), false);
+  assert.equal(isSafeAppUrl("data:text/html,<h1>x</h1>"), false);
+  assert.equal(isSafeAppUrl("//evil.example"), false);
+  assert.equal(isSafeAppUrl("https://ok.example\\evil"), false);
+
   const links = buildKasitekAppLinks({
     current: "growth",
     growthUrl: "https://growth.example.com/workspace",
     agencyUrl: "https://agency.example.com/",
   });
+  const unsafe = buildKasitekAppLinks({
+    current: "growth",
+    agencyUrl: "javascript:alert(1)",
+    agentsUrl: "//evil.example",
+  });
+  assert.deepEqual(
+    unsafe.map((app) => app.id),
+    ["growth"],
+  );
 
   const listOff = render(h(KasitekAppList, { apps: links }));
   assert.doesNotMatch(listOff, /kt-nav-|data-kt-pilot-nav|kt-badge/);
+  assert.match(listOff, /data-slot="badge"/);
+  assert.match(listOff, /data-variant="outline"/);
   assert.match(listOff, /aria-current="page"/);
   assert.match(listOff, /href="https:\/\/agency\.example\.com"/);
   assert.match(listOff, /Current/);
 
   const listOn = pilot(h(KasitekAppList, { apps: links }));
-  assert.match(listOn, /data-kt-pilot-nav=""/);
+  assert.doesNotMatch(listOn, /data-kt-pilot-nav/);
   assert.match(listOn, /kt-nav-app-list/);
   assert.match(listOn, /kt-nav-app-item kt-nav-app-item-current/);
   assert.match(listOn, /kt-nav-app-link/);
   assert.match(listOn, /kt-nav-app-mark kt-nav-app-mark-current/);
   assert.match(listOn, /kt-badge/);
+  assert.match(listOn, /kt-nav-app-badge/);
+  assert.match(listOn, /data-slot="badge"/);
   assert.match(listOn, /aria-current="page"/);
   assert.match(listOn, /href="https:\/\/agency\.example\.com"/);
   assert.match(listOn, /Current/);
@@ -306,22 +357,27 @@ test("app switcher preserves link navigation and adopts pilot icon and badge pri
     className: "custom-trigger",
   });
   const switcherOff = render(switcher);
-  assert.doesNotMatch(switcherOff, /kt-btn|kt-icon/);
+  assert.doesNotMatch(switcherOff, /kt-btn|kt-icon|data-kt-pilot-nav/);
+  assert.match(switcherOff, /data-slot="button"/);
   assert.match(switcherOff, /aria-label="Switch apps, current app Vessel"/);
   assert.match(switcherOff, /title="Switch apps, current app Vessel"/);
+  assert.match(switcherOff, /aria-haspopup="menu"/);
+  assert.match(switcherOff, /aria-expanded="false"/);
   assert.match(switcherOff, /custom-trigger/);
 
   const switcherOn = pilot(switcher);
-  assert.match(switcherOn, /kt-btn kt-ghost kt-icon custom-trigger/);
+  assert.doesNotMatch(switcherOn, /data-kt-pilot-nav/);
+  assert.match(switcherOn, /data-slot="button"/);
+  assert.match(switcherOn, /class="[^"]*kt-btn[^"]*kt-ghost[^"]*kt-icon[^"]*custom-trigger/);
   assert.match(switcherOn, /aria-label="Switch apps, current app Vessel"/);
   assert.match(switcherOn, /title="Switch apps, current app Vessel"/);
-  assert.match(switcherOn, /data-kt-pilot-nav=""/);
   assert.equal(switcherOn.match(/<button/g)?.length, 1);
 
   const src = source("app-switcher.tsx");
   assert.match(src, /useDesignPilotKit/);
-  assert.match(src, /kit\.IconButton/);
-  assert.match(src, /kit\.Badge/);
+  assert.match(src, /import \{ Badge \} from "\.\/badge\.js"/);
+  assert.match(src, /import \{ Button \} from "\.\/button\.js"/);
+  assert.doesNotMatch(src, /kit\.IconButton|kit\.Badge|data-kt-pilot-nav/);
   assert.match(src, /isSafeAppUrl/);
   assert.match(src, /aria-current="page"/);
 });
@@ -335,6 +391,17 @@ test("nav-adapters.css stays scoped to .kt-design inside @layer components", () 
   assert.match(css, /\.kt-design \.kt-nav-menu\b/);
   assert.match(css, /\.kt-design \.kt-nav-tooltip\b/);
   assert.match(css, /\.kt-design \.kt-nav-scroll-viewport\b/);
+  assert.match(css, /\.kt-design \.kt-nav-menu-indicator\s*\{\s*inset-inline-start:/);
+  assert.match(css, /\.kt-design \.kt-nav-menu-chevron\s*\{\s*margin-inline-start:/);
+  assert.match(
+    css,
+    /\.kt-design \.kt-nav-tab\[aria-selected="true"\]::after\s*\{[\s\S]*?inset-inline: 6px/,
+  );
+  assert.match(
+    css,
+    /\.kt-design \.kt-nav-tabs\[data-orientation="vertical"\] \.kt-nav-tab\[aria-selected="true"\]::after\s*\{[\s\S]*?inset-inline-end: -1px/,
+  );
+  assert.doesNotMatch(css, /data-kt-pilot/);
   assert.match(css, /var\(--kt-/);
   assert.match(css, /box-shadow: var\(--kt-shadow-2\)/);
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
