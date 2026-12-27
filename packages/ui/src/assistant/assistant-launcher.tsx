@@ -102,7 +102,7 @@ export function AssistantLauncher({ open, onOpenChange, label, icon, storageKey,
     : bottomInset ? { bottom: bottomInset + 24 } : undefined;
 
   return <div className={cn("fixed z-30 h-14 w-14", !position && "bottom-5 right-5 sm:bottom-6 sm:right-6", className)} style={style}>
-    <span aria-hidden="true" className="pointer-events-none absolute -inset-2 rounded-full bg-primary/25 blur-md" />
+    <span aria-hidden="true" className="pointer-events-none absolute -inset-2 rounded-full bg-[color-mix(in_srgb,var(--kt-accent)_25%,transparent)] blur-md" />
     <button
       ref={triggerRef as RefObject<HTMLButtonElement | null> | undefined}
       type="button"
@@ -114,7 +114,7 @@ export function AssistantLauncher({ open, onOpenChange, label, icon, storageKey,
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className={cn("relative size-14 overflow-hidden rounded-full border border-white/30 bg-[#161b62] p-0 text-white shadow-[0_12px_30px_-8px_color-mix(in_srgb,var(--brand)_70%,transparent)] transition-transform hover:scale-105 hover:brightness-110 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50", dragging ? "cursor-grabbing scale-105" : "cursor-grab")}
+      className={cn("relative size-14 overflow-hidden rounded-full border border-white/30 bg-[#161b62] p-0 text-white shadow-[0_12px_30px_-8px_color-mix(in_srgb,var(--kt-accent)_70%,transparent)] transition-transform hover:scale-105 hover:brightness-110 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[color:var(--kt-accent)]", dragging ? "cursor-grabbing scale-105" : "cursor-grab")}
     >
       <span aria-hidden="true" className="pointer-events-none absolute -inset-5 rounded-[45%] blur-[5px] motion-safe:animate-[assistant-wave_5s_ease-in-out_infinite]"
         style={{ background: "radial-gradient(ellipse at 24% 28%, rgba(196,181,253,.98), transparent 48%), radial-gradient(ellipse at 78% 78%, rgba(37,99,235,.98), transparent 54%), linear-gradient(135deg, #312e81, #11154e 58%, #050817)" }} />
