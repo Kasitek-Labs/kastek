@@ -125,5 +125,25 @@
     "redirect_uris": [],
     "scope": "execution",
     "token_endpoint_auth_method": "client_secret_basic"
+  },
+  {
+    "client_id": "kasitek-console-public",
+    "client_name": "KasiTek Console",
+    "grant_types": [
+      "authorization_code",
+      "refresh_token"
+    ],
+    "response_types": [
+      "code"
+    ],
+    "redirect_uris": [
+      "https://console.kasitek.co.za/callback"
+    ],
+    "scope": "openid profile email",
+    "token_endpoint_auth_method": "none",
+    "skip_consent": true,
+    "post_logout_redirect_uris": [
+      "https://console.kasitek.co.za"
+    ]
   }
 ]

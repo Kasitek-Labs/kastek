@@ -1,8 +1,11 @@
 # Vercel configuration for Nexus, Spectra, Console and Demo
 
-Status: source configuration only. No build, deployment, alias change, DNS change or hosted
-verification was performed for this record. This document defines the checked-in Vercel Build
-Output API contracts for four additional clients and the production decisions that remain open.
+Status: Console and Demo are deployed and verified as recorded in
+`docs/operations/releases/2026-12-27-vercel-frontends.md`. Nexus and Spectra remain source
+configuration only: no production API origin exists, so they have no Vercel environment
+configuration, deployment, alias, DNS record or hosted verification. This document defines the
+checked-in Vercel Build Output API contracts for four additional clients and the production
+decisions that remain open.
 
 The existing Growth, Agency and Agents configurations are unchanged. The deployment workflow and
 frontend selection catalog (`scripts/hosting/deployment-frontends.mjs` and
@@ -195,13 +198,15 @@ checked-in Ory client:
 
 ### Console identity
 
-`infra/identity-ory/hydra/clients.production.json` has no Console public OIDC client, and
-`infra/identity-ory/hydra/clients.json` has none either. Register a public PKCE client for the
-chosen Console production origin with redirect URI `<console-origin>/callback` and post-logout URI
-`<console-origin>` before enabling sign-in. Supply its public client ID in
-`VITE_OIDC_CLIENT_ID`; do not add a client secret to the browser build. Enabling the Ory client is
-a separate identity configuration change. Without it the Console fails closed with
-`Sign-in unavailable`.
+The Console production origin is `https://console.kasitek.co.za`. The public PKCE client
+`kasitek-console-public` (`token_endpoint_auth_method: none`, no client secret) is registered in
+production Ory Hydra and defined in `infra/identity-ory/hydra/clients.production.json` with
+redirect URI `https://console.kasitek.co.za/callback` and post-logout URI
+`https://console.kasitek.co.za`. Supply the public client ID in `VITE_OIDC_CLIENT_ID`; never add a
+client secret to the browser build. The Vercel production environment sets
+`VITE_OIDC_AUTHORITY=https://auth.kasitek.co.za`, `VITE_OIDC_CLIENT_ID=kasitek-console-public` and
+`FRONTEND_URL=https://console.kasitek.co.za`. Without OIDC configuration the Console fails closed
+with `Sign-in unavailable`.
 
 There is no production Console API origin to configure and no `/api` proxy is generated. Do not
 invent a backend or rewrite for Console. `VITE_CONSOLE_API_URL` remains unset until a real
