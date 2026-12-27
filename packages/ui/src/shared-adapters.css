@@ -49,6 +49,38 @@
     gap: 2px;
   }
 
+  .kt-design .kt-callout[data-tone="error"] {
+    --tone: var(--kt-red);
+  }
+
+  .kt-design .kt-badge[data-tone="accent"] {
+    --tone: var(--kt-accent);
+  }
+
+  .kt-design .kt-badge.kt-status-pill.kt-status-pill-neutral {
+    --tone: var(--kt-muted);
+  }
+
+  .kt-design .kt-badge.kt-status-pill.kt-status-pill-success {
+    --tone: var(--kt-green);
+  }
+
+  .kt-design .kt-badge.kt-status-pill.kt-status-pill-warning {
+    --tone: var(--kt-warning);
+  }
+
+  .kt-design .kt-badge.kt-status-pill.kt-status-pill-danger {
+    --tone: var(--kt-red);
+  }
+
+  .kt-design .kt-badge.kt-status-pill.kt-status-pill-info {
+    --tone: var(--kt-info);
+  }
+
+  .kt-design .kt-badge.kt-status-pill.kt-status-pill-accent {
+    --tone: var(--kt-accent);
+  }
+
   .kt-design .kt-notice-title {
     display: block;
     margin-bottom: 2px;
