@@ -28,10 +28,12 @@ import {
 } from "@kasitek-labs/ui/fields";
 import {
   CodeBlock,
+  CodeDiff,
   JsonEditor,
   JsonPreview,
   Markdown,
 } from "@kasitek-labs/ui/code";
+import { AgentMessageContent } from "@kasitek-labs/ui/agent";
 import {
   EmptyState,
   ErrorBanner,
@@ -110,6 +112,7 @@ test("new adapters avoid direct design runtime imports and unsafe overlay stacks
     "command-palette.tsx",
     "fields.tsx",
     "code.tsx",
+    "sidebar.tsx",
     "feedback.tsx",
     "data-table.tsx",
     "appearance-settings.tsx",
@@ -168,6 +171,15 @@ test("new adapters avoid direct design runtime imports and unsafe overlay stacks
   assert.match(source("appearance-settings.tsx"), /resetAppearance/);
   assert.match(source("shell.tsx"), /useKeyboardShortcut/);
   assert.match(source("shell.tsx"), /kit\.AppShell/);
+  for (const file of ["shell.tsx", "sidebar.tsx", "code.tsx"]) {
+    const src = source(file);
+    assert.match(src, /useDesignKit/, `${file} uses canonical provider hook`);
+    assert.doesNotMatch(
+      src,
+      /useDesignPilotKit|data-kt-pilot|legacyClassName/,
+      `${file} has no legacy fallback wiring`,
+    );
+  }
 });
 
 test("provider portal and overlay source preserves single-root semantics", () => {
@@ -216,23 +228,21 @@ test("Popover renders an anchored trigger without a native top-layer surface", (
   assert.doesNotMatch(open, /showPopover|popover=/);
 });
 
-test("CopyField, Pagination and feedback primitives keep accessible fallback markup", () => {
+test("CopyField, Pagination and feedback primitives keep accessible markup", () => {
   const copy = render(h(CopyField, { value: "sk-live-secret", label: "API key" }));
   assert.match(copy, /data-slot="copy-field"/);
   assert.match(copy, />sk-live-secret</);
   assert.match(copy, />Copy API key</);
   assert.match(copy, /role="status"/);
 
-  const pagination = render(h(Pagination, { page: 2, pageCount: 5 }));
+  const pagination = provider(h(Pagination, { page: 2, pageCount: 5 }));
+  assert.match(pagination, /data-slot="pagination"/);
+  assert.match(pagination, /kt-pagination/);
   assert.match(pagination, /Page 2 of 5/);
+  assert.equal((pagination.match(/Page 2 of 5/g) ?? []).length, 1);
   assert.match(pagination, /aria-current="page"/);
   assert.match(pagination, /aria-label="Previous page"/);
   assert.match(pagination, /aria-label="Next page"/);
-  const designPagination = provider(
-    h(Pagination, { page: 2, pageCount: 5 }),
-  );
-  assert.match(designPagination, /kt-pagination/);
-  assert.match(designPagination, /Page 2 of 5/);
 
   const notice = render(
     h(Notice, { tone: "error", title: "Heads up" }, "Body"),
@@ -327,53 +337,83 @@ test("field adapters validate props and keep the fixed-layer MultiSelect", () =>
 });
 
 test("code and JSON wrappers expose preview, diff and validation states", () => {
-  const block = render(
+  const block = provider(
     h(CodeBlock, { code: "const x = 1;", language: "ts", title: "Example" }),
   );
-  assert.match(block, /data-slot="code-block"/);
-  assert.match(block, /Example/);
+  assert.match(block, /class="kt-codeblock"/);
+  assert.match(block, /kt-codeblock-title">Example</);
   assert.match(block, /language-ts/);
+  assert.match(block, /kt-tok-keyword/);
+  assert.match(block, /role="region"/);
+  assert.match(block, /aria-label="Example code"/);
+  assert.match(block, /aria-label="Copy code"/);
 
-  const designBlock = provider(h(CodeBlock, { code: "hello", title: "Example" }));
-  assert.match(designBlock, /kt-codeblock/);
-  assert.match(designBlock, /hello/);
+  const diff = provider(
+    h(CodeDiff, {
+      before: "const x = 1;",
+      after: "const x = 2;",
+      title: "Changes",
+      beforeLabel: "Old",
+      afterLabel: "New",
+      context: 1,
+    }),
+  );
+  assert.match(diff, /class="kt-code-diff"/);
+  assert.match(diff, /kt-code-diff-title">Changes</);
+  assert.match(diff, /aria-label="1 added, 1 removed"/);
+  assert.match(diff, /aria-label="Changes diff"/);
+  assert.match(diff, /Old to New changes/);
 
-  const preview = render(h(JsonPreview, { value: { hello: "world" } }));
-  assert.match(preview, /data-slot="code-block"/);
+  const preview = provider(h(JsonPreview, { value: { hello: "world" } }));
+  assert.match(preview, /class="kt-codeblock"/);
+  assert.match(preview, /language-json/);
+  assert.match(preview, /kt-tok-property/);
   assert.match(preview, /hello/);
 
-  const invalid = render(
+  const invalid = provider(
     h(JsonEditor, { value: "{bad", onChange: () => {} }),
   );
+  assert.match(invalid, /data-slot="json-editor"/);
   assert.match(invalid, /role="alert"/);
   assert.match(invalid, /Invalid JSON/);
-  const valid = render(
+  const valid = provider(
     h(JsonEditor, { value: '{"ok":true}', onChange: () => {} }),
   );
   assert.doesNotMatch(valid, /role="alert"/);
 
-  const markdown = render(h(Markdown, { source: "# Title" }));
-  assert.match(markdown, /data-slot="markdown"/);
-  assert.match(markdown, /# Title/);
+  const markdown = provider(
+    h(Markdown, {
+      source:
+        "# Title\n\n[unsafe](javascript:alert(1))\n\n![diagram](https://example.com/diagram.png)",
+    }),
+  );
+  assert.match(markdown, /class="kt-markdown"/);
+  assert.match(markdown, /<h1>Title<\/h1>/);
+  assert.doesNotMatch(markdown, /# Title/);
+  assert.doesNotMatch(markdown, /href="javascript:/);
+  assert.match(markdown, /kt-md-link-blocked/);
+  assert.match(markdown, /external image not loaded/);
 });
 
-test("shell fallbacks stay semantic and do not leak custom props to DOM", () => {
-  const shell = render(
+test("shell adapters render canonically through the provider", () => {
+  const shell = provider(
     h(
       AppShell,
       {
-        sidebar: h("nav", null, "Sidebar"),
+        sidebar: h("nav", { "aria-label": "Sidebar" }, "Sidebar"),
         header: h("header", null, "Header"),
       },
       h("p", null, "Content"),
     ),
   );
+  assert.match(shell, /class="kt-app"/);
   assert.match(shell, /data-slot="app-shell"/);
   assert.match(shell, /kt-skip-link/);
-  assert.match(shell, /kt-app-shell-sidebar/);
+  assert.match(shell, /kt-app-sidebar/);
+  assert.match(shell, /kt-app-content/);
   assert.match(shell, /Content/);
 
-  const apiKey = render(
+  const apiKey = provider(
     h(ApiKeyField, {
       value: "sk-test",
       label: "Key",
@@ -386,8 +426,17 @@ test("shell fallbacks stay semantic and do not leak custom props to DOM", () => 
   assert.match(apiKey, /data-slot="api-key-field"/);
   assert.match(apiKey, /value="sk-test"/);
   assert.doesNotMatch(apiKey, /defaultRevealed|revealable|copyable/);
+  assert.doesNotMatch(apiKey, /aria-label="Reveal API key"/);
+  assert.doesNotMatch(apiKey, /aria-label="Copy API key"/);
 
-  const settings = render(
+  const maskedApiKey = provider(
+    h(ApiKeyField, { value: "sk-live-secret", label: "Key" }),
+  );
+  assert.doesNotMatch(maskedApiKey, /sk-live-secret/);
+  assert.match(maskedApiKey, /aria-label="Reveal API key"/);
+  assert.match(maskedApiKey, /aria-label="Copy API key"/);
+
+  const settings = provider(
     h(SettingsLayout, {
       tabs: [
         { id: "general", label: "General", content: "General panel" },
@@ -396,19 +445,28 @@ test("shell fallbacks stay semantic and do not leak custom props to DOM", () => 
     }),
   );
   assert.match(settings, /role="tablist"/);
+  assert.match(settings, /aria-orientation="horizontal"/);
   assert.match(settings, /role="tab"/);
+  assert.match(settings, /aria-selected="true"/);
+  assert.match(settings, /aria-controls="[^"]+-panel-general"/);
+  assert.match(settings, /role="tabpanel"/);
+  assert.match(settings, /aria-labelledby="[^"]+-tab-general"/);
   assert.match(settings, /General panel/);
 
-  const offline = render(
+  const offline = provider(
     h(OfflineState, {
       status: "reconnecting",
       title: "Reconnecting",
+      headingLevel: 2,
       retrying: true,
       compact: true,
     }),
   );
   assert.match(offline, /data-slot="offline-state"/);
+  assert.match(offline, /data-status="reconnecting"/);
   assert.match(offline, /data-compact="true"/);
+  assert.match(offline, /<h2[^>]*>Reconnecting<\/h2>/);
+  assert.match(offline, /role="status"/);
   assert.doesNotMatch(offline, /\s(?:retrying|compact|headingLevel)=/);
 });
 
@@ -424,7 +482,7 @@ test("DataTable uses shared semantic table and pagination adapters", () => {
     { key: "name", label: "Name", cell: (row) => row.name, sortable: true },
     { key: "status", label: "Status", cell: (row) => row.status },
   ];
-  const table = render(
+  const table = provider(
     h(DataTable, {
       label: "Runs",
       rows,
@@ -437,10 +495,14 @@ test("DataTable uses shared semantic table and pagination adapters", () => {
   assert.match(table, /Alpha/);
   assert.match(table, /Beta/);
   assert.doesNotMatch(table, /Gamma/);
-  assert.match(table, /Page 1 of 3/);
+  assert.match(table, /Showing 1–2 of 5/);
+  assert.equal((table.match(/Showing 1–2 of 5/g) ?? []).length, 1);
+  assert.match(table, /data-slot="pagination"/);
+  assert.doesNotMatch(table, /kt-pagination-status/);
+  assert.doesNotMatch(table, /Page 1 of 3/);
   assert.match(table, /kt-table-shell/);
 
-  const errorTable = render(
+  const errorTable = provider(
     h(DataTable, {
       label: "Runs",
       rows: [],
@@ -452,7 +514,7 @@ test("DataTable uses shared semantic table and pagination adapters", () => {
   assert.match(errorTable, /role="alert"/);
   assert.match(errorTable, /Backend unavailable/);
 
-  const selectedTable = render(
+  const selectedTable = provider(
     h(DataTable, {
       label: "Runs",
       rows,
@@ -600,4 +662,12 @@ test("brand, icon and toast adapters use shared design exports", () => {
 
   assert.equal(CommandDialog, CommandPalette);
   assert.equal(typeof ConfirmDialog, "function");
+});
+
+test("admin plain AgentMessageContent stays provider-free", () => {
+  const html = render(
+    h(AgentMessageContent, { text: "Hello [E123]", format: "plain" }),
+  );
+  assert.match(html, /Hello \[1\]/);
+  assert.doesNotMatch(html, /kt-design|data-slot="dialog/);
 });
