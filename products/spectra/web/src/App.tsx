@@ -19,7 +19,7 @@ import { TargetsPage, TargetEditorPage } from "./pages/Targets";
 import { RunsPage, RunDetailPage } from "./pages/Runs";
 import { BaselinesPage } from "./pages/Baselines";
 import { SettingsPage } from "./pages/Settings";
-import { ServersPage } from "./pages/Servers";
+import { ServersEmbeddedContext, ServersPage } from "./pages/Servers";
 import { DirectPage, DirectResultsPage, DirectConnectionPage } from "./pages/Direct";
 import { ProfilesPage, ProfileDetailPage } from "./pages/workflows/Profiles";
 import { PlansPage, PlanDetailPage } from "./pages/workflows/Plans";
@@ -610,6 +610,28 @@ function AuthenticatedRoute({ children, direct }: { children: ReactNode; direct?
   return <>{children}</>;
 }
 
+function ServersLayout() {
+  const { unauthenticated, activeWorkspace } = useSpectra();
+  const directMode = useDirectMode();
+  if (directMode) {
+    return (
+      <ServersEmbeddedContext.Provider value={true}>
+        <AuthenticatedRoute direct>
+          <DirectShell />
+        </AuthenticatedRoute>
+      </ServersEmbeddedContext.Provider>
+    );
+  }
+  if (!unauthenticated && activeWorkspace) {
+    return (
+      <ServersEmbeddedContext.Provider value={true}>
+        <ManagedShell />
+      </ServersEmbeddedContext.Provider>
+    );
+  }
+  return <Outlet />;
+}
+
 function HomeRedirect() {
   const { unauthenticated } = useSpectra();
   const directMode = useDirectMode();
@@ -643,7 +665,9 @@ export function App() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/servers" element={<ServersPage />} />
+      <Route path="/servers" element={<ServersLayout />}>
+        <Route index element={<ServersPage />} />
+      </Route>
       <Route
         element={
           <AuthenticatedRoute>
