@@ -54,6 +54,7 @@ export default defineConfig({
   root: browserTestsDir,
   plugins: [react(), tailwindcss()],
   resolve: {
+    dedupe: ["react", "react-dom", "sonner"],
     alias: {
       "@design-proof-console.css": consoleCss,
       sonner: uiSonner,
