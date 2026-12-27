@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CodeBlock } from "@kasitek-labs/ui/code";
 import type { RunComparison, Trial } from "../lib/types";
 import { trajectoryFromExecution, type InspectionTrajectory } from "../lib/trajectory";
 import { normalizeVerifications } from "../lib/verification";
@@ -313,7 +314,7 @@ export function TrialInspectCard({
                   {message.role}
                   {message.name ? ` · ${message.name}` : ""}
                 </strong>
-                <pre className="code-block">{message.content}</pre>
+                <CodeBlock code={message.content} copyable={false} />
               </div>
             ))}
           </div>
@@ -322,12 +323,12 @@ export function TrialInspectCard({
       {trial.toolCalls.length > 0 ? (
         <details className="run-log">
           <summary className="muted small">Tool calls ({trial.toolCalls.length})</summary>
-          <pre className="code-block">{formatTraceValue(trial.toolCalls)}</pre>
+          <CodeBlock code={formatTraceValue(trial.toolCalls)} copyable={false} />
         </details>
       ) : null}
       <details className="run-log">
         <summary className="muted small">Trial record</summary>
-        <pre className="code-block">{JSON.stringify(trial.raw, null, 2)}</pre>
+        <CodeBlock code={JSON.stringify(trial.raw, null, 2)} language="json" copyable={false} />
       </details>
     </article>
   );
@@ -490,13 +491,13 @@ export function ComparisonInspect({
                   <small>
                     baseline reply{entry.baselineStatus ? ` (${entry.baselineStatus})` : ""}
                   </small>
-                  <pre>{entry.baselineActual ?? "(no reply)"}</pre>
+                  <CodeBlock code={entry.baselineActual ?? "(no reply)"} copyable={false} />
                 </div>
                 <div>
                   <small>
                     candidate reply{entry.candidateStatus ? ` (${entry.candidateStatus})` : ""}
                   </small>
-                  <pre>{entry.candidateActual ?? "(no reply)"}</pre>
+                  <CodeBlock code={entry.candidateActual ?? "(no reply)"} copyable={false} />
                 </div>
               </div>
             ) : null}

@@ -760,13 +760,13 @@ Owner: managed-core worker (one writer per file), sequential after P3 compatible
       shared Select/Button/Table + local wrappers over shared adapters.)
 - [x] `pages/Runs.tsx` and run inspection components — tabs, live stream status, compare, evidence,
       rerun/delete/promote modals, downloads, JSON preview, SSE cursor reconnect. (P4 batch;
-      shared controls/Tabs/Table, local JSON/dialog wrappers over shared adapters.)
+      shared controls/Tabs/Table/CodeBlock, local dialog wrappers over shared adapters.)
 - [x] `pages/Baselines.tsx` — resolve/approve/rollback flows, history/audit, confirmations. (P4
       batch; shared Button/Input/Textarea/Label + shared ConfirmDialog/Modal wrappers.)
 - [x] `pages/Suites.tsx` — list/detail/import/validate/publish/restore/revert/export/run, dirty
       guards, nested modals, tabs. (P4 batch; shared controls/Tabs/Checkbox/Select.)
 - [x] `pages/Targets.tsx` — list/editor for HTTP/Nexus/fixture targets, secret store, tests,
-      capability checks, confirmations. (P4 batch; shared controls/Checkbox/Select.)
+      capability checks, confirmations. (P4 batch; shared controls/Checkbox/Select/CodeBlock.)
 - [x] `pages/Settings.tsx` — workspace/members/secrets/audit/account tabs, invitations/roles,
       CopyField/clipboard, confirmations, plus Appearance controls wired to shared provider storage.
       (P4 batch; Appearance uses shared `AppearanceSettings` adapter; CopyField/ConfirmDialog
@@ -1097,7 +1097,7 @@ checks.
 | Shared prerequisites | `f785ba287`, `09ccff691` | Shared design + verification | Provider additive API, portal root, Sonner, adapters, tests | Frozen install; UI build/typecheck; 102/102 UI tests; CSS proof 7/7 incl. portals/themes/motion/typography/real Ory+direct | Missing upstream icon names + generic brand lockup documented as exceptions; no upstream publish |
 | CSS proof gate | `09ccff691` + foundation batch | Foundation + verification | Spectra provider integration, appearance storage namespace, proof harness | Fresh build + preview; 7/7 proof tests; screenshots/logs under `/tmp/opencode`; public landing/auth light + Geist Evals exact | P0 baseline screenshots not captured; full browser suite pending |
 | Shell/primitives | P3 shell batch (this commit) | Shell + adapters | App shells/sidebar/sheet/search, ui/workflow wrappers over shared adapters, Icon via public icons, NewRunModal shared controls | `pnpm --filter @kasitek-labs/ui test` 102/102 + `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser accessibility/typography/selector updates pending | Missing upstream icon names mapped via alias table (no local SVG copy); `<details>` domain disclosures retained; browser verification not yet run |
-| Managed core | P4 core batch (this commit) | Managed core pages | Overview, Runs, Baselines, Suites, Targets, Settings (incl. shared AppearanceSettings), trial-trajectory buttons | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser journey/selector updates pending | Run-inspection/trial-verification unchanged (domain components, no native controls); `<details>` and JSON/preview hooks retained; browser checks pending |
+| Managed core | P4 core batch + CodeBlock follow-up (this commit) | Managed core pages | Overview, Runs, Baselines, Suites, Targets, Settings (incl. shared AppearanceSettings), trial-trajectory buttons, run-inspection/trial-verification/trajectory/Targets CodeBlock adoption | P4 source committed with bounded typecheck previously passed; CodeBlock follow-up syntax-parsed and `git diff --check` clean; typecheck/browser journey/selector updates pending | Native `<details>` disclosures and semantic `<dl>` domain structures retained (no shared disclosure adapter); browser checks pending |
 | Workflow pages | P5 workflow batch (this commit) | Workflow pages | Profiles, Plans + PlanBuilder, Library, Triage, Captures, Connections + IntegrationsPanel, Environments | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; shared MultiSelect/CodeDiff/CodeBlock adopted; browser workflow checks pending | `<details>` disclosures retained (no shared disclosure adapter); browser selector migration pending |
 | Direct/servers | P6 direct batch (this commit) | Direct workspace + servers | Servers pairing/saved rows/confirmations; Direct inline run/results/connection/baselines | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; no raw controls/pre left in Direct/Servers | `DirectBaselinesPage` migrated in place and retained (unrouted, pending consumer review); DPoP/token protocol untouched; browser direct checks pending selector updates |
 | Legacy removal | | | | | |

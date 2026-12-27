@@ -1,3 +1,4 @@
+import { CodeBlock } from "@kasitek-labs/ui/code";
 import type { VerifierAssertionResult } from "../lib/types";
 import { verificationCounts, verificationStatusLabel } from "../lib/verification";
 import { Notice } from "./ui";
@@ -102,7 +103,7 @@ export function TrialVerificationList({ verifications }: { verifications: Verifi
                 )}
                 <details className="run-log">
                   <summary className="muted small">Raw assertion result</summary>
-                  <pre className="code-block">{formatValue(verification)}</pre>
+                  <CodeBlock code={formatValue(verification)} copyable={false} />
                 </details>
               </div>
             </details>

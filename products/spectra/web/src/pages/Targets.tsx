@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -1309,7 +1310,7 @@ function TargetForm({
               {testResult.ok ? (
                 <>
                   <strong>{testResult.mode === "capability" ? "Capability check passed" : "Reply received"}</strong>
-                  {testResult.actual ? <pre>{testResult.actual}</pre> : null}
+                  {testResult.actual ? <CodeBlock code={testResult.actual} copyable={false} /> : null}
                   {testResult.message ? <p className="muted small">{testResult.message}</p> : null}
                   {testResult.latencyMs !== undefined ? <span className="muted small">Latency {testResult.latencyMs} ms</span> : null}
                 </>

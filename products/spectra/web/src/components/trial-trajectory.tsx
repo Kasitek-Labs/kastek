@@ -1,4 +1,5 @@
 import { Button } from "@kasitek-labs/ui/button";
+import { CodeBlock } from "@kasitek-labs/ui/code";
 import { budgetMetrics } from "../lib/trajectory";
 import { useMemo, useState } from "react";
 import type { InspectionTrajectory, InspectionTrajectoryAction, InspectionTrajectoryStep } from "../lib/trajectory";
@@ -78,12 +79,12 @@ function TrajectoryActionCard({ action }: { action: InspectionTrajectoryAction }
       {action.errorMessage ? <Notice tone="error">{action.errorMessage}</Notice> : null}
       <details className="run-log">
         <summary className="muted small">Arguments</summary>
-        <pre className="code-block">{formatJson(action.arguments)}</pre>
+        <CodeBlock code={formatJson(action.arguments)} copyable={false} />
       </details>
       {action.output !== undefined ? (
         <details className="run-log">
           <summary className="muted small">Observation / output</summary>
-          <pre className="code-block">{formatJson(action.output)}</pre>
+          <CodeBlock code={formatJson(action.output)} copyable={false} />
         </details>
       ) : (
         <p className="muted small">No observation captured for this action.</p>
@@ -94,7 +95,7 @@ function TrajectoryActionCard({ action }: { action: InspectionTrajectoryAction }
       {action.extensions && Object.keys(action.extensions).length > 0 ? (
         <details className="run-log">
           <summary className="muted small">Source metadata</summary>
-          <pre className="code-block">{formatJson(action.extensions)}</pre>
+          <CodeBlock code={formatJson(action.extensions)} copyable={false} />
         </details>
       ) : null}
     </article>
@@ -153,15 +154,15 @@ function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
       {step.text && longText ? (
         <details className="run-log">
           <summary className="muted small">Message ({step.text.length} chars)</summary>
-          <pre className="code-block">{step.text}</pre>
+          <CodeBlock code={step.text} copyable={false} />
         </details>
       ) : step.text ? (
-        <pre className="code-block trajectory-message">{step.text}</pre>
+        <CodeBlock code={step.text} copyable={false} className="trajectory-message" />
       ) : null}
       {step.reasoning ? (
         <details className="run-log">
           <summary className="muted small">Reasoning ({step.reasoning.length} chars)</summary>
-          <pre className="code-block">{step.reasoning}</pre>
+          <CodeBlock code={step.reasoning} copyable={false} />
         </details>
       ) : null}
       {step.actions.length > 0 ? (
@@ -175,7 +176,7 @@ function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
       {step.extensions && Object.keys(step.extensions).length > 0 ? (
         <details className="run-log">
           <summary className="muted small">Step metadata / extensions</summary>
-          <pre className="code-block">{formatJson(step.extensions)}</pre>
+          <CodeBlock code={formatJson(step.extensions)} copyable={false} />
         </details>
       ) : null}
     </article>
@@ -308,7 +309,7 @@ export function TrajectoryInspect({
       {trajectory.finalOutput ? (
         <div className="stack">
           <strong className="small">Final output</strong>
-          <pre className="code-block">{trajectory.finalOutput}</pre>
+          <CodeBlock code={trajectory.finalOutput} copyable={false} />
         </div>
       ) : null}
     </div>
