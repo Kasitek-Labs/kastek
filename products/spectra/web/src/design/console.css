@@ -1,0 +1,87 @@
+/*
+ * Spectra console stylesheet entry for the shared @kasitek-labs/ui foundation.
+ *
+ * Layer order:
+ *   theme          Tailwind theme variables
+ *   base           document canvas + scoped reset helpers (no Tailwind preflight)
+ *   legacy-console captured legacy layout CSS until its consumers migrate
+ *   components     @kasitek-labs/ui design system and adapters
+ *   utilities      Tailwind utilities
+ *
+ * The legacy layer sits below components/utilities so old unlayered control
+ * rules cannot override shared components. Public landing/auth styles stay
+ * unlayered and scoped in landing.css/spectra-auth.css.
+ */
+@layer theme, base, legacy-console, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@import "@kasitek-labs/ui/theme.css";
+@import "@kasitek-labs/ui/design.css";
+@import "../styles.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@source "..";
+@source "../../../../../packages/ui/src";
+@source "../../tests/fixtures";
+
+@layer base {
+  :root {
+    --spectra-public-cream: #f3f2c8;
+    --spectra-public-ink: #191b12;
+    --spectra-console-dark: #141416;
+    --spectra-console-light: #f4f5f6;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  html {
+    background: var(--spectra-console-dark);
+  }
+
+  body {
+    margin: 0;
+    background: inherit;
+  }
+
+  html[data-surface="public"] {
+    background: var(--spectra-public-cream);
+    color-scheme: light;
+  }
+
+  html[data-surface="console"][data-theme="light"] {
+    background: var(--spectra-console-light);
+  }
+
+  html[data-surface="console"][data-theme="dark"] {
+    background: var(--spectra-console-dark);
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  .spectra-console-root {
+    min-height: 100dvh;
+  }
+}
+
+@layer components {
+  /* Approved public boundary: landing/auth keep cream + Geist Evals, light only. */
+  .kt-design.spectra-public-surface {
+    background: var(--spectra-public-cream);
+    color: var(--spectra-public-ink);
+    color-scheme: light;
+    font-family: "Geist Evals", Arial, sans-serif;
+  }
+}
