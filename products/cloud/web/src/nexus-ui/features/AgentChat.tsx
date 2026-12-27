@@ -62,7 +62,6 @@ import {
 } from "../runActivity";
 import { fetchRunActivity, type RunDetailState } from "../runDetail";
 import { chatHeaderVersion, chatVersionTransitions } from "../agentVersions";
-import "../styles/playground-chat.css";
 
 type ChatMode = "live" | "draft";
 type MessageStatus = "pending" | "streaming" | "done" | "stopped" | "failed";
@@ -2916,6 +2915,7 @@ export function AgentChat({
               ref={composerRef}
               aria-label="Message"
               rows={1}
+              style={{ minHeight: 40 }}
               placeholder={
                 composerDisabled
                   ? mode === "live"
@@ -2978,6 +2978,7 @@ export function AgentChat({
                 variant="ghost"
                 size="sm"
                 className={mode === "draft" ? "active" : ""}
+                aria-pressed={mode === "draft"}
                 onClick={() => changeMode("draft")}
                 disabled={running}
                 aria-label={`Draft v${agent.draftVersion}`}
@@ -2989,6 +2990,7 @@ export function AgentChat({
                 variant="ghost"
                 size="sm"
                 className={mode === "live" ? "active" : ""}
+                aria-pressed={mode === "live"}
                 onClick={() => changeMode("live")}
                 disabled={running || !agent.liveVersion || (runtimeMode === "live" && !canInvoke)}
                 title={

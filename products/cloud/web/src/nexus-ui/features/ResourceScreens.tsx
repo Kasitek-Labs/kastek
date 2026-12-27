@@ -641,7 +641,7 @@ export function KnowledgeScreen() {
             }}><DialogContent className="sm:max-w-3xl"><DialogHeader><DialogTitle>{"Document access control (ACL)"}</DialogTitle><DialogDescription>{"Empty object or public: true allows workspace readers."}</DialogDescription></DialogHeader>
           {aclError ? (<Notice tone="error" style={{ marginBottom: 12 }}><div>{aclError}</div></Notice>) : null}
           <Field label="ACL (JSON object)">
-            <Textarea aria-label="ACL (JSON object)" style={{ minHeight: 200, fontFamily: "var(--font-mono)", fontSize: 12 }} value={aclText} onChange={(event) => setAclText(event.target.value)} spellCheck={false} disabled={aclBusy}/>
+            <Textarea aria-label="ACL (JSON object)" style={{ minHeight: 200, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={aclText} onChange={(event) => setAclText(event.target.value)} spellCheck={false} disabled={aclBusy}/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setAclTarget(null)} disabled={aclBusy}>Cancel</Button>
@@ -1602,7 +1602,7 @@ export function WorkflowsScreen() {
           <Field label="Config (JSON object)" hint={triggerKind === "event"
                 ? '{"eventName":"...", "filter": {...}}'
                 : '{"timezone":"UTC","at":"09:00"}'}>
-            <Textarea aria-label="Config (JSON object)" style={{ minHeight: 150, fontFamily: "var(--font-mono)", fontSize: 12 }} value={triggerConfigText} onChange={(event) => setTriggerConfigText(event.target.value)} spellCheck={false}/>
+            <Textarea aria-label="Config (JSON object)" style={{ minHeight: 150, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={triggerConfigText} onChange={(event) => setTriggerConfigText(event.target.value)} spellCheck={false}/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setTriggerOpen(false)} disabled={triggerSaving}>Cancel</Button>
@@ -1679,7 +1679,7 @@ export function WorkflowsScreen() {
                   </Field>
                 </div>
                 <Field label="Config (JSON object)">
-                  <Textarea aria-label="Config (JSON object)" style={{ minHeight: 100, fontFamily: "var(--font-mono)", fontSize: 12 }} value={triggerVersionConfig} onChange={(event) => setTriggerVersionConfig(event.target.value)} spellCheck={false} disabled={Boolean(triggerBusy)}/>
+                  <Textarea aria-label="Config (JSON object)" style={{ minHeight: 100, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={triggerVersionConfig} onChange={(event) => setTriggerVersionConfig(event.target.value)} spellCheck={false} disabled={Boolean(triggerBusy)}/>
                 </Field>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="button" variant="outline" disabled={!canManage || Boolean(triggerBusy)} onClick={() => void createTriggerDraftVersion()}>
@@ -1710,7 +1710,7 @@ export function WorkflowsScreen() {
               <CodeBlock code={editInfo}/>
             </div>) : null}
           {editBusy === "load" ? (<Loading label="Loading revision definition…"/>) : (<Field label={`Definition for revision r${editWorkflow?.revision ?? ""} (JSON)`}>
-              <Textarea aria-label={`Definition for revision r${editWorkflow?.revision ?? ""} (JSON)`} style={{ minHeight: 340, fontFamily: "var(--font-mono)", fontSize: 12 }} value={editText} onChange={(event) => {
+              <Textarea aria-label={`Definition for revision r${editWorkflow?.revision ?? ""} (JSON)`} style={{ minHeight: 340, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={editText} onChange={(event) => {
                     setEditText(event.target.value);
                     if (editError)
                         setEditError(null);
@@ -1738,7 +1738,7 @@ export function WorkflowsScreen() {
             }}><DialogContent className="sm:max-w-3xl"><DialogHeader><DialogTitle>{simulationWorkflow ? `Simulate workflow · ${simulationWorkflow.name}` : "Simulate workflow"}</DialogTitle><DialogDescription>{"No live run or side effects. Blank uses embedded fixtures."}</DialogDescription></DialogHeader>
           {simulationError ? (<Notice tone="error" style={{ marginBottom: 12 }}><div>{simulationError}</div></Notice>) : null}
           <Field label="Temporary fixtures (JSON array, optional)" hint='[{"name":"case","input":{},"expect":{"terminalStep":"done"}}]'>
-            <Textarea aria-label="Temporary fixtures (JSON array, optional)" style={{ minHeight: 260, fontFamily: "var(--font-mono)", fontSize: 12 }} value={simulationFixturesText} onChange={(event) => {
+            <Textarea aria-label="Temporary fixtures (JSON array, optional)" style={{ minHeight: 260, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={simulationFixturesText} onChange={(event) => {
                 setSimulationFixturesText(event.target.value);
                 if (simulationError)
                     setSimulationError(null);
@@ -1783,7 +1783,7 @@ export function WorkflowsScreen() {
             <Input aria-label="Name" value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="e.g. Weekly campaign report" autoFocus/>
           </Field>
           <Field label="Definition (JSON)">
-            <Textarea aria-label="Definition (JSON)" style={{ minHeight: 260, fontFamily: "var(--font-mono)", fontSize: 12 }} value={definitionText} onChange={(event) => setDefinitionText(event.target.value)} spellCheck={false}/>
+            <Textarea aria-label="Definition (JSON)" style={{ minHeight: 260, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={definitionText} onChange={(event) => setDefinitionText(event.target.value)} spellCheck={false}/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setNewOpen(false)} disabled={creating}>Cancel</Button>
@@ -3671,10 +3671,10 @@ export function EvaluationsScreen() {
             <Label htmlFor="judge-enabled" className="font-normal">Enabled</Label>
           </div>
           <Field label="Data permissions (JSON object)" hint='{"allowedFields":["finalOutput"],"requireRedaction":true}'>
-            <Textarea aria-label="Data permissions (JSON object)" style={{ minHeight: 100, fontFamily: "var(--font-mono)", fontSize: 12 }} value={judgeDataPermissions} onChange={(event) => setJudgeDataPermissions(event.target.value)} spellCheck={false}/>
+            <Textarea aria-label="Data permissions (JSON object)" style={{ minHeight: 100, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={judgeDataPermissions} onChange={(event) => setJudgeDataPermissions(event.target.value)} spellCheck={false}/>
           </Field>
           <Field label="Budget (JSON object)" hint='{"currency":"USD","maxUsdPerRun":1,"maxUsdPerDay":5}'>
-            <Textarea aria-label="Budget (JSON object)" style={{ minHeight: 80, fontFamily: "var(--font-mono)", fontSize: 12 }} value={judgeBudget} onChange={(event) => setJudgeBudget(event.target.value)} spellCheck={false}/>
+            <Textarea aria-label="Budget (JSON object)" style={{ minHeight: 80, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={judgeBudget} onChange={(event) => setJudgeBudget(event.target.value)} spellCheck={false}/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setJudgeOpen(false)} disabled={judgeBusy === "create"}>Cancel</Button>
@@ -3732,10 +3732,10 @@ export function EvaluationsScreen() {
                   <Field label="Corpus digest"><Input aria-label={"Corpus digest"} value={calCorpusDigest} onChange={(event) => setCalCorpusDigest(event.target.value)} placeholder="sha256 hex"/></Field>
                 </div>
                 <Field label="Labeled samples (JSON array)" hint='[{"expectedPassed":true,"observedPassed":true,"label":"positive"}]'>
-                  <Textarea aria-label="Labeled samples (JSON array)" style={{ minHeight: 90, fontFamily: "var(--font-mono)", fontSize: 12 }} value={calSamples} onChange={(event) => setCalSamples(event.target.value)} spellCheck={false}/>
+                  <Textarea aria-label="Labeled samples (JSON array)" style={{ minHeight: 90, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={calSamples} onChange={(event) => setCalSamples(event.target.value)} spellCheck={false}/>
                 </Field>
                 <Field label="Data sent (JSON object)">
-                  <Textarea aria-label="Data sent (JSON object)" style={{ minHeight: 70, fontFamily: "var(--font-mono)", fontSize: 12 }} value={calDataSent} onChange={(event) => setCalDataSent(event.target.value)} spellCheck={false}/>
+                  <Textarea aria-label="Data sent (JSON object)" style={{ minHeight: 70, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={calDataSent} onChange={(event) => setCalDataSent(event.target.value)} spellCheck={false}/>
                 </Field>
                 <Field label="Review note (optional)">
                   <Input aria-label="Review note (optional)" value={calReviewNote} onChange={(event) => setCalReviewNote(event.target.value)} placeholder="calibration accepted"/>
@@ -3776,7 +3776,7 @@ export function EvaluationsScreen() {
             <Input aria-label="Name" value={gateName} onChange={(event) => setGateName(event.target.value)} placeholder="e.g. Release gate · support agents" autoFocus/>
           </Field>
           <Field label="Policy payload (JSON)" hint="Schema 1.0: allowedModes, expirySeconds, requiredSuites, forbiddenEffects, bindingPolicy.">
-            <Textarea aria-label="Policy payload (JSON)" style={{ minHeight: 280, fontFamily: "var(--font-mono)", fontSize: 12 }} value={gatePayload} onChange={(event) => setGatePayload(event.target.value)} spellCheck={false}/>
+            <Textarea aria-label="Policy payload (JSON)" style={{ minHeight: 280, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={gatePayload} onChange={(event) => setGatePayload(event.target.value)} spellCheck={false}/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setGateOpen(false)} disabled={gateBusy === "create"}>Cancel</Button>
@@ -3833,7 +3833,7 @@ export function EvaluationsScreen() {
             <Input aria-label="Name" value={targetName} onChange={(event) => setTargetName(event.target.value)} placeholder="e.g. sandbox-to-prod" autoFocus/>
           </Field>
           <Field label="Payload (JSON object)" hint="sourceBinding, targetBinding, contractFingerprints, allowedDifferences.">
-            <Textarea aria-label="Payload (JSON object)" style={{ minHeight: 240, fontFamily: "var(--font-mono)", fontSize: 12 }} value={targetPayload} onChange={(event) => setTargetPayload(event.target.value)} spellCheck={false}/>
+            <Textarea aria-label="Payload (JSON object)" style={{ minHeight: 240, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={targetPayload} onChange={(event) => setTargetPayload(event.target.value)} spellCheck={false}/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setTargetOpen(false)} disabled={targetMappingsBusy === "create"}>Cancel</Button>
@@ -3870,7 +3870,7 @@ export function EvaluationsScreen() {
                   </div>);
                 })()}
               <Field label="New revision payload (JSON object)" hint="Approve the draft to activate it.">
-                <Textarea aria-label="New revision payload (JSON object)" style={{ minHeight: 180, fontFamily: "var(--font-mono)", fontSize: 12 }} value={targetRevisionPayload} onChange={(event) => setTargetRevisionPayload(event.target.value)} spellCheck={false} disabled={Boolean(targetDetailBusy)}/>
+                <Textarea aria-label="New revision payload (JSON object)" style={{ minHeight: 180, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={targetRevisionPayload} onChange={(event) => setTargetRevisionPayload(event.target.value)} spellCheck={false} disabled={Boolean(targetDetailBusy)}/>
               </Field>
               <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 12 }}>
                 <Button type="button" variant="outline" onClick={() => void addTargetMappingRevision()} disabled={!canManage || Boolean(targetDetailBusy)}>
@@ -3907,7 +3907,7 @@ export function EvaluationsScreen() {
               </Field>) : null}
           </div>
           <Field label="Selection (JSON object)" hint='{"includeTurns": true}'>
-            <Textarea aria-label="Selection (JSON object)" style={{ minHeight: 100, fontFamily: "var(--font-mono)", fontSize: 12 }} value={captureSelectionText} onChange={(event) => setCaptureSelectionText(event.target.value)} spellCheck={false} disabled={captureCreateBusy}/>
+            <Textarea aria-label="Selection (JSON object)" style={{ minHeight: 100, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={captureSelectionText} onChange={(event) => setCaptureSelectionText(event.target.value)} spellCheck={false} disabled={captureCreateBusy}/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setCaptureCreateOpen(false)} disabled={captureCreateBusy}>Cancel</Button>
@@ -3935,13 +3935,13 @@ export function EvaluationsScreen() {
                 <div className="text-sm font-medium" style={{ marginBottom: 6 }}>Review controls</div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Expected behavior (JSON)">
-                    <Textarea aria-label="Expected behavior (JSON)" style={{ minHeight: 120, fontFamily: "var(--font-mono)", fontSize: 12 }} value={captureExpectedBehavior} onChange={(event) => setCaptureExpectedBehavior(event.target.value)} spellCheck={false} disabled={captureReviewBusy}/>
+                    <Textarea aria-label="Expected behavior (JSON)" style={{ minHeight: 120, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={captureExpectedBehavior} onChange={(event) => setCaptureExpectedBehavior(event.target.value)} spellCheck={false} disabled={captureReviewBusy}/>
                   </Field>
                   <Field label="Failing control fixture (JSON)">
-                    <Textarea aria-label="Failing control fixture (JSON)" style={{ minHeight: 120, fontFamily: "var(--font-mono)", fontSize: 12 }} value={captureFailingControl} onChange={(event) => setCaptureFailingControl(event.target.value)} spellCheck={false} disabled={captureReviewBusy}/>
+                    <Textarea aria-label="Failing control fixture (JSON)" style={{ minHeight: 120, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={captureFailingControl} onChange={(event) => setCaptureFailingControl(event.target.value)} spellCheck={false} disabled={captureReviewBusy}/>
                   </Field>
                   <Field label="Corrected fixture (JSON)">
-                    <Textarea aria-label="Corrected fixture (JSON)" style={{ minHeight: 120, fontFamily: "var(--font-mono)", fontSize: 12 }} value={captureCorrectedFixture} onChange={(event) => setCaptureCorrectedFixture(event.target.value)} spellCheck={false} disabled={captureReviewBusy}/>
+                    <Textarea aria-label="Corrected fixture (JSON)" style={{ minHeight: 120, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={captureCorrectedFixture} onChange={(event) => setCaptureCorrectedFixture(event.target.value)} spellCheck={false} disabled={captureReviewBusy}/>
                   </Field>
                   <Field label="Destination suite ID (optional)" hint="Appends a draft case.">
                     <Input aria-label="Destination suite ID (optional)" value={captureDestinationSuiteId} onChange={(event) => setCaptureDestinationSuiteId(event.target.value)} placeholder="suite UUID" disabled={captureReviewBusy}/>
@@ -4001,7 +4001,7 @@ export function EvaluationsScreen() {
             <Input aria-label="Name" value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="e.g. Starter smoke" autoFocus/>
           </Field>
           <Field label="Payload (JSON)">
-            <Textarea aria-label="Payload (JSON)" style={{ minHeight: 250, fontFamily: "var(--font-mono)", fontSize: 12 }} value={newPayload} onChange={(event) => setNewPayload(event.target.value)} spellCheck={false}/>
+            <Textarea aria-label="Payload (JSON)" style={{ minHeight: 250, fontFamily: "var(--kt-mono)", fontSize: 12 }} value={newPayload} onChange={(event) => setNewPayload(event.target.value)} spellCheck={false}/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setNewOpen(false)} disabled={creating}>Cancel</Button>
@@ -4269,7 +4269,7 @@ export function UsageScreen() {
                 return (<div key={budget.name} className="rounded-md border bg-muted/40 p-3">
                     <div className="flex items-center justify-between gap-2" style={{ marginBottom: 7 }}>
                       <span className="text-sm font-medium">{budget.name}</span>
-                      <span className="font-mono text-xs" style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
+                      <span className="font-mono text-xs" style={{ fontSize: 12, color: "var(--kt-muted)" }}>
                         {budget.limit > 0 ? `$${budget.used} / $${budget.limit} · ${pct}%` : "Not set"}
                       </span>
                     </div>

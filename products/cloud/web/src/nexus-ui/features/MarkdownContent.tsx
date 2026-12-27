@@ -8,7 +8,16 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@kasitek-labs/ui/table";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -213,7 +222,7 @@ function MarkdownImage({ src, alt }: ComponentProps<"img">) {
 function MarkdownTable({ children }: ComponentProps<"table">) {
   return (
     <div className="pg-table-scroll" tabIndex={0} role="region" aria-label="Scrollable table">
-      <table>{children}</table>
+      <Table>{children}</Table>
     </div>
   );
 }
@@ -224,8 +233,18 @@ const markdownComponents: Components = {
   a: MarkdownLink,
   img: MarkdownImage,
   table: MarkdownTable,
-  input: ({ checked, type }) => (
-    <input type="checkbox" checked={Boolean(checked)} disabled readOnly className="pg-task-checkbox" aria-label="Task item" />
+  thead: ({ node: _node, ...props }) => <TableHeader {...props} />,
+  tbody: ({ node: _node, ...props }) => <TableBody {...props} />,
+  tr: ({ node: _node, ...props }) => <TableRow {...props} />,
+  th: ({ node: _node, ...props }) => <TableHead {...props} />,
+  td: ({ node: _node, ...props }) => <TableCell {...props} />,
+  input: ({ checked }) => (
+    <Checkbox
+      checked={Boolean(checked)}
+      disabled
+      className="pg-task-checkbox"
+      aria-label="Task item"
+    />
   ),
 };
 

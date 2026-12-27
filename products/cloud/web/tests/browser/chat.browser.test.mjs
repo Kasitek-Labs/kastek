@@ -282,7 +282,7 @@ if (!databaseUrl || process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         await restoredRow.hover();
         await restoredRow.getByRole("button", { name: "Chat actions" }).click();
         await restoredRow.getByRole("menuitem", { name: "Delete chat" }).click();
-        await page.locator("dialog[open]").getByRole("button", { name: "Delete chat" }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "Delete chat" }).click();
         await page.locator(".chat-history-title", { hasText: "Renamed alpha" }).waitFor({ state: "detached", timeout: 5000 });
         assert.equal((await api("GET", `/v1/sessions/${encodeURIComponent(chatA)}`)).status, 404);
 

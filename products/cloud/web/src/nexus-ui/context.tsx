@@ -153,9 +153,7 @@ export interface AgentsUiStore {
   setRole: (role: ViewRole) => void;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
-  toast: ToastState | null;
   pushToast: (message: string, tone?: ToastState["tone"]) => void;
-  dismissToast: () => void;
   route: string;
   navigate: (path: string) => void;
   agents: AgentFixture[];

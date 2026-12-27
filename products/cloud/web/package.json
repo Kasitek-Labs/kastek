@@ -18,7 +18,6 @@
     "@kasitek-labs/contracts": "workspace:*",
     "@kasitek-labs/docs-help": "workspace:*",
     "@kasitek-labs/ui": "workspace:*",
-    "lucide-react": "^0.577.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-markdown": "^10.1.0",

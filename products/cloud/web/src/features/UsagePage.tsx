@@ -309,7 +309,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                   <CardAction>
                     <div className="cloud-inline-actions">
                       <StatusPill
-                        status={billing.access}
+                        status={billing.access ?? "none"}
                         tone={accessTone(billing.access)}
                         label={accessLabel(billing.access)}
                       />

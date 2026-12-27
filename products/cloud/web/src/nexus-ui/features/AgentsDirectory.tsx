@@ -631,7 +631,7 @@ function NewAgentDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
-      <DialogContent className="dialog dialog-md" showCloseButton={!submitting}>
+      <DialogContent showCloseButton={!submitting}>
         <DialogHeader>
           <DialogTitle>New agent</DialogTitle>
           <DialogDescription>Create a draft agent.</DialogDescription>

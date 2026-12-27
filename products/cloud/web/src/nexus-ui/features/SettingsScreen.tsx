@@ -5,7 +5,7 @@ import { Card } from "@kasitek-labs/ui/card";
 import { CopyField } from "@kasitek-labs/ui/copy-field";
 import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, } from "@kasitek-labs/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, } from "@kasitek-labs/ui/dialog";
 import { Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
 import { Field, PasswordField } from "@kasitek-labs/ui/fields";
 import { Icon } from "@kasitek-labs/ui/icons";

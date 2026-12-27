@@ -100,6 +100,154 @@ export interface WebSearchModalDialogProps {
   onTest: () => void;
 }
 
+export type WebSearchModalBodyProps = Omit<WebSearchModalDialogProps, "open">;
+
+export function WebSearchModalBody({
+  mode,
+  webSearch,
+  loading = false,
+  loadError = null,
+  draft,
+  busy,
+  error,
+  status,
+  onRetryLoad,
+  onClose,
+  onProviderChange,
+  onEnabledChange,
+  onApiKeyChange,
+  onStartReplaceKey,
+  onSave,
+  onTest,
+}: WebSearchModalBodyProps) {
+  const selectedProvider = webSearch?.providers.find((provider) => provider.id === draft.provider);
+  const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
+  const isBusy = busy !== null;
+  const needsKey = !selectedHasSavedKey || draft.replacingKey;
+  const canSave = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
+  const canTest = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
+
+  return (
+    <>
+      {loading ? (
+        <Loading label="Loading web search settings…" />
+      ) : loadError ? (
+        <Notice tone="error" role="alert">
+          <div className="row-between wrap" style={{ gap: 8 }}>
+            <span>Web search unavailable: {loadError}</span>
+            {onRetryLoad ? (
+              <Button type="button" size="sm" variant="outline" onClick={onRetryLoad}>
+                <Icon name="RefreshCw" size={12} /> Retry
+              </Button>
+            ) : null}
+          </div>
+        </Notice>
+      ) : !webSearch ? (
+        <p className="muted" style={{ fontSize: 12.5 }}>
+          Web search settings unavailable.
+        </p>
+      ) : (
+        <div className="stack" style={{ gap: 12 }}>
+          {error ? (
+            <Notice tone="error" role="alert">
+              {error}
+            </Notice>
+          ) : null}
+          {status && status !== "Testing…" ? (
+            <Notice tone="success" role="status">
+              {status}
+            </Notice>
+          ) : null}
+
+          <div className="section-grid">
+            <Field label="Provider" htmlFor="web-search-provider">
+              <Select value={draft.provider} onValueChange={onProviderChange} disabled={isBusy}>
+                <SelectTrigger id="web-search-provider" aria-label="Provider" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {webSearch.providers.map((provider) => (
+                    <SelectItem key={provider.id} value={provider.id}>
+                      {provider.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <div className="field">
+              <span className="field-label">Status</span>
+              <div className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13 }}>
+                <Checkbox
+                  id="web-search-enabled"
+                  checked={draft.enabled}
+                  onCheckedChange={(checked) => onEnabledChange(checked === true)}
+                  disabled={isBusy}
+                />
+                <Label htmlFor="web-search-enabled">Enabled</Label>
+              </div>
+            </div>
+          </div>
+
+          {selectedHasSavedKey && !draft.replacingKey ? (
+            <div className="muted-box row-between wrap" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <Icon name="KeyRound" size={15} />
+                <div>
+                  <div className="cell-title">API key saved</div>
+                  <div className="cell-sub">
+                    You can save other changes without replacing it.
+                  </div>
+                </div>
+              </div>
+              <Button type="button"
+                size="sm"
+                variant="outline"
+                onClick={onStartReplaceKey}
+                disabled={isBusy}
+              >
+                <Icon name="KeyRound" size={13} /> Replace key
+              </Button>
+            </div>
+          ) : (
+            <PasswordField
+              key={`web-search-${draft.provider}-${draft.replacingKey ? "replace" : "new"}`}
+              id="web-search-api-key"
+              label="API key"
+              value={draft.apiKey}
+              onChange={(event) => onApiKeyChange(event.target.value)}
+              autoComplete="off"
+              placeholder={
+                selectedHasSavedKey
+                  ? "Enter a new key to replace the saved key"
+                  : `Paste ${selectedProvider?.name ?? "provider"} API key`
+              }
+            />
+          )}
+        </div>
+      )}
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={isBusy}>
+          Cancel
+        </Button>
+        {webSearch && !loading && !loadError ? (
+          <>
+            <Button type="button" variant="outline" onClick={onTest} disabled={!canTest}>
+              <Icon name="RefreshCw" size={13} /> {busy === "test" ? "Testing…" : "Test connection"}
+            </Button>
+            <Button type="button" variant="default" onClick={onSave} disabled={!canSave}>
+              {busy === "save"
+                ? "Saving…"
+                : mode === "connect"
+                  ? "Save & connect"
+                  : "Save changes"}
+            </Button>
+          </>
+        ) : null}
+      </DialogFooter>
+    </>
+  );
+}
+
 export function WebSearchModalDialog({
   open,
   mode,
@@ -121,12 +269,7 @@ export function WebSearchModalDialog({
 }: WebSearchModalDialogProps) {
   if (!open) return null;
 
-  const selectedProvider = webSearch?.providers.find((provider) => provider.id === draft.provider);
-  const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
   const isBusy = busy !== null;
-  const needsKey = !selectedHasSavedKey || draft.replacingKey;
-  const canSave = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
-  const canTest = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
 
   return (
     <Dialog
@@ -140,121 +283,24 @@ export function WebSearchModalDialog({
           <DialogTitle>{MODAL_TITLES[mode]}</DialogTitle>
           <DialogDescription>Choose a provider and enter its API key.</DialogDescription>
         </DialogHeader>
-        {loading ? (
-          <Loading label="Loading web search settings…" />
-        ) : loadError ? (
-          <Notice tone="error" role="alert">
-            <div className="row-between wrap" style={{ gap: 8 }}>
-              <span>Web search unavailable: {loadError}</span>
-              {onRetryLoad ? (
-                <Button type="button" size="sm" variant="outline" onClick={onRetryLoad}>
-                  <Icon name="RefreshCw" size={12} /> Retry
-                </Button>
-              ) : null}
-            </div>
-          </Notice>
-        ) : !webSearch ? (
-          <p className="muted" style={{ fontSize: 12.5 }}>
-            Web search settings unavailable.
-          </p>
-        ) : (
-          <div className="stack" style={{ gap: 12 }}>
-            {error ? (
-              <Notice tone="error" role="alert">
-                {error}
-              </Notice>
-            ) : null}
-            {status && status !== "Testing…" ? (
-              <Notice tone="success" role="status">
-                {status}
-              </Notice>
-            ) : null}
-
-            <div className="section-grid">
-              <Field label="Provider" htmlFor="web-search-provider">
-                <Select value={draft.provider} onValueChange={onProviderChange} disabled={isBusy}>
-                  <SelectTrigger id="web-search-provider" aria-label="Provider" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {webSearch.providers.map((provider) => (
-                      <SelectItem key={provider.id} value={provider.id}>
-                        {provider.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <div className="field">
-                <span className="field-label">Status</span>
-                <div className="row" style={{ gap: 8, paddingTop: 8, fontSize: 13 }}>
-                  <Checkbox
-                    id="web-search-enabled"
-                    checked={draft.enabled}
-                    onCheckedChange={(checked) => onEnabledChange(checked === true)}
-                    disabled={isBusy}
-                  />
-                  <Label htmlFor="web-search-enabled">Enabled</Label>
-                </div>
-              </div>
-            </div>
-
-            {selectedHasSavedKey && !draft.replacingKey ? (
-              <div className="muted-box row-between wrap" style={{ gap: 10 }}>
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <Icon name="KeyRound" size={15} />
-                  <div>
-                    <div className="cell-title">API key saved</div>
-                    <div className="cell-sub">
-                      You can save other changes without replacing it.
-                    </div>
-                  </div>
-                </div>
-                <Button type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={onStartReplaceKey}
-                  disabled={isBusy}
-                >
-                  <Icon name="KeyRound" size={13} /> Replace key
-                </Button>
-              </div>
-            ) : (
-              <PasswordField
-                key={`web-search-${draft.provider}-${draft.replacingKey ? "replace" : "new"}`}
-                id="web-search-api-key"
-                label="API key"
-                value={draft.apiKey}
-                onChange={(event) => onApiKeyChange(event.target.value)}
-                autoComplete="off"
-                placeholder={
-                  selectedHasSavedKey
-                    ? "Enter a new key to replace the saved key"
-                    : `Paste ${selectedProvider?.name ?? "provider"} API key`
-                }
-              />
-            )}
-          </div>
-        )}
-        <DialogFooter>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={isBusy}>
-            Cancel
-          </Button>
-          {webSearch && !loading && !loadError ? (
-            <>
-              <Button type="button" variant="outline" onClick={onTest} disabled={!canTest}>
-                <Icon name="RefreshCw" size={13} /> {busy === "test" ? "Testing…" : "Test connection"}
-              </Button>
-              <Button type="button" variant="default" onClick={onSave} disabled={!canSave}>
-                {busy === "save"
-                  ? "Saving…"
-                  : mode === "connect"
-                    ? "Save & connect"
-                    : "Save changes"}
-              </Button>
-            </>
-          ) : null}
-        </DialogFooter>
+        <WebSearchModalBody
+          mode={mode}
+          webSearch={webSearch}
+          loading={loading}
+          loadError={loadError}
+          draft={draft}
+          busy={busy}
+          error={error}
+          status={status}
+          onRetryLoad={onRetryLoad}
+          onClose={onClose}
+          onProviderChange={onProviderChange}
+          onEnabledChange={onEnabledChange}
+          onApiKeyChange={onApiKeyChange}
+          onStartReplaceKey={onStartReplaceKey}
+          onSave={onSave}
+          onTest={onTest}
+        />
       </DialogContent>
     </Dialog>
   );

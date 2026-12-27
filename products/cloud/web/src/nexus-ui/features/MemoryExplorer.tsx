@@ -530,7 +530,7 @@ export function MemoryExplorer({ stores, canExplore, runtimeMode, tenantId, }: {
               <span className="font-mono text-xs">{correctTarget.id}</span> · expected <span className="font-mono text-xs">{currentVersion(correctTarget)}</span>
             </div>
             <Field label="Value (JSON)">
-              <Textarea aria-label="Corrected memory value" style={{ fontFamily: "var(--font-mono)", fontSize: 12, minHeight: 140 }} value={correctValue} onChange={(event) => setCorrectValue(event.target.value)} spellCheck={false}/>
+              <Textarea aria-label="Corrected memory value" style={{ fontFamily: "var(--kt-mono)", fontSize: 12, minHeight: 140 }} value={correctValue} onChange={(event) => setCorrectValue(event.target.value)} spellCheck={false}/>
             </Field>
             <div className="grid gap-3 sm:grid-cols-2" style={{ gridTemplateColumns: "1fr 1fr" }}>
               <Field label="Source type">

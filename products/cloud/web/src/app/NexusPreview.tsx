@@ -9,31 +9,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@kasitek-labs/ui/select";
-import {
-  BarChart3,
-  Blocks,
-  Brain,
-  ListChecks,
-  Megaphone,
-  Pause,
-  PenLine,
-  Telescope,
-  Wallet,
-  Workflow,
-  type LucideIcon,
-} from "lucide-react";
 import "../styles/nexus-preview.css";
 
-/*
- * Preview line icons use the shared public Icon adapter where an exact glyph
- * exists. The remaining exact Lucide glyphs (BarChart3, Blocks, Brain,
- * ListChecks, Megaphone, Pause, PenLine, Telescope, Wallet, Workflow) are
- * absent from @kasitek-labs/ui/icons and stay local until the shared
- * supplemental export adds them; do not substitute unrelated glyphs.
- */
-type PreviewIcon = { shared: IconName } | { lucide: LucideIcon };
+type PreviewIcon = { shared: IconName };
 const sharedIcon = (name: IconName): PreviewIcon => ({ shared: name });
-const lucideIcon = (icon: LucideIcon): PreviewIcon => ({ lucide: icon });
 
 function PreviewGlyph({
   icon,
@@ -42,9 +21,7 @@ function PreviewGlyph({
   icon: PreviewIcon;
   size?: number;
 }) {
-  if ("shared" in icon) return <Icon name={icon.shared} size={size} />;
-  const Glyph = icon.lucide;
-  return <Glyph size={size} aria-hidden="true" />;
+  return <Icon name={icon.shared} size={size} />;
 }
 
 const groups: [string, [PreviewIcon, string][]][] = [
@@ -58,10 +35,10 @@ const groups: [string, [PreviewIcon, string][]][] = [
   [
     "Workspace",
     [
-      [lucideIcon(Blocks), "Applications"],
+      [sharedIcon("Blocks"), "Applications"],
       [sharedIcon("BookOpen"), "Knowledge"],
-      [lucideIcon(Brain), "Memory"],
-      [lucideIcon(Workflow), "Workflows"],
+      [sharedIcon("Brain"), "Memory"],
+      [sharedIcon("Workflow"), "Workflows"],
       [sharedIcon("ShieldCheck"), "Approvals"],
     ],
   ],
@@ -69,8 +46,8 @@ const groups: [string, [PreviewIcon, string][]][] = [
     "Monitor",
     [
       [sharedIcon("Activity"), "Activity"],
-      [lucideIcon(ListChecks), "Evaluations"],
-      [lucideIcon(BarChart3), "Usage"],
+      [sharedIcon("ListChecks"), "Evaluations"],
+      [sharedIcon("BarChart3"), "Usage"],
     ],
   ],
   [
@@ -85,7 +62,7 @@ const groups: [string, [PreviewIcon, string][]][] = [
     [
       [sharedIcon("House"), "Nexus overview"],
       [sharedIcon("Rocket"), "Deployments"],
-      [lucideIcon(BarChart3), "Nexus usage"],
+      [sharedIcon("BarChart3"), "Nexus usage"],
       [sharedIcon("Settings"), "Nexus settings"],
     ],
   ],
@@ -102,7 +79,7 @@ const agents = [
   },
   {
     name: "Campaign Strategist",
-    icon: lucideIcon(Megaphone),
+    icon: sharedIcon("Megaphone"),
     model: "Claude Sonnet 4",
     task: "Schedule product launch",
     tool: "campaign.schedule",
@@ -110,7 +87,7 @@ const agents = [
   },
   {
     name: "Content Writer",
-    icon: lucideIcon(PenLine),
+    icon: sharedIcon("PenLine"),
     model: "GPT-4.1",
     task: "Prepare newsletter",
     tool: "draft.save",
@@ -118,7 +95,7 @@ const agents = [
   },
   {
     name: "Research Analyst",
-    icon: lucideIcon(Telescope),
+    icon: sharedIcon("Telescope"),
     model: "Gemini 2.5 Pro",
     task: "Compare lead sources",
     tool: "analytics.query",
@@ -269,7 +246,7 @@ export function NexusPreview() {
       fmt(completed) + " completed",
     ],
     [
-      lucideIcon(Wallet),
+      sharedIcon("Wallet"),
       "Model cost",
       "$" + cost.toFixed(2),
       fmt(total * 1840) + " tokens",
@@ -318,7 +295,7 @@ export function NexusPreview() {
             {paused ? (
               <Icon name="Play" size={16} />
             ) : (
-              <Pause size={16} aria-hidden="true" />
+              <Icon name="Pause" size={16} />
             )}
           </Button>
           <Button

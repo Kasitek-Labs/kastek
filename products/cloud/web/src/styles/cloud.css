@@ -28,20 +28,6 @@
     object-fit: contain;
   }
 
-  .nexus-mark-dark {
-    display: none;
-  }
-
-  .kt-design[data-mode="dark"] .nexus-mark-light,
-  [data-theme="dark"] .nexus-mark-light {
-    display: none;
-  }
-
-  .kt-design[data-mode="dark"] .nexus-mark-dark,
-  [data-theme="dark"] .nexus-mark-dark {
-    display: block;
-  }
-
   .cloud-stack {
     display: flex;
     flex-direction: column;
@@ -383,15 +369,6 @@
     color: var(--kt-muted);
   }
 
-  .cloud-clickable-row {
-    cursor: pointer;
-  }
-
-  .cloud-clickable-row:focus-visible {
-    outline: 2px solid var(--kt-accent);
-    outline-offset: -2px;
-  }
-
   .cloud-deployment-cell {
     display: inline-flex;
     align-items: center;
@@ -582,10 +559,6 @@
     margin-top: 6px;
   }
 
-  .connect-mode-tabs {
-    margin-bottom: 18px;
-  }
-
   .connect-code-box {
     display: flex;
     flex-direction: column;
@@ -699,10 +672,6 @@
   .billing-invoice-date {
     color: var(--kt-muted);
     font-size: var(--kt-caption);
-  }
-
-  .billing-invoice-row:hover .billing-invoice-number {
-    text-decoration: underline;
   }
 
   .billing-invoice-detail {

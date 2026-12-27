@@ -78,7 +78,6 @@ import {
   type PlaygroundProviderInfo,
   type PlaygroundThread,
 } from "./playgroundChat";
-import "../styles/playground-chat.css";
 
 type AgentTab = "chat" | "playground" | "configure" | "activity" | "versions";
 
@@ -1816,17 +1815,23 @@ function AgentPlayground({
               </div>
             </div>
             <div className="segmented" role="group" aria-label="Test mode">
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 className={mode === "draft" ? "active" : ""}
+                aria-pressed={mode === "draft"}
                 onClick={() => changeMode("draft")}
                 disabled={running}
               >
                 Draft v{agent.draftVersion}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 className={mode === "live" ? "active" : ""}
+                aria-pressed={mode === "live"}
                 onClick={() => changeMode("live")}
                 disabled={running || !agent.liveVersion || (runtimeMode === "live" && !canInvoke)}
                 title={
@@ -1840,7 +1845,7 @@ function AgentPlayground({
                 }
               >
                 {agent.liveVersion ? `Live v${agent.liveVersion}` : "Live"}
-              </button>
+              </Button>
             </div>
             {mode === "live" && runtimeMode === "live" ? (
               <div className="muted-box" style={{ marginTop: 10 }}>

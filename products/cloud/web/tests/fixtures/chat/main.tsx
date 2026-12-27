@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import "../../../src/nexus-ui/styles/app.css";
+import "../../../src/styles/nexus.css";
+import "../../../src/nexus-ui/styles/playground-chat.css";
+import { FixtureFoundation } from "../foundation";
 import { AgentsUiProvider, type AgentsUiStore } from "../../../src/nexus-ui/context";
 import { AgentsRouteView } from "../../../src/nexus-ui/routes";
 import { setNexusTransport } from "../../../src/nexus-ui/api";
@@ -139,9 +141,11 @@ function ChatFixture() {
     runDraftTest: async () => ({ output: "", status: "completed" }),
   } as unknown as AgentsUiStore;
   return (
-    <AgentsUiProvider value={store}>
-      <AgentsRouteView route={route} />
-    </AgentsUiProvider>
+    <FixtureFoundation>
+      <AgentsUiProvider value={store}>
+        <AgentsRouteView route={route} />
+      </AgentsUiProvider>
+    </FixtureFoundation>
   );
 }
 

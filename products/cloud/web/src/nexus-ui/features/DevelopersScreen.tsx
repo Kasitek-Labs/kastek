@@ -669,7 +669,7 @@ function WebhooksView() {
                         <span className="text-sm font-medium">{endpoint.name}</span>
                         <StatusPill status={endpoint.status === "active" ? "success" : "warning"} tone={endpoint.status === "active" ? "success" : "warning"} label={endpoint.status === "active" ? "Active" : "Paused"}/>
                       </div>
-                      <div className="font-mono text-xs" style={{ marginTop: 4, color: "var(--muted-foreground)", wordBreak: "break-all" }}>
+                      <div className="font-mono text-xs" style={{ marginTop: 4, color: "var(--kt-muted)", wordBreak: "break-all" }}>
                         {endpoint.url}
                       </div>
                     </div>
@@ -718,7 +718,7 @@ function WebhooksView() {
                   <div className="flex flex-wrap items-center gap-2" style={{ gap: 6 }}>
                     {endpoint.events.map((event) => (<StatusPill key={event} status={"neutral"} tone={"neutral"} label={<><span className="font-mono text-xs">{event}</span></>}/>))}
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2" style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2" style={{ fontSize: 12, color: "var(--kt-muted)" }}>
                     <span>
                       Signing secret <span className="font-mono text-xs">{endpoint.signingKey}</span> · Created {endpoint.createdAt}
                     </span>
@@ -947,7 +947,7 @@ function DocumentationView() {
             <Icon name="CodeXml" size={17}/>
           </div>
           <CodeBlock code={authSnippet}/>
-          <p style={{ fontSize: 12.5, color: "var(--muted-foreground)", marginTop: 10 }}>Send keys only from a backend.</p>
+          <p style={{ fontSize: 12.5, color: "var(--kt-muted)", marginTop: 10 }}>Send keys only from a backend.</p>
           <div style={{ marginTop: 10 }}>
             <Button type="button" size="sm" variant="outline" onClick={() => navigate("/developers/api-keys")}>
               <Icon name="KeyRound" size={14}/> Manage API keys
@@ -986,7 +986,7 @@ function DocumentationView() {
             <Icon name="Link2" size={17}/>
           </div>
           <CodeBlock code={verifySnippet}/>
-          <p style={{ fontSize: 12.5, color: "var(--muted-foreground)", marginTop: 10 }}>
+          <p style={{ fontSize: 12.5, color: "var(--kt-muted)", marginTop: 10 }}>
             Verify <span className="font-mono text-xs">x-kasitek-signature</span> on the raw body. Accept{" "}
             <span className="font-mono text-xs">x-kasitek-signature-previous</span> during rotation.
           </p>

@@ -176,10 +176,18 @@ export function Popover({
     const frame = typeof requestAnimationFrame === "function"
       ? requestAnimationFrame(updatePosition)
       : null;
+    const observer = typeof ResizeObserver === "function"
+      ? new ResizeObserver(updatePosition)
+      : null;
+    if (observer) {
+      if (anchorRef.current) observer.observe(anchorRef.current);
+      if (layerRef.current) observer.observe(layerRef.current);
+    }
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
+      observer?.disconnect();
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };

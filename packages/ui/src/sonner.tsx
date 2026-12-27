@@ -3,7 +3,7 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
 import { PiCheckCircle as CircleCheckIcon, PiInfo as InfoIcon, PiCircleNotch as Loader2Icon, PiXCircle as OctagonXIcon, PiWarning as TriangleAlertIcon } from "react-icons/pi"
-import { Toaster as Sonner, type ToasterProps } from "sonner"
+import { Toaster as Sonner, toast, type ToasterProps } from "sonner"
 
 import { useSharedDesignContext } from "./pilot-kit.js"
 import { cn } from "./utils.js"
@@ -75,4 +75,4 @@ function Toaster({
   return toaster
 }
 
-export { Toaster }
+export { Toaster, toast }

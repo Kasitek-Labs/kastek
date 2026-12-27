@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, } from "
 import { Tabs, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsUi } from "../context";
+import { MemoryExplorer } from "./MemoryExplorer";
 import { ApiError, apiV1, errorMessage } from "../api";
 export type MemoryTab = "records" | "stores" | "categories" | "bindings";
 const MEMORY_TABS: Array<{
@@ -1049,13 +1050,13 @@ export function MemoryScreen({ tab }: {
             <Input aria-label="Subjects" value={categoryForm.subjects} onChange={(event) => setCategoryForm((current) => ({ ...current, subjects: event.target.value }))}/>
           </Field>
           <Field label="Schema (JSON)">
-            <Textarea aria-label="Schema JSON" style={{ fontFamily: "var(--font-mono)", fontSize: 12, minHeight: 150 }} value={categoryForm.schema} onChange={(event) => setCategoryForm((current) => ({ ...current, schema: event.target.value }))} spellCheck={false}/>
+            <Textarea aria-label="Schema JSON" style={{ fontFamily: "var(--kt-mono)", fontSize: 12, minHeight: 150 }} value={categoryForm.schema} onChange={(event) => setCategoryForm((current) => ({ ...current, schema: event.target.value }))} spellCheck={false}/>
           </Field>
           <Field label="Keys (JSON)">
-            <Textarea aria-label="Keys JSON" style={{ fontFamily: "var(--font-mono)", fontSize: 12, minHeight: 100 }} value={categoryForm.keys} onChange={(event) => setCategoryForm((current) => ({ ...current, keys: event.target.value }))} spellCheck={false}/>
+            <Textarea aria-label="Keys JSON" style={{ fontFamily: "var(--kt-mono)", fontSize: 12, minHeight: 100 }} value={categoryForm.keys} onChange={(event) => setCategoryForm((current) => ({ ...current, keys: event.target.value }))} spellCheck={false}/>
           </Field>
           <Field label="Searchable fields (JSON) (optional)">
-            <Textarea aria-label="Searchable fields JSON" style={{ fontFamily: "var(--font-mono)", fontSize: 12, minHeight: 90 }} value={categoryForm.searchableFields} onChange={(event) => setCategoryForm((current) => ({ ...current, searchableFields: event.target.value }))} spellCheck={false}/>
+            <Textarea aria-label="Searchable fields JSON" style={{ fontFamily: "var(--kt-mono)", fontSize: 12, minHeight: 90 }} value={categoryForm.searchableFields} onChange={(event) => setCategoryForm((current) => ({ ...current, searchableFields: event.target.value }))} spellCheck={false}/>
           </Field>
           <div className="grid gap-3 sm:grid-cols-2" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
             <Field label="Retention days">

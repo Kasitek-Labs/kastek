@@ -8,11 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import {
-  AlertTriangle,
   Check,
-  CheckCircle2,
   ChevronDown,
-  Info,
   LogOut,
   Moon,
   Search,
@@ -100,11 +97,6 @@ export interface ShellAccount {
   onSelect?: () => void;
 }
 
-export interface ShellToast {
-  message: string;
-  tone?: "success" | "info" | "danger";
-}
-
 export interface AppShellProps {
   brand: { name: string; product: string; mark?: ReactNode; onSelect?: () => void };
   navGroups: ShellNavGroup[];
@@ -121,8 +113,6 @@ export interface AppShellProps {
   productSwitcher?: ReactNode;
   headerActions?: ReactNode;
   overlay?: ReactNode;
-  toast?: ShellToast | null;
-  onDismissToast?: () => void;
   navLabel?: string;
   children: ReactNode;
 }
@@ -151,8 +141,6 @@ export function AppShell({
   productSwitcher,
   headerActions,
   overlay,
-  toast,
-  onDismissToast,
   navLabel = "Primary navigation",
   children,
 }: AppShellProps) {
@@ -422,41 +410,7 @@ export function AppShell({
       }
     >
       {children}
-
       {overlay}
-
-      {toast ? (
-        <div className="toast-region" role="status" aria-live="polite">
-          <div
-            className={cx(
-              "toast",
-              toast.tone === "danger"
-                ? "toast-danger"
-                : toast.tone === "info"
-                  ? "toast-info"
-                  : "toast-success",
-            )}
-          >
-            {toast.tone === "danger" ? (
-              <AlertTriangle size={15} aria-hidden="true" />
-            ) : toast.tone === "info" ? (
-              <Info size={15} aria-hidden="true" />
-            ) : (
-              <CheckCircle2 size={15} aria-hidden="true" />
-            )}
-            <span>{toast.message}</span>
-            {onDismissToast ? (
-              <button
-                type="button"
-                onClick={onDismissToast}
-                aria-label="Dismiss notification"
-              >
-                <X size={14} />
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
     </SharedAppShell>
   );
 }

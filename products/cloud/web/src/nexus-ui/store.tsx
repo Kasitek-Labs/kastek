@@ -36,6 +36,7 @@ import {
 } from "./context";
 import { computeDraftVersion } from "./agentVersions";
 import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
+import { toast as sharedToast } from "@kasitek-labs/ui/sonner";
 
 export { computeDraftVersion };
 
@@ -674,7 +675,6 @@ export function AgentsUiRuntimeProvider({
     },
     [shared],
   );
-  const [toast, setToast] = useState<ToastState | null>(null);
   const [route, setRoute] = useState(() => (routeMode === "history" ? readRoute(basePath) : initialRoute));
   const [allAgents, setAllAgents] = useState<AgentFixture[]>(runtimeMode === "fixture" ? initialAgents : []);
   const [allApplications, setAllApplications] = useState<ApplicationFixture[]>(
@@ -734,12 +734,6 @@ export function AgentsUiRuntimeProvider({
     };
   }, [basePath, routeMode]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4200);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
   const navigate = useCallback(
     (path: string) => {
       const next = path.startsWith("/") ? path : `/${path}`;
@@ -763,7 +757,9 @@ export function AgentsUiRuntimeProvider({
   );
 
   const pushToast = useCallback((message: string, tone: ToastState["tone"] = "success") => {
-    setToast({ id: Date.now(), message, tone });
+    if (tone === "danger") sharedToast.error(message);
+    else if (tone === "info") sharedToast.info(message);
+    else sharedToast.success(message);
   }, []);
 
   const clearLiveData = useCallback(() => {
@@ -2077,9 +2073,7 @@ export function AgentsUiRuntimeProvider({
       },
       theme,
       setTheme,
-      toast,
       pushToast,
-      dismissToast: () => setToast(null),
       route,
       navigate,
       agents: visibleAgents,
@@ -2142,7 +2136,6 @@ export function AgentsUiRuntimeProvider({
       viewRole,
       theme,
       setTheme,
-      toast,
       pushToast,
       route,
       navigate,
