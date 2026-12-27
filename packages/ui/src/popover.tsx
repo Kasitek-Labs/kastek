@@ -3,7 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 
-import { useDesignPilotKit, useSharedDesignPortalContainer } from "./pilot-kit.js";
+import { useSharedDesignPortalContainer } from "./pilot-kit.js";
 import { cn } from "./utils.js";
 import type { PopoverPlacement } from "@kasitek/design";
 
@@ -137,7 +137,6 @@ export function Popover({
   anchorStyle,
   contentProps,
 }: PopoverProps) {
-  const kit = useDesignPilotKit();
   const portalContainer = useSharedDesignPortalContainer();
   const reactId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const layerId = id ?? `kt-popover-${reactId}`;
@@ -339,11 +338,7 @@ export function Popover({
           aria-label={label}
           tabIndex={-1}
           className={cn(
-            unstyled
-              ? "kt-floating"
-              : kit
-                ? "kt-popover kt-floating"
-                : "z-[var(--z-popover)] min-w-[12rem] rounded-md border bg-popover p-4 text-popover-foreground shadow-md",
+            unstyled ? "kt-floating" : "kt-popover kt-floating",
             contentClassName,
             className,
           )}

@@ -1,14 +1,14 @@
 /*
  * Scoped design-token styles for Radix-backed navigation adapters
  * (Tabs, DropdownMenu, Tooltip, ScrollArea, AppSwitcher links and collapsible
- * sidebar group toggles) when rendered inside `.kt-design`.
+ * sidebar group toggles) inside `.kt-design`.
  *
  * @kasitek/design's navigation/overlay components are data-driven or
  * single-element APIs, so the compound Radix adapters keep their behavior and
  * markup while borrowing the design tokens here. Kept inside
  * `@layer components` so consumer Tailwind utilities always override adapter
- * defaults. Portal content rendered under `body.kt-design` inherits the same
- * `.kt-design` scope.
+ * defaults. Portal content rendered under the provider-owned `.kt-design`
+ * portal root inherits the same scope.
  */
 
 @layer components {
@@ -161,13 +161,6 @@
   }
 
   .kt-design .kt-nav-list[hidden] {
-    display: none;
-  }
-
-  /* The adapter renders grouped sections through the design Sidebar's
-     children slot in its own labelled nav. Hide the library's empty nav so
-     there is one workspace navigation landmark. */
-  .kt-design .kt-sidebar > .kt-sidebar-nav:empty {
     display: none;
   }
 

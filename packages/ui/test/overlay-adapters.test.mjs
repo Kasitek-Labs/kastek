@@ -5,9 +5,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
-import * as design from "@kasitek/design";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
-import { DesignPilotKitContext } from "../dist/pilot-kit.js";
+import { SharedDesignProvider } from "../dist/design-provider.js";
 import {
   Dialog,
   DialogClose,
@@ -54,8 +53,14 @@ import { CommandDialog, CommandPalette } from "../dist/command-palette.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const src = (name) => fs.readFileSync(path.join(__dirname, "../src", name), "utf8");
 
-function pilot(child, value = design) {
-  return render(h(DesignPilotKitContext.Provider, { value }, child));
+function provider(child, props = {}) {
+  return render(
+    h(
+      SharedDesignProvider,
+      { accent: "ripple", theme: "light", ...props },
+      child,
+    ),
+  );
 }
 
 function tagFor(html, slot) {
@@ -66,13 +71,13 @@ function tagFor(html, slot) {
 // AlertDialogCancel requires the AlertDialogContent context provider from Radix.
 // Radix's portal does not render during SSR, so use the primitive content with
 // forceMount to execute the public cancel wrapper on the server.
-function inAlertContent(child, value) {
+function inAlertContent(child) {
   const tree = h(
     AlertDialogPrimitive.Root,
     { open: true },
     h(AlertDialogPrimitive.Content, { forceMount: true }, child),
   );
-  return value === undefined ? render(tree) : pilot(tree, value);
+  return provider(tree);
 }
 
 test("dialog preserves compound API, focus return, Escape disclosure and canonical close action", () => {
@@ -104,9 +109,8 @@ test("dialog preserves compound API, focus return, Escape disclosure and canonic
     h(DialogFooter, { className: "custom-footer" }, h(DialogClose, { type: "button" }, "Done")),
   );
 
-  const flagOff = render(tree);
-  assert.doesNotMatch(flagOff, /kt-overlay-/);
-  assert.doesNotMatch(flagOff, /data-kt-pilot-overlay/);
+  const html = provider(tree);
+  assert.doesNotMatch(html, /data-kt-pilot/);
   for (const slot of [
     "dialog-trigger",
     "dialog-close",
@@ -115,48 +119,36 @@ test("dialog preserves compound API, focus return, Escape disclosure and canonic
     "dialog-description",
     "dialog-footer",
   ]) {
-    assert.match(flagOff, new RegExp(`data-slot="${slot}"`));
+    assert.match(html, new RegExp(`data-slot="${slot}"`));
   }
-  const closeOff = tagFor(flagOff, "dialog-close");
-  assert.match(closeOff, /type="button"/);
-  assert.match(flagOff, /<button[^>]*data-slot="dialog-close"[^>]*>Done<\/button>/);
-  assert.match(tagFor(flagOff, "dialog-header"), /custom-header/);
-  assert.match(tagFor(flagOff, "dialog-title"), /custom-title/);
-  assert.match(tagFor(flagOff, "dialog-description"), /custom-description/);
-  assert.match(tagFor(flagOff, "dialog-footer"), /custom-footer/);
-
-  const flagOn = pilot(tree);
-  assert.doesNotMatch(flagOn, /data-kt-pilot-overlay/);
-  assert.match(tagFor(flagOn, "dialog-header"), /kt-overlay-header/);
-  assert.match(tagFor(flagOn, "dialog-header"), /custom-header/);
-  assert.match(tagFor(flagOn, "dialog-title"), /kt-overlay-title/);
-  assert.match(tagFor(flagOn, "dialog-title"), /custom-title/);
-  assert.match(tagFor(flagOn, "dialog-description"), /kt-overlay-description/);
-  assert.match(tagFor(flagOn, "dialog-description"), /custom-description/);
-  assert.match(tagFor(flagOn, "dialog-footer"), /kt-overlay-footer/);
-  assert.match(tagFor(flagOn, "dialog-footer"), /custom-footer/);
-  assert.doesNotMatch(tagFor(flagOn, "dialog-title"), /text-lg leading-none/);
-  assert.doesNotMatch(tagFor(flagOn, "dialog-description"), /text-muted-foreground text-sm/);
+  const close = tagFor(html, "dialog-close");
+  assert.match(close, /type="button"/);
+  assert.match(html, /<button[^>]*data-slot="dialog-close"[^>]*>Done<\/button>/);
+  assert.match(tagFor(html, "dialog-header"), /kt-overlay-header/);
+  assert.match(tagFor(html, "dialog-header"), /custom-header/);
+  assert.match(tagFor(html, "dialog-title"), /kt-overlay-title/);
+  assert.match(tagFor(html, "dialog-title"), /custom-title/);
+  assert.match(tagFor(html, "dialog-description"), /kt-overlay-description/);
+  assert.match(tagFor(html, "dialog-description"), /custom-description/);
+  assert.match(tagFor(html, "dialog-footer"), /kt-overlay-footer/);
+  assert.match(tagFor(html, "dialog-footer"), /custom-footer/);
+  assert.doesNotMatch(tagFor(html, "dialog-title"), /text-lg leading-none/);
+  assert.doesNotMatch(tagFor(html, "dialog-description"), /text-muted-foreground text-sm/);
 
   const overlay = (className) =>
     h(Dialog, { open: true }, h(DialogOverlay, { className }));
-  const overlayOff = render(overlay());
-  assert.match(overlayOff, /data-slot="dialog-overlay"/);
-  assert.match(overlayOff, /bg-black\/50/);
-  assert.doesNotMatch(overlayOff, /data-kt-pilot-overlay|kt-overlay-backdrop/);
+  const overlayHtml = provider(overlay());
+  assert.match(overlayHtml, /data-slot="dialog-overlay"/);
+  assert.match(overlayHtml, /kt-overlay-backdrop/);
+  assert.match(overlayHtml, /bg-\[var\(--overlay/);
+  assert.match(overlayHtml, /backdrop-blur-\[2px\]/);
+  assert.doesNotMatch(overlayHtml, /bg-black\/50/);
+  assert.doesNotMatch(overlayHtml, /data-kt-pilot-overlay/);
 
-  const overlayPilot = pilot(overlay());
-  assert.match(overlayPilot, /data-slot="dialog-overlay"/);
-  assert.match(overlayPilot, /kt-overlay-backdrop/);
-  assert.match(overlayPilot, /bg-\[var\(--overlay/);
-  assert.match(overlayPilot, /backdrop-blur-\[2px\]/);
-  assert.doesNotMatch(overlayPilot, /bg-black\/50/);
-  assert.doesNotMatch(overlayPilot, /data-kt-pilot-overlay/);
-
-  const overlayOn = pilot(overlay("bg-transparent"));
-  assert.match(overlayOn, /kt-overlay-backdrop/);
-  assert.match(overlayOn, /bg-transparent/);
-  assert.doesNotMatch(overlayOn, /bg-\[var\(--overlay/);
+  const overlayOverride = provider(overlay("bg-transparent"));
+  assert.match(overlayOverride, /kt-overlay-backdrop/);
+  assert.match(overlayOverride, /bg-transparent/);
+  assert.doesNotMatch(overlayOverride, /bg-\[var\(--overlay/);
 
   const dialogSource = src("dialog.tsx");
   assert.match(dialogSource, /showCloseButton = true/);
@@ -166,6 +158,7 @@ test("dialog preserves compound API, focus return, Escape disclosure and canonic
   assert.match(dialogSource, /onEscapeKeyDown\?\.\(event\)/);
   assert.match(dialogSource, /import \{ Button \} from "\.\/button\.js"/);
   assert.doesNotMatch(dialogSource, /buttonVariants/);
+  assert.doesNotMatch(dialogSource, /useDesignPilotKit|useDesignKit|data-kt-pilot/);
   assert.match(dialogSource, /<DialogPrimitive\.Close asChild>/);
   assert.match(dialogSource, /<Button[\s\S]*?type="button"[\s\S]*?variant="ghost"[\s\S]*?size="icon"/);
   assert.match(dialogSource, /aria-label="Close"/);
@@ -179,9 +172,8 @@ test("dialog preserves compound API, focus return, Escape disclosure and canonic
   assert.match(dialogSource, /text-\[color:var\(--kt-ink\)\]/);
   assert.match(dialogSource, /rounded-\[10px\]/);
   assert.match(dialogSource, /duration-\[var\(--kt-motion-base\)\]/);
-  // The kit dialog relies on the scoped adapter's --kt-shadow-3 (utilities override it).
+  // The dialog relies on the scoped adapter's --kt-shadow-3 (utilities override it).
   assert.doesNotMatch(dialogSource, /kt-overlay-dialog[\s\S]*?shadow-\[/);
-  assert.doesNotMatch(dialogSource, /data-kt-pilot-overlay/);
   assert.match(dialogSource, /onCloseAutoFocus\?\.\(event\)/);
   assert.match(dialogSource, /if \(event\.defaultPrevented\) return/);
   assert.match(dialogSource, /returnFocus\.current = active instanceof HTMLElement/);
@@ -229,48 +221,37 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
     ),
   );
 
-  const flagOff = render(tree);
-  assert.doesNotMatch(flagOff, /kt-btn|kt-overlay-|data-kt-pilot-overlay/);
-  assert.match(tagFor(flagOff, "alert-dialog-title"), /custom-title/);
-  assert.match(tagFor(flagOff, "alert-dialog-description"), /custom-description/);
-  const actionOff = tagFor(flagOff, "alert-dialog-action");
-  assert.match(actionOff, /type="button"/);
-  assert.match(actionOff, /custom-action/);
-  assert.match(actionOff, /data-variant="default"/);
-  const cancelOff = tagFor(flagOff, "alert-dialog-cancel");
-  assert.match(cancelOff, /type="button"/);
-  assert.match(cancelOff, /custom-cancel/);
-  assert.match(cancelOff, /data-variant="outline"/);
-
-  const flagOn = pilot(tree);
-  assert.doesNotMatch(flagOn, /data-kt-pilot-overlay/);
-  assert.match(tagFor(flagOn, "alert-dialog-header"), /kt-overlay-header/);
-  assert.match(tagFor(flagOn, "alert-dialog-header"), /custom-header/);
-  assert.match(tagFor(flagOn, "alert-dialog-title"), /kt-overlay-title/);
-  assert.match(tagFor(flagOn, "alert-dialog-title"), /custom-title/);
-  assert.match(tagFor(flagOn, "alert-dialog-description"), /kt-overlay-description/);
-  assert.match(tagFor(flagOn, "alert-dialog-description"), /custom-description/);
-  assert.match(tagFor(flagOn, "alert-dialog-footer"), /kt-overlay-footer/);
-  assert.match(tagFor(flagOn, "alert-dialog-footer"), /custom-footer/);
-  const actionOn = tagFor(flagOn, "alert-dialog-action");
-  assert.match(actionOn, /type="button"/);
-  assert.match(actionOn, /custom-action/);
-  assert.match(actionOn, /kt-btn/);
-  assert.match(actionOn, /kt-primary/);
-  assert.match(actionOn, /data-variant="default"/);
-  const cancelOn = tagFor(flagOn, "alert-dialog-cancel");
-  assert.match(cancelOn, /type="button"/);
-  assert.match(cancelOn, /custom-cancel/);
-  assert.match(cancelOn, /kt-btn/);
-  assert.match(cancelOn, /kt-secondary/);
-  assert.match(cancelOn, /data-variant="outline"/);
+  const html = provider(tree);
+  assert.doesNotMatch(html, /data-kt-pilot-overlay/);
+  assert.match(tagFor(html, "alert-dialog-header"), /kt-overlay-header/);
+  assert.match(tagFor(html, "alert-dialog-header"), /custom-header/);
+  assert.match(tagFor(html, "alert-dialog-title"), /kt-overlay-title/);
+  assert.match(tagFor(html, "alert-dialog-title"), /custom-title/);
+  assert.match(tagFor(html, "alert-dialog-description"), /kt-overlay-description/);
+  assert.match(tagFor(html, "alert-dialog-description"), /custom-description/);
+  assert.match(tagFor(html, "alert-dialog-footer"), /kt-overlay-footer/);
+  assert.match(tagFor(html, "alert-dialog-footer"), /custom-footer/);
+  assert.doesNotMatch(tagFor(html, "alert-dialog-title"), /text-lg font-semibold/);
+  assert.doesNotMatch(tagFor(html, "alert-dialog-description"), /text-muted-foreground text-sm/);
+  const action = tagFor(html, "alert-dialog-action");
+  assert.match(action, /type="button"/);
+  assert.match(action, /custom-action/);
+  assert.match(action, /kt-btn/);
+  assert.match(action, /kt-primary/);
+  assert.match(action, /data-variant="default"/);
+  const cancel = tagFor(html, "alert-dialog-cancel");
+  assert.match(cancel, /type="button"/);
+  assert.match(cancel, /custom-cancel/);
+  assert.match(cancel, /kt-btn/);
+  assert.match(cancel, /kt-secondary/);
+  assert.match(cancel, /data-variant="outline"/);
 
   // Implicit button type must not be lost when adapting or falling back.
-  const defaultAction = render(
+  const defaultAction = provider(
     h(AlertDialog, { open: true }, h(AlertDialogAction, null, "Default")),
   );
   assert.match(tagFor(defaultAction, "alert-dialog-action"), /type="button"/);
-  const submitAction = render(
+  const submitAction = provider(
     h(AlertDialog, { open: true }, h(AlertDialogAction, { type: "submit" }, "Submit")),
   );
   assert.match(tagFor(submitAction, "alert-dialog-action"), /type="submit"/);
@@ -280,7 +261,7 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
     h(AlertDialogCancel, { type: "submit" }, "Cancel"),
   );
   assert.match(tagFor(submitCancel, "alert-dialog-cancel"), /type="submit"/);
-  const submitPilot = pilot(
+  const submitPilot = provider(
     h(AlertDialog, { open: true }, h(AlertDialogAction, { type: "submit" }, "Submit")),
   );
   const submitPilotTag = tagFor(submitPilot, "alert-dialog-action");
@@ -288,7 +269,6 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
   assert.match(submitPilotTag, /kt-btn kt-primary/);
   const cancelPilot = inAlertContent(
     h(AlertDialogCancel, { type: "submit", className: "px-8" }, "Cancel"),
-    design,
   );
   const cancelPilotTag = tagFor(cancelPilot, "alert-dialog-cancel");
   assert.match(cancelPilotTag, /type="submit"/);
@@ -296,20 +276,15 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
   assert.match(cancelPilotTag, /kt-secondary/);
   assert.match(cancelPilotTag, /px-8/);
 
-  // Destructive tone maps to the public Button destructive variant in both modes.
-  const dangerOff = render(
+  // Destructive tone maps to the public Button destructive variant.
+  const danger = provider(
     h(AlertDialog, { open: true }, h(AlertDialogAction, { tone: "danger" }, "Delete")),
   );
-  const dangerOffTag = tagFor(dangerOff, "alert-dialog-action");
-  assert.match(dangerOffTag, /data-variant="destructive"/);
-  assert.match(dangerOffTag, /bg-destructive/);
-  const dangerOn = pilot(
-    h(AlertDialog, { open: true }, h(AlertDialogAction, { tone: "danger" }, "Delete")),
-  );
-  const dangerOnTag = tagFor(dangerOn, "alert-dialog-action");
-  assert.match(dangerOnTag, /data-variant="destructive"/);
-  assert.match(dangerOnTag, /kt-btn/);
-  assert.match(dangerOnTag, /kt-danger/);
+  const dangerTag = tagFor(danger, "alert-dialog-action");
+  assert.match(dangerTag, /data-variant="destructive"/);
+  assert.match(dangerTag, /kt-btn/);
+  assert.match(dangerTag, /kt-danger/);
+  assert.doesNotMatch(dangerTag, /bg-destructive/);
 
   // Caller aria-busy/disabled survive the canonical Button composition.
   const busy = inAlertContent(
@@ -318,7 +293,6 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
       { "aria-busy": true, disabled: true, className: "custom-busy" },
       "Working",
     ),
-    design,
   );
   const busyTag = tagFor(busy, "alert-dialog-action");
   assert.match(busyTag, /aria-busy="true"/);
@@ -327,8 +301,8 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
   assert.match(busyTag, /kt-primary/);
   assert.match(busyTag, /custom-busy/);
 
-  // asChild keeps nested Slot composition and canonical kit classes.
-  const actionLink = pilot(
+  // asChild keeps nested Slot composition and canonical classes.
+  const actionLink = provider(
     h(
       AlertDialog,
       { open: true },
@@ -343,7 +317,6 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
   assert.doesNotMatch(actionLinkTag, /type="button"/);
   const cancelLink = inAlertContent(
     h(AlertDialogCancel, { asChild: true }, h("a", { href: "#cancel" }, "Cancel link")),
-    design,
   );
   const cancelLinkTag = cancelLink.match(/<a[^>]*>/)?.[0] ?? "";
   assert.match(cancelLinkTag, /href="#cancel"/);
@@ -352,17 +325,18 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
   assert.match(cancelLinkTag, /kt-secondary/);
   assert.doesNotMatch(cancelLinkTag, /type="button"/);
 
-  const overlayOn = pilot(
+  const overlay = provider(
     h(AlertDialog, { open: true }, h(AlertDialogOverlay, { className: "bg-transparent" })),
   );
-  assert.match(overlayOn, /kt-overlay-backdrop/);
-  assert.match(overlayOn, /bg-transparent/);
-  assert.doesNotMatch(overlayOn, /bg-\[var\(--overlay/);
-  assert.doesNotMatch(overlayOn, /data-kt-pilot-overlay/);
+  assert.match(overlay, /kt-overlay-backdrop/);
+  assert.match(overlay, /bg-transparent/);
+  assert.doesNotMatch(overlay, /bg-\[var\(--overlay/);
+  assert.doesNotMatch(overlay, /data-kt-pilot-overlay/);
 
   const source = src("alert-dialog.tsx");
   assert.match(source, /import \{ Button \} from "\.\/button\.js"/);
   assert.doesNotMatch(source, /buttonVariants/);
+  assert.doesNotMatch(source, /useDesignPilotKit|useDesignKit|data-kt-pilot/);
   assert.match(source, /<AlertDialogPrimitive\.Action asChild>/);
   assert.match(source, /<AlertDialogPrimitive\.Cancel asChild>/);
   assert.match(source, /data-slot="alert-dialog-action"/);
@@ -374,7 +348,6 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
   assert.match(source, /bg-\[var\(--kt-surface\)\]/);
   assert.match(source, /rounded-\[14px\]/);
   assert.match(source, /shadow-\[var\(--kt-shadow-3\)\]/);
-  assert.doesNotMatch(source, /data-kt-pilot-overlay/);
   assert.match(source, /useSharedDesignPortalContainer/);
   assert.match(source, /container=\{container \?\? sharedContainer\}/);
   assert.match(source, /onCloseAutoFocus\?\.\(event\)/);
@@ -412,27 +385,21 @@ test("sheet preserves compound API, all sides, close action and overrides", () =
     h(SheetFooter, { className: "p-0" }, h(SheetClose, { type: "button" }, "Close")),
   );
 
-  const flagOff = render(tree);
-  assert.doesNotMatch(flagOff, /kt-overlay-|data-kt-pilot-overlay/);
-  assert.match(tagFor(flagOff, "sheet-header"), /border-b p-5/);
-  assert.match(tagFor(flagOff, "sheet-title"), /sr-only/);
-  assert.match(tagFor(flagOff, "sheet-description"), /sr-only/);
-  assert.match(tagFor(flagOff, "sheet-footer"), /p-0/);
-  assert.match(flagOff, /data-slot="sheet-trigger"/);
-  assert.match(flagOff, /data-slot="sheet-close"/);
-
-  const flagOn = pilot(tree);
-  assert.match(tagFor(flagOn, "sheet-header"), /kt-overlay-header/);
-  assert.match(tagFor(flagOn, "sheet-header"), /border-b p-5/);
-  assert.match(tagFor(flagOn, "sheet-title"), /kt-overlay-title/);
-  assert.match(tagFor(flagOn, "sheet-title"), /sr-only/);
-  assert.match(tagFor(flagOn, "sheet-description"), /kt-overlay-description/);
-  assert.match(tagFor(flagOn, "sheet-description"), /sr-only/);
-  assert.match(tagFor(flagOn, "sheet-footer"), /kt-overlay-footer/);
-  assert.match(tagFor(flagOn, "sheet-footer"), /p-0/);
-  assert.doesNotMatch(flagOn, /kt-overlay-sheet-header|kt-overlay-sheet-footer/);
-  assert.doesNotMatch(flagOn, /text-foreground font-semibold/);
-  assert.doesNotMatch(flagOn, /text-muted-foreground text-sm/);
+  const html = provider(tree);
+  assert.doesNotMatch(html, /data-kt-pilot-overlay/);
+  assert.match(tagFor(html, "sheet-header"), /kt-overlay-header/);
+  assert.match(tagFor(html, "sheet-header"), /border-b p-5/);
+  assert.match(tagFor(html, "sheet-title"), /kt-overlay-title/);
+  assert.match(tagFor(html, "sheet-title"), /sr-only/);
+  assert.match(tagFor(html, "sheet-description"), /kt-overlay-description/);
+  assert.match(tagFor(html, "sheet-description"), /sr-only/);
+  assert.match(tagFor(html, "sheet-footer"), /kt-overlay-footer/);
+  assert.match(tagFor(html, "sheet-footer"), /p-0/);
+  assert.doesNotMatch(html, /kt-overlay-sheet-header|kt-overlay-sheet-footer/);
+  assert.doesNotMatch(html, /text-foreground font-semibold/);
+  assert.doesNotMatch(html, /text-muted-foreground text-sm/);
+  assert.match(html, /data-slot="sheet-trigger"/);
+  assert.match(html, /data-slot="sheet-close"/);
 
   const source = src("sheet.tsx");
   assert.match(source, /side\?: "top" \| "right" \| "bottom" \| "left"/);
@@ -443,6 +410,7 @@ test("sheet preserves compound API, all sides, close action and overrides", () =
   assert.match(source, /side === "bottom" &&/);
   assert.match(source, /import \{ Button \} from "\.\/button\.js"/);
   assert.doesNotMatch(source, /buttonVariants/);
+  assert.doesNotMatch(source, /useDesignPilotKit|useDesignKit|data-kt-pilot/);
   assert.match(source, /<SheetPrimitive\.Close asChild>/);
   assert.match(source, /<Button[\s\S]*?type="button"[\s\S]*?variant="ghost"[\s\S]*?size="icon"/);
   assert.match(source, /aria-label="Close"/);
@@ -453,7 +421,6 @@ test("sheet preserves compound API, all sides, close action and overrides", () =
   assert.match(source, /bg-\[var\(--kt-surface\)\]/);
   assert.match(source, /ease-\[var\(--kt-motion-ease\)\]/);
   assert.match(source, /duration-\[var\(--kt-motion-slow\)\]/);
-  assert.doesNotMatch(source, /data-kt-pilot-overlay/);
   assert.doesNotMatch(source, /kt-overlay-sheet-header|kt-overlay-sheet-footer/);
   assert.match(source, /useSharedDesignPortalContainer/);
   assert.match(source, /container=\{container \?\? sharedContainer\}/);
@@ -465,7 +432,7 @@ test("sheet preserves compound API, all sides, close action and overrides", () =
   );
 });
 
-test("confirmation-provider keeps Radix dialogs, destructive tone and focus restore in both modes", () => {
+test("confirmation-provider keeps Radix dialogs, destructive tone and focus restore", () => {
   function Consumer() {
     const ctx = useConfirmationDialog();
     assert.equal(typeof ctx.confirm, "function");
@@ -473,17 +440,12 @@ test("confirmation-provider keeps Radix dialogs, destructive tone and focus rest
     return h("span", null, "ready");
   }
 
-  const flagOff = render(h(ConfirmationProvider, null, h(Consumer)));
-  assert.ok(flagOff.includes("ready"));
-  assert.doesNotMatch(flagOff, /kt-confirm/);
-
-  // Native design dialogs sit outside Radix portals and cannot be layered with them.
-  const flagOn = pilot(h(ConfirmationProvider, null, h(Consumer)), design);
-  assert.ok(flagOn.includes("ready"));
-  assert.doesNotMatch(flagOn, /kt-confirm/);
+  const html = provider(h(ConfirmationProvider, null, h(Consumer)));
+  assert.ok(html.includes("ready"));
+  assert.doesNotMatch(html, /kt-confirm/);
 
   const source = src("confirmation-provider.tsx");
-  assert.doesNotMatch(source, /useDesignPilotKit|PilotConfirmationDialog|@kasitek\/design/);
+  assert.doesNotMatch(source, /useDesignPilotKit|useDesignKit|PilotConfirmationDialog|@kasitek\/design/);
   assert.match(source, /<AlertDialog open=\{confirmOptions !== null\}/);
   assert.match(source, /onClick=\{\(\) => settleConfirm\(true\)\}/);
   assert.match(source, /\{confirmOptions\?\.confirmLabel \?\? "Confirm"\}/);
@@ -536,18 +498,14 @@ test("confirm-dialog keeps initialFocus on the action slot and separates content
   assert.match(source, /if \(pendingRef\.current\) \{\s*event\.preventDefault\(\)/);
   assert.doesNotMatch(source, /\b(?:window\.)?(?:alert|confirm|prompt)\(/);
 
-  // The action slot queried above is a real button in both kit and fallback markup.
-  const off = render(
+  // The action slot queried above is a real canonical button.
+  const html = provider(
     h(AlertDialog, { open: true }, h(AlertDialogAction, null, "Confirm")),
   );
-  const on = pilot(
-    h(AlertDialog, { open: true }, h(AlertDialogAction, null, "Confirm")),
-  );
-  for (const html of [off, on]) {
-    const actionTag = tagFor(html, "alert-dialog-action");
-    assert.match(actionTag, /^<button/);
-    assert.match(actionTag, /type="button"/);
-  }
+  const actionTag = tagFor(html, "alert-dialog-action");
+  assert.match(actionTag, /^<button/);
+  assert.match(actionTag, /type="button"/);
+  assert.match(actionTag, /kt-btn kt-primary/);
 });
 
 test("overlay adapters share design tokens only through the scoped CSS layer", () => {
@@ -560,7 +518,7 @@ test("overlay adapters share design tokens only through the scoped CSS layer", (
   assert.match(css, /\.kt-design \.kt-overlay-title/);
   assert.match(css, /\.kt-design \.kt-overlay-description/);
   assert.match(css, /\.kt-design \.kt-overlay-close:hover:not\(:disabled\)/);
-  assert.doesNotMatch(css, /data-kt-pilot-overlay/);
+  assert.doesNotMatch(css, /data-kt-pilot|design pilot|lazy design entry/);
   assert.match(css, /var\(--kt-surface\)/);
   assert.match(css, /var\(--kt-ink\)/);
   assert.match(css, /var\(--kt-line\)/);
@@ -575,10 +533,10 @@ test("overlay adapters share design tokens only through the scoped CSS layer", (
 
   for (const file of ["dialog.tsx", "alert-dialog.tsx", "sheet.tsx"]) {
     const source = src(file);
-    assert.match(source, /useDesignPilotKit/, file);
+    assert.doesNotMatch(source, /useDesignPilotKit|useDesignKit/, file);
     assert.match(source, /import \{ Button \} from "\.\/button\.js"/, file);
     assert.doesNotMatch(source, /buttonVariants/, file);
-    assert.doesNotMatch(source, /data-kt-pilot-overlay/, file);
+    assert.doesNotMatch(source, /data-kt-pilot/, file);
     assert.doesNotMatch(source, /import \* as \w+ from "@kasitek\/design"/, file);
     assert.doesNotMatch(source, /from "@kasitek\/design"/, file);
     assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/, file);
@@ -587,12 +545,12 @@ test("overlay adapters share design tokens only through the scoped CSS layer", (
   // ConfirmationProvider composes the shared Radix adapters directly so it can
   // stack above drawers and dialogs without native-modal inert conflicts.
   const confirmation = src("confirmation-provider.tsx");
-  assert.doesNotMatch(confirmation, /@kasitek\/design|useDesignPilotKit/);
+  assert.doesNotMatch(confirmation, /@kasitek\/design|useDesignPilotKit|useDesignKit/);
   assert.doesNotMatch(confirmation, /#[0-9a-fA-F]{3,8}\b/);
 });
 
 test("popover keeps fixed-layer semantics and applies unstyled consistently", () => {
-  const closed = render(
+  const closed = provider(
     h(
       Popover,
       { trigger: h("button", { type: "button" }, "Open") },
@@ -604,7 +562,7 @@ test("popover keeps fixed-layer semantics and applies unstyled consistently", ()
   assert.match(closed, /aria-expanded="false"/);
   assert.doesNotMatch(closed, /data-slot="popover-content"/);
 
-  const open = render(
+  const open = provider(
     h(
       Popover,
       {
@@ -622,7 +580,8 @@ test("popover keeps fixed-layer semantics and applies unstyled consistently", ()
   assert.doesNotMatch(open, /showPopover|popover=/);
 
   const popoverSource = src("popover.tsx");
-  assert.match(popoverSource, /unstyled\s*\?\s*"kt-floating"/);
+  assert.match(popoverSource, /unstyled\s*\?\s*"kt-floating"\s*:\s*"kt-popover kt-floating"/);
+  assert.doesNotMatch(popoverSource, /useDesignPilotKit|useDesignKit|data-kt-pilot/);
   assert.match(popoverSource, /contentClassName/);
   assert.match(popoverSource, /\.\.\.contentRest/);
   assert.match(popoverSource, /createPortal/);
@@ -632,38 +591,43 @@ test("popover keeps fixed-layer semantics and applies unstyled consistently", ()
   assert.match(popoverSource, /Escape/);
 });
 
-test("pagination exposes data-slot in both modes and normalizes sibling counts", () => {
-  const fallback = render(h(Pagination, { page: 2, pageCount: 5 }));
-  assert.match(fallback, /data-slot="pagination"/);
-  assert.match(fallback, /Page 2 of 5/);
-  assert.match(fallback, /aria-current="page"/);
-  assert.match(fallback, /aria-label="Previous page"/);
-  assert.match(fallback, /aria-label="Next page"/);
+test("pagination delegates to the design Pagination and normalizes sibling counts", () => {
+  const html = provider(h(Pagination, { page: 2, pageCount: 5 }));
+  assert.match(html, /data-slot="pagination"/);
+  assert.match(html, /kt-pagination/);
+  assert.match(html, /Page 2 of 5/);
+  assert.match(html, /aria-current="page"/);
+  assert.match(html, /aria-label="Previous page"/);
+  assert.match(html, /aria-label="Next page"/);
 
-  const fallbackDisabled = render(
+  const disabled = provider(
     h(Pagination, { page: 1, pageCount: 1, disabled: true }),
   );
-  assert.match(fallbackDisabled, /data-slot="pagination"/);
-  assert.match(fallbackDisabled, /disabled=""/);
+  assert.match(disabled, /data-slot="pagination"/);
+  assert.match(disabled, /disabled=""/);
 
-  const fractional = render(
+  const fractional = provider(
     h(Pagination, { page: 5, pageCount: 10, siblingCount: 2.9 }),
   );
+  const normalized = provider(
+    h(Pagination, { page: 5, pageCount: 10, siblingCount: 2 }),
+  );
+  assert.equal(fractional, normalized);
   assert.match(fractional, /aria-label="Page 3"/);
   assert.match(fractional, /aria-label="Page 7"/);
-  assert.doesNotMatch(fractional, /aria-label="Page 2"/);
   assert.doesNotMatch(fractional, /aria-label="Page 8"/);
 
-  const derived = render(h(Pagination, { page: 1, total: 25, pageSize: 10 }));
+  const derived = provider(h(Pagination, { page: 1, total: 25, pageSize: 10 }));
   assert.match(derived, /Page 1 of 3/);
 
-  const kitPagination = pilot(h(Pagination, { page: 2, pageCount: 5 }));
-  assert.match(kitPagination, /data-slot="pagination"/);
-  assert.match(kitPagination, /kt-pagination/);
-  assert.match(kitPagination, /Page 2 of 5/);
-  assert.match(kitPagination, /aria-current="page"/);
-  assert.match(kitPagination, /aria-label="Previous page"/);
-  assert.match(kitPagination, /aria-label="Next page"/);
+  const paginationSource = src("pagination.tsx");
+  assert.match(paginationSource, /useDesignKit/);
+  assert.match(paginationSource, /<kit\.Pagination/);
+  assert.match(paginationSource, /data-slot="pagination"/);
+  assert.doesNotMatch(
+    paginationSource,
+    /useDesignPilotKit|paginationEntries|text-muted-foreground|rounded border/,
+  );
 });
 
 test("command palette keeps the dialog-content slot contract and canonical flex layout", () => {

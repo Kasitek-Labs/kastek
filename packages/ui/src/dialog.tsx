@@ -5,7 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { PiX as XIcon } from "react-icons/pi"
 
 import { Button } from "./button.js"
-import { useDesignPilotKit, useSharedDesignPortalContainer } from "./pilot-kit.js"
+import { useSharedDesignPortalContainer } from "./pilot-kit.js"
 import { cn } from "./utils.js"
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -35,15 +35,11 @@ function DialogOverlay({
   className,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
-  const kit = useDesignPilotKit()
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[var(--z-overlay)]",
-        kit
-          ? "kt-overlay-backdrop bg-[var(--overlay,rgba(0,0,0,0.4))] backdrop-blur-[2px]"
-          : "bg-black/50",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[var(--z-overlay)] kt-overlay-backdrop bg-[var(--overlay,rgba(0,0,0,0.4))] backdrop-blur-[2px]",
         className,
       )}
       {...props}
@@ -62,7 +58,6 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
-  const kit = useDesignPilotKit()
   const returnFocus = React.useRef<HTMLElement | null>(null)
   return (
     <DialogPortal data-slot="dialog-portal">
@@ -70,9 +65,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          kit
-            ? "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-[var(--z-overlay)] grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-[10px] border p-4 outline-none duration-[var(--kt-motion-base)] sm:max-w-lg sm:p-6 kt-overlay-content kt-overlay-dialog bg-[var(--kt-surface)] text-[color:var(--kt-ink)]"
-            : "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-[var(--z-overlay)] grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-lg border p-4 shadow-lg duration-[var(--v-motion-fast)] outline-none sm:max-w-lg sm:p-6",
+          "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-[var(--z-overlay)] grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-[10px] border p-4 outline-none duration-[var(--kt-motion-base)] sm:max-w-lg sm:p-6 kt-overlay-content kt-overlay-dialog bg-[var(--kt-surface)] text-[color:var(--kt-ink)]",
           className,
         )}
         onOpenAutoFocus={(event) => {
@@ -112,7 +105,7 @@ function DialogContent({
               size="icon"
               aria-label="Close"
               title="Close"
-              className={cn(kit && "kt-overlay-close", "absolute top-4 right-4")}
+              className={cn("kt-overlay-close", "absolute top-4 right-4")}
             >
               <button data-slot="dialog-close">
                 <XIcon className="size-4" aria-hidden="true" />
@@ -127,32 +120,28 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
-  const kit = useDesignPilotKit()
-  return <div data-slot="dialog-header" className={cn("flex flex-col gap-2 text-center sm:text-left", kit && "kt-overlay-header", className)} {...props} />
+  return <div data-slot="dialog-header" className={cn("flex flex-col gap-2 text-center sm:text-left kt-overlay-header", className)} {...props} />
 }
 
 function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
-  const kit = useDesignPilotKit()
-  return <div data-slot="dialog-footer" className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", kit && "kt-overlay-footer", className)} {...props} />
+  return <div data-slot="dialog-footer" className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end kt-overlay-footer", className)} {...props} />
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  const kit = useDesignPilotKit()
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn(kit ? "kt-overlay-title" : "text-lg leading-none font-semibold", className)}
+      className={cn("kt-overlay-title", className)}
       {...props}
     />
   )
 }
 
 function DialogDescription({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Description>) {
-  const kit = useDesignPilotKit()
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn(kit ? "kt-overlay-description" : "text-muted-foreground text-sm", className)}
+      className={cn("kt-overlay-description", className)}
       {...props}
     />
   )
