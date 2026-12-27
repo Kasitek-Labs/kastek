@@ -101,6 +101,24 @@ async function createPairingCode(serverUrl, adminKey, workspaceId, cloudIssuer, 
   return { code: payload.code, pairingId: payload.pairing?.id };
 }
 
+async function readActionStyles(locator) {
+  await locator.waitFor({ state: "visible", timeout: 10_000 });
+  await locator.page().mouse.move(0, 0);
+  const rest = await locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      backgroundColor: style.backgroundColor,
+      color: style.color,
+      textDecorationLine: style.textDecorationLine,
+    };
+  });
+  await locator.hover();
+  const hoverDecoration = await locator.evaluate(
+    (element) => getComputedStyle(element).textDecorationLine,
+  );
+  return { ...rest, hoverDecoration };
+}
+
 async function connectDirectInApp(page, { name, endpointUrl, code, expectedAgent, forbiddenAgent }) {
   await page.goto(`${baseUrl}/settings/connections/connect`, { waitUntil: "networkidle" });
   await page.waitForTimeout(300);
@@ -229,6 +247,65 @@ if (!baseUrl) {
       await page.evaluate((id) => localStorage.setItem("kasitek-cloud:workspace", id), workspaceId);
       await page.reload({ waitUntil: "networkidle" });
       await page.waitForTimeout(600);
+    });
+
+    test("dark theme keeps Servers link buttons and Deployments buttons canonical in header and empty state", async () => {
+      await page.goto(`${baseUrl}/settings/connections`, { waitUntil: "networkidle" });
+      await page.getByRole("heading", { name: "Servers", exact: true }).waitFor({ timeout: 15_000 });
+      await page.getByText("No connections yet", { exact: true }).waitFor({ timeout: 15_000 });
+      if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== "dark") {
+        await page.locator('button[aria-label="Switch to dark theme"]').click();
+        await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+      }
+
+      const serverLinks = page.getByRole("link", { name: "Connect Agent Server", exact: true });
+      await serverLinks.first().waitFor({ timeout: 10_000 });
+      assert.equal(await serverLinks.count(), 2, "Servers exposes header and empty-state link buttons");
+      const serversHeader = await readActionStyles(serverLinks.nth(0));
+      const serversEmpty = await readActionStyles(serverLinks.nth(1));
+
+      await page.goto(`${baseUrl}/deployments`, { waitUntil: "networkidle" });
+      await page.getByRole("heading", { name: "Deployments", exact: true }).waitFor({ timeout: 15_000 });
+      await page.getByText("No deployments yet", { exact: true }).waitFor({ timeout: 15_000 });
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+
+      const deploymentButtons = page.getByRole("button", { name: "New deployment", exact: true });
+      await deploymentButtons.first().waitFor({ timeout: 10_000 });
+      assert.equal(await deploymentButtons.count(), 2, "Deployments exposes header and empty-state buttons");
+      const deploymentsHeader = await readActionStyles(deploymentButtons.nth(0));
+      const deploymentsEmpty = await readActionStyles(deploymentButtons.nth(1));
+
+      assert.equal(serversHeader.backgroundColor, serversEmpty.backgroundColor);
+      assert.equal(serversHeader.color, serversEmpty.color);
+      assert.equal(deploymentsHeader.backgroundColor, deploymentsEmpty.backgroundColor);
+      assert.equal(deploymentsHeader.color, deploymentsEmpty.color);
+
+      for (const [surface, link, button] of [
+        ["header", serversHeader, deploymentsHeader],
+        ["empty state", serversEmpty, deploymentsEmpty],
+      ]) {
+        assert.equal(
+          link.backgroundColor,
+          button.backgroundColor,
+          `Servers ${surface} link button background should match the native Deployments button`,
+        );
+        assert.equal(
+          link.color,
+          button.color,
+          `Servers ${surface} link button text color should match the native Deployments button`,
+        );
+        assert.equal(link.textDecorationLine, "none", `Servers ${surface} link button should not be underlined`);
+        assert.equal(
+          link.hoverDecoration,
+          "none",
+          `Servers ${surface} link button should not gain underline decoration on hover`,
+        );
+        assert.equal(
+          link.hoverDecoration,
+          button.hoverDecoration,
+          `Servers ${surface} link button hover decoration should match the native Deployments button`,
+        );
+      }
     });
 
     test("invalid pairing code fails cleanly and paired local and remote servers connect", async () => {
