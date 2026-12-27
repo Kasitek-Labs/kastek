@@ -3,55 +3,60 @@
 Scope: source-only record for migration plan section 7.2 (native/domain exceptions). This
 log lists each retained exception with file/line evidence, control, reason, keyboard and
 accessibility coverage, and approval/verification status. It is not a blanket exemption:
-every retained native disclosure is enumerated below, and items marked pending require
-integration-owner sign-off and browser verification before the migration completion gate.
+resolved source gaps are retained below for traceability and are not retained exceptions.
+Items marked pending require integration-owner sign-off and browser verification before the
+migration completion gate.
 
-Last source audit: 2026-12-27, based on `HEAD` `345aaa164` plus the P7 source cleanup batch
-(`styles.css`, `console.css`, `console-fonts.css` deletion, this log). No build, browser,
-typecheck or test run was performed for this source-only batch.
+Last source audit: 2026-12-27. Initial retained-exception audit based on `HEAD` `345aaa164` plus
+the P7 source cleanup batch; Disclosure/DescriptionList gap resolution based on `26b138c9a` plus
+source-only evidence updates. No build, browser, typecheck or test run was performed for these
+source-only batches.
 
-## 1. Native `<details>` disclosures
+## 1. Native `<details>` disclosures — resolved in source
 
-Decision: retain the 27 native `<details>`/`<summary>` disclosures for this batch. The shared
-package has `CodeBlock`/`JsonPreview` for code content but no shared disclosure/accordion
-adapter; these sites use native disclosure semantics (Enter/Space toggles, summary exposes
-expanded state, content remains in the DOM for tests and inspection). Each site is styled by
-scoped legacy layout rules or shared `CodeBlock` content; none uses a copied control.
+Status: resolved by shared `Disclosure` (`packages/ui/src/disclosure.tsx`, public subpath
+`@kasitek-labs/ui/disclosure`; scoped styles in `packages/ui/src/disclosure-adapters.css`
+imported by `design.css`). No raw `<details>` or `<summary>` callsites remain under
+`products/spectra/web/src/**/*.tsx` (`rg -n "<details|<summary" ...` returns 0 matches).
+The shared component wraps semantic native `<details>/<summary>`, forwards root attributes
+(`open`, `data-testid`, `className`, `style`, etc.) and summary classes/attributes, and keeps
+arbitrary children as direct disclosure content. Browser-managed Enter/Space toggling, open
+state, nested disclosures and summary accessible names are preserved; no native callsite
+exception remains.
 
-Evidence (`rg -n "<details" products/spectra/web/src --glob '*.tsx'`; 27 occurrences across
-11 files):
+Migrated 27 callsites (commit `26b138c9a`; previous audit line numbers are superseded):
 
-| File | Count | Lines |
-| --- | ---: | --- |
-| `products/spectra/web/src/components/NewRunModal.tsx` | 1 | 616 |
-| `products/spectra/web/src/components/run-inspection.tsx` | 4 | 297, 308, 324, 329 |
-| `products/spectra/web/src/components/trial-trajectory.tsx` | 7 | 80, 85, 96, 155, 163, 177, 258 |
-| `products/spectra/web/src/components/trial-verification.tsx` | 3 | 28, 74, 104 |
-| `products/spectra/web/src/pages/Runs.tsx` | 1 | 1105 |
-| `products/spectra/web/src/pages/Direct.tsx` | 3 | 561, 865, 1005 |
-| `products/spectra/web/src/pages/workflows/Captures.tsx` | 2 | 67, 349 |
-| `products/spectra/web/src/pages/workflows/Connections.tsx` | 2 | 893, 1187 |
-| `products/spectra/web/src/pages/workflows/Environments.tsx` | 2 | 309, 607 |
-| `products/spectra/web/src/pages/workflows/Integrations.tsx` | 1 | 205 |
-| `products/spectra/web/src/pages/workflows/Plans.tsx` | 1 | 791 |
+| File | Count |
+| --- | ---: |
+| `products/spectra/web/src/components/NewRunModal.tsx` | 1 |
+| `products/spectra/web/src/components/run-inspection.tsx` | 4 |
+| `products/spectra/web/src/components/trial-trajectory.tsx` | 7 |
+| `products/spectra/web/src/components/trial-verification.tsx` | 3 |
+| `products/spectra/web/src/pages/Runs.tsx` | 1 |
+| `products/spectra/web/src/pages/Direct.tsx` | 3 |
+| `products/spectra/web/src/pages/workflows/Captures.tsx` | 2 |
+| `products/spectra/web/src/pages/workflows/Connections.tsx` | 2 |
+| `products/spectra/web/src/pages/workflows/Environments.tsx` | 2 |
+| `products/spectra/web/src/pages/workflows/Integrations.tsx` | 1 |
+| `products/spectra/web/src/pages/workflows/Plans.tsx` | 1 |
 
-Keyboard/accessibility coverage: native `<summary>` is focusable and toggled with Enter/Space;
-the disclosure state is exposed by the browser; summaries carry visible text (for example
-`run-inspection.tsx:297-303`, `Environments.tsx:309-312`). Follow-up: add shared disclosure
-adapter or upgrade individual sites if owner rejects native semantics; browser keyboard sweep
-is still pending (migration plan §5/P7 verification).
+Keyboard/accessibility coverage: the shared wrapper retains native `<summary>` focusability,
+Enter/Space toggling, expanded-state exposure and visible accessible names (including test IDs
+`trial-trajectory-details`, `trial-verification-details` and `run-stream-status`). Shared UI
+test source `packages/ui/test/disclosure.test.mjs` asserts SSR semantics and attributes but is
+not executed in this source-only batch. Browser keyboard/evidence sweep remains pending
+(migration plan §5/P7 verification).
 
-Approval: plan §7.2 lists semantic `<details>` as an expected candidate subject to per-site
-recording; integration-owner sign-off pending.
+Approval: no exception is requested; source disposition is resolved.
 
 ## 2. `MetaGrid` and domain layout wrappers
 
 | Item | Evidence | Reason | Accessibility / follow-up | Approval |
 | --- | --- | --- | --- | --- |
-| `MetaGrid` (`dl/dt/dd` description list) | Defined at `products/spectra/web/src/components/workflow.tsx:197-208`; styled by `.meta-grid` at `products/spectra/web/src/styles.css:1695-1714`; consumed in Direct, Triage, Plans, Connections, Profiles, Captures and Environments workflow views | `@kasitek-labs/ui` exposes no `DescriptionList`/`MetaList` primitive; the wrapper is a semantic `<dl>` rather than copied controls | Native description-list semantics; labels/values remain text nodes. Add shared primitive or keep documented exception; browser layout check pending | Retained source disposition; integration-owner sign-off pending |
-| `NewRunModal` domain wrapper | `products/spectra/web/src/components/NewRunModal.tsx`; shared `Modal`/fields/buttons plus `.modal-actions` layout hook used at lines 427 and 633 | Composes shared primitives for a product workflow form; retained structural class keeps action row layout | Uses shared `Modal` focus trap/Escape restore and shared form controls; browser modal check pending | Retained; owner sign-off pending |
-| Run inspection / trajectory / verification wrappers | `products/spectra/web/src/components/run-inspection.tsx`, `trial-trajectory.tsx`, `trial-verification.tsx`; code/JSON rendered through shared `CodeBlock`/`JsonPreview` (audit confirms 0 raw `<pre>` at `345aaa164`) | Domain evidence layout with multiple nested disclosures and structured result rows; no shared equivalent for the full inspection composition | Native disclosure semantics listed in §1; shared code block accessibility; browser checks pending | Retained; owner sign-off pending |
-| Legacy domain layout CSS | `products/spectra/web/src/styles.css` (`@layer legacy-console`, 2,571 lines after cleanup) retains live domain layouts (`.app-shell`, `.sidebar`, `.panel`, `.stat-grid`, `.meta-grid`, `.workflow-grid`, `.diff-*`, `.run-log`, etc.); proven-dead `.btn*`, `.modal-*` (except live `.modal-actions`), `.palette-*`, `.nav-open`/`.nav-scrim` rules removed | These classes still have TSX consumers; removing them would break live layouts. Layer order keeps shared components/utilities above them | No behavior additions; static dead-selector scan and `git diff --check` run; browser responsive/theme sweep pending | Retained; P7 full `styles.css` deletion remains open |
+| `MetaGrid` and local `dl.meta-grid` — resolved in source | `MetaGrid` at `products/spectra/web/src/components/workflow.tsx:198-207` now delegates to shared `DescriptionList`/`DescriptionListItem` (`packages/ui/src/description-list.tsx`); direct `dl.meta-grid` sites in `Settings.tsx`, `Runs.tsx` and `Suites.tsx` migrated; no `meta-grid` TSX consumers remain | Shared `DescriptionList` fills the missing primitive while preserving semantic `dl/dt/dd`, arbitrary compound label/value content and responsive token-grid layout | Shared CSS is scoped to `.kt-description-list*`; shared UI test source added; browser layout check pending | Resolved in source; not a retained exception |
+| `NewRunModal` domain wrapper | `products/spectra/web/src/components/NewRunModal.tsx`; shared `Modal`/fields/buttons plus `.modal-actions` layout hook | Composes shared primitives for a product workflow form; retained structural class keeps action row layout | Uses shared `Modal` focus trap/Escape restore and shared form controls; browser modal check pending | Retained; owner sign-off pending |
+| Run inspection / trajectory / verification wrappers | `products/spectra/web/src/components/run-inspection.tsx`, `trial-trajectory.tsx`, `trial-verification.tsx`; code/JSON rendered through shared `CodeBlock`/`JsonPreview`, disclosures through shared `Disclosure` | Domain evidence layout with nested shared disclosures and structured result rows; no shared equivalent for the full inspection composition | Shared disclosure/code block semantics in §1; browser checks pending | Retained; owner sign-off pending |
+| Legacy domain layout CSS | `products/spectra/web/src/styles.css` (`@layer legacy-console`) retains live domain layouts (`.app-shell`, `.sidebar`, `.panel`, `.stat-grid`, `.workflow-grid`, `.diff-*`, `.run-log`, etc.); proven-dead `.btn*`, `.modal-*` (except live `.modal-actions`), `.palette-*`, `.nav-open`/`.nav-scrim` rules removed. `.meta-grid` rules still exist in `styles.css` but have no TSX consumers and await CSS-worker cleanup | These classes still have TSX consumers; removing them would break live layouts. Layer order keeps shared components/utilities above them | No behavior additions; static source scan and whitespace check run; browser responsive/theme sweep pending | Retained; CSS-worker cleanup and P7 full `styles.css` deletion remain open |
 
 ## 3. Upstream icon missing mappings and brand lockup
 
@@ -147,6 +152,12 @@ Verification: direct-mode browser route/export review pending; no runtime claim 
   `src` or `packages/ui/src`; the fixture/proof owner should add fixture-local source scanning
   or fixture-only classes if the proof still requires them. This is a verification request, not
   a production dependency.
+- Shared Disclosure/DescriptionList source migration (`26b138c9a`) removes all raw
+  `<details>`/`<summary>` and TSX `meta-grid` consumers; see
+  [`spectra-disclosure-description-list-evidence.md`](./spectra-disclosure-description-list-evidence.md)
+  for owned files, export surface and static checks. Browser specs that still target `.meta-grid`
+  (for example `tests/browser/direct.spec.ts` and `upgrade.spec.ts` in the concurrent dirty
+  test worktree) are integration-worker owned and need selector updates to `.kt-description-list`.
 - Open verification (not claimed): typecheck/build, CSS proof, full browser suite (including
   stale `.palette-item.active` selector in `tests/browser/accessibility.spec.ts:125` which is
   test-owned and intentionally untouched), responsive/theme/contrast/accessibility sweep,
