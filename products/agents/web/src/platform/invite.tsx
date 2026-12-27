@@ -63,7 +63,7 @@ export function InvitePage() {
 
   return (
     <main className="dashboard-theme min-h-dvh bg-background px-6 py-16 text-foreground">
-      <section className="mx-auto w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-panel)]">
+      <section className="mx-auto w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-[var(--kt-shadow-1)]">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">KasiTek Agents</p>
         {error && !preview ? <><h1 className="mt-2 text-xl font-semibold">Invitation unavailable</h1><p className="mt-2 text-sm text-muted-foreground">{error}</p></> : !preview ? <div className="mt-4 space-y-3" aria-label="Loading invitation"><Skeleton className="h-6 w-48" /><Skeleton className="h-4 w-full" /><Skeleton className="h-10 w-32" /></div> : <>
           <h1 className="mt-2 text-xl font-semibold">Join {preview.organizationName}</h1>

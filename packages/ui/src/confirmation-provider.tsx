@@ -93,7 +93,10 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className={confirmOptions?.variant === "destructive" ? "bg-destructive text-white hover:bg-destructive/90" : undefined} onClick={() => settleConfirm(true)}>
+            <AlertDialogAction
+              tone={confirmOptions?.variant === "destructive" ? "danger" : "default"}
+              onClick={() => settleConfirm(true)}
+            >
               {confirmOptions?.confirmLabel ?? "Confirm"}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -106,7 +109,7 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
               <DialogTitle>{promptOptions?.title}</DialogTitle>
               {promptOptions?.description ? <DialogDescription>{promptOptions.description}</DialogDescription> : null}
             </DialogHeader>
-            <label className="mt-5 block space-y-2 text-sm font-medium text-foreground">
+            <label className="mt-5 block space-y-2 text-sm font-medium">
               <span>{promptOptions?.label}</span>
               {promptOptions?.multiline ? <Textarea autoFocus value={promptValue} onChange={(event) => setPromptValue(event.target.value)} placeholder={promptOptions.placeholder} className="min-h-28" /> : <Input autoFocus value={promptValue} onChange={(event) => setPromptValue(event.target.value)} placeholder={promptOptions?.placeholder} />}
             </label>

@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { LogIn, LogOut } from 'lucide-react'
-import { Avatar, AvatarFallback, Skeleton } from '@kasitek-labs/ui'
+import { Avatar, AvatarFallback } from '@kasitek-labs/ui/avatar'
+import { Skeleton } from '@kasitek-labs/ui/skeleton'
 import kasitekLogo from './marks/kasitek.png'
 import { createUserManager, isCallbackPath, safeAuthError } from './auth/oidc'
 import { LiveConsole } from './console/LiveConsole'

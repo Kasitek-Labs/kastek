@@ -31,7 +31,7 @@
   flex: none;
   height: 44px;
   padding: 0 1px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   box-shadow: none;
   background: transparent;
   border: 0;
@@ -41,11 +41,11 @@
   outline-offset: -4px;
 }
 .settings-tabs [role="tab"]:hover {
-  color: var(--brand);
+  color: var(--kt-accent);
 }
 .settings-tabs [aria-selected="true"] {
-  color: var(--ink-1);
-  border-color: var(--brand);
+  color: var(--kt-ink);
+  border-color: var(--kt-accent);
 }
 .settings-panel [role="tabpanel"] {
   min-width: 0;
@@ -60,7 +60,7 @@
   margin-left: 6px;
   font-size: 12px;
   font-weight: 400;
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 .settings-row,
 .settings-item {
@@ -77,8 +77,8 @@
 }
 .settings-item > svg,
 .settings-avatar {
-  color: var(--brand);
-  background: var(--brand-soft);
+  color: var(--kt-accent);
+  background: var(--kt-soft);
   border-radius: 10px;
   width: 38px;
   height: 38px;
@@ -140,7 +140,7 @@
   aspect-ratio: 1;
 }
 .settings-swatches button:focus-visible {
-  outline: 2px solid var(--ink-1);
+  outline: 2px solid var(--kt-ink);
   outline-offset: 5px;
 }
 .scheme-options {
@@ -159,12 +159,12 @@
     background-color 150ms;
 }
 .scheme-choice:hover {
-  border-color: var(--brand);
+  border-color: var(--kt-accent);
 }
 .scheme-choice[aria-pressed="true"] {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 1px var(--brand);
-  background: var(--brand-soft);
+  border-color: var(--kt-accent);
+  box-shadow: 0 0 0 1px var(--kt-accent);
+  background: var(--kt-soft);
 }
 .scheme-caption {
   display: flex;
@@ -175,7 +175,7 @@
   font-weight: 500;
 }
 .scheme-caption svg {
-  color: var(--brand);
+  color: var(--kt-accent);
 }
 .scheme-preview {
   display: block;
@@ -236,7 +236,7 @@
 .scheme-rail i:first-child,
 .scheme-bar::after,
 .scheme-stats i:first-child::before {
-  background: var(--brand);
+  background: var(--kt-accent);
 }
 .scheme-rail i:nth-child(3) {
   width: 68%;

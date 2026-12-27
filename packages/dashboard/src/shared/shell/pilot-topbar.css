@@ -1,13 +1,13 @@
 /*
  * Shared design-system topbar, search trigger and notifications surface.
- * Scoped to `.kasitek-design-pilot`.
+ * Scoped to the canonical `.kt-design` provider root.
  *
  * Inside @kasitek/design AppShell the library header already supplies padding,
  * border and the mobile navigation toggle, so this component only lays out its
  * own row and never adds chrome or duplicate padding.
  */
 
-.kasitek-design-pilot .kasitek-pilot-topbar {
+.kt-design[data-dashboard-root] .kasitek-pilot-topbar {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -26,24 +26,24 @@
   backdrop-filter: none;
 }
 
-.kasitek-design-pilot .kasitek-pilot-breadcrumb {
+.kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
 }
 
-.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-list {
+.kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb .kt-breadcrumb-list {
   flex-wrap: nowrap;
   min-width: 0;
 }
 
-.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-item,
-.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-label,
-.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-current {
+.kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb .kt-breadcrumb-item,
+.kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb .kt-breadcrumb-label,
+.kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb .kt-breadcrumb-current {
   min-width: 0;
 }
 
-.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-text {
+.kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb .kt-breadcrumb-text {
   display: block;
   min-width: 0;
   overflow: hidden;
@@ -52,12 +52,12 @@
   overflow-wrap: normal;
 }
 
-.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-label,
-.kasitek-design-pilot .kasitek-pilot-breadcrumb .kt-breadcrumb-current {
+.kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb .kt-breadcrumb-label,
+.kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb .kt-breadcrumb-current {
   padding-block: 0.2em;
 }
 
-.kasitek-design-pilot .kasitek-pilot-search-trigger {
+.kt-design[data-dashboard-root] .kasitek-pilot-search-trigger {
   flex: 1 1 180px;
   width: auto;
   max-width: 360px;
@@ -81,13 +81,13 @@
   overflow-wrap: normal;
 }
 
-.kasitek-design-pilot .kasitek-pilot-search-trigger:hover:not(:disabled) {
+.kt-design[data-dashboard-root] .kasitek-pilot-search-trigger:hover:not(:disabled) {
   border-color: var(--kt-strong);
   background: var(--kt-hover);
   color: var(--kt-ink);
 }
 
-.kasitek-design-pilot .kasitek-pilot-search-label {
+.kt-design[data-dashboard-root] .kasitek-pilot-search-label {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -95,7 +95,7 @@
   white-space: nowrap;
 }
 
-.kasitek-design-pilot .kasitek-pilot-kbd {
+.kt-design[data-dashboard-root] .kasitek-pilot-kbd {
   flex: none;
   padding: 0.08em 0.4em;
   border: 1px solid var(--kt-line);
@@ -107,7 +107,7 @@
   line-height: 1.45;
 }
 
-.kasitek-design-pilot .kasitek-pilot-actions {
+.kt-design[data-dashboard-root] .kasitek-pilot-actions {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
@@ -115,19 +115,19 @@
   min-width: 0;
 }
 
-.kasitek-design-pilot .kasitek-pilot-actions > * {
+.kt-design[data-dashboard-root] .kasitek-pilot-actions > * {
   flex: none;
 }
 
-.kasitek-design-pilot .kasitek-pilot-actions .kt-btn.kt-icon {
+.kt-design[data-dashboard-root] .kasitek-pilot-actions .kt-btn.kt-icon {
   min-width: var(--kt-control);
   min-height: var(--kt-control);
   padding: 0.4em;
 }
 
-/* AssistantTopbarButton stays owned by the assistant module; align its legacy
-   button class with the surrounding design ghost icon buttons in the pilot. */
-.kasitek-design-pilot .kasitek-pilot-actions .lab-icon-button {
+/* AssistantTopbarButton stays owned by the assistant module; align its local
+   button class with the surrounding design ghost icon buttons in the dashboard. */
+.kt-design[data-dashboard-root] .kasitek-pilot-actions .lab-icon-button {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -147,21 +147,21 @@
     color var(--kt-motion-fast) var(--kt-motion-ease);
 }
 
-.kasitek-design-pilot .kasitek-pilot-actions .lab-icon-button:hover {
+.kt-design[data-dashboard-root] .kasitek-pilot-actions .lab-icon-button:hover {
   background: var(--kt-hover);
   color: var(--kt-ink);
 }
 
-.kasitek-design-pilot .kasitek-pilot-actions .lab-icon-button svg {
+.kt-design[data-dashboard-root] .kasitek-pilot-actions .lab-icon-button svg {
   width: 1.1rem;
   height: 1.1rem;
 }
 
-.kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-mobile-search {
+.kt-design[data-dashboard-root] .kasitek-pilot-actions .kasitek-pilot-mobile-search {
   display: none;
 }
 
-.kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-avatar-button {
+.kt-design[data-dashboard-root] .kasitek-pilot-actions .kasitek-pilot-avatar-button {
   width: var(--kt-control);
   height: var(--kt-control);
   min-width: var(--kt-control);
@@ -174,13 +174,13 @@
   color: var(--kt-ink);
 }
 
-.kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-avatar-button:hover:not(:disabled) {
+.kt-design[data-dashboard-root] .kasitek-pilot-actions .kasitek-pilot-avatar-button:hover:not(:disabled) {
   border-color: var(--kt-strong);
   background: var(--kt-hover);
   color: var(--kt-ink);
 }
 
-.kasitek-design-pilot .kasitek-pilot-avatar {
+.kt-design[data-dashboard-root] .kasitek-pilot-avatar {
   --kt-avatar-size: calc(var(--kt-control) - 4px);
   background: transparent;
   color: var(--kt-ink);
@@ -188,7 +188,7 @@
   font-weight: 550;
 }
 
-.kasitek-design-pilot .kasitek-pilot-avatar-fallback {
+.kt-design[data-dashboard-root] .kasitek-pilot-avatar-fallback {
   display: inline-grid;
   place-items: center;
   width: 100%;
@@ -200,7 +200,7 @@
 
 /* Notifications popover: matches the design notification panel surface while
    keeping WorkStore groups, unread state and footer navigation. */
-.kasitek-design-pilot .kasitek-pilot-notifications {
+.kt-design[data-dashboard-root] .kasitek-pilot-notifications {
   display: flex;
   flex-direction: column;
   width: min(22rem, calc(100vw - 16px));
@@ -218,7 +218,7 @@
   box-shadow: var(--kt-shadow-3);
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-scroll {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-scroll {
   display: grid;
   align-content: start;
   flex: 1 1 auto;
@@ -229,13 +229,13 @@
   overscroll-behavior: contain;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-group + .kasitek-pilot-notif-group {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-group + .kasitek-pilot-notif-group {
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--kt-line);
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-group-label {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-group-label {
   margin: 0;
   padding: 6px 8px 2px;
   color: var(--kt-muted);
@@ -246,7 +246,7 @@
   text-transform: uppercase;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-list {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-list {
   display: grid;
   gap: 1px;
   margin: 0;
@@ -255,25 +255,25 @@
   list-style: none;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item {
   padding: 0;
   border: 0;
   border-radius: 8px;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item[data-read="false"] {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item[data-read="false"] {
   background: color-mix(in srgb, var(--kt-accent) 6%, transparent);
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item[data-read="false"]:hover {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item[data-read="false"]:hover {
   background: color-mix(in srgb, var(--kt-accent) 9%, var(--kt-hover));
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item:hover {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item:hover {
   background: var(--kt-hover);
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item-button {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item-button {
   display: flex;
   align-items: flex-start;
   gap: 0.55em;
@@ -289,26 +289,26 @@
   cursor: pointer;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item-button:focus-visible {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item-button:focus-visible {
   outline: var(--kt-focus-width) solid var(--kt-accent);
   outline-offset: -2px;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item-body {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item-body {
   display: grid;
   flex: 1;
   gap: 2px;
   min-width: 0;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item-top {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item-top {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   min-width: 0;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item-title {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item-title {
   display: block;
   flex: 1;
   width: auto;
@@ -325,17 +325,17 @@
   overflow-wrap: anywhere;
 }
 
-.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kasitek-pilot-notif-item[data-read="true"]
   .kasitek-pilot-notif-item-title {
   font-weight: 450;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-item .kt-notif-unread {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-item .kt-notif-unread {
   flex: none;
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-footer {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -347,37 +347,37 @@
   background: color-mix(in srgb, var(--kt-bg) 55%, var(--kt-surface));
 }
 
-.kasitek-design-pilot .kasitek-pilot-notif-footer .kt-btn {
+.kt-design[data-dashboard-root] .kasitek-pilot-notif-footer .kt-btn {
   min-height: max(var(--kt-target-min), calc(var(--kt-control) * 0.85));
 }
 
 @media (max-width: 1100px) {
-  .kasitek-design-pilot .kasitek-pilot-search-trigger {
+  .kt-design[data-dashboard-root] .kasitek-pilot-search-trigger {
     flex-basis: 150px;
     max-width: 280px;
   }
 }
 
 @media (max-width: 767px) {
-  .kasitek-design-pilot .kasitek-pilot-topbar {
+  .kt-design[data-dashboard-root] .kasitek-pilot-topbar {
     gap: 6px;
   }
 
-  .kasitek-design-pilot .kasitek-pilot-breadcrumb
+  .kt-design[data-dashboard-root] .kasitek-pilot-breadcrumb
     li:has(.kasitek-pilot-breadcrumb-context) {
     display: none;
   }
 
-  .kasitek-design-pilot .kasitek-pilot-search-trigger,
-  .kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-theme-button {
+  .kt-design[data-dashboard-root] .kasitek-pilot-search-trigger,
+  .kt-design[data-dashboard-root] .kasitek-pilot-actions .kasitek-pilot-theme-button {
     display: none;
   }
 
-  .kasitek-design-pilot .kasitek-pilot-actions .kasitek-pilot-mobile-search {
+  .kt-design[data-dashboard-root] .kasitek-pilot-actions .kasitek-pilot-mobile-search {
     display: inline-flex;
   }
 
-  .kasitek-design-pilot .kasitek-pilot-actions {
+  .kt-design[data-dashboard-root] .kasitek-pilot-actions {
     gap: 4px;
   }
 }

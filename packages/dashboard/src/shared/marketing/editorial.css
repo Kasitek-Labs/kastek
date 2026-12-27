@@ -69,22 +69,22 @@
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
-  background: var(--brand-soft);
-  color: var(--ink-1);
+  background: var(--kt-soft);
+  color: var(--kt-ink);
   border-radius: 7px;
   padding: 6px 7px;
   margin-top: 4px;
-  border: 1px solid color-mix(in srgb, var(--brand) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kt-accent) 18%, transparent);
 }
 .editorial-day button.editorial-add-btn {
   background: transparent;
   border: 1px dashed var(--lab-line);
-  color: var(--ink-2);
+  color: var(--kt-muted);
   text-align: center;
   padding: 3px 6px;
 }
 .editorial-day button:hover {
-  outline: 1px solid var(--brand);
+  outline: 1px solid var(--kt-accent);
 }
 @container (max-width:630px) {
   .editorial-grid {

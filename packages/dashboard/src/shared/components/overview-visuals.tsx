@@ -42,19 +42,19 @@ export function ActivityChart({
               x2={width - padding.right}
               y1={y(step * max)}
               y2={y(step * max)}
-              stroke="var(--line)"
+              stroke="var(--kt-line)"
               strokeDasharray="3 4"
             />
-            <text x="0" y={y(step * max) + 4} fontSize="10" fill="var(--ink-3)">
+            <text x="0" y={y(step * max) + 4} fontSize="10" fill="color-mix(in srgb, var(--kt-muted) 78%, transparent)">
               {formatActivityValue(Math.round(step * max), format)}
             </text>
           </g>
         ))}
-        <polygon points={area} fill="var(--brand-soft)" opacity="0.8" />
+        <polygon points={area} fill="var(--kt-soft)" opacity="0.8" />
         <polyline
           points={points}
           fill="none"
-          stroke="var(--brand)"
+          stroke="var(--kt-accent)"
           strokeWidth="2.5"
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -65,8 +65,8 @@ export function ActivityChart({
             cx={x(index)}
             cy={y(value)}
             r="2"
-            fill="var(--surface)"
-            stroke="var(--brand)"
+            fill="var(--kt-surface)"
+            stroke="var(--kt-accent)"
             strokeWidth="1.5"
           >
             <title>{formatActivityValue(value, format)}</title>
@@ -92,7 +92,7 @@ export function MiniChart({ kind }: { kind: "line" | "dots" | "wave" | "bars" })
               cx={6 + col * 8}
               cy={6 + row * 4.2}
               r={1.6}
-              fill="var(--brand)"
+              fill="var(--kt-accent)"
               opacity={0.18 + ((row + col) % 5) * 0.16}
             />
           )),
@@ -112,7 +112,7 @@ export function MiniChart({ kind }: { kind: "line" | "dots" | "wave" | "bars" })
             width={9}
             height={height}
             rx={3}
-            fill="var(--brand)"
+            fill="var(--kt-accent)"
             opacity={0.45 + (index % 4) * 0.15}
           />
         ))}
@@ -127,12 +127,12 @@ export function MiniChart({ kind }: { kind: "line" | "dots" | "wave" | "bars" })
     <svg className="mini-chart" viewBox="0 0 200 46" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id={`mini-${kind}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="var(--brand)" stopOpacity="0" />
+          <stop offset="0%" stopColor="var(--kt-accent)" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="var(--kt-accent)" stopOpacity="0" />
         </linearGradient>
       </defs>
       <path d={`${path} L 198 46 L 2 46 Z`} fill={`url(#mini-${kind})`} />
-      <path d={path} fill="none" stroke="var(--brand)" strokeWidth="2" strokeLinecap="round" />
+      <path d={path} fill="none" stroke="var(--kt-accent)" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }

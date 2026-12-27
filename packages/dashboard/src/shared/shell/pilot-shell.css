@@ -1,7 +1,7 @@
 /*
  * Ripple / Vessel design-system shell bridge.
  *
- * Imported only by the lazy dashboard theme bridge and scoped to the design
+ * Imported by the dashboard design root and scoped to the canonical design
  * provider. The shared @kasitek/design AppShell owns the frame, header slot,
  * mobile drawer, scrim, focus trap and responsive narrow layout. These rules
  * only keep the content column as the single scroll container and adapt the
@@ -9,7 +9,7 @@
  * shared Sidebar.
  */
 
-.kt-design.kasitek-design-pilot .kt-app.lab-pilot-app {
+.kt-design[data-dashboard-root] .kt-app.lab-pilot-app {
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -18,7 +18,7 @@
   background: var(--kt-canvas);
 }
 
-.kt-design.kasitek-design-pilot .kt-app.lab-pilot-app > .kt-app-main {
+.kt-design[data-dashboard-root] .kt-app.lab-pilot-app > .kt-app-main {
   height: 100%;
   min-width: 0;
   min-height: 0;
@@ -28,7 +28,7 @@
 /* Design AppShell supplies the layout padding-free; .lab-content is the one
    scroll container so route scroll reset and Content Studio restoration keep
    targeting the same element. */
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-app.lab-pilot-app
   .kt-app-content.lab-pilot-main {
   display: flex;
@@ -42,7 +42,7 @@
   color: var(--kt-ink);
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-app.lab-pilot-app
   .kt-app-content.lab-pilot-main
   > .lab-content {
@@ -55,7 +55,7 @@
 }
 
 /* Sidebar header: dashboard brand + product switcher inside the design frame. */
-.kt-design.kasitek-design-pilot .lab-pilot-sidebar-head {
+.kt-design[data-dashboard-root] .lab-pilot-sidebar-head {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -63,34 +63,34 @@
   min-width: 0;
 }
 
-.kt-design.kasitek-design-pilot .lab-pilot-sidebar-head > .lab-brand,
-.kt-design.kasitek-design-pilot .lab-pilot-sidebar-head > .lab-header-org,
-.kt-design.kasitek-design-pilot .lab-pilot-sidebar-head > .kt-switcher {
+.kt-design[data-dashboard-root] .lab-pilot-sidebar-head > .lab-brand,
+.kt-design[data-dashboard-root] .lab-pilot-sidebar-head > .lab-header-org,
+.kt-design[data-dashboard-root] .lab-pilot-sidebar-head > .kt-switcher {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.kt-design.kasitek-design-pilot .lab-pilot-sidebar-head > .lab-header-org {
+.kt-design[data-dashboard-root] .lab-pilot-sidebar-head > .lab-header-org {
   margin-left: 0;
   padding-inline: 2px;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .lab-pilot-sidebar-head
   > .lab-pilot-product-switcher {
   flex: none;
   margin-left: 0;
 }
 
-.kt-design.kasitek-design-pilot .lab-pilot-sidebar-leading {
+.kt-design[data-dashboard-root] .lab-pilot-sidebar-leading {
   padding: 0;
 }
 
-.kt-design.kasitek-design-pilot .lab-pilot-sidebar-leading .lab-back-link {
+.kt-design[data-dashboard-root] .lab-pilot-sidebar-leading .lab-back-link {
   width: 100%;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar
   .kt-sidebar-nav {
   flex: 1 1 auto;
@@ -98,14 +98,14 @@
   overscroll-behavior: contain;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar
   .kt-sidebar-footer {
   background: var(--kt-bg);
   border-top: 1px solid var(--kt-line);
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar
   .lab-pilot-footer-link {
   width: 100%;
@@ -113,7 +113,7 @@
 
 /* Collapsed sidebar: the design Sidebar hides its own switcher/nav text; keep
    the dashboard brand, leading back link, footer and account equally compact. */
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-pilot-sidebar-head {
   flex-direction: column;
@@ -121,15 +121,15 @@
   gap: 0.35rem;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-pilot-sidebar-head
   > .lab-brand,
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-pilot-sidebar-head
   > .lab-header-org,
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-pilot-sidebar-head
   > .kt-switcher {
@@ -140,15 +140,15 @@
   padding-inline: 0;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-pilot-sidebar-head
   .lab-header-org-name,
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-pilot-sidebar-head
   .lab-brand-name,
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-pilot-sidebar-head
   .lab-header-org
@@ -156,7 +156,7 @@
   display: none;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-pilot-sidebar-leading
   .lab-back-link {
@@ -166,7 +166,7 @@
   font-size: 0;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-sidebar-account {
   justify-content: center;
@@ -174,19 +174,19 @@
   padding-inline: 0;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-sidebar-account
   > span.min-w-0,
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .lab-sidebar-account
   > svg {
   display: none;
 }
 
-/* Pilot account trigger (design AccountMenu adapter) inside the sidebar footer. */
-.kt-design.kasitek-design-pilot
+/* Account trigger (design AccountMenu adapter) inside the sidebar footer. */
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .kt-account-trigger {
   justify-content: center;
@@ -194,11 +194,11 @@
   padding-inline: 0;
 }
 
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .kt-account-trigger
   > span:not(.kt-avatar),
-.kt-design.kasitek-design-pilot
+.kt-design[data-dashboard-root]
   .kt-sidebar.lab-pilot-sidebar[data-collapsed="true"]
   .kt-account-trigger
   > svg {

@@ -1,14 +1,16 @@
 import { type RouteConfig, index, layout, route } from "@react-router/dev/routes";
 
 export default [
-  index("app/page.tsx"),
-  route("pricing", "app/pricing/page.tsx"),
-  route("oauth/consent", "app/(auth)/oauth/consent/page.tsx"),
-  route("operations/reviews/:id", "app/(dashboard)/operations/reviews/[id]/page.tsx"),
-  route("early-access/:token", "app/early-access/[token]/page.tsx"),
-  route("set-password", "app/(auth)/set-password/page.tsx"),
-  route("verify-request", "app/(auth)/verify-request/page.tsx"),
-  route("offline", "app/offline/page.tsx"),
+  layout("app/public-host.tsx", [
+    index("app/page.tsx"),
+    route("pricing", "app/pricing/page.tsx"),
+    route("oauth/consent", "app/(auth)/oauth/consent/page.tsx"),
+    route("operations/reviews/:id", "app/(dashboard)/operations/reviews/[id]/page.tsx"),
+    route("early-access/:token", "app/early-access/[token]/page.tsx"),
+    route("set-password", "app/(auth)/set-password/page.tsx"),
+    route("verify-request", "app/(auth)/verify-request/page.tsx"),
+    route("offline", "app/offline/page.tsx"),
+  ]),
   layout("app/dashboard-host.tsx", [
     // Canonical /growth routes
     route("growth", "app/dashboard-leaf.tsx", { id: "dashboard:growth" }),

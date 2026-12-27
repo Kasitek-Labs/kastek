@@ -5,13 +5,11 @@ import { PiArrowLeft, PiArrowRight, PiCalendarBlank, PiClock, PiPlus } from "rea
 import {
   getChannelLabel,
   type ContentItem,
-  type ContentStatus,
 } from "@kasitek-labs/contracts/content";
 import { Button } from "../button.js";
 import { Badge } from "../badge.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../card.js";
 import { Input } from "../input.js";
-import { useDesignPilotKit } from "../pilot-kit.js";
 import { cn } from "../utils.js";
 import { ContentButton } from "./content-controls.js";
 import {
@@ -54,26 +52,6 @@ function sameCalendarDay(a: Date, b: Date): boolean {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
-}
-
-function statusPillTone(status: ContentStatus): string {
-  switch (status) {
-    case "published":
-      return "border-status-success/40 bg-status-success-soft text-status-success";
-    case "failed":
-    case "changes_requested":
-      return "border-destructive/40 bg-status-danger-soft text-destructive";
-    case "processing":
-      return "border-status-info/40 bg-status-info-soft text-status-info";
-    case "client_review":
-    case "internal_review":
-      return "border-status-attention/40 bg-status-attention-soft text-status-attention";
-    case "scheduled":
-    case "approved":
-      return "border-primary/35 bg-primary/10 text-primary";
-    default:
-      return "border-border bg-muted text-foreground";
-  }
 }
 
 function itemLabel(item: ContentItem): string {
@@ -121,7 +99,6 @@ export function ContentCalendar({
   onReschedule,
   className,
 }: ContentCalendarProps) {
-  const kit = useDesignPilotKit();
   const [mode, setMode] = React.useState<ContentCalendarMode>(initialMode);
   const [anchorDate, setAnchorDate] = React.useState<Date>(() => new Date());
   const [draggedItemId, setDraggedItemId] = React.useState<string | null>(null);
@@ -341,7 +318,7 @@ export function ContentCalendar({
                         className={cn(
                           "inline-flex size-6 items-center justify-center rounded-full text-xs font-semibold",
                           isToday
-                            ? "bg-primary text-primary-foreground"
+                            ? "bg-[var(--kt-accent)] text-[var(--kt-on-accent)]"
                             : inMonth
                               ? "text-foreground"
                               : "text-muted-foreground/60",
@@ -356,10 +333,7 @@ export function ContentCalendar({
                           size="sm"
                           onClick={() => onCreateForDate(date)}
                           aria-label={`Add content for ${date.toLocaleDateString()}`}
-                          className={cn(
-                            "h-auto rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100",
-                          )}
-                          legacyClassName="rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100"
+                          className="h-auto rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100"
                         >
                           <PiPlus className="size-3.5" />
                         </ContentButton>
@@ -387,13 +361,8 @@ export function ContentCalendar({
                               onClick={() => onSelectItem(item)}
                               title={`${itemLabel(item)} · ${statusMeta.label}`}
                               className={cn(
-                                "flex w-full items-center justify-start gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] font-medium transition-colors hover:brightness-95",
-                                kit && "h-auto",
-                                statusPillTone(item.status),
-                              )}
-                              legacyClassName={cn(
-                                "flex w-full items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] font-medium transition-colors hover:brightness-95",
-                                statusPillTone(item.status),
+                                "h-auto flex w-full items-center justify-start gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] font-medium transition-colors hover:brightness-95",
+                                statusMeta.className,
                               )}
                             >
                               {(() => {
@@ -427,7 +396,7 @@ export function ContentCalendar({
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <PiCalendarBlank className="size-4 text-primary" />
+              <PiCalendarBlank className="size-4 text-[var(--kt-accent)]" />
               Upcoming queue
             </CardTitle>
             <CardDescription>Next scheduled items.</CardDescription>
@@ -448,7 +417,6 @@ export function ContentCalendar({
                       size="sm"
                       onClick={() => onSelectItem(item)}
                       className="h-auto min-w-0 flex-1 justify-start whitespace-normal rounded-md p-0 text-left text-sm font-medium text-foreground hover:underline"
-                      legacyClassName="min-w-0 flex-1 text-left text-sm font-medium text-foreground hover:underline"
                     >
                       <span className="block truncate">{itemLabel(item)}</span>
                     </ContentButton>
@@ -467,8 +435,7 @@ export function ContentCalendar({
                           setRescheduleTarget(item);
                           setRescheduleValue(formatContentDateInput(item.publishAt || item.dueAt));
                         }}
-                        className="h-auto gap-1 p-0 text-[11px] font-medium text-primary hover:underline"
-                        legacyClassName="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                        className="h-auto gap-1 p-0 text-[11px] font-medium text-[var(--kt-accent)] hover:underline"
                       >
                         <PiClock className="size-3" />
                         Move
@@ -512,7 +479,6 @@ export function ContentCalendar({
                   size="sm"
                   onClick={() => onSelectItem(item)}
                   className="h-auto min-w-0 flex-1 flex-col items-start justify-start gap-0 whitespace-normal p-0 text-left"
-                  legacyClassName="min-w-0 flex-1 text-left"
                 >
                   <p className="truncate text-sm font-medium text-foreground">{itemLabel(item)}</p>
                   <p className="text-[11px] text-muted-foreground">{getContentTypeLabel(item.type)}</p>
@@ -543,7 +509,7 @@ export function ContentCalendar({
         {rescheduleTarget ? (
           <form
             onSubmit={submitManualReschedule}
-            className="space-y-3 rounded-xl border border-primary/30 bg-card p-4 shadow-xs"
+            className="space-y-3 rounded-xl border border-[color:color-mix(in_srgb,var(--kt-accent)_30%,transparent)] bg-card p-4 shadow-xs"
           >
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-foreground">
@@ -555,7 +521,6 @@ export function ContentCalendar({
                 size="sm"
                 onClick={() => setRescheduleTarget(null)}
                 className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-foreground"
-                legacyClassName="text-xs text-muted-foreground hover:text-foreground"
               >
                 Cancel
               </ContentButton>

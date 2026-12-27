@@ -55,7 +55,7 @@ import {
   MessageSquare,
   Users,
 } from "@/shared/icons";
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit } from "@kasitek-labs/ui/design-provider";
 import { ColorScheme } from "./color-scheme";
 import "./settings.css";
 import { useTheme } from "@/shared/theme";
@@ -111,7 +111,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
     now,
   } = store;
   const { accentPreset, reduceMotion, setReduceMotion } = useTheme();
-  const kit = useDesignPilotKit();
+  const kit = useDesignKit();
   const { confirm } = useConfirmationDialog();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -180,8 +180,6 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
       });
     }
   }, [activeOrg.name, account?.email, activeSubscription?.billingProfile]);
-
-  if (!kit) return null;
 
   function setTab(next: string) {
     const params = new URLSearchParams(searchParams);

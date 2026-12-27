@@ -125,25 +125,25 @@ export function AssistantPanel({ open, onClose, hidden = false, identity, view, 
   if (!open || hidden) return null;
 
   return createPortal(<div className="pointer-events-none fixed inset-0 z-40" role="presentation">
-    <div aria-hidden="true" className={cn("pointer-events-auto absolute inset-0 bg-black/40 sm:hidden", backdropClassName)} onClick={closeOnOutsideClick ? close : undefined} />
+    <div aria-hidden="true" className={cn("pointer-events-auto absolute inset-0 bg-[var(--overlay,rgba(0,0,0,0.4))] sm:hidden", backdropClassName)} onClick={closeOnOutsideClick ? close : undefined} />
     <aside ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={ariaLabel ?? identity.name} style={{ width: `min(${width}px, 100vw)` }}
-      className={cn("pointer-events-auto fixed inset-y-0 right-0 z-40 flex max-w-full flex-col border-l border-border bg-background shadow-2xl", resizing && "select-none", className)}>
+      className={cn("pointer-events-auto fixed inset-y-0 right-0 z-40 flex max-w-full flex-col border-l border-[color:var(--kt-line)] bg-[var(--kt-bg)] shadow-[var(--kt-shadow-3)]", resizing && "select-none", className)}>
       <div role="separator" aria-orientation="vertical" aria-label={`Resize ${identity.name} panel`} aria-valuemin={MIN_PANEL_WIDTH} aria-valuemax={MAX_PANEL_WIDTH} aria-valuenow={Math.round(width)}
         className="absolute inset-y-0 -left-2 z-10 hidden w-4 cursor-ew-resize touch-none sm:block" onPointerDown={beginResize} onPointerMove={moveResize} onPointerUp={finishResize} onPointerCancel={finishResize} />
-      <header className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
+      <header className="flex h-16 shrink-0 items-center justify-between border-b border-[color:var(--kt-line)] px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <button type="button" className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:hidden" onClick={() => setMobileNavigationOpen(true)} aria-label={`Open ${identity.name} navigation`} aria-expanded={mobileNavigationOpen}>
+          <button type="button" className="grid size-8 place-items-center rounded-md text-[color:var(--kt-muted)] transition-colors hover:bg-[var(--kt-hover)] hover:text-[color:var(--kt-ink)] sm:hidden" onClick={() => setMobileNavigationOpen(true)} aria-label={`Open ${identity.name} navigation`} aria-expanded={mobileNavigationOpen}>
             <PiSidebarSimple size={16} aria-hidden="true" />
           </button>
-          {identity.icon ? <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">{identity.icon}</span> : null}
+          {identity.icon ? <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--kt-soft)] text-[color:var(--kt-accent)]">{identity.icon}</span> : null}
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold">{identity.name}</h2>
-            {identity.subtitle ? <p className="truncate text-[11px] text-muted-foreground">{identity.subtitle}</p> : null}
+            {identity.subtitle ? <p className="truncate text-[11px] text-[color:var(--kt-muted)]">{identity.subtitle}</p> : null}
           </div>
         </div>
         <div className="flex items-center gap-1">
           {headerActions}
-          <button type="button" className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" onClick={close} aria-label={closeLabel ?? `Close ${identity.name}`}>
+          <button type="button" className="grid size-8 place-items-center rounded-md text-[color:var(--kt-muted)] transition-colors hover:bg-[var(--kt-hover)] hover:text-[color:var(--kt-ink)]" onClick={close} aria-label={closeLabel ?? `Close ${identity.name}`}>
             <PiX size={18} aria-hidden="true" />
           </button>
         </div>
@@ -155,7 +155,7 @@ export function AssistantPanel({ open, onClose, hidden = false, identity, view, 
             onOpenConversation={navigation.onOpenConversation} />
         </div>
         {mobileNavigationOpen ? <>
-          <div className="absolute inset-0 z-10 bg-black/40 sm:hidden" onClick={() => setMobileNavigationOpen(false)} aria-hidden="true" />
+          <div className="absolute inset-0 z-10 bg-[var(--overlay,rgba(0,0,0,0.4))] sm:hidden" onClick={() => setMobileNavigationOpen(false)} aria-hidden="true" />
           <div className="absolute inset-y-0 left-0 z-20 flex w-64 max-w-[calc(100%-3rem)] sm:hidden">
             <AssistantNavigation title={navigation.title} expanded activeView={view} items={navigation.items} recents={navigation.recents}
               selectedConversationId={navigation.selectedConversationId} onToggle={() => setMobileNavigationOpen(false)} onSelect={navigation.onSelect}

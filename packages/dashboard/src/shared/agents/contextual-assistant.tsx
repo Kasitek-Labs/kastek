@@ -260,7 +260,7 @@ function AssistantPanel() {
         <div className="border-b px-5 py-4">
           <SheetHeader className="p-0">
             <SheetTitle className="flex items-center gap-2">
-              <Sparkles className="size-4 text-[var(--brand)]" />
+              <Sparkles className="size-4 text-[var(--kt-accent)]" />
               Assistant
             </SheetTitle>
             <SheetDescription>
@@ -278,7 +278,7 @@ function AssistantPanel() {
               <button
                 key={prompt.label}
                 type="button"
-                className="rounded-full border border-[var(--lab-line)] px-2.5 py-1 text-[11px] text-muted-foreground hover:border-[var(--brand)] hover:text-foreground"
+                className="rounded-full border border-[var(--lab-line)] px-2.5 py-1 text-[11px] text-muted-foreground hover:border-[var(--kt-accent)] hover:text-foreground"
                 onClick={() => ask(prompt.question)}
               >
                 {prompt.label}
@@ -454,7 +454,7 @@ export function AssistantTopbarButton() {
       aria-label="Ask AI"
       title="Ask AI"
     >
-      <Sparkles className="size-4 text-[var(--brand)]" />
+      <Sparkles className="size-4 text-[var(--kt-accent)]" />
     </button>
   );
 }

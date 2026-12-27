@@ -1,5 +1,5 @@
 .agent-avatar {
-  --agent-tone: var(--brand);
+  --agent-tone: var(--kt-accent);
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -10,8 +10,8 @@
   border: 1px solid color-mix(in srgb, var(--agent-tone) 28%, var(--lab-line));
   background:
     radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--agent-tone) 34%, transparent), transparent 62%),
-    color-mix(in srgb, var(--agent-tone) 10%, var(--card, var(--background)));
-  color: var(--foreground);
+    color-mix(in srgb, var(--agent-tone) 10%, var(--kt-surface, var(--kt-bg)));
+  color: var(--kt-ink);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -57,9 +57,9 @@
   width: 1rem;
   height: 1rem;
   border-radius: 999px;
-  background: var(--brand);
+  background: var(--kt-accent);
   color: var(--kt-on-accent, #fff);
-  border: 1.5px solid var(--card, var(--background));
+  border: 1.5px solid var(--kt-surface, var(--kt-bg));
 }
 
 .agent-ai-pill {
@@ -67,9 +67,9 @@
   align-items: center;
   gap: 0.25rem;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--lab-line));
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-  color: var(--brand);
+  border: 1px solid color-mix(in srgb, var(--kt-accent) 35%, var(--lab-line));
+  background: color-mix(in srgb, var(--kt-accent) 10%, transparent);
+  color: var(--kt-accent);
   padding: 0.12rem 0.45rem;
   font-size: 0.65rem;
   font-weight: 600;
@@ -83,7 +83,7 @@
   gap: 0.25rem;
   border-radius: 0.4rem;
   border: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--secondary) 55%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 55%, transparent);
   padding: 0.12rem 0.4rem;
   line-height: 1.25;
 }
@@ -118,17 +118,17 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.7rem;
 }
 
 .agent-card-outcome {
   border-radius: 0.6rem;
   border: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--secondary) 35%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 35%, transparent);
   padding: 0.5rem 0.6rem;
   font-size: 0.72rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   min-height: 2.4rem;
 }
 
@@ -156,7 +156,7 @@
   display: grid;
   gap: 0.2rem;
   font-size: 0.72rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
 }
 
 .agent-template-card {
@@ -178,13 +178,13 @@
 .agent-empty h2 {
   font-size: 0.95rem;
   font-weight: 600;
-  color: var(--foreground);
+  color: var(--kt-ink);
 }
 
 .agent-empty p {
   max-width: 34ch;
   font-size: 0.78rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
 }
 
 .agent-empty-mark {
@@ -193,9 +193,9 @@
   width: 2.75rem;
   height: 2.75rem;
   border-radius: 0.9rem;
-  border: 1px solid color-mix(in srgb, var(--brand) 32%, var(--lab-line));
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-  color: var(--brand);
+  border: 1px solid color-mix(in srgb, var(--kt-accent) 32%, var(--lab-line));
+  background: color-mix(in srgb, var(--kt-accent) 10%, transparent);
+  color: var(--kt-accent);
   margin-bottom: 0.35rem;
 }
 
@@ -240,7 +240,7 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--brand);
+  background: var(--kt-accent);
 }
 
 .agent-action-block {
@@ -254,8 +254,8 @@
 }
 
 .agent-action-block.is-pending {
-  border-color: color-mix(in srgb, var(--status-attention, #c2902f) 45%, var(--lab-line));
-  background: color-mix(in srgb, var(--status-attention, #c2902f) 6%, transparent);
+  border-color: color-mix(in srgb, var(--kt-warning, #c2902f) 45%, var(--lab-line));
+  background: color-mix(in srgb, var(--kt-warning, #c2902f) 6%, transparent);
 }
 
 .lab-page-surface.agent-wizard {
@@ -279,18 +279,18 @@
   border: 1px solid var(--lab-line);
   padding: 0.25rem 0.65rem;
   font-size: 0.72rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
 }
 
 .agent-wizard-step.is-active {
-  border-color: color-mix(in srgb, var(--brand) 45%, var(--lab-line));
-  background: color-mix(in srgb, var(--brand) 12%, transparent);
-  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--kt-accent) 45%, var(--lab-line));
+  background: color-mix(in srgb, var(--kt-accent) 12%, transparent);
+  color: var(--kt-ink);
   font-weight: 600;
 }
 
 .agent-wizard-step.is-done {
-  color: var(--brand);
+  color: var(--kt-accent);
 }
 
 .agent-form-grid {
@@ -303,7 +303,7 @@
   display: grid;
   gap: 0.3rem;
   font-size: 0.75rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   min-width: 0;
 }
 
@@ -334,7 +334,7 @@
 
 .agent-tool-group-title {
   margin: 0;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -356,7 +356,7 @@
   min-width: 0;
   min-height: 2.6rem;
   padding: 0.4rem 0.7rem;
-  color: var(--foreground);
+  color: var(--kt-ink);
   font-size: 0.78rem;
   cursor: pointer;
 }
@@ -377,8 +377,8 @@
   flex: 0 0 1.6rem;
   border: 1px solid var(--lab-line);
   border-radius: 0.45rem;
-  background: color-mix(in srgb, var(--secondary) 45%, transparent);
-  color: var(--muted-foreground);
+  background: color-mix(in srgb, var(--kt-hover) 45%, transparent);
+  color: var(--kt-muted);
 }
 
 .agent-tool-name {
@@ -413,7 +413,7 @@
   height: 100%;
   border: 1px solid var(--lab-line);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--secondary) 70%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 70%, transparent);
   transition:
     background-color var(--kt-motion-fast, 150ms) var(--kt-motion-ease, ease),
     border-color var(--kt-motion-fast, 150ms) var(--kt-motion-ease, ease);
@@ -427,15 +427,15 @@
   width: 1rem;
   height: 1rem;
   border-radius: 999px;
-  background: var(--muted-foreground);
+  background: var(--kt-muted);
   transition:
     transform var(--kt-motion-fast, 150ms) var(--kt-motion-ease, ease),
     background-color var(--kt-motion-fast, 150ms) var(--kt-motion-ease, ease);
 }
 
 .agent-switch input:checked + .agent-switch-track {
-  border-color: color-mix(in srgb, var(--brand) 65%, var(--lab-line));
-  background: color-mix(in srgb, var(--brand) 75%, transparent);
+  border-color: color-mix(in srgb, var(--kt-accent) 65%, var(--lab-line));
+  background: color-mix(in srgb, var(--kt-accent) 75%, transparent);
 }
 
 .agent-switch input:checked + .agent-switch-track::after {
@@ -444,7 +444,7 @@
 }
 
 .agent-switch input:focus-visible + .agent-switch-track {
-  outline: var(--kt-focus-width, 2px) solid var(--brand);
+  outline: var(--kt-focus-width, 2px) solid var(--kt-accent);
   outline-offset: var(--kt-focus-offset, 2px);
 }
 
@@ -456,7 +456,7 @@
   overflow: hidden;
   border: 1px solid var(--lab-line);
   border-radius: 1rem;
-  background: color-mix(in srgb, var(--card) 82%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 82%, transparent);
   box-shadow: var(--kt-shadow-3, 0 24px 70px -44px rgb(0 0 0 / 0.45));
 }
 
@@ -468,7 +468,7 @@
   min-height: 0;
   padding: 0.75rem;
   border-right: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--secondary) 42%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 42%, transparent);
 }
 
 .agent-chat-sidebar-head {
@@ -478,7 +478,7 @@
 
 .agent-chat-sidebar-title {
   padding-inline: 0.2rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.65rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -508,18 +508,18 @@
   border-radius: 0.7rem;
   padding: 0.55rem 0.65rem;
   text-align: left;
-  color: var(--foreground);
+  color: var(--kt-ink);
   background: transparent;
   cursor: pointer;
 }
 
 .agent-chat-session:hover {
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  background: color-mix(in srgb, var(--kt-ink) 5%, transparent);
 }
 
 .agent-chat-session.is-active {
-  border-color: color-mix(in srgb, var(--brand) 35%, var(--lab-line));
-  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  border-color: color-mix(in srgb, var(--kt-accent) 35%, var(--lab-line));
+  background: color-mix(in srgb, var(--kt-accent) 12%, transparent);
 }
 
 .agent-chat-session-title {
@@ -532,20 +532,20 @@
 
 .agent-chat-session-preview {
   overflow: hidden;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.66rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .agent-chat-session-time {
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.6rem;
 }
 
 .agent-chat-sidebar-empty {
   padding: 0.75rem 0.2rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.7rem;
 }
 
@@ -554,7 +554,7 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
-  background: color-mix(in srgb, var(--background) 52%, transparent);
+  background: color-mix(in srgb, var(--kt-bg) 52%, transparent);
 }
 
 .agent-chat-header {
@@ -572,7 +572,7 @@
 .agent-chat-header-copy h2 {
   margin: 0;
   overflow: hidden;
-  color: var(--foreground);
+  color: var(--kt-ink);
   font-size: 0.86rem;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -582,7 +582,7 @@
 .agent-chat-header-copy p {
   margin: 0.1rem 0 0;
   overflow: hidden;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.68rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -609,7 +609,7 @@
 
 .agent-chat-empty h3 {
   margin: 0;
-  color: var(--foreground);
+  color: var(--kt-ink);
   font-size: 0.92rem;
   font-weight: 600;
 }
@@ -626,8 +626,8 @@
   border: 1px solid var(--lab-line);
   border-radius: 999px;
   padding: 0.42rem 0.7rem;
-  color: var(--muted-foreground);
-  background: color-mix(in srgb, var(--card) 65%, transparent);
+  color: var(--kt-muted);
+  background: color-mix(in srgb, var(--kt-surface) 65%, transparent);
   font-size: 0.7rem;
   line-height: 1.35;
   text-align: left;
@@ -635,8 +635,8 @@
 }
 
 .agent-chat-starter:hover {
-  border-color: color-mix(in srgb, var(--brand) 45%, var(--lab-line));
-  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--kt-accent) 45%, var(--lab-line));
+  color: var(--kt-ink);
 }
 
 .agent-chat-row {
@@ -667,15 +667,15 @@
 }
 
 .agent-chat-message.is-user {
-  border: 1px solid color-mix(in srgb, var(--brand) 32%, var(--lab-line));
+  border: 1px solid color-mix(in srgb, var(--kt-accent) 32%, var(--lab-line));
   border-bottom-right-radius: 0.3rem;
-  background: color-mix(in srgb, var(--brand) 14%, var(--card));
+  background: color-mix(in srgb, var(--kt-accent) 14%, var(--kt-surface));
 }
 
 .agent-chat-message.is-agent {
   border: 1px solid var(--lab-line);
   border-bottom-left-radius: 0.3rem;
-  background: color-mix(in srgb, var(--card) 78%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 78%, transparent);
 }
 
 .agent-chat-message-meta {
@@ -683,12 +683,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.3rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.62rem;
 }
 
 .agent-chat-message-meta strong {
-  color: var(--foreground);
+  color: var(--kt-ink);
   font-weight: 600;
 }
 
@@ -699,7 +699,7 @@
 
 .agent-chat-run-link {
   margin-top: 0.1rem;
-  color: var(--brand);
+  color: var(--kt-accent);
   font-size: 0.68rem;
   font-weight: 500;
   text-decoration: none;
@@ -714,7 +714,7 @@
   gap: 0.35rem;
   padding: 0.75rem 1rem 0.9rem;
   border-top: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--card) 72%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 72%, transparent);
 }
 
 .agent-chat-composer-box {
@@ -723,12 +723,12 @@
   border: 1px solid var(--lab-line);
   border-radius: 0.85rem;
   padding: 0.55rem 0.6rem 0.45rem;
-  background: color-mix(in srgb, var(--card) 88%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 88%, transparent);
 }
 
 .agent-chat-composer-box:focus-within {
-  border-color: color-mix(in srgb, var(--brand) 50%, var(--lab-line));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 12%, transparent);
+  border-color: color-mix(in srgb, var(--kt-accent) 50%, var(--lab-line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kt-accent) 12%, transparent);
 }
 
 .agent-chat-input {
@@ -760,7 +760,7 @@
   align-items: center;
   gap: 0.4rem;
   min-width: 0;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.65rem;
 }
 
@@ -769,7 +769,7 @@
   max-width: min(52vw, 320px);
   border: 0;
   padding: 0.15rem 0.25rem;
-  color: var(--foreground);
+  color: var(--kt-ink);
   background: transparent;
   font-size: 0.68rem;
   outline: none;
@@ -777,7 +777,7 @@
 
 .agent-chat-context select:focus-visible {
   border-radius: 0.3rem;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 28%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kt-accent) 28%, transparent);
 }
 
 .agent-chat-send {
@@ -786,7 +786,7 @@
 
 .agent-chat-composer-note {
   margin: 0;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: 0.65rem;
 }
 
@@ -866,10 +866,10 @@
 .agent-assistant-context {
   border-radius: 0.7rem;
   border: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--secondary) 35%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 35%, transparent);
   padding: 0.6rem 0.75rem;
   font-size: 0.75rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
 }
 
 .agent-assistant-answer {
@@ -884,7 +884,7 @@
 .agent-assistant-sources {
   margin-top: 0.5rem;
   font-size: 0.7rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
 }
 
 @media (max-width: 640px) {

@@ -30,7 +30,7 @@ export function AccentPicker({
             style={{
               backgroundColor: preset.swatch,
               boxShadow: selected
-                ? `0 0 0 2px var(--surface), 0 0 0 4px ${preset.swatch}`
+                ? `0 0 0 2px var(--kt-surface), 0 0 0 4px ${preset.swatch}`
                 : undefined,
             }}
           >

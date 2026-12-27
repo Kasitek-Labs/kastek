@@ -12,7 +12,7 @@
   column-gap: 16px;
   min-height: 42px;
   font-size: 13px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-appearance-value {
@@ -20,21 +20,21 @@
   padding: 3px 6px;
   border-radius: 6px;
   background: var(--lab-hover);
-  color: var(--ink-2);
+  color: var(--kt-muted);
   text-align: center;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .lab-appearance-range {
-  --rail: color-mix(in srgb, var(--ink-1) 16%, transparent);
-  --track: linear-gradient(to right, var(--brand) var(--progress), var(--rail) var(--progress));
+  --rail: color-mix(in srgb, var(--kt-ink) 16%, transparent);
+  --track: linear-gradient(to right, var(--kt-accent) var(--progress), var(--rail) var(--progress));
   width: 100%;
   min-width: 0;
   height: 40px;
   margin: 0;
   background: transparent;
-  accent-color: var(--brand);
+  accent-color: var(--kt-accent);
   cursor: pointer;
 }
 
@@ -61,7 +61,7 @@
     height: 17px;
     margin-top: -6px;
     border-radius: 50%;
-    background: var(--brand);
+    background: var(--kt-accent);
     box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
   }
 
@@ -70,12 +70,12 @@
     height: 17px;
     border: none;
     border-radius: 50%;
-    background: var(--brand);
+    background: var(--kt-accent);
     box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
   }
 
   .lab-appearance-range:focus-visible {
-    outline: 2px solid var(--brand);
+    outline: 2px solid var(--kt-accent);
     outline-offset: 2px;
     border-radius: 6px;
   }

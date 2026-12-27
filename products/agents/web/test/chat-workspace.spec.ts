@@ -128,7 +128,8 @@ test("mock transport: standalone shared memory review, correction and Forget red
   const content = modal.getByRole("textbox", { name: "Memory", exact: true });
   await content.fill("Use British spelling and short paragraphs in my drafts.");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => { document.documentElement.classList.add("dark"); document.documentElement.dataset.theme = "dark"; });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await modal.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("memory-correction-mobile.png"), animations: "disabled" });
   denied = true;
@@ -250,7 +251,8 @@ test("mock transport: running subagent uses shared modal, retains parent and upd
   const themeSurfaces = new Map<string, string>();
   for (const theme of ["light", "dark"]) for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.evaluate(value => { document.documentElement.classList.toggle("dark", value === "dark"); document.documentElement.dataset.theme = value; document.documentElement.classList.add("v-reduce-motion"); }, theme);
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const surface = await modal.evaluate(element => getComputedStyle(element).backgroundColor);
     expect(surface).not.toBe("rgba(0, 0, 0, 0)");
     themeSurfaces.set(theme, surface);

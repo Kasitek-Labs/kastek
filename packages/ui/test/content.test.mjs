@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SharedDesignProvider } from "../dist/design-provider.js";
 import {
   ChannelPreview,
   ContentCalendar,
@@ -15,6 +16,11 @@ import {
 } from "../dist/content/index.js";
 
 const noop = () => {};
+function provider(child) {
+  return renderToStaticMarkup(
+    createElement(SharedDesignProvider, { accent: "ripple", theme: "light" }, child),
+  );
+}
 const sampleItem = {
   id: "item-1",
   type: "social_post",
@@ -95,7 +101,7 @@ const sampleAdapter = {
 };
 
 test("ContentStudio renders top-level navigation and filters", () => {
-  const html = renderToStaticMarkup(createElement(ContentStudio, { adapter: sampleAdapter }));
+  const html = provider(createElement(ContentStudio, { adapter: sampleAdapter }));
   assert.match(html, /Content Studio/);
   assert.match(html, /New content/);
   assert.match(html, /Content/);
@@ -105,7 +111,7 @@ test("ContentStudio renders top-level navigation and filters", () => {
 });
 
 test("ContentCalendar renders month/week controls and scheduled item badges", () => {
-  const html = renderToStaticMarkup(
+  const html = provider(
     createElement(ContentCalendar, {
       items: [sampleItem],
       onSelectItem: noop,
@@ -117,7 +123,7 @@ test("ContentCalendar renders month/week controls and scheduled item badges", ()
 });
 
 test("ContentFeedList renders items and slot hooks without crashing", () => {
-  const html = renderToStaticMarkup(
+  const html = provider(
     createElement(ContentFeedList, {
       items: [sampleItem],
       channels: [],
@@ -145,7 +151,7 @@ test("ContentFeedList renders items and slot hooks without crashing", () => {
 });
 
 test("ChannelPreview renders social, email, blog_post, ad_creative, and TikTok cards", () => {
-  const ig = renderToStaticMarkup(
+  const ig = provider(
     createElement(ChannelPreview, {
       payload: sampleItem.payload,
       media: sampleItem.media,
@@ -154,7 +160,7 @@ test("ChannelPreview renders social, email, blog_post, ad_creative, and TikTok c
   );
   assert.match(ig, /data-preview-platform="instagram"/);
 
-  const tiktok = renderToStaticMarkup(
+  const tiktok = provider(
     createElement(ChannelPreview, {
       payload: {
         type: "social_post",
@@ -168,7 +174,7 @@ test("ChannelPreview renders social, email, blog_post, ad_creative, and TikTok c
   );
   assert.match(tiktok, /data-preview-platform="tiktok"/);
 
-  const email = renderToStaticMarkup(
+  const email = provider(
     createElement(ChannelPreview, {
       payload: {
         type: "email",
@@ -181,7 +187,7 @@ test("ChannelPreview renders social, email, blog_post, ad_creative, and TikTok c
   assert.match(email, /Monthly newsletter/);
   assert.match(email, /Read more/);
 
-  const blog = renderToStaticMarkup(
+  const blog = provider(
     createElement(ChannelPreview, {
       payload: {
         type: "blog_post",
@@ -194,7 +200,7 @@ test("ChannelPreview renders social, email, blog_post, ad_creative, and TikTok c
   assert.match(blog, /Architecture deep dive/);
   assert.match(blog, /Search snippet/);
 
-  const ad = renderToStaticMarkup(
+  const ad = provider(
     createElement(ChannelPreview, {
       payload: {
         type: "ad_creative",
@@ -211,7 +217,7 @@ test("ChannelPreview renders social, email, blog_post, ad_creative, and TikTok c
 });
 
 test("ContentComposer renders multi-format editor, campaign slot, and live preview", () => {
-  const html = renderToStaticMarkup(
+  const html = provider(
     createElement(ContentComposer, {
       draft: {
         type: "social_post",
@@ -246,14 +252,14 @@ test("ContentComposer renders multi-format editor, campaign slot, and live previ
 });
 
 test("ContentMediaLibrary and ContentTemplateLibrary render cleanly", () => {
-  const mediaHtml = renderToStaticMarkup(
+  const mediaHtml = provider(
     createElement(ContentMediaLibrary, {
       mediaAdapter: sampleAdapter.media,
     }),
   );
   assert.match(mediaHtml, /Search media library/);
 
-  const tplHtml = renderToStaticMarkup(
+  const tplHtml = provider(
     createElement(ContentTemplateLibrary, {
       templatesAdapter: sampleAdapter.templates,
     }),

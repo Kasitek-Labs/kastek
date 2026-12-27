@@ -799,7 +799,7 @@ function TargetsTab() {
           const config = (target.config ?? {}) as Record<string, unknown>;
           const check = checks[id];
           return (
-            <div className="panel stack" key={id} style={{ background: "var(--surface-2)" }}>
+            <div className="panel stack" key={id} style={{ background: "var(--kt-hover)" }}>
               <div className="panel-head">
                 <div>
                   <strong>{String(target.name ?? id)}</strong>{" "}

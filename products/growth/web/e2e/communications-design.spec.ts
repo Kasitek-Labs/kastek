@@ -10,7 +10,7 @@ test.beforeEach(async({request,context})=>{
 async function noOverflow(page:Page){await expect.poll(()=>page.evaluate(()=>Math.max(document.body.scrollWidth,document.documentElement.scrollWidth)-innerWidth)).toBeLessThanOrEqual(1);}
 for(const scenario of [{width:1440,height:1000,theme:"light"},{width:1280,height:900,theme:"dark"},{width:768,height:1000,theme:"light"},{width:390,height:844,theme:"light"},{width:360,height:844,theme:"dark"}] as const) test(`Templates and Calls ${scenario.width} ${scenario.theme}`,async({page})=>{
   await page.setViewportSize(scenario);await page.emulateMedia({colorScheme:scenario.theme,reducedMotion:"reduce"});
-  await page.addInitScript(t=>localStorage.setItem("kasitek-theme",t),scenario.theme);
+  await page.addInitScript(t=>localStorage.setItem("kasitek-dashboard-theme",t),scenario.theme);
   const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
   await page.goto("/templates");await expect(page.getByRole("heading",{name:"Templates",exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Preview spring_offer",exact:true}).filter({visible:true}).click();

@@ -195,8 +195,8 @@ export function MyWorkPage() {
                   aria-label={gate.done ? `Reopen ${gate.title}` : `Complete ${gate.title}`}
                   className={`size-5 shrink-0 rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     gate.done
-                      ? "border-[var(--brand)] bg-[var(--brand)] text-white"
-                      : "text-transparent hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                      ? "border-[var(--kt-accent)] bg-[var(--kt-accent)] text-white"
+                      : "text-transparent hover:border-[var(--kt-accent)] hover:text-[var(--kt-accent)]"
                   }`}
                 />
                 <span className="min-w-0 flex-1">
@@ -273,8 +273,8 @@ export function MyWorkPage() {
                     aria-label={`Complete ${task.title}`}
                     className={`size-5 shrink-0 rounded border transition-colors ${
                       task.done
-                        ? "border-[var(--brand)] bg-[var(--brand)] text-white"
-                        : "text-transparent hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                        ? "border-[var(--kt-accent)] bg-[var(--kt-accent)] text-white"
+                        : "text-transparent hover:border-[var(--kt-accent)] hover:text-[var(--kt-accent)]"
                     }`}
                   />
                   <span className="min-w-0 flex-1">
@@ -395,7 +395,7 @@ export function MyWorkPage() {
                   checked={task.done}
                   onCheckedChange={() => completeTask(task.id)}
                   aria-label={`Complete ${task.title}`}
-                  className="size-5 shrink-0 rounded border text-transparent transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                  className="size-5 shrink-0 rounded border text-transparent transition-colors hover:border-[var(--kt-accent)] hover:text-[var(--kt-accent)]"
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{task.title}</span>

@@ -13,14 +13,14 @@
   flex: 1 1 14rem;
   min-width: 0;
   padding: 0 .625rem;
-  border: 1px solid var(--input);
+  border: 1px solid var(--kt-strong);
   border-radius: .375rem;
-  background: var(--background);
-  color: var(--muted-foreground);
+  background: var(--kt-bg);
+  color: var(--kt-muted);
 }
 
 .knowledge-search:focus-within {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--kt-accent);
   outline-offset: 1px;
 }
 
@@ -50,10 +50,10 @@
   height: 2.25rem;
   max-width: 100%;
   padding: 0 .625rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--kt-line);
   border-radius: .375rem;
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--kt-bg);
+  color: var(--kt-ink);
   font-size: .8125rem;
 }
 
@@ -63,6 +63,6 @@
   align-items: center;
   gap: .75rem;
   padding-block: 2rem;
-  color: var(--muted-foreground);
+  color: var(--kt-muted);
   font-size: .875rem;
 }

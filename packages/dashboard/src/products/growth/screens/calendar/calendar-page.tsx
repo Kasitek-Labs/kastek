@@ -68,10 +68,10 @@ const bookingStatusTone: Record<
 };
 
 const postStatusColor: Record<PostStatus, string> = {
-  DRAFT: "var(--ink-3)",
-  SCHEDULED: "var(--success)",
-  NEEDS_APPROVAL: "var(--warning)",
-  PUBLISHED: "var(--success)",
+  DRAFT: "color-mix(in srgb, var(--kt-muted) 78%, transparent)",
+  SCHEDULED: "var(--kt-green)",
+  NEEDS_APPROVAL: "var(--kt-warning)",
+  PUBLISHED: "var(--kt-green)",
 };
 
 function bookingStatusLabel(status: BookingStatus) {
@@ -655,7 +655,7 @@ export function GrowthCalendarPage() {
                     ) : null}
                   </div>
                   {selectedBooking.sync.error ? (
-                    <p className="mt-2 text-xs text-[var(--warning)]">
+                    <p className="mt-2 text-xs text-[var(--kt-warning)]">
                       {selectedBooking.sync.error}
                     </p>
                   ) : null}

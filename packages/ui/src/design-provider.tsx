@@ -7,18 +7,17 @@ import * as editor from "@kasitek/design/editor";
 import * as table from "@kasitek/design/table";
 import * as brand from "@kasitek/design/brand";
 import {
-  DesignPilotKitContext,
+  DesignKitContext,
   SharedDesignContext,
-  type DesignPilotKit,
+  type DesignKit,
   type SharedDesignContextValue,
 } from "./pilot-kit.js";
 import {
   DEFAULT_SHARED_APPEARANCE,
   clearSharedDesignStorage,
-  getSystemPrefersDark,
-  getSystemPrefersReducedMotion,
   normalizeSharedAppearance,
   readSharedDesignStorage,
+  resolveSharedDesignMotion,
   resolveSharedDesignStoragePrefix,
   resolveSharedTheme,
   sharedDesignStorageKeys,
@@ -35,9 +34,10 @@ import {
 import {
   acquireSharedDesignPortal,
   releaseSharedDesignPortal,
+  type SharedDesignPortalScope,
 } from "./design-portal.js";
 
-const kit: DesignPilotKit = {
+const kit: DesignKit = {
   ...design,
   ...shell,
   ...editor,
@@ -57,6 +57,7 @@ export {
   getSystemPrefersReducedMotion,
   normalizeSharedAppearance,
   readSharedDesignStorage,
+  resolveSharedDesignMotion,
   resolveSharedDesignStoragePrefix,
   resolveSharedTheme,
   sharedDesignStorageKeys,
@@ -73,7 +74,17 @@ export type {
   SharedDesignTheme,
   SharedResolvedTheme,
 } from "./design-appearance.js";
-export { useSharedDesignContext } from "./pilot-kit.js";
+export type { SharedDesignPortalScope } from "./design-portal.js";
+export {
+  DesignKitContext,
+  useDesignKit,
+  useSharedDesignContext,
+  useSharedDesignPortalContainer,
+} from "./pilot-kit.js";
+export type {
+  DesignKit,
+  SharedDesignContextValue,
+} from "./pilot-kit.js";
 
 export interface SharedDesignProviderProps
   extends Omit<
@@ -93,6 +104,8 @@ export interface SharedDesignProviderProps
   motion?: SharedDesignMotion;
   /** Existing boolean prop; `true` maps to `motion="reduce"`. */
   reduceMotion?: boolean;
+  /** Optional tenant accent input; only applied by design for Vessel accent. */
+  tenantBrand?: React.ComponentProps<typeof design.DesignProvider>["tenantBrand"];
   /** Controlled appearance; takes precedence over persisted/internal values. */
   value?: Partial<SharedDesignAppearance>;
   /** Initial appearance layered above provider defaults and explicit props. */
@@ -109,6 +122,18 @@ export interface SharedDesignProviderProps
   children: React.ReactNode;
 }
 
+function portalScopeAttributes(rest: object): Record<string, string> {
+  const attributes: Record<string, string> = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (value === undefined || value === null) continue;
+    if (key === "data-tenant-accent") continue;
+    if (key.startsWith("data-") || key === "dir" || key === "lang") {
+      attributes[key] = String(value);
+    }
+  }
+  return attributes;
+}
+
 export function SharedDesignProvider({
   accent,
   theme,
@@ -120,6 +145,7 @@ export function SharedDesignProvider({
   contrast,
   motion,
   reduceMotion,
+  tenantBrand,
   value,
   defaultValue,
   onChange,
@@ -179,9 +205,11 @@ export function SharedDesignProvider({
     [storageOptions],
   );
 
+  // Deterministic initial state on server and first client render. Storage is
+  // read after hydration in the effect below to avoid SSR/hydration mismatches.
   const [persisted, setPersisted] = React.useState<
     Partial<SharedDesignAppearance>
-  >(() => readSharedDesignStorage(storageOptions));
+  >({});
   const [internal, setInternal] = React.useState<Partial<SharedDesignAppearance> | null>(
     null,
   );
@@ -276,9 +304,9 @@ export function SharedDesignProvider({
     onChange?.(defaults);
   }, [controlled, defaults, onChange, persist, storageOptions]);
 
-  const [systemPrefersDark, setSystemPrefersDark] = React.useState<boolean>(() =>
-    getSystemPrefersDark(),
-  );
+  // System preferences start at their deterministic SSR values and update in
+  // effects, keeping server and first client markup identical.
+  const [systemPrefersDark, setSystemPrefersDark] = React.useState(false);
 
   React.useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -303,7 +331,7 @@ export function SharedDesignProvider({
   const resolvedTheme = resolveSharedTheme(current.theme, systemPrefersDark);
 
   const [systemPrefersReducedMotion, setSystemPrefersReducedMotion] =
-    React.useState<boolean>(() => getSystemPrefersReducedMotion());
+    React.useState(false);
 
   React.useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -325,17 +353,17 @@ export function SharedDesignProvider({
     return () => query.removeListener(update);
   }, []);
 
-  const effectiveMotion =
-    current.motion === "reduce" ||
-    (current.motion === "system" && systemPrefersReducedMotion)
-      ? "reduce"
-      : "system";
+  const effectiveMotion = resolveSharedDesignMotion(
+    current.motion,
+    systemPrefersReducedMotion,
+  );
   const effectiveAppearance = React.useMemo<SharedDesignAppearance>(
     () => ({ ...current, motion: effectiveMotion }),
     [current, effectiveMotion],
   );
 
-  const ownerId = React.useRef<symbol>(Symbol("shared-design-provider")).current;
+  const [ownerId] = React.useState(() => Symbol("shared-design-provider"));
+  const designRootRef = React.useRef<HTMLDivElement | null>(null);
   const currentRef = React.useRef(current);
   currentRef.current = effectiveAppearance;
   const resolvedThemeRef = React.useRef(resolvedTheme);
@@ -344,27 +372,57 @@ export function SharedDesignProvider({
     null,
   );
 
+  const buildPortalScope = (): SharedDesignPortalScope => {
+    const root = designRootRef.current;
+    const tenantAccent = root?.style?.getPropertyValue?.("--kt-accent")?.trim();
+    const attributes = portalScopeAttributes(rest);
+    if (root?.dataset?.tenantAccent) {
+      attributes["data-tenant-accent"] = root.dataset.tenantAccent;
+    }
+    const portalStyle: Record<string, unknown> = {};
+    if (style) {
+      for (const [key, value] of Object.entries(style)) {
+        if (value !== undefined && value !== null) portalStyle[key] = value;
+      }
+    }
+    if (tenantAccent) portalStyle["--kt-accent"] = tenantAccent;
+    return {
+      className,
+      style: portalStyle,
+      attributes,
+    };
+  };
+
   React.useEffect(() => {
     const root = acquireSharedDesignPortal(
       ownerId,
       currentRef.current,
       resolvedThemeRef.current,
+      buildPortalScope(),
     );
     setPortalContainer(root);
     return () => {
       releaseSharedDesignPortal(ownerId);
       setPortalContainer(null);
     };
+    // ownerId is stable; scope updates are mirrored by the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerId]);
 
   React.useEffect(() => {
     if (!portalContainer) return;
-    acquireSharedDesignPortal(ownerId, effectiveAppearance, resolvedTheme);
-  }, [ownerId, portalContainer, effectiveAppearance, resolvedTheme]);
+    acquireSharedDesignPortal(
+      ownerId,
+      effectiveAppearance,
+      resolvedTheme,
+      buildPortalScope(),
+    );
+  });
 
   const contextValue = React.useMemo<SharedDesignContextValue>(
     () => ({
       appearance: current,
+      effectiveAppearance,
       resolvedTheme,
       portalContainer,
       defaults,
@@ -375,6 +433,7 @@ export function SharedDesignProvider({
     [
       current,
       defaults,
+      effectiveAppearance,
       portalContainer,
       resetAppearance,
       resolvedTheme,
@@ -383,9 +442,15 @@ export function SharedDesignProvider({
     ],
   );
 
+  const designProviderProps = {
+    ...rest,
+    ref: designRootRef,
+  } as React.ComponentProps<typeof design.DesignProvider>;
+
   return (
     <design.DesignProvider
-      {...rest}
+      {...designProviderProps}
+      tenantBrand={tenantBrand}
       mode={resolvedTheme}
       accent={current.accent}
       density={current.density}
@@ -397,11 +462,11 @@ export function SharedDesignProvider({
       className={className}
       style={style}
     >
-      <DesignPilotKitContext.Provider value={kit}>
+      <DesignKitContext.Provider value={kit}>
         <SharedDesignContext.Provider value={contextValue}>
           {children}
         </SharedDesignContext.Provider>
-      </DesignPilotKitContext.Provider>
+      </DesignKitContext.Provider>
     </design.DesignProvider>
   );
 }

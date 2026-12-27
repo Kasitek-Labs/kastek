@@ -14,9 +14,9 @@ import {
   PiUsersThree as Users,
 } from "react-icons/pi";
 import { toast } from "sonner";
+import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
 import { Button } from "@/components/ui/button";
-import { bootstrapAppearance } from "@/components/theme-script";
-import { APPEARANCE_STORAGE_KEYS, type ThemeMode } from "@/lib/appearance-contract";
+import type { ThemeMode } from "@/lib/appearance-contract";
 import { ErrorMessage, useWorkspace } from "./shell";
 import { hasPermission, message, type Organization } from "./api";
 import "./management.css";
@@ -66,11 +66,9 @@ function initialTab(): SettingsTab {
 export function SettingsPage() {
   const { session, organizationId, createWorkspace, selectWorkspace, logout } = useWorkspace();
   const workspace = session.organizations.find((item) => item.id === organizationId);
+  const sharedDesign = useSharedDesignContext();
+  const theme: ThemeMode = sharedDesign?.appearance.theme ?? "system";
   const [tab, setTab] = useState<SettingsTab>(initialTab);
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const stored = document.documentElement.dataset.themeMode;
-    return stored === "light" || stored === "dark" ? stored : "system";
-  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const allowedLinks = SETTINGS_LINKS.filter(({ id }) => tabAllowed(id, workspace));
@@ -87,13 +85,11 @@ export function SettingsPage() {
   }
 
   function changeTheme(value: ThemeMode) {
-    try {
-      localStorage.setItem(APPEARANCE_STORAGE_KEYS.theme, value);
-      bootstrapAppearance();
-      setTheme(value);
-    } catch {
+    if (!sharedDesign) {
       toast.error("Appearance could not be saved");
+      return;
     }
+    sharedDesign.updateAppearance({ theme: value });
   }
 
   async function signOut() {
@@ -144,7 +140,7 @@ export function SettingsPage() {
 
         <div className="min-w-0 w-full max-w-[1080px] flex-1">
           {tab === "account" ? (
-            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <h2 className="text-base font-semibold text-foreground">Account</h2>
               <p className="mt-1 text-sm text-muted-foreground">Your KasiTek identity.</p>
               <div className="mt-5 grid max-w-xl gap-4 sm:grid-cols-2">
@@ -165,7 +161,7 @@ export function SettingsPage() {
           ) : null}
 
           {tab === "workspace" ? (
-            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <h2 className="text-base font-semibold text-foreground">Workspace</h2>
               <p className="mt-1 text-sm text-muted-foreground">The workspace you are currently managing.</p>
               <div className="mt-5 grid max-w-xl gap-4">
@@ -206,21 +202,21 @@ export function SettingsPage() {
           ) : null}
 
           {tab === "models" ? (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <ModelProvidersSettings organizationId={organizationId} owner={workspace?.role === "owner"} />
             </div>
           ) : null}
 
           {tab === "mcp" ? (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <McpAccess organizationId={organizationId} />
             </div>
           ) : null}
 
-          {tab === "applications" ? <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]"><ApplicationsSettings key={organizationId} organizationId={organizationId} /></div> : null}
+          {tab === "applications" ? <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]"><ApplicationsSettings key={organizationId} organizationId={organizationId} /></div> : null}
 
           {tab === "appearance" ? (
-            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <h2 className="text-base font-semibold text-foreground">Appearance</h2>
               <p className="mt-1 text-sm text-muted-foreground">Theme for this browser.</p>
               <fieldset className="mt-5 space-y-3">

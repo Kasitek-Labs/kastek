@@ -446,6 +446,7 @@ export function DataTable<Row, KeyName extends string = string>({
 
   return (
     <div
+      data-slot="data-table"
       className={cn("kt-table-shell", className)}
       data-density={densityValue}
       data-loading={loading ? "true" : undefined}
@@ -602,14 +603,28 @@ export function DataTable<Row, KeyName extends string = string>({
                           (item) => item.key === column.key,
                         );
                         const fixed = column.hideable === false;
+                        const disabled =
+                          fixed || (checked && visibleColumns.length <= 1);
                         return (
-                          <label key={column.key} className="kt-table-columns-item">
+                          <label
+                            key={column.key}
+                            className="kt-table-columns-item"
+                            onClick={(event) => {
+                              if (
+                                disabled ||
+                                (event.target as HTMLElement | null)?.closest(
+                                  '[data-slot="checkbox"]',
+                                )
+                              ) {
+                                return;
+                              }
+                              toggleColumn(column);
+                            }}
+                          >
                             <Checkbox
                               aria-label={column.label}
                               checked={checked}
-                              disabled={
-                                fixed || (checked && visibleColumns.length <= 1)
-                              }
+                              disabled={disabled}
                               onCheckedChange={() => toggleColumn(column)}
                             />
                             <span>
@@ -953,6 +968,7 @@ export function DataTable<Row, KeyName extends string = string>({
                 pageCount={pageCount}
                 onPageChange={pagination.onPageChange}
                 label={pagination.label ?? `${label} pagination`}
+                showStatus={false}
                 disabled={loading}
               />
             </div>

@@ -14,10 +14,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./pilot-kit": {
-      "types": "./dist/pilot-kit.d.ts",
-      "default": "./dist/pilot-kit.js"
-    },
     "./design-provider": {
       "types": "./dist/design-provider.d.ts",
       "default": "./dist/design-provider.js"

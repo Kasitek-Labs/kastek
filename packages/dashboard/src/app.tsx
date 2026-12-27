@@ -1,4 +1,3 @@
-import { DesignPilotBoundary } from "@/shared/design/pilot-boundary";
 import { useEffect, useMemo } from "react";
 import { useNavigationType, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 
@@ -78,6 +77,7 @@ import {
 } from "@/shared/public/invite-pages";
 import { OnboardingPage } from "@/shared/public/onboarding-page";
 import { PublicPricingPage } from "@/shared/public/public-pricing-page";
+import { isAliasPathname, isPublicPathname } from "@/shared/public/public-routes";
 import { RequireSession } from "@/shared/public/require-session";
 import { agencyProduct, growthProduct } from "@/shared/products";
 import { PlaceholderPage } from "@/shared/screens/placeholder-page";
@@ -92,35 +92,6 @@ const GROWTH_MARKETING_CONTEXT: MarketingWorkspaceContext = {
   settingsHref: "/growth/connections",
   overviewHref: "/growth/workspace",
 };
-
-const PUBLIC_PAGES = [
-  "pricing",
-  "login",
-  "signup",
-  "register",
-  "verify",
-  "forgot-password",
-  "reset-password",
-  "auth-error",
-  "invite",
-  "onboarding",
-  "setup",
-  "activate",
-] as const;
-const PUBLIC_ALIASES = new Set([
-  "/pricing",
-  "/login",
-  "/signup",
-  "/register",
-  "/verify",
-  "/forgot-password",
-  "/reset-password",
-  "/auth-error",
-  "/invite",
-  "/onboarding",
-  "/setup",
-  "/activate",
-]);
 
 const GROWTH_LEGACY_EXACT_ALIASES = new Set([
   "/workspace",
@@ -172,21 +143,6 @@ function isAgencyBackendRedirectPathname(pathname: string) {
     pathname === "/app/businesses" ||
     pathname.startsWith("/app/businesses/") ||
     pathname.startsWith("/portal/")
-  );
-}
-
-function isAliasPathname(pathname: string) {
-  return PUBLIC_ALIASES.has(pathname) || pathname.startsWith("/invite/");
-}
-
-function isPublicPathname(pathname: string) {
-  if (pathname === "/" || pathname === "/catalog") return true;
-  if (isAliasPathname(pathname)) return true;
-  return ["/growth", "/agency"].some(
-    (base) =>
-      pathname === base ||
-      PUBLIC_PAGES.some((page) => pathname === `${base}/${page}`) ||
-      pathname.startsWith(`${base}/invite/`),
   );
 }
 
@@ -674,7 +630,7 @@ export function App({ product = "demo" }: { product?: DashboardProduct }) {
         {/* Agency client workspace — mirrors Marketing (Campaigns 2-level, Content, Templates, Analytics) */}
         <Route path="/agency/clients/:clientId">
           <Route element={<RequireSession host={product} />}>
-            <Route element={<DesignPilotBoundary product="agency"><AgencyClientShell /></DesignPilotBoundary>}>
+            <Route element={<AgencyClientShell />}>
               <Route index element={<Navigate to="overview" replace />} />
               <Route path="overview" element={<AgencyClientOverviewPage />} />
               <Route path="agents" element={<AgentsHubPage />} />

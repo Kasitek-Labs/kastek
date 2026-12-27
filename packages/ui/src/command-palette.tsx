@@ -270,7 +270,6 @@ export function CommandPalette({
           "kt-command-dialog gap-0 overflow-hidden p-0 sm:max-w-xl sm:p-0",
           contentClassName,
         )}
-        data-slot="command-palette"
         onCloseAutoFocus={(event) => {
           if (!returnFocus) event.preventDefault();
         }}
@@ -279,7 +278,10 @@ export function CommandPalette({
         <DialogDescription className="sr-only">
           Search commands and press Enter to run the highlighted result.
         </DialogDescription>
-        <div className={cn("kt-cmd kt-command", className)}>
+        <div
+          data-slot="command-palette"
+          className={cn("kt-cmd kt-command flex flex-col", className)}
+        >
           <div className="kt-cmd-top">
             <span className="kt-cmd-searchicon" aria-hidden="true">
               <svg

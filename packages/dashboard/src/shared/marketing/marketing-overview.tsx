@@ -473,7 +473,7 @@ export function MarketingOverview({
                       <div className="min-w-0">
                         <Link
                           to={`${campaignsHref}/${campaign.id}?stage=Overview`}
-                          className="font-medium text-foreground hover:text-[var(--brand)]"
+                          className="font-medium text-foreground hover:text-[var(--kt-accent)]"
                         >
                           {campaign.name}
                         </Link>
@@ -682,7 +682,7 @@ export function MarketingOverview({
             </header>
             {failures.length === 0 ? (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                <CheckCircle2 className="size-4 text-[var(--success)]" /> No failed or held attempts in this period.
+                <CheckCircle2 className="size-4 text-[var(--kt-green)]" /> No failed or held attempts in this period.
               </p>
             ) : (
               <div className="divide-y rounded-lg border">

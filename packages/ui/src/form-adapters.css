@@ -36,7 +36,7 @@
     opacity: 0.7;
   }
 
-  /* ---------- Switch (legacy button role=switch with design tokens) ---------- */
+  /* ---------- Switch (native button role=switch with design tokens) ---------- */
   .kt-design .kt-form-switch {
     --kt-switch-height: max(var(--kt-target-min), 1.5em);
     display: inline-flex;

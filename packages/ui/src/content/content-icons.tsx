@@ -51,14 +51,27 @@ const PLATFORM_COLOR_MAP: Record<ChannelPlatform, string> = {
   x: "text-foreground",
 };
 
+const STATUS_TONE = {
+  neutral: "border-[color:var(--kt-line)] bg-[var(--kt-hover)] text-[var(--kt-muted)]",
+  info: "border-[color:color-mix(in_srgb,var(--kt-info)_35%,transparent)] bg-[color-mix(in_srgb,var(--kt-info)_12%,transparent)] text-[var(--kt-info)]",
+  attention:
+    "border-[color:color-mix(in_srgb,var(--kt-warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--kt-warning)_12%,transparent)] text-[var(--kt-warning)]",
+  success:
+    "border-[color:color-mix(in_srgb,var(--kt-green)_35%,transparent)] bg-[color-mix(in_srgb,var(--kt-green)_12%,transparent)] text-[var(--kt-green)]",
+  accent:
+    "border-[color:color-mix(in_srgb,var(--kt-accent)_35%,transparent)] bg-[var(--kt-soft)] text-[var(--kt-accent)]",
+  danger:
+    "border-[color:color-mix(in_srgb,var(--kt-red)_35%,transparent)] bg-[color-mix(in_srgb,var(--kt-red)_12%,transparent)] text-[var(--kt-red)]",
+} as const;
+
 const PLATFORM_TONE_MAP: Record<ChannelPlatform, string> = {
-  facebook: "border-status-info/30 bg-status-info-soft text-status-info",
-  instagram: "border-border bg-secondary text-foreground",
-  threads: "border-border bg-secondary text-foreground",
-  tiktok: "border-border bg-secondary text-foreground",
-  bluesky: "border-status-info/30 bg-status-info-soft text-status-info",
-  linkedin: "border-status-info/30 bg-status-info-soft text-status-info",
-  x: "border-border bg-secondary text-foreground",
+  facebook: STATUS_TONE.info,
+  instagram: STATUS_TONE.neutral,
+  threads: STATUS_TONE.neutral,
+  tiktok: STATUS_TONE.neutral,
+  bluesky: STATUS_TONE.info,
+  linkedin: STATUS_TONE.info,
+  x: STATUS_TONE.neutral,
 };
 
 export function ChannelPlatformIcon({
@@ -73,7 +86,7 @@ export function ChannelPlatformIcon({
 }
 
 export function getChannelPlatformTone(platform: ChannelPlatform): string {
-  return PLATFORM_TONE_MAP[platform] ?? "border-border bg-secondary text-muted-foreground";
+  return PLATFORM_TONE_MAP[platform] ?? STATUS_TONE.neutral;
 }
 
 export function getContentTypeLabel(type: ContentType): string {
@@ -113,61 +126,61 @@ export function getContentStatusMeta(status: ContentStatus) {
     case "draft":
       return {
         label: "Draft",
-        className: "border-border bg-background text-muted-foreground",
+        className: STATUS_TONE.neutral,
         icon: PiFileText,
       };
     case "internal_review":
       return {
         label: "Internal review",
-        className: "border-status-info/30 bg-status-info-soft text-status-info",
+        className: STATUS_TONE.info,
         icon: PiClock,
       };
     case "changes_requested":
       return {
         label: "Changes requested",
-        className: "border-status-attention/30 bg-status-attention-soft text-status-attention",
+        className: STATUS_TONE.attention,
         icon: PiWarningCircle,
       };
     case "client_review":
       return {
         label: "Awaiting approval",
-        className: "border-status-attention/30 bg-status-attention-soft text-status-attention",
+        className: STATUS_TONE.attention,
         icon: PiClock,
       };
     case "approved":
       return {
         label: "Approved",
-        className: "border-status-success/30 bg-status-success-soft text-status-success",
+        className: STATUS_TONE.success,
         icon: PiCheckCircle,
       };
     case "scheduled":
       return {
         label: "Scheduled",
-        className: "border-primary/30 bg-primary/10 text-primary",
+        className: STATUS_TONE.accent,
         icon: PiCalendarBlank,
       };
     case "processing":
       return {
         label: "Publishing",
-        className: "border-status-info/30 bg-status-info-soft text-status-info",
+        className: STATUS_TONE.info,
         icon: PiSparkle,
       };
     case "published":
       return {
         label: "Published",
-        className: "border-status-success/30 bg-status-success-soft text-status-success",
+        className: STATUS_TONE.success,
         icon: PiPaperPlaneTilt,
       };
     case "failed":
       return {
         label: "Failed",
-        className: "border-destructive/30 bg-status-danger-soft text-destructive",
+        className: STATUS_TONE.danger,
         icon: PiWarningCircle,
       };
     case "archived":
       return {
         label: "Archived",
-        className: "border-border bg-muted text-muted-foreground",
+        className: STATUS_TONE.neutral,
         icon: PiFileText,
       };
   }
@@ -176,17 +189,17 @@ export function getContentStatusMeta(status: ContentStatus) {
 export function getPublishJobMeta(status: PublishJobSummary["status"]) {
   switch (status) {
     case "pending":
-      return { label: "Pending", className: "border-border bg-background text-muted-foreground" };
+      return { label: "Pending", className: STATUS_TONE.neutral };
     case "queued":
-      return { label: "Queued", className: "border-primary/30 bg-primary/10 text-primary" };
+      return { label: "Queued", className: STATUS_TONE.accent };
     case "processing":
-      return { label: "Processing", className: "border-status-info/30 bg-status-info-soft text-status-info" };
+      return { label: "Processing", className: STATUS_TONE.info };
     case "published":
-      return { label: "Published", className: "border-status-success/30 bg-status-success-soft text-status-success" };
+      return { label: "Published", className: STATUS_TONE.success };
     case "failed":
-      return { label: "Failed", className: "border-destructive/30 bg-status-danger-soft text-destructive" };
+      return { label: "Failed", className: STATUS_TONE.danger };
     case "canceled":
-      return { label: "Canceled", className: "border-border bg-muted text-muted-foreground" };
+      return { label: "Canceled", className: STATUS_TONE.neutral };
   }
 }
 

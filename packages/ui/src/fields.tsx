@@ -2,10 +2,27 @@
 
 import * as React from "react";
 
-import { Input } from "./input.js";
-import { useDesignPilotKit } from "./pilot-kit.js";
+import { useDesignKit } from "./pilot-kit.js";
 import { Popover } from "./popover.js";
 import { cn } from "./utils.js";
+
+function FieldSlot({
+  slot,
+  children,
+}: {
+  slot: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div data-slot={slot} style={{ display: "contents" }}>
+      {children}
+    </div>
+  );
+}
+
+function joinIds(...values: Array<string | null | undefined | false>) {
+  return values.filter(Boolean).join(" ") || undefined;
+}
 
 export interface FieldProps {
   label?: React.ReactNode;
@@ -33,6 +50,28 @@ export function Field({
 }: FieldProps) {
   const id = React.useId();
   const noteId = hint || error ? `${id}-note` : undefined;
+  const content =
+    noteId === undefined
+      ? children
+      : React.Children.map(children, (node) => {
+          if (!React.isValidElement(node)) return node;
+          const childProps = node.props as {
+            "aria-describedby"?: string;
+            "aria-invalid"?: boolean | "true" | "false";
+          };
+          return React.cloneElement(
+            node as React.ReactElement<Record<string, unknown>>,
+            {
+              "aria-describedby": joinIds(
+                childProps["aria-describedby"],
+                noteId,
+              ),
+              ...(error && childProps["aria-invalid"] === undefined
+                ? { "aria-invalid": true }
+                : {}),
+            },
+          );
+        });
   return (
     <div data-slot="field" className={cn("kt-field", className)}>
       {label ? (
@@ -43,7 +82,7 @@ export function Field({
           {label}
         </label>
       ) : null}
-      {children}
+      {content}
       {error ? (
         <span id={noteId} role="alert" className="kt-field-note kt-error">
           {error}
@@ -67,32 +106,13 @@ export interface FieldGroupProps
 }
 
 export function FieldGroup({ columns = 1, ...props }: FieldGroupProps) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return <kit.FieldGroup columns={columns} {...props} />;
-  }
-  const { label, description, hint, error, className, children, ...rest } =
-    props;
+  const kit = useDesignKit();
   return (
-    <fieldset
+    <kit.FieldGroup
       data-slot="field-group"
-      data-columns={columns}
-      className={cn("kt-fieldgroup", className)}
-      {...rest}
-    >
-      {label ? <legend className="kt-fieldgroup-legend">{label}</legend> : null}
-      {description ? (
-        <p className="kt-fieldgroup-desc">{description}</p>
-      ) : null}
-      <div className="kt-fieldgroup-fields">{children}</div>
-      {error ? (
-        <span role="alert" className="kt-field-note kt-error">
-          {error}
-        </span>
-      ) : hint ? (
-        <span className="kt-field-note kt-muted">{hint}</span>
-      ) : null}
-    </fieldset>
+      columns={columns}
+      {...props}
+    />
   );
 }
 
@@ -104,45 +124,12 @@ export interface TextFieldProps
 }
 
 export const TextField = React.forwardRef<HTMLInputElement, TextFieldProps>(
-  function TextField({ label, hint, error, className, id, ...props }, ref) {
-    const kit = useDesignPilotKit();
-    if (kit) {
-      return (
-        <kit.TextField
-          ref={ref}
-          label={label}
-          hint={hint}
-          error={error}
-          id={id}
-          className={className}
-          {...props}
-        />
-      );
-    }
-    const generated = React.useId();
-    const inputId = id ?? `${generated}-input`;
-    const noteId = hint || error ? `${generated}-note` : undefined;
+  function TextField(props, ref) {
+    const kit = useDesignKit();
     return (
-      <div data-slot="text-field" className="kt-field">
-        <label htmlFor={inputId}>{label}</label>
-        <Input
-          ref={ref}
-          id={inputId}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={noteId}
-          className={className}
-          {...props}
-        />
-        {error ? (
-          <span id={noteId} role="alert" className="kt-field-note kt-error">
-            {error}
-          </span>
-        ) : hint ? (
-          <span id={noteId} className="kt-field-note kt-muted">
-            {hint}
-          </span>
-        ) : null}
-      </div>
+      <FieldSlot slot="text-field">
+        <kit.TextField ref={ref} {...props} data-slot="input" />
+      </FieldSlot>
     );
   },
 );
@@ -157,46 +144,12 @@ export interface PasswordFieldProps
 export const PasswordField = React.forwardRef<
   HTMLInputElement,
   PasswordFieldProps
->(function PasswordField({ label, hint, error, className, id, ...props }, ref) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <kit.PasswordField
-        ref={ref}
-        label={label}
-        hint={hint}
-        error={error}
-        id={id}
-        className={className}
-        {...props}
-      />
-    );
-  }
-  const generated = React.useId();
-  const inputId = id ?? `${generated}-input`;
-  const noteId = hint || error ? `${generated}-note` : undefined;
+>(function PasswordField(props, ref) {
+  const kit = useDesignKit();
   return (
-    <div data-slot="password-field" className="kt-field kt-password">
-      <label htmlFor={inputId}>{label}</label>
-      <Input
-        ref={ref}
-        type="password"
-        id={inputId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={noteId}
-        className={className}
-        {...props}
-      />
-      {error ? (
-        <span id={noteId} role="alert" className="kt-field-note kt-error">
-          {error}
-        </span>
-      ) : hint ? (
-        <span id={noteId} className="kt-field-note kt-muted">
-          {hint}
-        </span>
-      ) : null}
-    </div>
+    <FieldSlot slot="password-field">
+      <kit.PasswordField ref={ref} {...props} data-slot="input" />
+    </FieldSlot>
   );
 });
 
@@ -222,41 +175,11 @@ export interface NumberInputProps
 
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   function NumberInput(props, ref) {
-    const kit = useDesignPilotKit();
-    if (kit) {
-      return <kit.NumberInput ref={ref} {...props} />;
-    }
-    const {
-      value,
-      defaultValue,
-      onChange,
-      label,
-      hint,
-      error,
-      prefix,
-      suffix,
-      size,
-      precision,
-      ...rest
-    } = props;
-    const [internal, setInternal] = React.useState<string>(
-      defaultValue != null ? String(defaultValue) : value != null ? String(value) : "",
-    );
-    const current = value !== undefined ? (value != null ? String(value) : "") : internal;
+    const kit = useDesignKit();
     return (
-      <Field label={label} hint={hint} error={error}>
-        <Input
-          ref={ref}
-          type="number"
-          value={current}
-          onChange={(event) => {
-            const raw = event.target.value;
-            if (value === undefined) setInternal(raw);
-            onChange?.(raw.trim() === "" ? null : Number(raw));
-          }}
-          {...rest}
-        />
-      </Field>
+      <FieldSlot slot="number-input">
+        <kit.NumberInput ref={ref} {...props} data-slot="input" />
+      </FieldSlot>
     );
   },
 );
@@ -281,50 +204,11 @@ export interface SearchFieldProps
 
 export const SearchField = React.forwardRef<HTMLInputElement, SearchFieldProps>(
   function SearchField(props, ref) {
-    const kit = useDesignPilotKit();
-    if (kit) {
-      return <kit.SearchField ref={ref} {...props} />;
-    }
-    const {
-      value,
-      defaultValue,
-      onChange,
-      onSearch,
-      onClear,
-      label,
-      hint,
-      error,
-      loading,
-      clearable,
-      size,
-      onKeyDown,
-      ...rest
-    } = props;
-    const [internal, setInternal] = React.useState(defaultValue ?? "");
-    const current = value !== undefined ? value : internal;
+    const kit = useDesignKit();
     return (
-      <Field label={label} hint={hint} error={error}>
-        <Input
-          ref={ref}
-          {...rest}
-          type="search"
-          value={current}
-          onChange={(event) => {
-            if (value === undefined) setInternal(event.target.value);
-            onChange?.(event.target.value);
-          }}
-          onKeyDown={(event) => {
-            onKeyDown?.(event);
-            if (event.defaultPrevented) return;
-            if (event.key === "Enter") onSearch?.(current);
-            if (event.key === "Escape" && clearable && current) {
-              if (value === undefined) setInternal("");
-              onChange?.("");
-              onClear?.();
-            }
-          }}
-        />
-      </Field>
+      <FieldSlot slot="search-field">
+        <kit.SearchField ref={ref} {...props} data-slot="input" />
+      </FieldSlot>
     );
   },
 );
@@ -361,39 +245,11 @@ export const ValidatedField = React.forwardRef<
   HTMLInputElement,
   ValidatedFieldProps
 >(function ValidatedField(props, ref) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return <kit.ValidatedField ref={ref} {...props} />;
-  }
-  const {
-    label,
-    hint,
-    error,
-    value,
-    defaultValue,
-    onChange,
-    validate,
-    validateOn,
-    debounce,
-    required,
-    clearable,
-    validMessage,
-    containerClassName,
-    onValidate,
-    ...rest
-  } = props;
+  const kit = useDesignKit();
   return (
-    <TextField
-      ref={ref}
-      label={typeof label === "string" ? label : ""}
-      hint={typeof hint === "string" ? hint : undefined}
-      error={typeof error === "string" ? error : undefined}
-      value={value}
-      defaultValue={defaultValue}
-      onChange={(event) => onChange?.(event.target.value)}
-      required={required}
-      {...rest}
-    />
+    <FieldSlot slot="validated-field">
+      <kit.ValidatedField ref={ref} {...props} data-slot="input" />
+    </FieldSlot>
   );
 });
 
@@ -750,6 +606,7 @@ export function MultiSelect<T extends string = string>({
 
   return (
     <div
+      data-slot="multi-select"
       className={cn("kt-field kt-multiselect", className)}
       data-open={open || undefined}
       data-size={size}
@@ -921,93 +778,11 @@ export interface TagInputProps
 
 export const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
   function TagInput(props, ref) {
-    const kit = useDesignPilotKit();
-    if (kit) return <kit.TagInput ref={ref} {...props} />;
-    const {
-      label,
-      hint,
-      error,
-      value,
-      defaultValue,
-      onChange,
-      placeholder,
-      max,
-      minLength,
-      maxLength,
-      allowDuplicates,
-      validateTag,
-      suggestions,
-      name,
-      clearable,
-      required,
-      ...rest
-    } = props;
-    const [internal, setInternal] = React.useState<string[]>(() => [
-      ...(defaultValue ?? []),
-    ]);
-    const tags = value !== undefined ? Array.from(value) : internal;
-    const [text, setText] = React.useState(tags.join(", "));
-    const commit = (raw: string) => {
-      const next = raw
-        .split(",")
-        .map((tag) => tag.trim())
-        .filter(Boolean)
-        .filter(
-          (tag, index, list) =>
-            (allowDuplicates || list.indexOf(tag) === index) &&
-            !validateTag?.(tag),
-        );
-      if (value === undefined) setInternal(next);
-      onChange?.(next);
-    };
+    const kit = useDesignKit();
     return (
-      <Field label={label} hint={hint} error={error}>
-        <Input
-          {...rest}
-          ref={ref}
-          name={name}
-          required={required}
-          placeholder={placeholder}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            commit(event.target.value);
-          }}
-        />
-        {tags.length > 0 && clearable ? (
-          <div className="kt-chip-list" aria-label="Selected tags">
-            {tags.map((tag) => (
-              <span key={tag} className="kt-chip">
-                <span className="kt-chip-label">{tag}</span>
-                <button
-                  type="button"
-                  className="kt-chip-remove"
-                  aria-label={`Remove ${tag}`}
-                  onClick={() => {
-                    const next = tags.filter((entry) => entry !== tag);
-                    if (value === undefined) setInternal(next);
-                    onChange?.(next);
-                    setText(next.join(", "));
-                  }}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
-        {max !== undefined || minLength !== undefined || maxLength !== undefined ? (
-          <span className="kt-field-note kt-muted">
-            {tags.length}
-            {max !== undefined ? ` / ${max}` : ""} tags
-          </span>
-        ) : null}
-        {suggestions && suggestions.length > 0 ? (
-          <span className="kt-field-note kt-muted">
-            Suggestions: {suggestions.join(", ")}
-          </span>
-        ) : null}
-      </Field>
+      <FieldSlot slot="tag-input">
+        <kit.TagInput ref={ref} {...props} data-slot="input" />
+      </FieldSlot>
     );
   },
 );
@@ -1032,54 +807,10 @@ export interface SliderProps
 }
 
 export function Slider(props: SliderProps) {
-  const kit = useDesignPilotKit();
-  if (kit) return <kit.Slider {...props} />;
-  const {
-    label,
-    hint,
-    error,
-    value,
-    defaultValue,
-    onChange,
-    min,
-    max,
-    step,
-    showValue,
-    formatValue,
-    marks,
-    ...rest
-  } = props;
-  const [internal, setInternal] = React.useState(defaultValue ?? min ?? 0);
-  const current = value ?? internal;
+  const kit = useDesignKit();
   return (
-    <Field
-      label={label}
-      hint={hint}
-      error={error}
-    >
-      <input
-        {...rest}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={current}
-        onChange={(event) => {
-          const next = Number(event.target.value);
-          if (value === undefined) setInternal(next);
-          onChange?.(next);
-        }}
-      />
-      {showValue ? (
-        <output>{formatValue ? formatValue(current) : String(current)}</output>
-      ) : null}
-      {marks && marks.length > 0 ? (
-        <div className="kt-slider-marks" aria-hidden="true">
-          {marks.map((mark) => (
-            <span key={mark.value}>{mark.label}</span>
-          ))}
-        </div>
-      ) : null}
-    </Field>
+    <FieldSlot slot="slider">
+      <kit.Slider {...props} data-slot="slider-input" />
+    </FieldSlot>
   );
 }

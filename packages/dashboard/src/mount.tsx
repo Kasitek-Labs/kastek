@@ -16,6 +16,7 @@ import { CalendarStoreProvider } from "@/shared/calendar/calendar-store";
 import { DashboardHostProvider, type DashboardOptions } from "@/shared/host-options";
 import { MarketingStoreProvider } from "@/shared/marketing/marketing-store";
 import { DemoStoreProvider } from "@/shared/store/demo-store";
+import { DashboardDesignProvider } from "@/shared/design/theme-bridge";
 import { ThemeProvider } from "@/shared/theme";
 import "./index.css";
 import "./lab.css";
@@ -34,24 +35,26 @@ export function DashboardContent({
 }) {
   return (
     <DashboardHostProvider options={options}>
-      <ThemeProvider>
-        <RealAuthProvider product={product ?? "demo"}>
-          <DemoStoreProvider>
-            <MarketingStoreProvider>
-              <AgentsStoreProvider>
-                <CalendarStoreProvider>
-                  <TooltipProvider>
-                    <ConfirmationProvider>
-                      <App product={product} />
-                      <Toaster position="bottom-center" />
-                    </ConfirmationProvider>
-                  </TooltipProvider>
-                </CalendarStoreProvider>
-              </AgentsStoreProvider>
-            </MarketingStoreProvider>
-          </DemoStoreProvider>
-        </RealAuthProvider>
-      </ThemeProvider>
+      <DashboardDesignProvider product={product ?? "demo"}>
+        <ThemeProvider>
+          <RealAuthProvider product={product ?? "demo"}>
+            <DemoStoreProvider>
+              <MarketingStoreProvider>
+                <AgentsStoreProvider>
+                  <CalendarStoreProvider>
+                    <TooltipProvider>
+                      <ConfirmationProvider>
+                        <App product={product} />
+                        <Toaster position="bottom-center" />
+                      </ConfirmationProvider>
+                    </TooltipProvider>
+                  </CalendarStoreProvider>
+                </AgentsStoreProvider>
+              </MarketingStoreProvider>
+            </DemoStoreProvider>
+          </RealAuthProvider>
+        </ThemeProvider>
+      </DashboardDesignProvider>
     </DashboardHostProvider>
   );
 }

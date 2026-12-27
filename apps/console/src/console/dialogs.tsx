@@ -9,11 +9,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from '@kasitek-labs/ui'
+} from '@kasitek-labs/ui/alert-dialog'
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@kasitek-labs/ui/dialog'
 import type { ConsoleConfig, ProductId } from '../lib/config'
 import { validateInvitation, type DemoState, type Role } from '../lib/model'
 import { PersonAvatar, ProductMark } from './Brand'

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { useDesignPilotKit } from "./pilot-kit.js";
+import { useDesignKit } from "./pilot-kit.js";
 import { Textarea } from "./textarea.js";
 import { cn } from "./utils.js";
 
@@ -12,14 +12,13 @@ export interface MarkdownProps {
   className?: string;
 }
 
-export function Markdown({ source, children, className }: MarkdownProps) {
-  const kit = useDesignPilotKit();
-  if (kit) return <kit.Markdown source={source} className={className}>{children}</kit.Markdown>;
-  return (
-    <div data-slot="markdown" className={cn("kt-markdown", className)}>
-      {source ?? children}
-    </div>
-  );
+/**
+ * Renders Markdown with raw HTML skipped, external images replaced by a text
+ * placeholder and unsafe link protocols stripped.
+ */
+export function Markdown(props: MarkdownProps) {
+  const kit = useDesignKit();
+  return <kit.Markdown {...props} />;
 }
 
 export interface CodeBlockProps {
@@ -32,56 +31,8 @@ export interface CodeBlockProps {
 }
 
 export function CodeBlock(props: CodeBlockProps) {
-  const kit = useDesignPilotKit();
-  if (kit) return <kit.CodeBlock {...props} />;
-  const { code, language, title, className } = props;
-  return (
-    <div data-slot="code-block" className={cn("kt-codeblock", className)}>
-      {title ? <div className="kt-codeblock-bar">{title}</div> : null}
-      <pre
-        className="kt-codeblock-pre"
-        tabIndex={0}
-        role="region"
-        aria-label={title ? `${title} code` : language ? `${language} code` : "Code sample"}
-      >
-        <code className={cn("kt-codeblock-code", language && `language-${language}`)}>
-          {code}
-        </code>
-      </pre>
-    </div>
-  );
-}
-
-export interface CodeDiffProps {
-  before: string;
-  after: string;
-  language?: string;
-  title?: string;
-  beforeLabel?: string;
-  afterLabel?: string;
-  context?: number;
-  highlight?: boolean;
-  copyable?: boolean;
-  className?: string;
-}
-
-export function CodeDiff(props: CodeDiffProps) {
-  const kit = useDesignPilotKit();
-  if (kit) return <kit.CodeDiff {...props} />;
-  const { before, after, title = "Code changes", className } = props;
-  return (
-    <div data-slot="code-diff" className={cn("kt-code-diff", className)}>
-      <div className="kt-code-diff-bar">
-        <span className="kt-code-diff-title">{title}</span>
-      </div>
-      <pre className="kt-codeblock-pre">
-        <code>{before}</code>
-      </pre>
-      <pre className="kt-codeblock-pre">
-        <code>{after}</code>
-      </pre>
-    </div>
-  );
+  const kit = useDesignKit();
+  return <kit.CodeBlock {...props} />;
 }
 
 export type EditorFormat = "markdown" | "json";
@@ -109,35 +60,29 @@ export interface EditorProps {
 }
 
 export function Editor(props: EditorProps) {
-  const kit = useDesignPilotKit();
-  if (kit) return <kit.Editor {...props} />;
-  const {
-    value,
-    defaultValue = "",
-    onChange,
-    title,
-    className,
-    id,
-  } = props;
-  const [internal, setInternal] = React.useState(defaultValue);
-  const current = value ?? internal;
-  return (
-    <div data-slot="editor" className={cn("kt-editor", className)}>
-      {title ? <div className="kt-editor-bar">{title}</div> : null}
-      <textarea
-        id={id}
-        className="kt-editor-textarea kt-input"
-        value={current}
-        onChange={(event) => {
-          if (value === undefined) setInternal(event.target.value);
-          onChange?.(event.target.value);
-        }}
-      />
-    </div>
-  );
+  const kit = useDesignKit();
+  return <kit.Editor {...props} />;
 }
 
 export const CodeEditor = Editor;
+
+export interface CodeDiffProps {
+  before: string;
+  after: string;
+  language?: string;
+  title?: string;
+  beforeLabel?: string;
+  afterLabel?: string;
+  context?: number;
+  highlight?: boolean;
+  copyable?: boolean;
+  className?: string;
+}
+
+export function CodeDiff(props: CodeDiffProps) {
+  const kit = useDesignKit();
+  return <kit.CodeDiff {...props} />;
+}
 
 export interface JsonEditorProps {
   label?: string;

@@ -60,11 +60,14 @@ test("Portfolio preserves views, filters, saved views, playbooks, duplication an
   const external = watchExternal(page);
   await reset(page);
   await expect(page.locator("#new-campaign-trigger[data-slot=button].kt-btn")).toHaveCount(1);
-  await expect(page.locator(".kt-design.kasitek-design-pilot")).toBeVisible();
-  const portalTokens = await page.evaluate(() => ({
-    hasClass: document.body.classList.contains("kt-design"),
-    ktUi: getComputedStyle(document.body).getPropertyValue("--kt-ui").trim(),
-  }));
+  await expect(page.locator(".kt-design[data-dashboard-root]").first()).toBeVisible();
+  const portalTokens = await page.evaluate(() => {
+    const portal = document.querySelector<HTMLElement>("[data-shared-design-portal-root]");
+    return {
+      hasClass: portal?.classList.contains("kt-design") ?? false,
+      ktUi: portal ? getComputedStyle(portal).getPropertyValue("--kt-ui").trim() : "",
+    };
+  });
   expect(portalTokens.hasClass).toBe(true);
   expect(portalTokens.ktUi).not.toBe("");
   const dateRangeTrigger = page.getByRole("button", { name: "Filter by date range" });

@@ -233,11 +233,11 @@ function filterConversations(
 
 function Receipt({ status }: { status: Message["status"] }) {
   if (status === "failed") {
-    return <AlertCircle className="size-3 text-[var(--danger)]" />;
+    return <AlertCircle className="size-3 text-[var(--kt-red)]" />;
   }
   if (status === "sent") return <Check className="size-3" />;
   if (status === "read") {
-    return <CheckCheck className="size-3 text-[var(--info)]" />;
+    return <CheckCheck className="size-3 text-[var(--kt-info)]" />;
   }
   return <CheckCheck className="size-3" />;
 }
@@ -1653,7 +1653,7 @@ export function InboxPage() {
                             className={cn(
                               "size-3.5",
                               conversation.starred &&
-                                "fill-[var(--warning)] text-[var(--warning)]",
+                                "fill-[var(--kt-warning)] text-[var(--kt-warning)]",
                             )}
                           />
                         </Button>
@@ -1836,7 +1836,7 @@ export function InboxPage() {
                               )}
                             </span>
                             {conversation.starred ? (
-                              <Star className="size-3 shrink-0 fill-[var(--warning)] text-[var(--warning)]" />
+                              <Star className="size-3 shrink-0 fill-[var(--kt-warning)] text-[var(--kt-warning)]" />
                             ) : null}
                             <ChannelIcon
                               channel={conversation.channel}
@@ -1967,7 +1967,7 @@ export function InboxPage() {
                         className={cn(
                           "size-4",
                           selectedConversation.starred &&
-                            "fill-[var(--warning)] text-[var(--warning)]",
+                            "fill-[var(--kt-warning)] text-[var(--kt-warning)]",
                         )}
                       />
                     </Button>
@@ -2396,7 +2396,7 @@ export function InboxPage() {
                             <Button
                               type="button"
                               variant="ghost"
-                              className="h-auto min-h-0 rounded border border-[var(--lab-line)] bg-transparent px-2 py-1 text-[11px] font-medium hover:border-[var(--brand)] hover:bg-transparent"
+                              className="h-auto min-h-0 rounded border border-[var(--lab-line)] bg-transparent px-2 py-1 text-[11px] font-medium hover:border-[var(--kt-accent)] hover:bg-transparent"
                               onClick={takeOverConversation}
                             >
                               Take over conversation

@@ -4,7 +4,7 @@ import * as React from 'react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { PiCheck as CheckIcon, PiCaretRight as ChevronRightIcon, PiCircleFill as CircleIcon } from "react-icons/pi"
 
-import { useDesignPilotKit, useSharedDesignPortalContainer } from './pilot-kit.js'
+import { useSharedDesignPortalContainer } from './pilot-kit.js'
 import { cn } from './utils.js'
 
 function DropdownMenu({
@@ -30,11 +30,9 @@ function DropdownMenuPortal({
 function DropdownMenuTrigger({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
-      data-kt-pilot-nav={kit ? '' : undefined}
       {...props}
     />
   )
@@ -45,18 +43,14 @@ function DropdownMenuContent({
   sideOffset = 4,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
-  const kit = useDesignPilotKit()
   const container = useSharedDesignPortalContainer()
   return (
     <DropdownMenuPrimitive.Portal container={container}>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
-        data-kt-pilot-nav={kit ? '' : undefined}
         sideOffset={sideOffset}
         className={cn(
-          kit
-            ? 'kt-nav-menu data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-[var(--z-popover)] max-h-(--radix-dropdown-menu-content-available-height) origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto'
-            : 'bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-[var(--z-popover)] max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border p-1 shadow-md',
+          'kt-nav-menu data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-[var(--z-popover)] max-h-(--radix-dropdown-menu-content-available-height) origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto',
           className,
         )}
         {...props}
@@ -82,19 +76,12 @@ function DropdownMenuItem({
   inset?: boolean
   variant?: 'default' | 'destructive'
 }) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
-      data-kt-pilot-nav={kit ? '' : undefined}
       data-inset={inset}
       data-variant={variant}
-      className={cn(
-        kit
-          ? 'kt-nav-menu-item'
-          : "focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-status-danger-soft data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
+      className={cn('kt-nav-menu-item', className)}
       {...props}
     />
   )
@@ -106,21 +93,16 @@ function DropdownMenuCheckboxItem({
   checked,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
-      data-kt-pilot-nav={kit ? '' : undefined}
-      className={cn(
-        kit
-          ? 'kt-nav-menu-item kt-nav-menu-checkable'
-          : "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
+      className={cn('kt-nav-menu-item kt-nav-menu-checkable', className)}
       checked={checked}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span
+        className="pointer-events-none absolute flex size-3.5 items-center justify-center kt-nav-menu-indicator"
+      >
         <DropdownMenuPrimitive.ItemIndicator>
           <CheckIcon className="size-4" />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -146,20 +128,15 @@ function DropdownMenuRadioItem({
   children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem>) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
-      data-kt-pilot-nav={kit ? '' : undefined}
-      className={cn(
-        kit
-          ? 'kt-nav-menu-item kt-nav-menu-checkable'
-          : "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
+      className={cn('kt-nav-menu-item kt-nav-menu-checkable', className)}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span
+        className="pointer-events-none absolute flex size-3.5 items-center justify-center kt-nav-menu-indicator"
+      >
         <DropdownMenuPrimitive.ItemIndicator>
           <CircleIcon className="size-2 fill-current" />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -176,18 +153,11 @@ function DropdownMenuLabel({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
   inset?: boolean
 }) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
-      data-kt-pilot-nav={kit ? '' : undefined}
       data-inset={inset}
-      className={cn(
-        kit
-          ? 'kt-nav-menu-label'
-          : 'px-2 py-1.5 text-sm font-medium data-[inset]:pl-8',
-        className,
-      )}
+      className={cn('kt-nav-menu-label', className)}
       {...props}
     />
   )
@@ -197,15 +167,10 @@ function DropdownMenuSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
-      data-kt-pilot-nav={kit ? '' : undefined}
-      className={cn(
-        kit ? 'kt-nav-menu-separator' : 'bg-border -mx-1 my-1 h-px',
-        className,
-      )}
+      className={cn('kt-nav-menu-separator', className)}
       {...props}
     />
   )
@@ -215,17 +180,10 @@ function DropdownMenuShortcut({
   className,
   ...props
 }: React.ComponentProps<'span'>) {
-  const kit = useDesignPilotKit()
   return (
     <span
       data-slot="dropdown-menu-shortcut"
-      data-kt-pilot-nav={kit ? '' : undefined}
-      className={cn(
-        kit
-          ? 'kt-nav-menu-shortcut'
-          : 'text-muted-foreground ml-auto text-xs tracking-widest',
-        className,
-      )}
+      className={cn('kt-nav-menu-shortcut', className)}
       {...props}
     />
   )
@@ -245,22 +203,17 @@ function DropdownMenuSubTrigger({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
   inset?: boolean
 }) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
-      data-kt-pilot-nav={kit ? '' : undefined}
       data-inset={inset}
-      className={cn(
-        kit
-          ? 'kt-nav-menu-item kt-nav-menu-sub-trigger'
-          : "focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
+      className={cn('kt-nav-menu-item kt-nav-menu-sub-trigger', className)}
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto size-4" />
+      <ChevronRightIcon
+        className={cn("size-4", "kt-nav-menu-chevron")}
+      />
     </DropdownMenuPrimitive.SubTrigger>
   )
 }
@@ -269,15 +222,11 @@ function DropdownMenuSubContent({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
-  const kit = useDesignPilotKit()
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
-      data-kt-pilot-nav={kit ? '' : undefined}
       className={cn(
-        kit
-          ? 'kt-nav-menu kt-nav-menu-sub data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-[var(--z-popover)] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden'
-          : 'bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-[var(--z-popover)] min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden rounded-md border p-1 shadow-lg',
+        'kt-nav-menu kt-nav-menu-sub data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-[var(--z-popover)] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden',
         className,
       )}
       {...props}

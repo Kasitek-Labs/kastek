@@ -33,7 +33,7 @@ for (const scenario of [
     await context.addCookies([{ name: "kasitek_active_org", value: "growth-fixture-one", domain: "127.0.0.1", path: "/" }]);
     await page.setViewportSize({ width: scenario.width, height: scenario.height });
     await page.emulateMedia({ colorScheme: scenario.theme, reducedMotion: "reduce" });
-    await page.addInitScript((theme) => localStorage.setItem("kasitek-theme", theme), scenario.theme);
+    await page.addInitScript((theme) => localStorage.setItem("kasitek-dashboard-theme", theme), scenario.theme);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     for (const entry of pages) await test.step(entry.name, async () => {
@@ -84,7 +84,7 @@ test("captures six pages at their native reference dimensions", async ({ page, c
   const nativeDirectory = fileURLToPath(new URL("../../../../.audit/growth-redesign/native/", import.meta.url));
   await mkdir(nativeDirectory, { recursive: true });
   await context.addCookies([{ name: "kasitek_active_org", value: "growth-fixture-one", domain: "127.0.0.1", path: "/" }]);
-  await page.addInitScript(() => localStorage.setItem("kasitek-theme", "light"));
+  await page.addInitScript(() => localStorage.setItem("kasitek-dashboard-theme", "light"));
   const references = ["overview-light-v2.png", "connections-light-v2.png", "inbox-overview-light-v1.png", "agents-light-v2.png", "contacts-light-v1.png", "content-light-v1.png"];
   const measurements: Array<{ page: string; reference: string; viewport: { width: number; height: number }; rendered: unknown }> = [];
   for (const [index, entry] of pages.entries()) await test.step(entry.name, async () => {

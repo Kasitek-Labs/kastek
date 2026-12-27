@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit, type DesignKit } from "@kasitek-labs/ui/design-provider";
 
 import type { ProductConfig } from "@/shared/products";
 import { useDemoStore } from "@/shared/store/demo-store";
@@ -69,8 +69,6 @@ function handlePilotMenuKeys(
   items[next]?.focus();
 }
 
-type PilotKit = NonNullable<ReturnType<typeof useDesignPilotKit>>;
-
 export function OrgMenu({
   product,
   mark,
@@ -82,7 +80,7 @@ export function OrgMenu({
   const { activeOrg, activeWorkspaces, account, sim, activeSubscription, activePlan } = store;
   const navigate = useNavigate();
   const location = useLocation();
-  const kit = useDesignPilotKit();
+  const kit = useDesignKit();
 
   function itemDetails(workspace: Workspace) {
     const membership = sim.memberships.find(
@@ -118,7 +116,6 @@ export function OrgMenu({
         : "";
   const planLabel = `${activePlan?.name ?? "No plan"}${planStatus}`;
 
-  if (!kit) return null;
   return (
     <PilotOrgMenu
       kit={kit}
@@ -160,7 +157,7 @@ function PilotOrgMenu({
   onSelectWorkspace,
   onNavigate,
 }: {
-  kit: PilotKit;
+  kit: DesignKit;
   product: ProductConfig;
   mark?: React.ReactNode;
   activeOrg: Workspace;
@@ -215,8 +212,6 @@ function PilotOrgMenu({
               role="menuitem"
               tabIndex={-1}
               aria-current={active ? "true" : undefined}
-              data-kt-menu-item=""
-              data-pilot-menu-item=""
               className="kt-menu-item flex items-center gap-2"
               onClick={() => {
                 helpers.close();
@@ -295,8 +290,6 @@ function PilotOrgMenu({
             type="button"
             role="menuitem"
             tabIndex={-1}
-            data-kt-menu-item=""
-            data-pilot-menu-item=""
             className="kt-menu-item"
             onClick={() => {
               helpers.close();
@@ -314,8 +307,6 @@ function PilotOrgMenu({
             type="button"
             role="menuitem"
             tabIndex={-1}
-            data-kt-menu-item=""
-            data-pilot-menu-item=""
             className="kt-menu-item"
             onClick={() => {
               helpers.close();
@@ -333,8 +324,6 @@ function PilotOrgMenu({
             type="button"
             role="menuitem"
             tabIndex={-1}
-            data-kt-menu-item=""
-            data-pilot-menu-item=""
             className="kt-menu-item"
             onClick={() => {
               helpers.close();

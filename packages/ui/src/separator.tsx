@@ -1,44 +1,68 @@
 "use client";
 
-import { useDesignPilotKit } from "./pilot-kit.js";
+import { useDesignKit } from "./pilot-kit.js";
 import * as React from "react";
 import * as SeparatorPrimitive from "@radix-ui/react-separator";
 
 import { cn } from "./utils.js";
 
+export interface SeparatorProps
+  extends React.ComponentPropsWithoutRef<typeof SeparatorPrimitive.Root> {
+  label?: React.ReactNode;
+  spacing?: "none" | "sm" | "md";
+}
+
 const Separator = React.forwardRef<
   React.ElementRef<typeof SeparatorPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof SeparatorPrimitive.Root>
->(({ className, orientation = "horizontal", decorative = true, asChild = false, ...props }, ref) => {
-  const kit = useDesignPilotKit();
-  if (kit && !asChild) {
+  SeparatorProps
+>(
+  (
+    {
+      className,
+      orientation = "horizontal",
+      decorative = true,
+      asChild = false,
+      label,
+      spacing = "none",
+      role,
+      ...props
+    },
+    ref,
+  ) => {
+    const kit = useDesignKit();
+
+    if (!asChild) {
+      return (
+        <kit.Divider
+          ref={ref}
+          data-slot="separator"
+          spacing={spacing}
+          orientation={orientation}
+          decorative={decorative}
+          label={label}
+          role={role}
+          className={className}
+          {...props}
+        />
+      );
+    }
+
     return (
-      <kit.Divider
+      <SeparatorPrimitive.Root
         ref={ref}
-        data-slot="separator"
-        spacing="none"
-        orientation={orientation}
+        asChild
         decorative={decorative}
-        className={className}
+        orientation={orientation}
         {...props}
+        role={role ?? (decorative ? "presentation" : "separator")}
+        aria-orientation={decorative ? undefined : orientation}
+        data-slot="separator"
+        data-spacing={spacing}
+        className={cn("kt-divider", className)}
       />
     );
-  }
-  return (
-    <SeparatorPrimitive.Root
-      ref={ref}
-      asChild={asChild || undefined}
-      decorative={decorative}
-      orientation={orientation}
-      className={cn(
-        "shrink-0 bg-border",
-        orientation === "horizontal" ? "h-[1px] w-full" : "h-full w-[1px]",
-        className,
-      )}
-      {...props}
-    />
-  );
-});
+  },
+);
 Separator.displayName = SeparatorPrimitive.Root.displayName;
 
 export { Separator };

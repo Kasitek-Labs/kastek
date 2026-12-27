@@ -2,6 +2,8 @@
 
 import * as React from "react"
 
+import { Badge } from "./badge.js"
+import { Button } from "./button.js"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,8 +11,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./dropdown-menu.js"
-import { useDesignPilotKit } from "./pilot-kit.js"
-import { cn } from "./utils.js"
 
 export type KasitekAppId = "growth" | "agents" | "agency"
 
@@ -91,107 +91,38 @@ function AppSwitcherGridIcon({ className }: { className?: string }) {
 }
 
 export function KasitekAppList({ apps }: { apps: KasitekAppLink[] }) {
-  const kit = useDesignPilotKit()
   return (
-    <ul
-      data-kt-pilot-nav={kit ? "" : undefined}
-      className={kit ? "kt-nav-app-list" : "flex flex-col gap-0.5"}
-    >
+    <ul className="kt-nav-app-list">
       {apps.map((app) =>
         app.current ? (
           <li
             key={app.id}
             aria-current="page"
-            data-kt-pilot-nav={kit ? "" : undefined}
-            className={
-              kit
-                ? "kt-nav-app-item kt-nav-app-item-current"
-                : "flex items-center gap-3 rounded-md bg-accent px-2.5 py-2"
-            }
+            className="kt-nav-app-item kt-nav-app-item-current"
           >
             <span
               aria-hidden="true"
-              className={
-                kit
-                  ? "kt-nav-app-mark kt-nav-app-mark-current"
-                  : "grid size-8 shrink-0 place-items-center rounded-md bg-primary text-xs font-semibold text-primary-foreground"
-              }
+              className="kt-nav-app-mark kt-nav-app-mark-current"
             >
               {app.name.slice(0, 1)}
             </span>
-            <span className={kit ? "kt-nav-app-copy" : "min-w-0 flex-1"}>
-              <span
-                className={
-                  kit
-                    ? "kt-nav-app-name"
-                    : "block truncate text-sm font-medium"
-                }
-              >
-                {app.name}
-              </span>
-              <span
-                className={
-                  kit
-                    ? "kt-nav-app-tagline"
-                    : "block truncate text-xs text-muted-foreground"
-                }
-              >
-                {app.tagline}
-              </span>
+            <span className="kt-nav-app-copy">
+              <span className="kt-nav-app-name">{app.name}</span>
+              <span className="kt-nav-app-tagline">{app.tagline}</span>
             </span>
-            {kit ? (
-              <kit.Badge tone="neutral" className="kt-nav-app-badge">
-                Current
-              </kit.Badge>
-            ) : (
-              <span className="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                Current
-              </span>
-            )}
+            <Badge variant="outline" className="kt-nav-app-badge">
+              Current
+            </Badge>
           </li>
         ) : (
-          <li
-            key={app.id}
-            data-kt-pilot-nav={kit ? "" : undefined}
-            className={kit ? "kt-nav-app-item" : undefined}
-          >
-            <a
-              href={app.href}
-              className={
-                kit
-                  ? "kt-nav-app-link"
-                  : "flex items-center gap-3 rounded-md px-2.5 py-2 no-underline outline-none transition-colors hover:bg-accent focus-visible:bg-accent"
-              }
-            >
-              <span
-                aria-hidden="true"
-                className={
-                  kit
-                    ? "kt-nav-app-mark"
-                    : "grid size-8 shrink-0 place-items-center rounded-md border bg-background text-xs font-semibold"
-                }
-              >
+          <li key={app.id} className="kt-nav-app-item">
+            <a href={app.href} className="kt-nav-app-link">
+              <span aria-hidden="true" className="kt-nav-app-mark">
                 {app.name.slice(0, 1)}
               </span>
-              <span className={kit ? "kt-nav-app-copy" : "min-w-0 flex-1"}>
-                <span
-                  className={
-                    kit
-                      ? "kt-nav-app-name"
-                      : "block truncate text-sm font-medium text-foreground"
-                  }
-                >
-                  {app.name}
-                </span>
-                <span
-                  className={
-                    kit
-                      ? "kt-nav-app-tagline"
-                      : "block truncate text-xs text-muted-foreground"
-                  }
-                >
-                  {app.tagline}
-                </span>
+              <span className="kt-nav-app-copy">
+                <span className="kt-nav-app-name">{app.name}</span>
+                <span className="kt-nav-app-tagline">{app.tagline}</span>
               </span>
             </a>
           </li>
@@ -210,7 +141,6 @@ export function AppSwitcher({
   apps: KasitekAppLink[]
   className?: string
 }) {
-  const kit = useDesignPilotKit()
   const ordered = React.useMemo(
     () =>
       [...apps].sort(
@@ -224,23 +154,16 @@ export function AppSwitcher({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {kit ? (
-          <kit.IconButton label={triggerLabel} className={className}>
-            <AppSwitcherGridIcon className="size-4" />
-          </kit.IconButton>
-        ) : (
-          <button
-            type="button"
-            aria-label={triggerLabel}
-            title={triggerLabel}
-            className={cn(
-              "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
-              className,
-            )}
-          >
-            <AppSwitcherGridIcon className="size-4" />
-          </button>
-        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={triggerLabel}
+          title={triggerLabel}
+          className={className}
+        >
+          <AppSwitcherGridIcon className="size-4" />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72 p-1.5">
         <DropdownMenuLabel>Switch apps</DropdownMenuLabel>

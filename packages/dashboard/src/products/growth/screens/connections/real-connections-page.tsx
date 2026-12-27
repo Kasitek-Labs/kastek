@@ -529,7 +529,7 @@ export function RealConnectionsPage({ workspaceId }: { workspaceId: string | nul
                           />
                         ) : granted ? (
                           <Check
-                            className="mt-0.5 size-3.5 text-[var(--success)]"
+                            className="mt-0.5 size-3.5 text-[var(--kt-green)]"
                             aria-label="Granted"
                           />
                         ) : (

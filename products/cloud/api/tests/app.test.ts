@@ -297,6 +297,7 @@ test("Ory login rejects identity headers, rejects failed closed config and runs 
     const login = await app.inject({
       method: "GET",
       url: "/api/auth/login?returnTo=%2Fhosts",
+      headers: { host: "localhost:4160" },
     });
     assert.equal(login.statusCode, 302);
     const authorize = new URL(login.headers.location as string);

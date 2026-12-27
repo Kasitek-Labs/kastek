@@ -552,7 +552,7 @@ export function EditorialCalendar({
         key={item.id}
         data-calendar-card={item.id}
         style={{ gridColumn: 2 }}
-        className="mt-1 min-w-0 rounded-[7px] border border-[color:color-mix(in_srgb,var(--brand)_18%,transparent)] bg-[var(--brand-soft)] p-[6px_7px] text-[11.5px] leading-[1.35] text-[var(--ink-1)]"
+        className="mt-1 min-w-0 rounded-[7px] border border-[color:color-mix(in_srgb,var(--kt-accent)_18%,transparent)] bg-[var(--kt-soft)] p-[6px_7px] text-[11.5px] leading-[1.35] text-[var(--kt-ink)]"
         draggable={itemCanEdit}
         onDragStart={(e) => e.dataTransfer.setData("text/plain", item.id)}
       >

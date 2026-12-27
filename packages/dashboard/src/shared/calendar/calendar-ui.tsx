@@ -27,8 +27,8 @@ export const sourceMeta: Record<CalendarEventSource, { label: string; color: str
   microsoft: { label: "Outlook", color: "#8b5cf6" },
   apple: { label: "iCloud", color: "#94a3b8" },
   ics: { label: "ICS", color: "#0891b2" },
-  booking: { label: "Booking", color: "var(--brand)" },
-  content: { label: "Content", color: "var(--success)" },
+  booking: { label: "Booking", color: "var(--kt-accent)" },
+  content: { label: "Content", color: "var(--kt-green)" },
 };
 
 export const syncMeta: Record<

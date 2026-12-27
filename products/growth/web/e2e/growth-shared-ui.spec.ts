@@ -47,7 +47,7 @@ test("rechecks visible resource previews and removes withdrawn or unauthorized c
 
 for (const theme of ["light", "dark"]) test(`keeps a running subagent modal usable inside mobile assistant during resize in ${theme}`, async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(value => localStorage.setItem("kasitek-theme", value), theme);
+  await page.addInitScript(value => localStorage.setItem("kasitek-dashboard-theme", value), theme);
   await page.route("**/api/agents/tasks/*/activity?childTaskId=content-child", async route => {
     const response = await route.fetch(), body = await response.json();
     body.task.runtime = {

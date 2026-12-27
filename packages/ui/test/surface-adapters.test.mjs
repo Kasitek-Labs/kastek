@@ -5,8 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
-import * as design from "@kasitek/design";
-import { DesignPilotKitContext } from "../dist/pilot-kit.js";
+import { SharedDesignProvider } from "../dist/design-provider.js";
 import {
   Card,
   CardAction,
@@ -46,15 +45,17 @@ import { Avatar, AvatarFallback, AvatarImage } from "../dist/avatar.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-function pilot(child, value = design) {
-  return render(h(DesignPilotKitContext.Provider, { value }, child));
+function provider(child) {
+  return render(
+    h(SharedDesignProvider, { accent: "ripple", theme: "light" }, child),
+  );
 }
 
 function source(name) {
   return fs.readFileSync(path.join(__dirname, `../src/${name}`), "utf8");
 }
 
-test("card uses the design Card surface while keeping compound parts and overrides", () => {
+test("card uses the canonical design surface while keeping compound parts and overrides", () => {
   for (const Comp of [
     Card,
     CardAction,
@@ -82,38 +83,27 @@ test("card uses the design Card surface while keeping compound parts and overrid
       h(CardFooter, { className: "justify-end" }, h("button", { type: "button" }, "Open")),
     );
 
-  const flagOff = render(card("p-4"));
-  assert.doesNotMatch(flagOff, /kt-card|kt-surface-card|kt-heading/);
-  assert.match(flagOff, /class="v-card bg-card text-card-foreground flex flex-col gap-6 rounded-xl border shadow-card p-4"/);
-  assert.match(flagOff, /px-\[var\(--density-card-padding\)\]/);
-  assert.match(flagOff, /data-slot="card-title" class="font-semibold text-base">Overview/);
-  assert.match(flagOff, /text-muted-foreground text-sm/);
-  assert.match(flagOff, /data-slot="card-header"/);
-  assert.match(flagOff, /data-slot="card-title"/);
-  assert.match(flagOff, /data-slot="card-description"/);
-  assert.match(flagOff, /data-slot="card-action"/);
-  assert.match(flagOff, /data-slot="card-content"/);
-  assert.match(flagOff, /data-slot="card-footer"/);
-
-  const flagOn = pilot(card("p-4"));
-  assert.match(flagOn, /class="[^"]*\bkt-card\b[^"]*\bv-card\b[^"]*\bkt-surface-card\b[^"]*\bp-4\b/);
-  assert.match(flagOn, /data-slot="card"/);
-  assert.match(flagOn, /data-slot="card-header" class="[^"]*pb-3/);
-  assert.doesNotMatch(flagOn, /density-card-padding/);
-  assert.match(flagOn, /data-slot="card-title" data-size="sm" class="kt-heading text-base"/);
-  assert.match(flagOn, /data-slot="card-content" class="space-y-2"/);
-  assert.match(flagOn, /data-slot="card-footer" class="flex items-center \[\.border-t\]:pt-6 justify-end"/);
-  assert.match(flagOn, /data-slot="card-description"/);
+  const html = provider(card("p-4"));
+  assert.match(html, /data-slot="card"[^>]*data-testid="card"/);
+  assert.match(html, /class="[^"]*\bkt-card\b[^"]*\bkt-surface-card\b[^"]*\bp-4\b/);
+  assert.doesNotMatch(html, /\bv-card\b/);
+  assert.doesNotMatch(html, /bg-card|text-card-foreground|shadow-card/);
+  assert.doesNotMatch(html, /density-card-padding/);
+  assert.match(html, /data-slot="card-header" class="[^"]*pb-3/);
+  assert.match(html, /data-slot="card-title" data-size="sm" class="kt-heading[^"]*text-base"/);
+  assert.match(html, /data-slot="card-description"/);
+  assert.match(html, /data-slot="card-content" class="[^"]*space-y-2"/);
+  assert.match(html, /data-slot="card-footer" class="[^"]*justify-end"/);
 
   // Direct children (e.g. media cards) keep their layout without design padding.
-  const mediaCard = pilot(
+  const mediaCard = provider(
     h(Card, { className: "flex flex-col overflow-hidden" }, h("div", { className: "p-4" }, "Media")),
   );
-  assert.match(mediaCard, /class="[^"]*\bkt-card\b[^"]*\bv-card\b[^"]*\bkt-surface-card\b[^"]*flex flex-col overflow-hidden/);
+  assert.match(mediaCard, /class="[^"]*\bkt-card\b[^"]*\bkt-surface-card\b[^"]*flex flex-col overflow-hidden/);
   assert.match(mediaCard, /<div class="p-4">Media<\/div>/);
 });
 
-test("page header keeps compound semantics and adopts design layout and heading", () => {
+test("page header keeps compound semantics and canonical heading levels", () => {
   for (const Comp of [
     PageHeader,
     PageHeaderActions,
@@ -136,42 +126,36 @@ test("page header keeps compound semantics and adopts design layout and heading"
     h(PageHeaderActions, { className: "sm:ml-0" }, h("button", { type: "button" }, "New")),
   );
 
-  const flagOff = render(header);
-  assert.doesNotMatch(flagOff, /kt-page-header|kt-heading/);
-  assert.match(flagOff, /data-slot="page-header" class="flex flex-wrap items-center gap-4"/);
-  assert.match(flagOff, /data-slot="page-header-content" class="min-w-0 flex-1"/);
-  assert.match(flagOff, /<h1 data-slot="page-header-title" class="[^"]*font-semibold[^"]*text-ink-1 text-2xl">Campaigns<\/h1>/);
-  assert.match(flagOff, /data-slot="page-header-description" class="mt-0\.5 text-\[13px\] text-ink-2"/);
-  assert.match(flagOff, /\[&amp;_svg\]:size-4/);
-  assert.match(flagOff, /sm:ml-0/);
+  const html = provider(header);
+  assert.match(html, /data-slot="page-header" class="kt-page-header gap-4"/);
+  assert.match(html, /data-slot="page-header-content" class="kt-page-header-main"/);
+  assert.match(
+    html,
+    /<h1 data-slot="page-header-title" class="kt-heading kt-page-header-title text-2xl" data-level="1" data-size="display">Campaigns<\/h1>/,
+  );
+  assert.match(html, /data-slot="page-header-description" class="kt-page-header-description"/);
+  assert.match(html, /data-slot="page-header-actions" class="kt-page-header-actions sm:ml-0"/);
+  assert.match(html, /<button type="button">New<\/button>/);
 
-  const flagOn = pilot(header);
-  assert.match(flagOn, /data-slot="page-header" class="kt-page-header gap-4"/);
-  assert.match(flagOn, /data-slot="page-header-content" class="kt-page-header-main"/);
-  assert.match(flagOn, /<h1 data-slot="page-header-title" class="kt-heading kt-page-header-title text-2xl" data-level="1" data-size="display">Campaigns<\/h1>/);
-  assert.match(flagOn, /data-slot="page-header-description" class="kt-page-header-description"/);
-  assert.match(flagOn, /data-slot="page-header-actions" class="kt-page-header-actions sm:ml-0"/);
-  assert.match(flagOn, /<button type="button">New<\/button>/);
+  const levelTwo = provider(h(PageHeaderTitle, { level: 2 }, "Section"));
+  assert.match(
+    levelTwo,
+    /<h2 data-slot="page-header-title" class="kt-heading kt-page-header-title" data-level="2" data-size="display">Section<\/h2>/,
+  );
 });
 
-test("separator renders kit.Divider in pilot scope and preserves Radix semantics asChild and ref", () => {
+test("separator preserves Radix semantics, asChild composition, and refs", () => {
   assert.ok(Separator);
   assert.equal(Separator.displayName, "Separator");
 
-  const flagOff = render(h(Separator, { className: "my-4" }));
-  assert.match(flagOff, /class="shrink-0 bg-border h-\[1px\] w-full my-4"/);
-  assert.match(flagOff, /role="none"/);
-  assert.doesNotMatch(flagOff, /kt-divider/);
+  const html = provider(h(Separator, { className: "my-4" }));
+  assert.match(html, /class="kt-divider[^"]*\bmy-4\b/);
+  assert.match(html, /data-orientation="horizontal"/);
+  assert.match(html, /data-spacing="none"/);
+  assert.match(html, /data-slot="separator"/);
+  assert.match(html, /role="presentation"/);
 
-  const flagOn = pilot(h(Separator, { className: "my-4" }));
-  assert.match(flagOn, /class="kt-divider my-4"/);
-  assert.match(flagOn, /data-orientation="horizontal"/);
-  assert.match(flagOn, /data-spacing="none"/);
-  assert.match(flagOn, /data-slot="separator"/);
-  assert.match(flagOn, /role="presentation"/);
-  assert.doesNotMatch(flagOn, /bg-border/);
-
-  const vertical = pilot(
+  const vertical = provider(
     h(Separator, { orientation: "vertical", decorative: false, "aria-label": "Divider" }),
   );
   assert.match(vertical, /data-orientation="vertical"/);
@@ -179,20 +163,14 @@ test("separator renders kit.Divider in pilot scope and preserves Radix semantics
   assert.match(vertical, /aria-orientation="vertical"/);
   assert.match(vertical, /aria-label="Divider"/);
 
-  const asChild = pilot(
+  const asChild = provider(
     h(Separator, { asChild: true, decorative: false }, h("a", { href: "#section" }, "Jump")),
   );
   assert.match(asChild, /<a [^>]*href="#section"/);
   assert.match(asChild, /role="separator"/);
-  assert.doesNotMatch(asChild, /kt-divider/);
-
-  const text = source("separator.tsx");
-  assert.match(text, /React\.forwardRef/);
-  assert.match(text, /ref=\{ref\}/);
-  assert.match(text, /useDesignPilotKit/);
 });
 
-test("table compound primitives borrow design table styles without changing markup or APIs", () => {
+test("table compound primitives preserve native semantics, data-slot, and both selected contracts", () => {
   for (const Comp of [
     Table,
     TableBody,
@@ -224,43 +202,36 @@ test("table compound primitives borrow design table styles without changing mark
         h(TableCell, { className: "font-medium" }, "1"),
         h(TableCell, null, "Spring renewal"),
       ),
+      h(
+        TableRow,
+        { "data-selected": "true", "aria-selected": "true" },
+        h(TableCell, null, "2"),
+        h(TableCell, null, "Summer launch"),
+      ),
     ),
     h(TableFooter, null, h(TableRow, null, h(TableCell, { colSpan: 2 }, "Total"))),
   );
 
-  const flagOff = render(table);
-  assert.doesNotMatch(flagOff, /kt-table|kt-surface-table/);
-  assert.match(flagOff, /data-slot="table-container" class="relative w-full overflow-x-auto"/);
-  assert.match(flagOff, /data-slot="table" class="w-full caption-bottom text-sm"/);
-  assert.match(flagOff, /data-slot="table-header" class="\[&amp;_tr\]:border-b"/);
-  assert.match(flagOff, /data-slot="table-body" class="\[&amp;_tr:last-child\]:border-0 align-top"/);
-  assert.match(flagOff, /data-slot="table-row" class="hover:bg-muted\/50 data-\[state=selected\]:bg-muted border-b transition-colors"/);
-  assert.match(flagOff, /data-slot="table-head" class="text-foreground h-10 px-2 text-left/);
-  assert.match(flagOff, /data-slot="table-cell" class="p-2 align-middle/);
-  assert.match(flagOff, /data-slot="table-footer" class="bg-muted\/50 border-t font-medium/);
-  assert.match(flagOff, /data-slot="table-caption" class="text-muted-foreground mt-4 text-sm"/);
-  assert.match(flagOff, /<table[^>]*aria-label="Campaigns"/);
-
-  const flagOn = pilot(table);
-  assert.match(flagOn, /data-slot="table-container" class="relative w-full overflow-x-auto kt-table-shell kt-scroll kt-table-scroll"/);
-  assert.match(flagOn, /data-slot="table" class="kt-table kt-surface-table w-full caption-bottom"/);
-  assert.doesNotMatch(flagOn, /data-slot="table" class="[^"]*text-sm/);
-  assert.doesNotMatch(flagOn, /\[&amp;_tr\]:border-b/);
-  assert.match(flagOn, /data-slot="table-body" class="align-top"/);
-  assert.doesNotMatch(flagOn, /\[&amp;_tr:last-child\]:border-0/);
-  assert.match(flagOn, /data-slot="table-row" class="kt-surface-table-row transition-colors"/);
-  assert.doesNotMatch(flagOn, /hover:bg-muted/);
-  assert.match(flagOn, /data-slot="table-head" class="text-left align-middle whitespace-nowrap[^"]*w-12"/);
-  assert.doesNotMatch(flagOn, /\bh-10 px-2\b/);
-  assert.match(flagOn, /data-slot="table-cell" class="align-middle whitespace-nowrap[^"]*font-medium"/);
-  assert.doesNotMatch(flagOn, /\bp-2 align-middle\b/);
-  assert.match(flagOn, /data-slot="table-footer" class="kt-surface-table-footer"/);
-  assert.match(flagOn, /data-slot="table-caption" class="kt-surface-table-caption"/);
-  assert.match(flagOn, /data-state="selected"/);
-  assert.match(flagOn, /<table[^>]*aria-label="Campaigns"/);
+  const html = provider(table);
+  assert.match(
+    html,
+    /data-slot="table-container" class="relative w-full overflow-x-auto kt-table-shell kt-scroll kt-table-scroll"/,
+  );
+  assert.match(html, /data-slot="table" class="kt-table kt-surface-table w-full caption-bottom"/);
+  assert.match(html, /<table data-slot="table"[^>]*aria-label="Campaigns"/);
+  assert.match(html, /<caption data-slot="table-caption" class="kt-surface-table-caption"/);
+  assert.match(html, /<thead data-slot="table-header">/);
+  assert.match(html, /<tbody data-slot="table-body" class="align-top"/);
+  assert.match(html, /<tfoot data-slot="table-footer" class="kt-surface-table-footer">/);
+  assert.match(html, /data-slot="table-row"[^>]*data-state="selected"/);
+  assert.match(html, /data-slot="table-row"[^>]*data-selected="true"[^>]*aria-selected="true"/);
+  assert.match(html, /data-slot="table-row" class="kt-surface-table-row transition-colors"/);
+  assert.match(html, /data-slot="table-head" class="[^"]*w-12"/);
+  assert.match(html, /data-slot="table-cell" class="[^"]*font-medium"/);
+  assert.match(html, /colspan="2"|<td data-slot="table-cell"[^>]*colSpan="2"/i);
 });
 
-test("empty state keeps compound slots and uses design empty classes where compatible", () => {
+test("empty state keeps compound slots, canonical media/header, and heading semantics", () => {
   for (const Comp of [
     Empty,
     EmptyContent,
@@ -285,32 +256,25 @@ test("empty state keeps compound slots and uses design empty classes where compa
     h(EmptyContent, { className: "gap-2" }, h("button", { type: "button" }, "New campaign")),
   );
 
-  const flagOff = render(empty);
-  assert.doesNotMatch(flagOff, /kt-empty/);
-  assert.match(flagOff, /data-slot="empty" class="flex min-w-0 flex-1 flex-col items-center justify-center gap-6 text-balance rounded-lg border-dashed p-6 text-center md:p-12 border"/);
-  assert.match(flagOff, /data-slot="empty-icon" data-variant="icon" class="[^"]*size-10[^"]*bg-muted text-foreground/);
-  assert.match(flagOff, /data-slot="empty-title" class="text-lg font-medium tracking-tight"/);
-  assert.match(flagOff, /data-slot="empty-description" class="text-sm\/relaxed text-muted-foreground/);
-  assert.match(flagOff, /data-slot="empty-content" class="flex w-full min-w-0 max-w-sm flex-col items-center[^"]*text-balance text-sm gap-2"/);
-  assert.match(flagOff, /data-slot="empty-header"/);
-  assert.match(flagOff, /<button type="button">New campaign<\/button>/);
+  const html = provider(empty);
+  assert.match(html, /data-slot="empty" class="kt-empty-state[^"]*border"/);
+  assert.match(html, /data-slot="empty-icon" data-variant="icon" class="kt-empty-icon /);
+  assert.doesNotMatch(html, /bg-muted|size-10/);
+  assert.match(html, /data-slot="empty-header" class="kt-empty-header"/);
+  assert.match(html, /<h3 data-slot="empty-title" class="kt-empty-title">/);
+  assert.match(html, /<p data-slot="empty-description" class="kt-empty-desc">/);
+  assert.match(html, /data-slot="empty-content" class="kt-empty-actions gap-2"/);
+  assert.match(html, /<button type="button">New campaign<\/button>/);
 
-  const flagOn = pilot(empty);
-  assert.match(flagOn, /data-slot="empty" class="kt-empty-state flex-1 justify-center text-balance rounded-lg border-dashed border"/);
-  assert.match(flagOn, /data-slot="empty-icon" data-variant="icon" class="kt-empty-icon /);
-  assert.doesNotMatch(flagOn, /size-10|bg-muted/);
-  assert.match(flagOn, /data-slot="empty-title" class="kt-empty-title"/);
-  assert.match(flagOn, /data-slot="empty-description" class="kt-empty-desc"/);
-  assert.match(flagOn, /data-slot="empty-content" class="kt-empty-actions gap-2"/);
-  assert.match(flagOn, /data-slot="empty-header" class="flex max-w-sm flex-col items-center gap-2 text-center"/);
-  assert.match(flagOn, /<button type="button">New campaign<\/button>/);
-
-  const defaultMedia = pilot(h(Empty, null, h(EmptyMedia, null, h("span", null, "badge"))));
-  assert.match(defaultMedia, /data-slot="empty-icon" data-variant="default" class="mb-2 flex shrink-0/);
+  const defaultMedia = provider(
+    h(Empty, null, h(EmptyMedia, null, h("span", null, "badge"))),
+  );
+  assert.match(defaultMedia, /data-slot="empty-icon" data-variant="default" class="kt-empty-media /);
   assert.doesNotMatch(defaultMedia, /kt-empty-icon/);
+  assert.doesNotMatch(defaultMedia, /bg-muted|bg-transparent/);
 });
 
-test("avatar keeps Radix compound behavior and adopts design avatar tokens", () => {
+test("avatar keeps Radix compound behavior and fills/centers canonical fallbacks", () => {
   for (const Comp of [Avatar, AvatarFallback, AvatarImage]) {
     assert.equal(typeof Comp, "function");
   }
@@ -321,35 +285,26 @@ test("avatar keeps Radix compound behavior and adopts design avatar tokens", () 
     h(AvatarFallback, { className: "bg-surface-2 text-[10px]" }, "LO"),
   );
 
-  const flagOff = render(avatar);
-  assert.doesNotMatch(flagOff, /kt-avatar/);
-  assert.match(flagOff, /data-slot="avatar" class="relative flex size-8 shrink-0 overflow-hidden rounded-md border"/);
-  assert.match(flagOff, /data-slot="avatar-fallback" class="flex size-full items-center justify-center rounded-full bg-surface-2 text-\[10px\]">LO<\/span>/);
-  assert.match(flagOff, />LO</);
+  const html = provider(avatar);
+  assert.match(html, /data-slot="avatar" class="kt-avatar relative rounded-md border"/);
+  assert.match(
+    html,
+    /data-slot="avatar-fallback" class="kt-avatar-fallback bg-surface-2 text-\[10px\]">LO<\/span>/,
+  );
+  assert.doesNotMatch(html, /bg-muted/);
+  assert.match(html, />LO</);
 
-  const flagOn = pilot(avatar);
-  assert.match(flagOn, /data-slot="avatar" class="kt-avatar relative rounded-md border"/);
-  assert.match(flagOn, /data-slot="avatar-fallback" class="bg-surface-2 text-\[10px\]">LO<\/span>/);
-  assert.doesNotMatch(flagOn, /bg-muted/);
-  assert.match(flagOn, />LO</);
+  const defaultAvatar = provider(h(Avatar, null, h(AvatarFallback, null, "AB")));
+  assert.match(defaultAvatar, /data-slot="avatar" class="kt-avatar relative"/);
+  assert.doesNotMatch(defaultAvatar, /bg-muted/);
 
-  const defaultAvatarOff = render(h(Avatar, null, h(AvatarFallback, null, "AB")));
-  assert.match(defaultAvatarOff, /bg-muted flex size-full items-center justify-center rounded-full/);
-  const defaultAvatarOn = pilot(h(Avatar, null, h(AvatarFallback, null, "AB")));
-  assert.match(defaultAvatarOn, /data-slot="avatar" class="kt-avatar relative"/);
-  assert.doesNotMatch(defaultAvatarOn, /bg-muted/);
-
-  const text = source("avatar.tsx");
-  assert.match(text, /AvatarPrimitive\.Root/);
-  assert.match(text, /AvatarPrimitive\.Image/);
-  assert.match(text, /AvatarPrimitive\.Fallback/);
-  assert.match(text, /data-slot="avatar-image"/);
-  assert.match(text, /!kit && 'aspect-square size-full'/);
-  assert.match(text, /\{\.\.\.props\}/);
-  assert.match(text, /useDesignPilotKit/);
+  const image = provider(h(Avatar, null, h(AvatarImage, { src: "/a.png", alt: "A" })));
+  assert.match(image, /data-slot="avatar" class="kt-avatar relative"/);
+  const avatarSource = source("avatar.tsx");
+  assert.match(avatarSource, /<AvatarPrimitive\.Image[\s\S]*?data-slot="avatar-image"/);
 });
 
-test("surface adapters keep the design runtime lazy and scope tokens in the components layer", () => {
+test("surface adapters keep the design runtime lazy and scope canonical tokens in the components layer", () => {
   for (const file of [
     "card.tsx",
     "page-header.tsx",
@@ -359,8 +314,11 @@ test("surface adapters keep the design runtime lazy and scope tokens in the comp
     "avatar.tsx",
   ]) {
     const text = source(file);
-    assert.match(text, /useDesignPilotKit/, file);
     assert.doesNotMatch(text, /from\s+["']@kasitek\/design["']/, file);
+  }
+  for (const file of ["card.tsx", "page-header.tsx", "separator.tsx"]) {
+    const text = source(file);
+    assert.match(text, /useDesignKit/, file);
   }
 
   const css = source("surface-adapters.css");
@@ -369,8 +327,12 @@ test("surface adapters keep the design runtime lazy and scope tokens in the comp
   assert.match(css, /\.kt-design \.kt-surface-card\[data-slot="card"\] > \[data-slot="card-header"\]/);
   assert.match(css, /\.kt-design \.kt-surface-card \[data-slot="card-description"\]/);
   assert.match(css, /\.kt-design \.kt-table\.kt-surface-table tbody tr\[data-state="selected"\] td/);
+  assert.match(css, /\.kt-design \.kt-table\.kt-surface-table tbody tr\[data-selected="true"\] td/);
   assert.match(css, /\.kt-design \.kt-surface-table-caption/);
+  assert.match(css, /\.kt-design \.kt-empty-header/);
+  assert.match(css, /\.kt-design \.kt-empty-media/);
   assert.match(css, /\.kt-design \.kt-empty-desc a/);
+  assert.match(css, /\.kt-design \.kt-avatar > \[data-slot="avatar-fallback"\]/);
   assert.match(css, /var\(--kt-pad\)/);
   assert.match(css, /var\(--kt-inset\)/);
   assert.match(css, /var\(--kt-accent\)/);

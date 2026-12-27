@@ -277,7 +277,7 @@ test("shows unavailable separately from an empty list and recovers", async ({ pa
 
 test("keeps the Agents workspace readable in dark theme", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.addInitScript(() => localStorage.setItem("kasitek-theme", "dark"));
+  await page.addInitScript(() => localStorage.setItem("kasitek-dashboard-theme", "dark"));
   await page.goto("/agents");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByRole("region", { name: "Your agents", exact: true })).toBeVisible();
@@ -393,7 +393,7 @@ test("blocked organisation setup stops automatic refresh and keeps all defaults 
 
 for (const width of [1440, 768, 390]) test(`coordinates visible specialist work and queues a safe active follow-up at ${width}px`, async ({ page, request }) => {
   await page.setViewportSize({ width, height: 900 });
-  if (width === 390) await page.addInitScript(() => localStorage.setItem("kasitek-theme", "dark"));
+  if (width === 390) await page.addInitScript(() => localStorage.setItem("kasitek-dashboard-theme", "dark"));
   await page.goto("/agents");
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await page.getByRole("button", { name: /Growth assistant Guidance/ }).click();
@@ -736,7 +736,7 @@ for (const [code, description] of [
 
 for (const width of [1440, 768, 390]) for (const theme of ["light", "dark"]) test(`reports native runtime and streamed completion at ${width}px in ${theme}`, async ({ page, request }) => {
   await page.setViewportSize({ width, height: 900 });
-  await page.addInitScript(value => localStorage.setItem("kasitek-theme", value), theme);
+  await page.addInitScript(value => localStorage.setItem("kasitek-dashboard-theme", value), theme);
   let phase: "working" | "completed" = "working";
   let releaseStream: () => void = () => {};
   const ready = new Promise<void>(resolve => { releaseStream = resolve; });

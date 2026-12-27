@@ -133,7 +133,7 @@ export function ChannelPreview({
         <header className="space-y-1.5 border-b border-border bg-muted/40 px-4 py-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-              <PiEnvelope className="size-3.5 text-primary" />
+              <PiEnvelope className="size-3.5 text-[var(--kt-accent)]" />
               {payload.fromName || displayName}
             </span>
             {payload.audienceSegment ? (
@@ -158,7 +158,7 @@ export function ChannelPreview({
           </div>
           {payload.ctaLabel ? (
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--kt-accent)] px-4 py-2 text-xs font-semibold text-[var(--kt-on-accent)]">
                 {payload.ctaLabel}
                 <PiArrowSquareOut className="size-3.5" />
               </span>
@@ -194,7 +194,7 @@ export function ChannelPreview({
               <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                 Search snippet
               </p>
-              <p className="mt-1 truncate font-medium text-primary">
+              <p className="mt-1 truncate font-medium text-[var(--kt-accent)]">
                 {payload.seoTitle || payload.headline || "Article title"}
               </p>
               {payload.seoDescription ? (
@@ -361,7 +361,7 @@ export function ChannelPreview({
             <PiRepeat className="size-3.5" /> Share
           </span>
         </div>
-        <span className={overLimit ? "font-semibold text-destructive" : ""}>
+        <span className={overLimit ? "font-semibold text-[var(--kt-red)]" : ""}>
           {text.length} / {capabilities.maxTextLength.toLocaleString()}
         </span>
       </footer>

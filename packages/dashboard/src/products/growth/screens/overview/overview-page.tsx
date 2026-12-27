@@ -206,12 +206,12 @@ export function OverviewPage() {
                 const Icon = item.icon;
                 return (
                   <div key={item.title} className="flex min-h-[56px] items-center gap-3 border-b border-[var(--lab-line)] py-2.5 last:border-0">
-                    <span className="lab-glass-chip grid size-8 shrink-0 place-items-center rounded-full text-[var(--brand)]">
+                    <span className="lab-glass-chip grid size-8 shrink-0 place-items-center rounded-full text-[var(--kt-accent)]">
                       <Icon className="size-4" />
                     </span>
                     <span className="min-w-0 flex-1 text-[13px] font-medium">{item.title}</span>
                     <span className="text-base font-semibold tabular-nums">{item.count}</span>
-                    <Link to={item.href} className="lab-glass-btn inline-flex min-h-7 shrink-0 items-center rounded-md px-2 text-[11px] text-[var(--brand)]">
+                    <Link to={item.href} className="lab-glass-btn inline-flex min-h-7 shrink-0 items-center rounded-md px-2 text-[11px] text-[var(--kt-accent)]">
                       {item.action}
                     </Link>
                   </div>
@@ -233,11 +233,11 @@ export function OverviewPage() {
               ].map((row) => (
                 <div key={row.label}>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[var(--ink-2)]">{row.label}</span>
+                    <span className="text-[var(--kt-muted)]">{row.label}</span>
                     <span className="font-semibold tabular-nums">{row.value}</span>
                   </div>
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--lab-line)]">
-                    <div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${row.pct}%` }} />
+                    <div className="h-full rounded-full bg-[var(--kt-accent)]" style={{ width: `${row.pct}%` }} />
                   </div>
                 </div>
               ))}
@@ -249,7 +249,7 @@ export function OverviewPage() {
             <div className="mt-3 flex items-center gap-4">
               <Donut
                 segments={[
-                  { value: 2, color: "var(--brand)" },
+                  { value: 2, color: "var(--kt-accent)" },
                   { value: 1, color: "#8b5cf6" },
                   { value: 1, color: "#14b8a6" },
                   { value: 1, color: "#c2902f" },
@@ -258,7 +258,7 @@ export function OverviewPage() {
               />
               <div className="space-y-1.5 text-xs">
                 {[
-                  { label: "Ongoing", value: "2", color: "var(--brand)" },
+                  { label: "Ongoing", value: "2", color: "var(--kt-accent)" },
                   { label: "Scheduled", value: "1", color: "#8b5cf6" },
                   { label: "Planning", value: "1", color: "#14b8a6" },
                   { label: "Completed", value: "1", color: "#c2902f" },
@@ -266,7 +266,7 @@ export function OverviewPage() {
                 ].map((row) => (
                   <div key={row.label} className="flex items-center gap-2">
                     <span className="size-2 rounded-full" style={{ background: row.color }} />
-                    <span className="text-[var(--ink-2)]">{row.label}</span>
+                    <span className="text-[var(--kt-muted)]">{row.label}</span>
                     <strong className="ml-auto tabular-nums">{row.value}</strong>
                   </div>
                 ))}
@@ -284,7 +284,7 @@ export function OverviewPage() {
                 { label: "WhatsApp numbers", value: 1, href: "/growth/connections" },
                 { label: "Contacts", value: 8, href: "/growth/contacts" },
               ].map((row) => (
-                <Link key={row.label} to={row.href} className="flex min-h-[44px] items-center justify-between gap-4 border-b border-[var(--lab-line)] text-[13px] text-[var(--ink-2)] last:border-0 hover:text-foreground">
+                <Link key={row.label} to={row.href} className="flex min-h-[44px] items-center justify-between gap-4 border-b border-[var(--lab-line)] text-[13px] text-[var(--kt-muted)] last:border-0 hover:text-foreground">
                   <span>{row.label}</span>
                   <strong className="text-base font-semibold text-foreground">{row.value}</strong>
                 </Link>
@@ -315,7 +315,7 @@ export function OverviewPage() {
                   {recentCampaigns.map((campaign) => (
                     <TableRow key={campaign.id}>
                       <TableCell>
-                        <Link to={`/growth/campaigns/${campaign.id}`} className="lab-cell-title hover:text-[var(--brand)]">
+                        <Link to={`/growth/campaigns/${campaign.id}`} className="lab-cell-title hover:text-[var(--kt-accent)]">
                           {campaign.name}
                         </Link>
                       </TableCell>

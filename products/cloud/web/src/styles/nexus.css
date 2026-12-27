@@ -84,11 +84,16 @@
   }
 
   .nexus-console-root a {
-    color: var(--kt-accent);
     text-decoration: none;
   }
 
-  .nexus-console-root :where(a:not([data-slot="button"]):not(.kt-nav-tab):not(.pg-error-link):not(.cloud-list-main):hover) {
+  /* Shared button anchors keep their canonical component colors; only plain
+     console links receive the accent/underline treatment. */
+  .nexus-console-root a:where(:not([data-slot="button"]):not(.kt-btn)) {
+    color: var(--kt-accent);
+  }
+
+  .nexus-console-root :where(a:not([data-slot="button"]):not(.kt-btn):not(.kt-nav-tab):not(.pg-error-link):not(.cloud-list-main):hover) {
     text-decoration: underline;
   }
 

@@ -1,8 +1,15 @@
 "use client"
 
 import * as React from "react"
+import {
+  PiSidebar as SidebarCollapseIcon,
+  PiSidebarSimple as SidebarExpandIcon,
+  PiX as CloseIcon,
+} from "react-icons/pi"
 
-import { useDesignPilotKit } from "./pilot-kit.js"
+import { useDesignKit } from "./pilot-kit.js"
+import { SharedShellContext } from "./shell.js"
+import { cn } from "./utils.js"
 
 export type SidebarItem = {
   id: string
@@ -62,13 +69,14 @@ function ChevronDownIcon({ className }: { className?: string }) {
   )
 }
 
+function isCollapsible(section: SidebarSection) {
+  return Boolean(section.collapsible || section.onToggle)
+}
+
 /**
- * Design Sidebar adapter with optional collapsible groups.
- *
- * The shared design Sidebar owns the frame, whole-sidebar toggle, mobile close
- * control, search slot and footer. This adapter renders the section list inside
- * that Sidebar so groups can add keyboard-operable toggles and hidden lists
- * without changing the upstream package.
+ * Shared Sidebar adapter. Plain section lists render through the design
+ * Sidebar; collapsible groups use a thin canonical frame with one nav landmark
+ * and AppShell-provided mobile drawer close wiring.
  */
 export function Sidebar({
   header,
@@ -88,114 +96,17 @@ export function Sidebar({
   className,
   ...rest
 }: SidebarProps) {
-  const kit = useDesignPilotKit()
+  const kit = useDesignKit()
+  const shell = React.useContext(SharedShellContext)
   const baseId = sanitizeId(React.useId())
 
-  function renderSections(pilot: boolean) {
-    return sections.map((section, index) => {
-      const groupId = section.id ?? section.label ?? `section-${index}`
-      const safeId = sanitizeId(groupId)
-      const toggleId = `${baseId}-group-${index}-${safeId}-toggle`
-      const listId = `${baseId}-group-${index}-${safeId}-list`
-      // The shared Sidebar collapses by data attribute and ignores `collapsed`
-      // while narrow. Keep pilot group controls in the tree and let scoped CSS
-      // hide them only for an actually collapsed rail; otherwise a stale
-      // desktop collapse removes toggles from the mobile drawer.
-      const forceExpanded = collapsed && !pilot
-      const groupCollapsed = !forceExpanded && Boolean(section.collapsed)
-      const collapsible = Boolean(section.collapsible || section.onToggle) && !forceExpanded
-      const sectionClass = pilot ? "kt-nav-section" : undefined
-      const labelClass = pilot ? "kt-nav-label" : undefined
-      const toggleClass = pilot ? "kt-nav-label kt-nav-group-toggle" : undefined
-      const listClass = pilot ? "kt-nav-list" : undefined
-      const itemClass = pilot ? "kt-nav-item" : undefined
-      const iconClass = pilot ? "kt-nav-icon" : undefined
-      const textClass = pilot ? "kt-nav-text" : undefined
-      const badgeClass = pilot ? "kt-nav-badge" : undefined
-
-      return (
-        <div
-          key={groupId}
-          className={sectionClass}
-          data-group-id={groupId}
-          data-collapsed={groupCollapsed ? "true" : "false"}
-        >
-          {section.label ? (
-            collapsible ? (
-              <button
-                type="button"
-                id={toggleId}
-                className={toggleClass}
-                aria-expanded={!groupCollapsed}
-                aria-controls={listId}
-                onClick={() => section.onToggle?.()}
-              >
-                <span>{section.label}</span>
-                <ChevronDownIcon className={pilot ? "kt-nav-group-chevron" : undefined} />
-              </button>
-            ) : (
-              <div className={labelClass}>{section.label}</div>
-            )
-          ) : null}
-          <ul id={listId} className={listClass} hidden={groupCollapsed}>
-            {section.items.map((item) => {
-              const current = activeId === item.id
-              const content = (
-                <>
-                  {item.icon ? (
-                    <span className={iconClass} aria-hidden="true">
-                      {item.icon}
-                    </span>
-                  ) : null}
-                  <span className={textClass}>{item.label}</span>
-                  {item.badge != null ? (
-                    <span className={badgeClass}>{item.badge}</span>
-                  ) : null}
-                </>
-              )
-              const title = collapsed ? item.label : undefined
-              return (
-                <li key={item.id}>
-                  {item.href && !item.disabled ? (
-                    <a
-                      href={item.href}
-                      className={itemClass}
-                      aria-current={current ? "page" : undefined}
-                      title={title}
-                      onClick={() => onNavigate?.(item.id, item)}
-                    >
-                      {content}
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      className={itemClass}
-                      aria-current={current ? "page" : undefined}
-                      title={title}
-                      disabled={item.disabled}
-                      onClick={() => {
-                        if (!item.disabled) onNavigate?.(item.id, item)
-                      }}
-                    >
-                      {content}
-                    </button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      )
-    })
-  }
-
-  if (kit) {
+  if (!sections.some(isCollapsible)) {
     return (
       <kit.Sidebar
         {...rest}
         header={header}
         search={search}
-        sections={[]}
+        sections={sections}
         activeId={activeId}
         onNavigate={onNavigate}
         footer={footer}
@@ -207,56 +118,190 @@ export function Sidebar({
         expandLabel={expandLabel}
         closeLabel={closeLabel}
         className={className}
-        data-kt-pilot-nav=""
+        data-slot="sidebar"
       >
-        <nav
-          className="kt-sidebar-nav"
-          aria-label={navigationLabel ?? "Primary navigation"}
-        >
-          {renderSections(true)}
-        </nav>
         {children}
       </kit.Sidebar>
     )
   }
 
+  const narrow = shell?.narrow ?? false
+  const effectiveCollapsed = collapsed && !narrow
+  const resolvedLabel = label ?? "Sidebar"
+  const resolvedNavigationLabel = navigationLabel ?? "Primary navigation"
+  const resolvedCollapseLabel = collapseLabel ?? "Collapse sidebar"
+  const resolvedExpandLabel = expandLabel ?? "Expand sidebar"
+  const resolvedCloseLabel = closeLabel ?? "Close sidebar"
+
+  function navigate(item: SidebarItem, origin?: HTMLElement | null) {
+    if (item.disabled) return
+    onNavigate?.(item.id, item)
+    if (narrow) shell?.closeMobile(true, origin)
+  }
+
+  const showHead = Boolean(header || onCollapsedChange || narrow)
+
   return (
     <aside
       {...rest}
-      className={className}
-      aria-label={label ?? "Sidebar"}
-      data-collapsed={collapsed ? "true" : "false"}
+      className={cn("kt-sidebar", className)}
+      aria-label={resolvedLabel}
+      data-collapsed={effectiveCollapsed ? "true" : "false"}
       data-slot="sidebar"
     >
-      {header || onCollapsedChange ? (
-        <div data-slot="sidebar-head">
-          {header ? <div data-slot="sidebar-brand">{header}</div> : null}
-          {onCollapsedChange ? (
+      {showHead ? (
+        <div className="kt-sidebar-head" data-slot="sidebar-head">
+          {header ? (
+            <div className="kt-sidebar-brand" data-slot="sidebar-brand">
+              {header}
+            </div>
+          ) : null}
+          {narrow ? (
             <button
               type="button"
+              className="kt-btn kt-ghost kt-icon kt-sidebar-close"
+              data-slot="sidebar-close"
+              aria-label={resolvedCloseLabel}
+              title={resolvedCloseLabel}
+              onClick={(event) =>
+                shell?.closeMobile(true, event.currentTarget)
+              }
+            >
+              <CloseIcon aria-hidden="true" />
+            </button>
+          ) : onCollapsedChange ? (
+            <button
+              type="button"
+              className="kt-btn kt-ghost kt-icon kt-sidebar-toggle"
               data-slot="sidebar-toggle"
               aria-label={
-                collapsed
-                  ? (expandLabel ?? "Expand sidebar")
-                  : (collapseLabel ?? "Collapse sidebar")
+                effectiveCollapsed ? resolvedExpandLabel : resolvedCollapseLabel
               }
-              aria-expanded={!collapsed}
+              title={
+                effectiveCollapsed ? resolvedExpandLabel : resolvedCollapseLabel
+              }
+              aria-expanded={!effectiveCollapsed}
               onClick={() => onCollapsedChange(!collapsed)}
             >
-              {collapsed ? "Expand" : "Collapse"}
+              {effectiveCollapsed ? (
+                <SidebarExpandIcon aria-hidden="true" />
+              ) : (
+                <SidebarCollapseIcon aria-hidden="true" />
+              )}
             </button>
           ) : null}
         </div>
       ) : null}
-      {search ? <div data-slot="sidebar-search">{search}</div> : null}
+      {search ? (
+        <div className="kt-sidebar-search" data-slot="sidebar-search">
+          {search}
+        </div>
+      ) : null}
       <nav
-        aria-label={navigationLabel ?? "Primary navigation"}
+        className="kt-sidebar-nav"
+        aria-label={resolvedNavigationLabel}
         data-slot="sidebar-nav"
       >
-        {renderSections(false)}
+        {sections.map((section, index) => {
+          const groupId = section.id ?? section.label ?? `section-${index}`
+          const safeId = sanitizeId(groupId)
+          const toggleId = `${baseId}-group-${index}-${safeId}-toggle`
+          const listId = `${baseId}-group-${index}-${safeId}-list`
+          // A collapsed desktop rail cannot keep groups collapsed: the rail
+          // hides group toggles, so hidden lists would be visible without a
+          // way to expand them. Force those groups open so ARIA and rendering
+          // agree.
+          const forceExpanded = effectiveCollapsed
+          const groupCollapsed = !forceExpanded && Boolean(section.collapsed)
+          const collapsible = isCollapsible(section)
+
+          return (
+            <div
+              key={groupId}
+              className="kt-nav-section"
+              data-group-id={groupId}
+              data-collapsed={groupCollapsed ? "true" : "false"}
+            >
+              {section.label ? (
+                collapsible ? (
+                  <button
+                    type="button"
+                    id={toggleId}
+                    className="kt-nav-label kt-nav-group-toggle"
+                    aria-expanded={!groupCollapsed}
+                    aria-controls={listId}
+                    onClick={() => section.onToggle?.()}
+                  >
+                    <span>{section.label}</span>
+                    <ChevronDownIcon className="kt-nav-group-chevron" />
+                  </button>
+                ) : (
+                  <div className="kt-nav-label">{section.label}</div>
+                )
+              ) : null}
+              <ul
+                id={listId}
+                className="kt-nav-list"
+                hidden={groupCollapsed}
+              >
+                {section.items.map((item) => {
+                  const current = activeId === item.id
+                  const title = effectiveCollapsed ? item.label : undefined
+                  const content = (
+                    <>
+                      {item.icon ? (
+                        <span className="kt-nav-icon" aria-hidden="true">
+                          {item.icon}
+                        </span>
+                      ) : null}
+                      <span className="kt-nav-text">{item.label}</span>
+                      {item.badge != null ? (
+                        <span className="kt-nav-badge">{item.badge}</span>
+                      ) : null}
+                    </>
+                  )
+                  return (
+                    <li key={item.id}>
+                      {item.href && !item.disabled ? (
+                        <a
+                          href={item.href}
+                          className="kt-nav-item"
+                          aria-current={current ? "page" : undefined}
+                          title={title}
+                          onClick={(event) =>
+                            navigate(item, event.currentTarget)
+                          }
+                        >
+                          {content}
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          className="kt-nav-item"
+                          aria-current={current ? "page" : undefined}
+                          title={title}
+                          disabled={item.disabled}
+                          onClick={(event) =>
+                            navigate(item, event.currentTarget)
+                          }
+                        >
+                          {content}
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )
+        })}
       </nav>
       {children}
-      {footer ? <div data-slot="sidebar-footer">{footer}</div> : null}
+      {footer ? (
+        <div className="kt-sidebar-footer" data-slot="sidebar-footer">
+          {footer}
+        </div>
+      ) : null}
     </aside>
   )
 }

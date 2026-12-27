@@ -3,7 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 
-import { useDesignPilotKit, useSharedDesignPortalContainer } from "./pilot-kit.js";
+import { useSharedDesignPortalContainer } from "./pilot-kit.js";
 import { cn } from "./utils.js";
 import type { PopoverPlacement } from "@kasitek/design";
 
@@ -137,7 +137,6 @@ export function Popover({
   anchorStyle,
   contentProps,
 }: PopoverProps) {
-  const kit = useDesignPilotKit();
   const portalContainer = useSharedDesignPortalContainer();
   const reactId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const layerId = id ?? `kt-popover-${reactId}`;
@@ -319,11 +318,16 @@ export function Popover({
 
   const container =
     portalContainer ?? (typeof document !== "undefined" ? document.body : null);
+  const {
+    className: contentClassName,
+    style: contentStyle,
+    ...contentRest
+  } = contentProps ?? {};
 
   const layer = open && container && typeof document !== "undefined"
     ? createPortal(
         <div
-          {...contentProps}
+          {...contentRest}
           ref={layerRef}
           id={layerId}
           data-slot="popover-content"
@@ -334,20 +338,18 @@ export function Popover({
           aria-label={label}
           tabIndex={-1}
           className={cn(
-            kit
-              ? unstyled
-                ? "kt-floating"
-                : "kt-popover kt-floating"
-              : "z-[var(--z-popover)] min-w-[12rem] rounded-md border bg-popover p-4 text-popover-foreground shadow-md",
+            unstyled ? "kt-floating" : "kt-popover kt-floating",
+            contentClassName,
             className,
           )}
           style={{
+            ...contentStyle,
             ...style,
             position: "fixed",
             top: position?.top ?? 0,
             left: position?.left ?? 0,
-            zIndex: style?.zIndex ?? "var(--z-popover, 62)",
-            minWidth: position?.minWidth ?? style?.minWidth,
+            zIndex: style?.zIndex ?? contentStyle?.zIndex ?? "var(--z-popover, 62)",
+            minWidth: position?.minWidth ?? style?.minWidth ?? contentStyle?.minWidth,
             visibility: position ? "visible" : "hidden",
           }}
         >

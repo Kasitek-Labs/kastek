@@ -102,18 +102,18 @@ function CatalogSection({
 }
 
 const swatches = [
-  ["canvas", "var(--canvas)"],
-  ["surface", "var(--surface)"],
-  ["surface-2", "var(--surface-2)"],
-  ["line", "var(--line)"],
-  ["ink-1", "var(--ink-1)"],
-  ["ink-2", "var(--ink-2)"],
-  ["ink-3", "var(--ink-3)"],
-  ["brand", "var(--brand)"],
-  ["success", "var(--success)"],
-  ["warning", "var(--warning)"],
-  ["danger", "var(--danger)"],
-  ["info", "var(--info)"],
+  ["canvas", "var(--kt-bg)"],
+  ["surface", "var(--kt-surface)"],
+  ["surface-2", "var(--kt-hover)"],
+  ["line", "var(--kt-line)"],
+  ["ink-1", "var(--kt-ink)"],
+  ["ink-2", "var(--kt-muted)"],
+  ["ink-3", "color-mix(in srgb, var(--kt-muted) 78%, transparent)"],
+  ["brand", "var(--kt-accent)"],
+  ["success", "var(--kt-green)"],
+  ["warning", "var(--kt-warning)"],
+  ["danger", "var(--kt-red)"],
+  ["info", "var(--kt-info)"],
 ] as const;
 
 const statuses: CampaignStatus[] = [
@@ -183,11 +183,11 @@ export function CatalogPage({ product }: { product: ProductConfig }) {
             <span>14 / 400</span>
           </div>
           <div className="lab-catalog-type-row">
-            <span style={{ fontSize: 12, color: "var(--ink-2)" }}>Secondary and metadata.</span>
+            <span style={{ fontSize: 12, color: "var(--kt-muted)" }}>Secondary and metadata.</span>
             <span>12 / 400</span>
           </div>
           <div className="lab-catalog-type-row">
-            <span style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--ink-3)" }}>Label</span>
+            <span style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.04em", color: "color-mix(in srgb, var(--kt-muted) 78%, transparent)" }}>Label</span>
             <span>11 / 500</span>
           </div>
         </CatalogSection>

@@ -30,6 +30,12 @@ export default defineConfig(({ mode }) => {
         "@kasitek/product-lab/mount": fileURLToPath(
           new URL("../../../packages/dashboard/src/mount.tsx", import.meta.url),
         ),
+        "@kasitek-labs/ui/button": fileURLToPath(
+          new URL("../../../packages/ui/dist/button.js", import.meta.url),
+        ),
+        "@kasitek-labs/ui/dialog": fileURLToPath(
+          new URL("../../../packages/ui/dist/dialog.js", import.meta.url),
+        ),
         "@": fileURLToPath(new URL("../../../packages/dashboard/src", import.meta.url)),
       },
     },

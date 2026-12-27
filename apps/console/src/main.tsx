@@ -3,7 +3,16 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './styles.css'
+import { SharedDesignProvider } from '@kasitek-labs/ui/design-provider'
 import { consoleConfig } from './config'
+
+function ConsoleRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <SharedDesignProvider theme="dark" className="console-root">
+      {children}
+    </SharedDesignProvider>
+  )
+}
 
 async function start() {
   const container = document.getElementById('root')
@@ -14,7 +23,9 @@ async function start() {
     const { DemoApp } = await import('./demo/DemoApp')
     root.render(
       <React.StrictMode>
-        <DemoApp config={consoleConfig} />
+        <ConsoleRoot>
+          <DemoApp config={consoleConfig} />
+        </ConsoleRoot>
       </React.StrictMode>,
     )
     return
@@ -23,7 +34,9 @@ async function start() {
   const { App } = await import('./App')
   root.render(
     <React.StrictMode>
-      <App config={consoleConfig} />
+      <ConsoleRoot>
+        <App config={consoleConfig} />
+      </ConsoleRoot>
     </React.StrictMode>,
   )
 }
