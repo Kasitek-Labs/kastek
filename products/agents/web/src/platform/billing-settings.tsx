@@ -159,14 +159,14 @@ export function BillingSettings({ organizationId }: { organizationId: string }) 
       {error ? <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p> : null}
       {!data && !error ? <p className="text-sm text-muted-foreground">Loading billing…</p> : null}
       {data && !data.configured ? (
-        <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+        <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
           <p className="text-sm text-muted-foreground">Billing is not configured.</p>
         </section>
       ) : null}
 
       {data?.configured ? (
         <>
-          <section className="overflow-hidden rounded-xl border border-border bg-card shadow-[var(--shadow-panel)]">
+          <section className="overflow-hidden rounded-xl border border-border bg-card shadow-[var(--kt-shadow-1)]">
             <div className="flex flex-wrap items-start justify-between gap-5 border-b border-border bg-gradient-to-br from-primary/10 via-card to-card p-5">
               <div>
                 <p className="text-xs font-medium uppercase tracking-[0.14em] text-primary">Current plan</p>
@@ -222,7 +222,7 @@ export function BillingSettings({ organizationId }: { organizationId: string }) 
             </div>
           </section>
 
-          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
             <h2 className="text-base font-semibold text-foreground">Invoices</h2>
             <p className="mt-1 text-sm text-muted-foreground">Your billing documents.</p>
             {invoices.length ? (
@@ -315,24 +315,24 @@ export function UsageSettings({ organizationId }: { organizationId: string }) {
       {!usage ? null : (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-panel)]">
+            <div className="rounded-xl border border-border bg-card p-4 shadow-[var(--kt-shadow-1)]">
               <p className="text-xs text-muted-foreground">AI usage</p>
               <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{usd(usage.creditsUsed)}</p>
               <p className="mt-1 text-xs text-muted-foreground">in the last 30 days</p>
             </div>
-            <div className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-panel)]">
+            <div className="rounded-xl border border-border bg-card p-4 shadow-[var(--kt-shadow-1)]">
               <p className="text-xs text-muted-foreground">Model requests</p>
               <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{modelRequests.toLocaleString()}</p>
               <p className="mt-1 text-xs text-muted-foreground">Across all models</p>
             </div>
-            <div className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-panel)]">
+            <div className="rounded-xl border border-border bg-card p-4 shadow-[var(--kt-shadow-1)]">
               <p className="text-xs text-muted-foreground">Tokens</p>
               <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{tokenMeter ? Number(tokenMeter.used).toLocaleString() : "—"}</p>
               <p className="mt-1 text-xs text-muted-foreground">Accounted model tokens</p>
             </div>
           </div>
 
-          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
             {allowance.exhausted ? (
               <div role="alert" className="mb-5 rounded-lg border border-destructive/30 bg-destructive/10 p-4">
                 <div className="flex items-start gap-3">
@@ -379,7 +379,7 @@ export function UsageSettings({ organizationId }: { organizationId: string }) {
             </div>
           </section>
 
-          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
             <div>
               <h2 className="text-base font-semibold text-foreground">Daily AI usage</h2>
               <p className="mt-1 text-sm text-muted-foreground">{date(usage.from)} – {date(usage.to)}</p>
@@ -387,7 +387,7 @@ export function UsageSettings({ organizationId }: { organizationId: string }) {
             <UsageBars daily={usage.daily} />
           </section>
 
-          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
             <h2 className="text-base font-semibold text-foreground">Usage by meter</h2>
             {usage.breakdown.length ? (
               <div className="mt-4 overflow-x-auto rounded-lg border border-border">
@@ -409,7 +409,7 @@ export function UsageSettings({ organizationId }: { organizationId: string }) {
             ) : <p className="mt-3 text-sm text-muted-foreground">No usage in this period.</p>}
           </section>
 
-          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+          <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-foreground">Usage by model</h2>
@@ -449,7 +449,7 @@ export function UsageSettings({ organizationId }: { organizationId: string }) {
           </section>
 
           {usage.grants?.length ? (
-            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-base font-semibold text-foreground">AI usage grants</h2>
                 <span className="text-xs text-muted-foreground">{usd(usage.credits.available)} available</span>

@@ -51,10 +51,10 @@ function Toaster({
         "--border-radius": "var(--kt-radius)",
       } as React.CSSProperties)
     : ({
-        "--normal-bg": "var(--popover)",
-        "--normal-text": "var(--popover-foreground)",
-        "--normal-border": "var(--border)",
-        "--border-radius": "var(--radius)",
+        "--normal-bg": "var(--kt-surface)",
+        "--normal-text": "var(--kt-ink)",
+        "--normal-border": "var(--kt-line)",
+        "--border-radius": "var(--kt-radius)",
       } as React.CSSProperties)
 
   const toaster = (

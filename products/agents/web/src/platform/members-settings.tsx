@@ -291,7 +291,7 @@ export function MembersSettings({
   if (loading) return <div className="space-y-4"><Skeleton className="h-7 w-40" /><Skeleton className="h-28 w-full" /></div>;
 
   return (
-    <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+    <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-foreground">Members</h2>

@@ -544,7 +544,7 @@ export function AgencyClientOverviewPage() {
                 <Link
                   key={agent.id}
                   to={agentDetailPath(agentsStore.scope, agent.id)}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--lab-line)] px-2.5 py-2 text-xs hover:border-[var(--brand)]"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--lab-line)] px-2.5 py-2 text-xs hover:border-[var(--kt-accent)]"
                 >
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-1.5">

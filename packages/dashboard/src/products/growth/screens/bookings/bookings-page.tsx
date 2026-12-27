@@ -239,7 +239,7 @@ function LinkedBookingDetails({
           </p>
         ) : null}
         {capacity <= 0 ? (
-          <p className="mt-2 text-[11px] leading-5 text-[var(--warning)]">No open slots</p>
+          <p className="mt-2 text-[11px] leading-5 text-[var(--kt-warning)]">No open slots</p>
         ) : null}
         {linked.reminderState === "suppressed" ? (
           <div className="mt-3">
@@ -645,7 +645,7 @@ export function BookingsPage() {
               <Button
                 type="button"
                 variant="ghost"
-                className="mt-4 h-auto justify-start gap-1.5 rounded-none bg-transparent p-0 text-xs font-medium text-[var(--brand)] hover:bg-transparent"
+                className="mt-4 h-auto justify-start gap-1.5 rounded-none bg-transparent p-0 text-xs font-medium text-[var(--kt-accent)] hover:bg-transparent"
                 onClick={() => {
                   setServiceId(service.id);
                   setSlotStart(null);
@@ -857,11 +857,11 @@ export function BookingsPage() {
                   <Label>Available times</Label>
                   <span className="flex items-center gap-3 text-[10px] text-muted-foreground">
                     <span className="inline-flex items-center gap-1">
-                      <span className="size-1.5 rounded-full bg-[var(--brand)]" />
+                      <span className="size-1.5 rounded-full bg-[var(--kt-accent)]" />
                       Free
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="size-1.5 rounded-full bg-[var(--ink-3)] opacity-50" />
+                      <span className="size-1.5 rounded-full bg-[var(--kt-muted)] opacity-50" />
                       Busy
                     </span>
                   </span>
@@ -892,7 +892,7 @@ export function BookingsPage() {
                   })}
                 </div>
                 {!connectedConflictAccounts.length ? (
-                  <p className="text-[11px] leading-4 text-[var(--warning)]">
+                  <p className="text-[11px] leading-4 text-[var(--kt-warning)]">
                     No calendar is connected for conflict checks.
                   </p>
                 ) : null}
@@ -1138,7 +1138,7 @@ export function BookingsPage() {
                 <CalendarSyncBadge booking={selected} />
               </div>
               {selected.sync.error ? (
-                <p className="mt-2 text-[11px] leading-5 text-[var(--warning)]">
+                <p className="mt-2 text-[11px] leading-5 text-[var(--kt-warning)]">
                   {selected.sync.error}
                 </p>
               ) : null}

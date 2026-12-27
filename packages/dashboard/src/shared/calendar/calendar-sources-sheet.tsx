@@ -101,7 +101,7 @@ export function CalendarSourcesSheet({
                 </div>
 
                 {needsAttention ? (
-                  <div className="mt-3 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning)]/8 p-3 text-xs leading-5">
+                  <div className="mt-3 rounded-lg border border-[var(--kt-warning)]/30 bg-[var(--kt-warning)]/8 p-3 text-xs leading-5">
                     <p>{account.error ?? "Reconnect this calendar to resume syncing."}</p>
                     <Button
                       size="sm"
@@ -267,7 +267,7 @@ export function CalendarSourcesSheet({
           <div className="lab-calendar-source-head">
             <span
               className="lab-provider-mark"
-              style={{ "--provider-color": "var(--brand)" } as React.CSSProperties}
+              style={{ "--provider-color": "var(--kt-accent)" } as React.CSSProperties}
             >
               <CalendarDays className="size-5" />
             </span>

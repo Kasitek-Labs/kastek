@@ -59,14 +59,14 @@ function AnalyticsChart({ series }: { series: number[] }) {
       <svg viewBox={`0 0 ${width} ${height}`} className="lab-chart-svg" role="img" aria-label="Analytics trend">
         {[0, 0.25, 0.5, 0.75, 1].map((step) => (
           <g key={step}>
-            <line x1={padding.left} x2={width - padding.right} y1={y(step * max)} y2={y(step * max)} stroke="var(--line)" strokeDasharray="3 4" />
-            <text x="0" y={y(step * max) + 4} fontSize="10" fill="var(--ink-3)">
+            <line x1={padding.left} x2={width - padding.right} y1={y(step * max)} y2={y(step * max)} stroke="var(--kt-line)" strokeDasharray="3 4" />
+            <text x="0" y={y(step * max) + 4} fontSize="10" fill="color-mix(in srgb, var(--kt-muted) 78%, transparent)">
               {Math.round(step * max).toLocaleString("en-US")}
             </text>
           </g>
         ))}
-        <polygon points={area} fill="var(--brand-soft)" opacity="0.8" />
-        <polyline points={points} fill="none" stroke="var(--brand)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        <polygon points={area} fill="var(--kt-soft)" opacity="0.8" />
+        <polyline points={points} fill="none" stroke="var(--kt-accent)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
       </svg>
       <div className="flex justify-between pl-10 text-[10px] text-muted-foreground">
         <span>30 days ago</span>
@@ -171,7 +171,7 @@ export function AnalyticsPage() {
                         <TableCell>
                           <Link
                             to={`/growth/campaigns/${campaign.id}`}
-                            className="lab-cell-title hover:text-[var(--brand)]"
+                            className="lab-cell-title hover:text-[var(--kt-accent)]"
                           >
                             {campaign.name}
                           </Link>

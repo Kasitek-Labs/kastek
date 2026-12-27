@@ -211,7 +211,7 @@ export function AgencyAgentsPortfolioPage() {
                             <Link
                               key={agent.id}
                               to={`${agencyClientAgentDetailPath(summary.client.id, agent.id)}`}
-                              className="flex items-center gap-2 rounded-lg border border-[var(--lab-line)] px-2.5 py-2 text-xs hover:border-[var(--brand)]"
+                              className="flex items-center gap-2 rounded-lg border border-[var(--lab-line)] px-2.5 py-2 text-xs hover:border-[var(--kt-accent)]"
                             >
                               <AgentAvatar name={agent.name} initials={agent.initials} tone={agent.tone} size="sm" />
                               <span className="min-w-0 flex-1">

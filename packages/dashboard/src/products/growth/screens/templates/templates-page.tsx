@@ -369,7 +369,7 @@ export function TemplatesPage({ campaignsHref = "/growth/campaigns" }: { campaig
               <LabPill>{selected.language}</LabPill>
             </div>
 
-            <div className="rounded-2xl border bg-[color-mix(in_srgb,var(--surface)_76%,transparent)] p-4 text-sm leading-6 text-foreground">
+            <div className="rounded-2xl border bg-[color-mix(in_srgb,var(--kt-surface)_76%,transparent)] p-4 text-sm leading-6 text-foreground">
               {selected.body}
             </div>
 

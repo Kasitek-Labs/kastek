@@ -15,18 +15,18 @@
 
 @layer base {
   * {
-    border-color: var(--border);
+    border-color: var(--kt-line, light-dark(#e1e3e6, #35353a));
   }
 
   html {
-    background: var(--canvas);
+    background: light-dark(#f4f5f6, #141416);
   }
 
   body {
     margin: 0;
     min-width: 320px;
-    background: var(--background);
-    color: var(--foreground);
+    background: light-dark(#f4f5f6, #141416);
+    color: light-dark(#202228, #f2f2f4);
     font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
     font-size: 14px;
     line-height: 20px;
@@ -53,18 +53,18 @@
   }
 
   ::selection {
-    background: var(--brand-soft);
-    color: var(--foreground);
+    background: var(--kt-soft, color-mix(in srgb, #006f5b 10%, transparent));
+    color: var(--kt-ink, light-dark(#202228, #f2f2f4));
   }
 
   *:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--brand) 40%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--kt-accent, light-dark(#006f5b, #47d5b2)) 40%, transparent);
     outline-offset: 2px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
+    scrollbar-color: var(--kt-strong, light-dark(#bfc3cb, #515159)) transparent;
   }
 
   *::-webkit-scrollbar {
@@ -73,7 +73,7 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background: var(--line-strong);
+    background: var(--kt-strong, light-dark(#bfc3cb, #515159));
     border-radius: 999px;
   }
 

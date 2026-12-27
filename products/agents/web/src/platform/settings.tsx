@@ -140,7 +140,7 @@ export function SettingsPage() {
 
         <div className="min-w-0 w-full max-w-[1080px] flex-1">
           {tab === "account" ? (
-            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <h2 className="text-base font-semibold text-foreground">Account</h2>
               <p className="mt-1 text-sm text-muted-foreground">Your KasiTek identity.</p>
               <div className="mt-5 grid max-w-xl gap-4 sm:grid-cols-2">
@@ -161,7 +161,7 @@ export function SettingsPage() {
           ) : null}
 
           {tab === "workspace" ? (
-            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <h2 className="text-base font-semibold text-foreground">Workspace</h2>
               <p className="mt-1 text-sm text-muted-foreground">The workspace you are currently managing.</p>
               <div className="mt-5 grid max-w-xl gap-4">
@@ -202,21 +202,21 @@ export function SettingsPage() {
           ) : null}
 
           {tab === "models" ? (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <ModelProvidersSettings organizationId={organizationId} owner={workspace?.role === "owner"} />
             </div>
           ) : null}
 
           {tab === "mcp" ? (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <McpAccess organizationId={organizationId} />
             </div>
           ) : null}
 
-          {tab === "applications" ? <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]"><ApplicationsSettings key={organizationId} organizationId={organizationId} /></div> : null}
+          {tab === "applications" ? <div className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]"><ApplicationsSettings key={organizationId} organizationId={organizationId} /></div> : null}
 
           {tab === "appearance" ? (
-            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-panel)]">
+            <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--kt-shadow-1)]">
               <h2 className="text-base font-semibold text-foreground">Appearance</h2>
               <p className="mt-1 text-sm text-muted-foreground">Theme for this browser.</p>
               <fieldset className="mt-5 space-y-3">

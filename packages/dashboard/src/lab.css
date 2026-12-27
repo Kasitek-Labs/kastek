@@ -24,30 +24,18 @@
     inset 0 1px 0 rgb(255 255 255 / 0.85), 0 1px 2px rgb(16 24 40 / 0.055),
     0 6px 18px -10px rgb(16 24 40 / 0.16);
 
-  --ink-1: #111317;
-  --ink-2: #414853;
-  --ink-3: #5b6370;
-  --foreground: var(--ink-1);
-  --muted-foreground: var(--ink-2);
-
   --lab-chrome-bg: rgb(var(--lab-glass-rgb) / var(--lab-glass-alpha));
   --lab-control-bg: rgb(var(--lab-glass-rgb) / var(--lab-glass-alpha));
   --lab-border-soft: rgba(255, 255, 255, 0.55);
   --lab-edge-line: rgba(17, 19, 23, 0.13);
   --lab-line: rgba(17, 19, 23, 0.09);
   --lab-hover: rgba(17, 19, 23, 0.045);
-  --lab-active: color-mix(in srgb, var(--brand) 14%, transparent);
+  --lab-active: color-mix(in srgb, var(--kt-accent, #2569d2) 14%, transparent);
   --lab-shadow-page: 0 16px 48px -18px rgba(16, 24, 40, 0.35);
 }
 
 :root[data-theme="dark"],
 .dark {
-  --ink-1: #f2f4f8;
-  --ink-2: #c5cbd4;
-  --ink-3: #9ba3b0;
-  --foreground: var(--ink-1);
-  --muted-foreground: var(--ink-2);
-
   --lab-glass-rgb: 30 34 40;
   --lab-page-rgb: 30 34 40;
   --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
@@ -61,7 +49,7 @@
   --lab-edge-line: rgba(255, 255, 255, 0.16);
   --lab-line: rgba(255, 255, 255, 0.11);
   --lab-hover: rgba(255, 255, 255, 0.07);
-  --lab-active: color-mix(in srgb, var(--brand) 18%, transparent);
+  --lab-active: color-mix(in srgb, var(--kt-accent, #2569d2) 18%, transparent);
   --lab-shadow-page: 0 18px 60px -20px rgba(0, 0, 0, 0.6);
 }
 
@@ -122,12 +110,12 @@
 }
 
 .lab-product-mark-default {
-  background: var(--surface-2);
-  color: var(--ink-2);
+  background: var(--kt-hover);
+  color: var(--kt-muted);
 }
 
 .lab-brand-name {
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -154,7 +142,7 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -169,9 +157,9 @@
   align-items: center;
   border: 1px solid var(--lab-line);
   border-radius: 4px;
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 72%, transparent);
   padding: 0 4px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1;
@@ -187,7 +175,7 @@
   border-radius: 6px;
   background: var(--lab-control-bg);
   padding: 6px 10px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
@@ -199,7 +187,7 @@
 
 .lab-back-link:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-back-link svg {
@@ -234,7 +222,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   transition:
     background-color 150ms ease,
     color 150ms ease,
@@ -249,7 +237,7 @@
 
 .lab-icon-button:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-content {
@@ -380,7 +368,7 @@
 
 .lab-page-title {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 26px;
   font-weight: 600;
   line-height: 34px;
@@ -389,7 +377,7 @@
 
 .lab-page-description {
   margin: 3px 0 0;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 13px;
   line-height: 20px;
 }
@@ -414,7 +402,7 @@
   align-items: center;
   border-radius: 7px;
   padding: 5px 10px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
@@ -428,13 +416,13 @@
 .lab-content-nav a:hover,
 .lab-content-nav button:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-content-nav a.is-active,
 .lab-content-nav button.is-active {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--kt-soft);
+  color: var(--kt-accent);
   font-weight: 600;
 }
 
@@ -458,19 +446,19 @@
   gap: 7px;
   border-bottom: 2px solid transparent;
   padding: 10px 4px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 13px;
   line-height: 20px;
   white-space: nowrap;
 }
 
 .lab-tab:hover {
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-tab.is-active {
-  border-bottom-color: var(--brand);
-  color: var(--brand);
+  border-bottom-color: var(--kt-accent);
+  color: var(--kt-accent);
   font-weight: 500;
 }
 
@@ -481,17 +469,17 @@
   align-items: center;
   justify-content: center;
   border-radius: 5px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 0 6px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 18px;
 }
 
 .lab-tab.is-active .lab-tab-count {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--kt-soft);
+  color: var(--kt-accent);
 }
 
 .lab-toolbar {
@@ -513,15 +501,15 @@
   border-radius: 6px;
   background: var(--lab-control-bg);
   padding: 0 10px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   transition:
     border-color 150ms ease,
     background-color 150ms ease;
 }
 
 .lab-search:focus-within {
-  border-color: color-mix(in srgb, var(--brand) 45%, var(--lab-line));
-  outline: 2px solid color-mix(in srgb, var(--brand) 16%, transparent);
+  border-color: color-mix(in srgb, var(--kt-accent) 45%, var(--lab-line));
+  outline: 2px solid color-mix(in srgb, var(--kt-accent) 16%, transparent);
   outline-offset: 1px;
 }
 
@@ -531,13 +519,13 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   line-height: 20px;
 }
 
 .lab-search input::placeholder {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   opacity: 1;
 }
 
@@ -553,14 +541,14 @@
   gap: 6px;
   margin-left: auto;
   padding: 6px 0;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   line-height: 18px;
   white-space: nowrap;
 }
 
 .lab-report-link:hover {
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-table-wrap {
@@ -572,7 +560,7 @@
   min-width: 900px;
   border-collapse: collapse;
   table-layout: fixed;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   line-height: 20px;
 }
@@ -580,9 +568,9 @@
 .lab-campaigns-table th {
   height: 44px;
   border-bottom: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--surface-2) 52%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 52%, transparent);
   padding: 10px 20px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   font-weight: 500;
   text-align: left;
@@ -613,26 +601,26 @@
 }
 
 .lab-campaigns-table tbody tr:hover {
-  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 45%, transparent);
 }
 
 .lab-campaign-name {
   display: inline-flex;
   max-width: 100%;
   align-items: center;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-weight: 500;
   text-align: left;
 }
 
 .lab-campaign-name:hover {
-  color: var(--brand);
+  color: var(--kt-accent);
 }
 
 .lab-secondary {
   margin-top: 4px;
   overflow-wrap: anywhere;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   line-height: 18px;
 }
@@ -642,7 +630,7 @@
 }
 
 .lab-date {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -650,11 +638,11 @@
 .lab-status-badge {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--line);
+  border: 1px solid var(--kt-line);
   border-radius: 5px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 1px 7px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-weight: 400;
   line-height: 18px;
@@ -663,37 +651,37 @@
 
 .lab-status-badge[data-status="SCHEDULED"],
 .lab-status-badge[data-status="SENDING"] {
-  border-color: color-mix(in srgb, var(--info) 20%, var(--line));
-  background: color-mix(in srgb, var(--info) 10%, transparent);
-  color: var(--info);
+  border-color: color-mix(in srgb, var(--kt-info) 20%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-info) 10%, transparent);
+  color: var(--kt-info);
 }
 
 .lab-status-badge[data-status="COMPLETED"] {
-  border-color: color-mix(in srgb, var(--success) 20%, var(--line));
-  background: color-mix(in srgb, var(--success) 10%, transparent);
-  color: var(--success);
+  border-color: color-mix(in srgb, var(--kt-green) 20%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-green) 10%, transparent);
+  color: var(--kt-green);
 }
 
 .lab-status-badge[data-status="FAILED"] {
-  border-color: color-mix(in srgb, var(--danger) 20%, var(--line));
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
+  border-color: color-mix(in srgb, var(--kt-red) 20%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-red) 10%, transparent);
+  color: var(--kt-red);
 }
 
 .lab-status-badge[data-status="PAUSED"] {
-  border-color: color-mix(in srgb, var(--warning) 20%, var(--line));
-  background: color-mix(in srgb, var(--warning) 10%, transparent);
-  color: var(--warning);
+  border-color: color-mix(in srgb, var(--kt-warning) 20%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-warning) 10%, transparent);
+  color: var(--kt-warning);
 }
 
 .lab-client-status {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--line);
+  border: 1px solid var(--kt-line);
   border-radius: 5px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 1px 7px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-weight: 400;
   line-height: 18px;
@@ -701,21 +689,21 @@
 }
 
 .lab-client-status[data-status="active"] {
-  border-color: color-mix(in srgb, var(--success) 20%, var(--line));
-  background: color-mix(in srgb, var(--success) 10%, transparent);
-  color: var(--success);
+  border-color: color-mix(in srgb, var(--kt-green) 20%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-green) 10%, transparent);
+  color: var(--kt-green);
 }
 
 .lab-client-status[data-status="onboarding"] {
-  border-color: color-mix(in srgb, var(--info) 20%, var(--line));
-  background: color-mix(in srgb, var(--info) 10%, transparent);
-  color: var(--info);
+  border-color: color-mix(in srgb, var(--kt-info) 20%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-info) 10%, transparent);
+  color: var(--kt-info);
 }
 
 .lab-client-status[data-status="paused"] {
-  border-color: color-mix(in srgb, var(--warning) 20%, var(--line));
-  background: color-mix(in srgb, var(--warning) 10%, transparent);
-  color: var(--warning);
+  border-color: color-mix(in srgb, var(--kt-warning) 20%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-warning) 10%, transparent);
+  color: var(--kt-warning);
 }
 
 .lab-clients-table th:first-child {
@@ -740,7 +728,7 @@
 
 .lab-list-footer {
   padding: 14px 20px 16px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   line-height: 18px;
 }
@@ -789,12 +777,12 @@
 
 .lab-mobile-campaign-row dt {
   margin-bottom: 4px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .lab-mobile-campaign-row dd {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   line-height: 20px;
@@ -809,13 +797,13 @@
   justify-content: center;
   gap: 14px;
   padding: 24px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   text-align: center;
 }
 
 .lab-empty-state h2 {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 14px;
   font-weight: 500;
   line-height: 20px;
@@ -862,9 +850,9 @@
   flex: 0 0 auto;
   align-items: center;
   border-radius: 999px;
-  background: var(--brand-soft);
+  background: var(--kt-soft);
   padding: 1px 7px;
-  color: var(--brand);
+  color: var(--kt-accent);
   font-size: 11px;
   font-weight: 500;
   line-height: 17px;
@@ -900,9 +888,9 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 0 5px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -910,8 +898,8 @@
 }
 
 .lab-inbox-channel-tab.is-active .lab-inbox-tab-count {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--kt-soft);
+  color: var(--kt-accent);
 }
 
 .lab-inbox-body {
@@ -965,7 +953,7 @@
 
 .lab-mailbox-label {
   margin: 0 5px 5px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -986,7 +974,7 @@
   gap: 6px;
   border-radius: 5px;
   padding: 3px 7px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   line-height: 19px;
   text-align: left;
@@ -997,18 +985,18 @@
 
 .lab-mailbox-folder:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-mailbox-folder.is-active {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--kt-soft);
+  color: var(--kt-accent);
   font-weight: 500;
 }
 
 .lab-mailbox-folder > span:last-child {
   flex: 0 0 auto;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
@@ -1028,14 +1016,14 @@
 
 .lab-inbox-list-title-row p {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
 }
 
 .lab-inbox-list-title-row > span {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 15px;
@@ -1072,7 +1060,7 @@
   border-radius: 6px;
   background: var(--lab-control-bg);
   padding: 0 9px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .lab-inbox-search input {
@@ -1081,13 +1069,13 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 12.5px;
   line-height: 19px;
 }
 
 .lab-inbox-search input::placeholder {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   opacity: 1;
 }
 
@@ -1111,19 +1099,19 @@
   gap: 4px;
   border-radius: 5px;
   padding: 2px 7px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   line-height: 17px;
 }
 
 .lab-inbox-filter:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-inbox-filter.is-active {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--kt-soft);
+  color: var(--kt-accent);
 }
 
 .lab-inbox-count {
@@ -1151,11 +1139,11 @@
 }
 
 .lab-conversation:hover {
-  background: color-mix(in srgb, var(--surface) 36%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 36%, transparent);
 }
 
 .lab-conversation.is-active {
-  background: var(--brand-soft);
+  background: var(--kt-soft);
 }
 
 .lab-conversation-avatar-button {
@@ -1165,7 +1153,7 @@
 }
 
 .lab-conversation-avatar-button:focus-visible {
-  box-shadow: 0 0 0 2px var(--brand);
+  box-shadow: 0 0 0 2px var(--kt-accent);
 }
 
 .lab-inbox-avatar {
@@ -1176,9 +1164,9 @@
   flex: 0 0 36px;
   align-items: center;
   justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--ink-1) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kt-ink) 8%, transparent);
   border-radius: 999px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -1250,7 +1238,7 @@
   place-items: center;
   border: 1px solid var(--lab-line);
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--kt-surface);
 }
 
 .lab-brand-icon {
@@ -1305,7 +1293,7 @@
   place-items: center;
   border: 1px solid var(--lab-line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 58%, transparent);
 }
 
 .lab-connection-brand.size-12 {
@@ -1325,9 +1313,9 @@
   right: -1px;
   width: 8px;
   height: 8px;
-  border: 1.5px solid var(--surface);
+  border: 1.5px solid var(--kt-surface);
   border-radius: 999px;
-  background: var(--success);
+  background: var(--kt-green);
 }
 
 .lab-channel-icon[data-channel="whatsapp"] {
@@ -1347,7 +1335,7 @@
 }
 
 .lab-channel-icon[data-channel="sms"] {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
 }
 
 .lab-conversation-main {
@@ -1366,7 +1354,7 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
@@ -1380,7 +1368,7 @@
 
 .lab-conversation-time {
   flex: 0 0 auto;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10.5px;
   line-height: 15px;
 }
@@ -1396,7 +1384,7 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12.5px;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -1411,7 +1399,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: var(--brand);
+  background: var(--kt-accent);
   padding: 0 4px;
   color: #fff;
   font-size: 9px;
@@ -1432,11 +1420,11 @@
 }
 
 .lab-mail-row:hover {
-  background: color-mix(in srgb, var(--surface) 36%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 36%, transparent);
 }
 
 .lab-mail-row.is-active {
-  background: var(--brand-soft);
+  background: var(--kt-soft);
 }
 
 .lab-mail-star {
@@ -1446,12 +1434,12 @@
   flex: 0 0 24px;
   place-items: center;
   border-radius: 4px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
 }
 
 .lab-mail-star:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-mail-main {
@@ -1468,7 +1456,7 @@
   width: 28%;
   min-width: 90px;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   line-height: 17px;
   text-overflow: ellipsis;
@@ -1476,7 +1464,7 @@
 }
 
 .lab-mail-row[data-unread="true"] .lab-mail-sender {
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-weight: 600;
 }
 
@@ -1484,7 +1472,7 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   line-height: 17px;
   text-overflow: ellipsis;
@@ -1492,7 +1480,7 @@
 }
 
 .lab-mail-subject {
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-mail-row[data-unread="true"] .lab-mail-subject {
@@ -1500,12 +1488,12 @@
 }
 
 .lab-mail-snippet {
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .lab-mail-time {
   flex: 0 0 auto;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 9px;
   line-height: 14px;
 }
@@ -1515,7 +1503,7 @@
   height: 6px;
   flex: 0 0 6px;
   border-radius: 999px;
-  background: var(--brand);
+  background: var(--kt-accent);
 }
 
 .lab-inbox-list-empty {
@@ -1534,13 +1522,13 @@
   place-items: center;
   margin-bottom: 4px;
   border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--ink-2);
+  background: var(--kt-hover);
+  color: var(--kt-muted);
 }
 
 .lab-inbox-list-empty > p:first-of-type {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
@@ -1549,7 +1537,7 @@
 .lab-inbox-list-empty > p:nth-of-type(2) {
   margin: 0;
   max-width: 220px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   line-height: 16px;
 }
@@ -1601,7 +1589,7 @@
 .lab-thread-name {
   margin: 0;
   overflow: hidden;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   font-weight: 600;
   line-height: 19px;
@@ -1615,9 +1603,9 @@
   align-items: center;
   gap: 3px;
   border-radius: 999px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 1px 5px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 9.5px;
   font-weight: 500;
   line-height: 15px;
@@ -1631,7 +1619,7 @@
   gap: 4px;
   margin: 1px 0 0;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11.5px;
   line-height: 16px;
   text-overflow: ellipsis;
@@ -1643,14 +1631,14 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 3px;
-  color: var(--success);
+  color: var(--kt-green);
 }
 
 .lab-thread-online > span {
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: var(--success);
+  background: var(--kt-green);
 }
 
 .lab-thread-actions {
@@ -1661,7 +1649,7 @@
 }
 
 .lab-thread-actions > button {
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .lab-thread-status {
@@ -1670,9 +1658,9 @@
   align-items: center;
   gap: 4px;
   border-radius: 999px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 1px 6px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 9.5px;
   font-weight: 500;
   line-height: 15px;
@@ -1688,7 +1676,7 @@
   padding: 20px 22px;
   background: radial-gradient(
     80% 70% at 50% 0%,
-    color-mix(in srgb, var(--surface) 24%, transparent),
+    color-mix(in srgb, var(--kt-surface) 24%, transparent),
     transparent 70%
   );
 }
@@ -1696,7 +1684,7 @@
 .lab-thread-day {
   align-self: center;
   margin: 4px 0;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10.5px;
   line-height: 15px;
 }
@@ -1740,9 +1728,9 @@
   border: 1px solid var(--lab-line);
   border-radius: 12px;
   border-bottom-left-radius: 4px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 78%, transparent);
   padding: 9px 12px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   line-height: 20px;
   overflow-wrap: anywhere;
@@ -1753,25 +1741,25 @@
   border-color: transparent;
   border-bottom-right-radius: 4px;
   border-bottom-left-radius: 12px;
-  background: var(--brand);
-  color: var(--primary-foreground);
+  background: var(--kt-accent);
+  color: var(--kt-on-accent);
 }
 
 .lab-message-bubble.is-email {
   width: 100%;
   border-color: var(--lab-line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 72%, transparent);
   padding: 12px 14px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 
 .lab-message-row.is-agent .lab-message-bubble.is-email {
   border-color: var(--lab-line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--brand) 5%, var(--surface));
-  color: var(--ink-1);
+  background: color-mix(in srgb, var(--kt-accent) 5%, var(--kt-surface));
+  color: var(--kt-ink);
 }
 
 .lab-message-text {
@@ -1808,14 +1796,14 @@
 }
 
 .lab-email-message-head p:first-child {
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;
 }
 
 .lab-email-message-head p:last-child {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10.5px;
   line-height: 15px;
 }
@@ -1826,7 +1814,7 @@
   gap: 1px;
   margin-bottom: 6px;
   border-radius: 5px;
-  background: color-mix(in srgb, var(--ink-1) 7%, transparent);
+  background: color-mix(in srgb, var(--kt-ink) 7%, transparent);
   padding: 4px 8px;
   color: inherit;
   font-size: 11.5px;
@@ -1894,20 +1882,20 @@
   margin: 1px 0 5px;
   border: 1px solid var(--lab-line);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 62%, transparent);
   padding: 6px 8px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   transition: background-color 120ms ease;
 }
 
 .lab-message-file:hover {
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 86%, transparent);
 }
 
 .lab-message-row.is-agent .lab-message-file {
   border-color: rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.14);
-  color: var(--primary-foreground);
+  color: var(--kt-on-accent);
 }
 
 .lab-message-row.is-agent .lab-message-file .text-muted-foreground {
@@ -1916,12 +1904,12 @@
 
 .lab-message-row.is-email .lab-message-file {
   border-color: var(--lab-line);
-  background: color-mix(in srgb, var(--surface) 62%, transparent);
-  color: var(--ink-1);
+  background: color-mix(in srgb, var(--kt-surface) 62%, transparent);
+  color: var(--kt-ink);
 }
 
 .lab-message-row.is-email .lab-message-file .text-muted-foreground {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
 }
 
 .lab-message-file-icon {
@@ -1931,7 +1919,7 @@
   flex: 0 0 28px;
   place-items: center;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--ink-1) 7%, transparent);
+  background: color-mix(in srgb, var(--kt-ink) 7%, transparent);
 }
 
 .lab-message-actions {
@@ -1942,7 +1930,7 @@
   gap: 1px;
   border: 1px solid var(--lab-line);
   border-radius: 5px;
-  background: var(--surface);
+  background: var(--kt-surface);
   padding: 1px;
   opacity: 0;
   pointer-events: none;
@@ -1963,12 +1951,12 @@
   height: 20px;
   place-items: center;
   border-radius: 3px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .lab-message-actions button:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-reaction-picker {
@@ -1980,7 +1968,7 @@
   gap: 1px;
   border: 1px solid var(--lab-line);
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--kt-surface);
   padding: 2px 4px;
   box-shadow: 0 8px 24px -10px rgba(16, 24, 40, 0.45);
 }
@@ -2005,7 +1993,7 @@
   align-items: center;
   gap: 5px;
   padding: 0 2px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   line-height: 14px;
 }
@@ -2026,17 +2014,17 @@
   gap: 2px;
   border: 1px solid var(--lab-line);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 72%, transparent);
   padding: 0 5px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 9px;
   line-height: 15px;
 }
 
 .lab-message-reactions button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--brand) 30%, var(--lab-line));
-  background: var(--brand-soft);
-  color: var(--brand);
+  border-color: color-mix(in srgb, var(--kt-accent) 30%, var(--lab-line));
+  background: var(--kt-soft);
+  color: var(--kt-accent);
 }
 
 .lab-message-receipt {
@@ -2054,7 +2042,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: var(--danger);
+  color: var(--kt-red);
   font-size: 9px;
 }
 
@@ -2063,7 +2051,7 @@
   align-items: center;
   gap: 5px;
   padding: 2px 4px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   line-height: 14px;
 }
@@ -2100,7 +2088,7 @@
 .lab-inbox-composer-footer {
   flex: 0 0 auto;
   border-top: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--surface) 36%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 36%, transparent);
   padding: 8px 16px 10px;
 }
 
@@ -2117,16 +2105,16 @@
   gap: 8px;
   margin-bottom: 5px;
   border-radius: 6px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 5px 8px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11.5px;
   line-height: 16px;
 }
 
 .lab-composer-reply > div > span {
   display: block;
-  color: var(--brand);
+  color: var(--kt-accent);
   font-size: 10px;
   font-weight: 600;
   line-height: 14px;
@@ -2146,12 +2134,12 @@
   flex: 0 0 18px;
   place-items: center;
   border-radius: 3px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .lab-composer-reply > button:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-composer-toolbar {
@@ -2163,7 +2151,7 @@
 }
 
 .lab-composer-mode {
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 11.5px;
   font-weight: 600;
   line-height: 16px;
@@ -2180,7 +2168,7 @@
   height: 24px;
   gap: 4px;
   padding-inline: 6px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 9px;
 }
 
@@ -2189,7 +2177,7 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 3px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 9px;
   line-height: 14px;
 }
@@ -2205,11 +2193,11 @@
 }
 
 .lab-composer-row > button {
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .lab-composer-row > button:hover {
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-composer-row textarea.lab-composer-input {
@@ -2221,7 +2209,7 @@
   background: transparent;
   box-shadow: none;
   padding: 7px 5px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   line-height: 19px;
 }
@@ -2241,7 +2229,7 @@
   gap: 2px;
   border: 1px solid var(--lab-line);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--kt-surface);
   padding: 6px;
   box-shadow: 0 10px 30px -12px rgba(16, 24, 40, 0.45);
 }
@@ -2269,7 +2257,7 @@
   justify-content: center;
   gap: 6px;
   padding: 24px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   text-align: center;
 }
 
@@ -2280,13 +2268,13 @@
   place-items: center;
   margin-bottom: 4px;
   border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--ink-2);
+  background: var(--kt-hover);
+  color: var(--kt-muted);
 }
 
 .lab-inbox-empty-thread h3 {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   font-weight: 500;
   line-height: 19px;
@@ -2294,7 +2282,7 @@
 
 .lab-inbox-empty-thread p {
   margin: 0;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12.5px;
   line-height: 18px;
 }
@@ -2320,7 +2308,7 @@
 
 .lab-contact-label {
   margin: 0 0 8px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -2330,7 +2318,7 @@
 
 .lab-contact-name {
   margin: 8px 0 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
@@ -2338,7 +2326,7 @@
 
 .lab-contact-handle {
   margin: 2px 0 0;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11.5px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -2358,14 +2346,14 @@
 }
 
 .lab-contact-list dt {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10.5px;
   line-height: 15px;
 }
 
 .lab-contact-list dd {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 12px;
   line-height: 17px;
   overflow-wrap: anywhere;
@@ -2384,7 +2372,7 @@
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
 }
 
 .lab-contact-activity li > div > div {
@@ -2392,21 +2380,21 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10.5px;
   line-height: 15px;
 }
 
 .lab-contact-activity time {
   flex: 0 0 auto;
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .lab-contact-activity p {
   display: -webkit-box;
   margin: 2px 0 0;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10.5px;
   line-height: 15px;
   -webkit-box-orient: vertical;
@@ -2432,7 +2420,7 @@
   border-radius: 6px;
   background: var(--lab-control-bg);
   padding: 0 8px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 12px;
 }
 
@@ -2440,27 +2428,27 @@
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 1px 7px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 9px;
   font-weight: 500;
   line-height: 16px;
 }
 
 .lab-comment-state[data-state="new"] {
-  background: color-mix(in srgb, var(--info) 10%, transparent);
-  color: var(--info);
+  background: color-mix(in srgb, var(--kt-info) 10%, transparent);
+  color: var(--kt-info);
 }
 
 .lab-comment-state[data-state="needs_review"] {
-  background: color-mix(in srgb, var(--warning) 12%, transparent);
-  color: var(--warning);
+  background: color-mix(in srgb, var(--kt-warning) 12%, transparent);
+  color: var(--kt-warning);
 }
 
 .lab-comment-state[data-state="replied"] {
-  background: var(--status-success-soft);
-  color: var(--success);
+  background: color-mix(in srgb, var(--kt-green) 12%, transparent);
+  color: var(--kt-green);
 }
 
 @media (min-width: 1024px) {
@@ -2504,8 +2492,8 @@
 }
 
 .lab-media-card:hover {
-  border-color: var(--line-strong);
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border-color: var(--kt-strong);
+  background: color-mix(in srgb, var(--kt-surface) 82%, transparent);
 }
 
 .lab-media-preview {
@@ -2531,7 +2519,7 @@
 .lab-calendar-weekday {
   border-bottom: 1px solid var(--lab-line);
   padding: 9px 10px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -2559,14 +2547,14 @@
   height: 22px;
   place-items: center;
   border-radius: 999px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
 .lab-calendar-day.is-today .lab-calendar-date {
-  background: var(--brand);
-  color: var(--primary-foreground);
+  background: var(--kt-accent);
+  color: var(--kt-on-accent);
 }
 
 .lab-calendar-chip {
@@ -2575,16 +2563,16 @@
   align-items: center;
   gap: 4px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 78%, transparent);
   padding: 3px 4px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 10px;
   line-height: 14px;
   text-align: left;
 }
 
 .lab-calendar-chip:hover {
-  background: var(--brand-soft);
+  background: var(--kt-soft);
 }
 
 .lab-calendar-chip > span:last-child {
@@ -2609,8 +2597,8 @@
 }
 
 a.lab-stat-card:hover {
-  border-color: var(--line-strong);
-  background: var(--surface);
+  border-color: var(--kt-strong);
+  background: var(--kt-surface);
 }
 
 .lab-stat-card-head {
@@ -2618,7 +2606,7 @@ a.lab-stat-card:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
@@ -2626,7 +2614,7 @@ a.lab-stat-card:hover {
 
 .lab-stat-value {
   margin: 8px 0 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: clamp(18px, 21cqi, 24px);
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -2636,7 +2624,7 @@ a.lab-stat-card:hover {
 
 .lab-stat-hint {
   margin: 6px 0 0;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   line-height: 16px;
 }
@@ -2644,11 +2632,11 @@ a.lab-stat-card:hover {
 .lab-pill {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--line);
+  border: 1px solid var(--kt-line);
   border-radius: 6px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 1px 8px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 11.5px;
   font-weight: 500;
   line-height: 18px;
@@ -2656,34 +2644,34 @@ a.lab-stat-card:hover {
 }
 
 .lab-pill[data-tone="info"] {
-  border-color: color-mix(in srgb, var(--info) 24%, var(--line));
-  background: color-mix(in srgb, var(--info) 12%, transparent);
-  color: var(--info);
+  border-color: color-mix(in srgb, var(--kt-info) 24%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-info) 12%, transparent);
+  color: var(--kt-info);
 }
 
 .lab-pill[data-tone="success"] {
-  border-color: color-mix(in srgb, var(--success) 24%, var(--line));
-  background: color-mix(in srgb, var(--success) 12%, transparent);
-  color: var(--success);
+  border-color: color-mix(in srgb, var(--kt-green) 24%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-green) 12%, transparent);
+  color: var(--kt-green);
 }
 
 .lab-pill[data-tone="warning"] {
-  border-color: color-mix(in srgb, var(--warning) 26%, var(--line));
-  background: color-mix(in srgb, var(--warning) 12%, transparent);
-  color: var(--warning);
+  border-color: color-mix(in srgb, var(--kt-warning) 26%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-warning) 12%, transparent);
+  color: var(--kt-warning);
 }
 
 .lab-pill[data-tone="danger"] {
-  border-color: color-mix(in srgb, var(--danger) 24%, var(--line));
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger);
+  border-color: color-mix(in srgb, var(--kt-red) 24%, var(--kt-line));
+  background: color-mix(in srgb, var(--kt-red) 12%, transparent);
+  color: var(--kt-red);
 }
 
 .lab-status-dot {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
@@ -2696,23 +2684,23 @@ a.lab-stat-card:hover {
   height: 7px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: var(--ink-3);
+  background: color-mix(in srgb, var(--kt-muted) 78%, transparent);
 }
 
 .lab-status-dot[data-tone="success"]::before {
-  background: var(--success);
+  background: var(--kt-green);
 }
 
 .lab-status-dot[data-tone="info"]::before {
-  background: var(--info);
+  background: var(--kt-info);
 }
 
 .lab-status-dot[data-tone="warning"]::before {
-  background: var(--warning);
+  background: var(--kt-warning);
 }
 
 .lab-status-dot[data-tone="danger"]::before {
-  background: var(--danger);
+  background: var(--kt-red);
 }
 
 .lab-data-table-wrap {
@@ -2723,7 +2711,7 @@ a.lab-stat-card:hover {
   width: 100%;
   min-width: 720px;
   border-collapse: collapse;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   line-height: 20px;
 }
@@ -2731,9 +2719,9 @@ a.lab-stat-card:hover {
 .lab-data-table th {
   height: 44px;
   border-block: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 45%, transparent);
   padding: 10px 18px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   font-weight: 500;
   text-align: left;
@@ -2755,11 +2743,11 @@ a.lab-stat-card:hover {
 }
 
 .lab-data-table tbody tr:hover {
-  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 45%, transparent);
 }
 
 .lab-data-table .lab-cell-title {
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-weight: 500;
 }
 
@@ -2782,8 +2770,8 @@ a.lab-stat-card:hover {
 }
 
 .lab-card:hover {
-  border-color: var(--line-strong);
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border-color: var(--kt-strong);
+  background: color-mix(in srgb, var(--kt-surface) 82%, transparent);
 }
 
 .lab-panel-grid {
@@ -2806,7 +2794,7 @@ a.lab-stat-card:hover {
 
 .lab-panel-header h2 {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
@@ -2823,7 +2811,7 @@ a.lab-stat-card:hover {
 
 .lab-catalog-section h2 {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
@@ -2831,7 +2819,7 @@ a.lab-stat-card:hover {
 
 .lab-catalog-section > p {
   margin: 2px 0 14px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   line-height: 18px;
 }
@@ -2859,7 +2847,7 @@ a.lab-stat-card:hover {
   overflow: hidden;
   border: 1px solid var(--lab-line);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--kt-surface);
 }
 
 .lab-catalog-swatch-color {
@@ -2868,7 +2856,7 @@ a.lab-stat-card:hover {
 
 .lab-catalog-swatch-label {
   padding: 6px 8px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   line-height: 14px;
 }
@@ -2898,16 +2886,16 @@ a.lab-stat-card:hover {
   gap: 8px;
   border: 1px solid var(--lab-line);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--kt-surface);
   padding: 8px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   line-height: 16px;
 }
 
 .lab-catalog-type-row span:last-child {
   flex: 0 0 auto;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
 }
 
@@ -2935,7 +2923,7 @@ a.lab-stat-card:hover {
 
 .lab-coming-eyebrow {
   margin: 0 0 6px;
-  color: var(--brand);
+  color: var(--kt-accent);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -2944,7 +2932,7 @@ a.lab-stat-card:hover {
 
 .lab-coming-title {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 28px;
   font-weight: 600;
   letter-spacing: -0.035em;
@@ -2953,7 +2941,7 @@ a.lab-stat-card:hover {
 
 .lab-coming-copy {
   margin: 8px 0 20px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 13px;
   line-height: 20px;
 }
@@ -2971,7 +2959,7 @@ a.lab-stat-card:hover {
   border-radius: 999px;
   background: var(--lab-floating-bg);
   padding: 0 12px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-weight: 500;
   line-height: 16px;
@@ -2985,7 +2973,7 @@ a.lab-stat-card:hover {
 
 .lab-panel-trigger:hover {
   background: var(--lab-control-bg);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-lab-row {
@@ -3002,7 +2990,7 @@ a.lab-stat-card:hover {
 }
 
 .lab-lab-label {
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
@@ -3010,7 +2998,7 @@ a.lab-stat-card:hover {
 
 .lab-lab-hint {
   margin: 2px 0 0;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   line-height: 16px;
 }
@@ -3020,7 +3008,7 @@ a.lab-stat-card:hover {
   align-items: center;
   gap: 4px;
   margin: 0 0 3px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   line-height: 14px;
   text-decoration: none;
@@ -3028,7 +3016,7 @@ a.lab-stat-card:hover {
 }
 
 .lab-page-back:hover {
-  color: var(--brand);
+  color: var(--kt-accent);
 }
 
 .lab-detail-actions {
@@ -3059,7 +3047,7 @@ a.lab-stat-card:hover {
   margin: 0 18px;
   border: 1px solid var(--lab-line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  background: color-mix(in srgb, var(--kt-surface) 58%, transparent);
   padding: 12px 14px;
 }
 
@@ -3073,20 +3061,20 @@ a.lab-stat-card:hover {
 
 .lab-campaign-progress-head {
   margin-bottom: 8px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 11px;
   font-weight: 500;
   line-height: 16px;
 }
 
 .lab-campaign-progress-head > span:last-child {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .lab-campaign-progress-foot {
   margin-top: 7px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 9px;
   line-height: 14px;
 }
@@ -3106,25 +3094,25 @@ a.lab-stat-card:hover {
 }
 
 .lab-detail-list dt {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   line-height: 15px;
 }
 
 .lab-detail-list dd {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
 }
 
 .lab-detail-note {
-  border-left: 2px solid var(--brand);
+  border-left: 2px solid var(--kt-accent);
   border-radius: 0 5px 5px 0;
-  background: var(--brand-soft);
+  background: var(--kt-soft);
   padding: 8px 10px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   line-height: 16px;
 }
@@ -3133,7 +3121,7 @@ a.lab-stat-card:hover {
   width: 270px;
   max-width: 100%;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--ink-1) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kt-ink) 12%, transparent);
   border-radius: 14px;
   background: #efe7db;
   color: #1f2937;
@@ -3348,30 +3336,30 @@ a.lab-stat-card:hover {
   gap: 5px;
   border-radius: 5px;
   padding: 3px 8px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   line-height: 16px;
 }
 
 .lab-detail-subtabs button:hover {
   background: var(--lab-hover);
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-detail-subtabs button[aria-current="page"] {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--kt-soft);
+  color: var(--kt-accent);
   font-weight: 500;
 }
 
 .lab-detail-subtabs button > span {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 9px;
   font-variant-numeric: tabular-nums;
 }
 
 .lab-detail-subtabs button[aria-current="page"] > span {
-  color: var(--brand);
+  color: var(--kt-accent);
   opacity: 0.75;
 }
 
@@ -3399,9 +3387,9 @@ a.lab-stat-card:hover {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  background: var(--surface-2);
+  background: var(--kt-hover);
   padding: 1px 7px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 9px;
   font-weight: 500;
   line-height: 16px;
@@ -3410,31 +3398,31 @@ a.lab-stat-card:hover {
 
 .lab-recipient-status[data-status="READ"],
 .lab-recipient-status[data-status="DELIVERED"] {
-  background: var(--status-success-soft);
-  color: var(--success);
+  background: color-mix(in srgb, var(--kt-green) 12%, transparent);
+  color: var(--kt-green);
 }
 
 .lab-recipient-status[data-status="SENT"] {
-  background: color-mix(in srgb, var(--info) 10%, transparent);
-  color: var(--info);
+  background: color-mix(in srgb, var(--kt-info) 10%, transparent);
+  color: var(--kt-info);
 }
 
 .lab-recipient-status[data-status="QUEUED"],
 .lab-recipient-status[data-status="PROCESSING"] {
-  background: color-mix(in srgb, var(--warning) 11%, transparent);
-  color: var(--warning);
+  background: color-mix(in srgb, var(--kt-warning) 11%, transparent);
+  color: var(--kt-warning);
 }
 
 .lab-recipient-status[data-status="FAILED"],
 .lab-recipient-status[data-status="BLOCKED"] {
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
+  background: color-mix(in srgb, var(--kt-red) 10%, transparent);
+  color: var(--kt-red);
 }
 
 .lab-recipient-status[data-status="SKIPPED"],
 .lab-recipient-status[data-status="UNSUBSCRIBED"] {
-  background: color-mix(in srgb, var(--warning) 13%, transparent);
-  color: var(--warning);
+  background: color-mix(in srgb, var(--kt-warning) 13%, transparent);
+  color: var(--kt-warning);
 }
 
 .lab-recipient-mobile {
@@ -3464,7 +3452,7 @@ a.lab-stat-card:hover {
 .lab-recipient-mobile strong {
   display: block;
   overflow: hidden;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 12px;
   font-weight: 500;
   line-height: 17px;
@@ -3474,7 +3462,7 @@ a.lab-stat-card:hover {
 
 .lab-recipient-mobile span {
   display: block;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   line-height: 15px;
 }
@@ -3489,7 +3477,7 @@ a.lab-stat-card:hover {
 }
 
 .lab-pagination > span {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
@@ -3502,7 +3490,7 @@ a.lab-stat-card:hover {
 }
 
 .lab-pagination-actions > span {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 9px;
   line-height: 14px;
   font-variant-numeric: tabular-nums;
@@ -3742,13 +3730,13 @@ a.lab-stat-card:hover {
 }
 .lab-stat-strip dt {
   margin: 0;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 12px;
   line-height: 18px;
 }
 .lab-stat-strip dd {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 18px;
@@ -3787,7 +3775,7 @@ a.lab-stat-card:hover {
 .lab-glass-card h3 {
   font-size: 13px;
   font-weight: 600;
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 .lab-glass-card .kpi-value {
   display: block;
@@ -3796,12 +3784,12 @@ a.lab-stat-card:hover {
   font-weight: 650;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 .lab-glass-card .kpi-delta {
   font-size: 11px;
   font-weight: 500;
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 .lab-kpi-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3872,7 +3860,7 @@ a.lab-stat-card:hover {
   border-bottom: 1px solid var(--lab-line);
 }
 .lab-work-card .lab-glass-btn {
-  color: var(--brand);
+  color: var(--kt-accent);
 }
 
 /* Calendar connections and unified week schedule */
@@ -3895,7 +3883,7 @@ a.lab-stat-card:hover {
   border-radius: 999px;
   background: var(--lab-control-bg);
   padding: 3px 9px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   line-height: 18px;
   transition:
@@ -3905,13 +3893,13 @@ a.lab-stat-card:hover {
 }
 
 .lab-source-chip:hover {
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-source-chip[data-active="true"] {
-  border-color: color-mix(in srgb, var(--brand) 30%, var(--lab-line));
-  background: var(--brand-soft);
-  color: var(--brand);
+  border-color: color-mix(in srgb, var(--kt-accent) 30%, var(--lab-line));
+  background: var(--kt-soft);
+  color: var(--kt-accent);
 }
 
 .lab-source-dot {
@@ -3919,17 +3907,17 @@ a.lab-stat-card:hover {
   height: 7px;
   flex: 0 0 7px;
   border-radius: 999px;
-  background: var(--source-color, var(--brand));
+  background: var(--source-color, var(--kt-accent));
 }
 
 .lab-source-count {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
 .lab-source-chip[data-active="true"] .lab-source-count {
-  color: var(--brand);
+  color: var(--kt-accent);
   opacity: 0.7;
 }
 
@@ -3949,7 +3937,7 @@ a.lab-stat-card:hover {
 
 .lab-week-head {
   border-bottom: 1px solid var(--lab-line);
-  background: color-mix(in srgb, var(--surface-2) 28%, transparent);
+  background: color-mix(in srgb, var(--kt-hover) 28%, transparent);
 }
 
 .lab-week-gutter {
@@ -3964,7 +3952,7 @@ a.lab-stat-card:hover {
   gap: 6px;
   border-right: 1px solid var(--lab-line);
   padding: 8px 10px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -3981,15 +3969,15 @@ a.lab-stat-card:hover {
   height: 24px;
   place-items: center;
   border-radius: 999px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
 
 .lab-week-day.is-today strong {
-  background: var(--brand);
-  color: var(--primary-foreground);
+  background: var(--kt-accent);
+  color: var(--kt-on-accent);
 }
 
 .lab-week-body {
@@ -4008,7 +3996,7 @@ a.lab-stat-card:hover {
   border-radius: 3px;
   background: var(--lab-section-bg);
   padding: 0 3px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
@@ -4047,7 +4035,7 @@ a.lab-stat-card:hover {
   border-radius: 7px;
   background: color-mix(in srgb, var(--source-color) 14%, var(--lab-section-bg));
   padding: 3px 6px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   text-align: left;
   transition: background-color 120ms ease;
 }
@@ -4058,9 +4046,9 @@ a.lab-stat-card:hover {
 
 .lab-week-event.is-busy {
   border-color: var(--lab-line);
-  border-left-color: var(--ink-3);
-  background: color-mix(in srgb, var(--ink-3) 9%, var(--lab-section-bg));
-  color: var(--ink-2);
+  border-left-color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
+  background: color-mix(in srgb, color-mix(in srgb, var(--kt-muted) 78%, transparent) 9%, var(--lab-section-bg));
+  color: var(--kt-muted);
 }
 
 .lab-week-event-title {
@@ -4083,7 +4071,7 @@ a.lab-stat-card:hover {
 }
 
 .lab-week-event-time {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 9px;
   line-height: 12px;
   font-variant-numeric: tabular-nums;
@@ -4107,7 +4095,7 @@ a.lab-stat-card:hover {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -4115,7 +4103,7 @@ a.lab-stat-card:hover {
 }
 
 .lab-agenda-day > header strong {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
@@ -4134,9 +4122,9 @@ a.lab-stat-card:hover {
   align-items: flex-start;
   gap: 8px;
   border: 1px solid var(--lab-line);
-  border-left: 3px solid var(--source-color, var(--brand));
+  border-left: 3px solid var(--source-color, var(--kt-accent));
   border-radius: 7px;
-  background: color-mix(in srgb, var(--source-color, var(--brand)) 8%, transparent);
+  background: color-mix(in srgb, var(--source-color, var(--kt-accent)) 8%, transparent);
   padding: 7px 8px;
   text-align: left;
 }
@@ -4146,7 +4134,7 @@ a.lab-stat-card:hover {
   flex: 0 0 44px;
   align-items: center;
   gap: 3px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 10px;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
@@ -4157,7 +4145,7 @@ a.lab-stat-card:hover {
   align-items: center;
   gap: 3px;
   overflow: hidden;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 12px;
   font-weight: 500;
   line-height: 17px;
@@ -4168,7 +4156,7 @@ a.lab-stat-card:hover {
 .lab-agenda-source {
   display: block;
   margin-top: 1px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   line-height: 14px;
 }
@@ -4178,7 +4166,7 @@ a.lab-stat-card:hover {
   align-items: center;
   gap: 5px;
   margin: 8px 0 0;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 11px;
   line-height: 16px;
 }
@@ -4186,7 +4174,7 @@ a.lab-stat-card:hover {
 .lab-calendar-empty-mark {
   display: block;
   margin-top: 4px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   opacity: 0.5;
 }
@@ -4206,7 +4194,7 @@ a.lab-stat-card:hover {
   border-radius: 6px;
   background: var(--lab-control-bg);
   padding: 4px 2px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 11px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
@@ -4217,21 +4205,21 @@ a.lab-stat-card:hover {
 }
 
 .lab-slot:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--brand) 40%, var(--lab-line));
-  color: var(--brand);
+  border-color: color-mix(in srgb, var(--kt-accent) 40%, var(--lab-line));
+  color: var(--kt-accent);
 }
 
 .lab-slot[data-active="true"] {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: var(--primary-foreground);
+  border-color: var(--kt-accent);
+  background: var(--kt-accent);
+  color: var(--kt-on-accent);
 }
 
 .lab-slot[data-busy="true"] {
   cursor: not-allowed;
   border-style: dashed;
   background: transparent;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   opacity: 0.6;
 }
 
@@ -4269,7 +4257,7 @@ a.lab-stat-card:hover {
 
 .lab-calendar-source-label {
   margin: 0;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -4286,15 +4274,15 @@ a.lab-stat-card:hover {
   border-radius: 999px;
   background: transparent;
   padding: 3px 9px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 11px;
   line-height: 18px;
 }
 
 .lab-calendar-toggle[data-checked="true"] {
-  border-color: color-mix(in srgb, var(--brand) 30%, var(--lab-line));
-  background: var(--brand-soft);
-  color: var(--brand);
+  border-color: color-mix(in srgb, var(--kt-accent) 30%, var(--lab-line));
+  background: var(--kt-soft);
+  color: var(--kt-accent);
 }
 
 .lab-calendar-color {
@@ -4313,7 +4301,7 @@ a.lab-stat-card:hover {
   margin-top: 12px;
   border-top: 1px solid var(--lab-line);
   padding-top: 8px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   line-height: 15px;
 }
@@ -4325,7 +4313,7 @@ a.lab-stat-card:hover {
   border-radius: 6px;
   background: var(--lab-control-bg);
   padding: 0 9px;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 12px;
 }
 
@@ -4349,8 +4337,8 @@ a.lab-stat-card:hover {
   flex: 0 0 30px;
   place-items: center;
   border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--ink-2);
+  background: var(--kt-hover);
+  color: var(--kt-muted);
 }
 
 @media (max-width: 899px) {
@@ -4387,14 +4375,14 @@ a.lab-stat-card:hover {
 
 .lab-connection-group-head h2 {
   margin: 0;
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
 }
 
 .lab-connection-group-head > span {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   line-height: 15px;
@@ -4439,20 +4427,20 @@ a.lab-stat-card:hover {
 }
 
 .lab-connection-name {
-  color: var(--ink-1);
+  color: var(--kt-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 19px;
 }
 
 .lab-connection-detail {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
   line-height: 16px;
 }
 
 .lab-connection-meta {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 11px;
   line-height: 15px;
 }
@@ -4470,7 +4458,7 @@ a.lab-stat-card:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 10px;
   font-weight: 500;
   line-height: 15px;
@@ -4487,15 +4475,15 @@ a.lab-stat-card:hover {
 }
 
 .lab-connection-status[data-tone="success"] {
-  color: var(--success);
+  color: var(--kt-green);
 }
 
 .lab-connection-status[data-tone="warning"] {
-  color: var(--warning);
+  color: var(--kt-warning);
 }
 
 .lab-connection-checked {
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
   font-size: 9.5px;
   line-height: 14px;
   white-space: nowrap;
@@ -4506,11 +4494,11 @@ a.lab-stat-card:hover {
   width: 22px;
   flex: 0 0 22px;
   place-items: center;
-  color: var(--ink-3);
+  color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
 }
 
 .lab-connection-row:hover .lab-connection-action {
-  color: var(--ink-1);
+  color: var(--kt-ink);
 }
 
 .lab-connection-brand.is-large {

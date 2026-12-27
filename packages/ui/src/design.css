@@ -1,7 +1,7 @@
 /*
  * Canonical design stylesheet entry. Visual roots import
- * `@kasitek-labs/ui/design.css` exactly once; `theme.css` remains the
- * compatibility import for legacy product tokens until consumer CSS migrates.
+ * `@kasitek-labs/ui/design.css` exactly once to load the shared design
+ * palette, tokens and adapter stylesheets.
  */
 @import "@kasitek/design/styles.css" layer(components);
 @import "./nav-adapters.css";

@@ -399,7 +399,7 @@ export function AgentNewPage() {
                   </p>
                 ))}
                 {inference.missingInformation.length ? (
-                  <div className="rounded-lg border border-[color-mix(in_srgb,var(--status-attention)_40%,var(--lab-line))] bg-[color-mix(in_srgb,var(--status-attention)_8%,transparent)] p-2.5 text-xs">
+                  <div className="rounded-lg border border-[color-mix(in_srgb,var(--kt-warning)_40%,var(--lab-line))] bg-[color-mix(in_srgb,var(--kt-warning)_8%,transparent)] p-2.5 text-xs">
                     <strong className="flex items-center gap-1.5 text-foreground">
                       <AlertTriangle className="size-3.5" /> Missing information
                     </strong>

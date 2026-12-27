@@ -33,11 +33,14 @@ Related documents: [ripple-vessel-design-migration.md](./ripple-vessel-design-mi
   and safe `data-*`/`dir`/`lang` attributes; unmounting restores the previous owner or
   removes the root. Radix overlays and `Toaster` use the provider portal. Product CSS
   that must apply inside portals belongs on provider scope or uses canonical tokens.
-- **Stylesheets:** `@kasitek-labs/ui/theme.css` registers shared source for Tailwind and
-  imports `agent.css`; it does not import `design.css`. Consumers explicitly import
-  `@kasitek-labs/ui/design.css` once (the `@kasitek/design` layer plus adapter
-  stylesheets) and import `@kasitek-labs/ui/assistant.css` where needed. Keep design
-  runtime imports out of the root UI barrel.
+- **Stylesheets:** `@kasitek-labs/ui/design.css` owns the palette and design tokens
+  (`@kasitek/design` styles in the `components` layer plus adapter stylesheets).
+  `@kasitek-labs/ui/theme.css` registers shared source for Tailwind, maps Tailwind
+  theme utilities onto canonical `--kt-*` tokens, keeps shared document chrome tokens
+  (`--overlay`, z-index) and imports `agent.css`; it does not import `design.css`.
+  Consumers explicitly import `design.css` once and import
+  `@kasitek-labs/ui/assistant.css` where needed. Keep design runtime imports out of
+  the root UI barrel.
 - **Public imports:** consumers import public `@kasitek-labs/ui` subpaths rather than
   `@kasitek/design` directly. Exports cover provider/appearance, brand/icons,
   shell/fields/code/feedback, overlays, navigation, content/studio, agent modules,

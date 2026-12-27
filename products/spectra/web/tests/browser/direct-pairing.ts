@@ -42,7 +42,10 @@ export async function pairFixture(
   options: PairedFixtureOptions,
 ): Promise<{ code: string }> {
   await page.goto("/servers");
-  await page.getByRole("heading", { name: "Pair a Spectra evaluation server" }).waitFor();
+  await page.getByRole("heading", { name: "Servers", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Connect server", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("tab", { name: "Pairing code" }).click();
   const origin = options.issuer ?? new URL(page.url()).origin;
   const pairing = fixture.createPairingCode({
     workspaceId: options.workspaceId,
@@ -50,18 +53,18 @@ export async function pairFixture(
     ...(options.permissions ? { permissions: options.permissions } : {}),
   });
   if (options.name) {
-    await page.getByLabel("Display name (optional)").fill(options.name);
+    await dialog.getByLabel("Display name (optional)").fill(options.name);
   }
-  await page.getByLabel("Server URL").fill(fixture.baseUrl);
-  await page.getByLabel("Pairing code").fill(pairing.code);
-  await page.getByRole("button", { name: "Pair server and open workspace" }).click();
+  await dialog.getByLabel("Server URL").fill(fixture.baseUrl);
+  await dialog.locator("#server-pairing-code").fill(pairing.code);
+  await dialog.getByRole("button", { name: "Connect server", exact: true }).click();
   await page.waitForURL("**/direct");
   return { code: pairing.code };
 }
 
 export async function reconnectSavedPairing(page: Page, name: string, workspaceHeading?: string): Promise<void> {
   await page.goto("/servers");
-  await page.getByRole("heading", { name: "Pair a Spectra evaluation server" }).waitFor();
+  await page.getByRole("heading", { name: "Servers", exact: true }).waitFor();
   const row = page.locator(".connection-row", { hasText: name });
   await row.getByRole("button", { name: "Connect", exact: true }).click();
   await page.waitForURL("**/direct");

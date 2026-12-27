@@ -360,7 +360,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                   key={plan.id}
                   data-plan={plan.id}
                   className={`lab-card flex min-w-0 flex-col ${
-                    current ? "border-[var(--brand)] ring-1 ring-[var(--brand)]" : ""
+                    current ? "border-[var(--kt-accent)] ring-1 ring-[var(--kt-accent)]" : ""
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -375,7 +375,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                   <PriceBlock plan={plan} cadence={cadence} />
                   <div className="mt-3 flex flex-1 flex-col border-t pt-3">
                     <p className="flex items-start gap-2 text-xs font-medium">
-                      <Check className="mt-0.5 size-3.5 shrink-0 text-[var(--success)]" aria-hidden="true" />
+                      <Check className="mt-0.5 size-3.5 shrink-0 text-[var(--kt-green)]" aria-hidden="true" />
                       <span>
                         {product === "growth"
                           ? `${(plan.contacts ?? 0).toLocaleString("en-US")} contacts · ${plan.seats} team members`
@@ -386,7 +386,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                       {plan.features.map((feature) => (
                         <li key={feature} className="flex items-start gap-2">
                           <Check
-                            className="mt-0.5 size-3.5 shrink-0 text-[var(--success)]"
+                            className="mt-0.5 size-3.5 shrink-0 text-[var(--kt-green)]"
                             aria-hidden="true"
                           />
                           <span>{feature}</span>
@@ -480,7 +480,7 @@ export function UpgradePage({ product = "growth" }: { product?: ProductId }) {
                               return (
                                 <TableCell key={plan.id} className="px-3 py-2">
                                   {capability?.row.included ? (
-                                    <Check className="size-3.5 text-[var(--success)]" aria-label="Included" />
+                                    <Check className="size-3.5 text-[var(--kt-green)]" aria-label="Included" />
                                   ) : (
                                     <span className="text-muted-foreground/60" aria-label="Not included">
                                       —

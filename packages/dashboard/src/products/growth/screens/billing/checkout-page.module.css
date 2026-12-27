@@ -32,7 +32,7 @@
 }
 
 .rowMuted {
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 12px;
 }
 
@@ -57,7 +57,7 @@
 .sectionCopy {
   margin: 3px 0 0;
   font-size: 12px;
-  color: var(--ink-2);
+  color: var(--kt-muted);
 }
 
 .sectionBlock {
@@ -75,9 +75,9 @@
 }
 
 .alert {
-  border: 1px solid color-mix(in srgb, var(--destructive) 30%, transparent);
-  background: color-mix(in srgb, var(--destructive) 10%, transparent);
-  color: var(--destructive);
+  border: 1px solid color-mix(in srgb, var(--kt-red) 30%, transparent);
+  background: color-mix(in srgb, var(--kt-red) 10%, transparent);
+  color: var(--kt-red);
   border-radius: 9px;
   padding: 10px 12px;
   font-size: 12px;
@@ -100,8 +100,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--success) 14%, transparent);
-  color: var(--success);
+  background: color-mix(in srgb, var(--kt-green) 14%, transparent);
+  color: var(--kt-green);
   margin-bottom: 10px;
 }
 
@@ -114,7 +114,7 @@
 
 .checkoutCopy {
   margin: 6px 0 0;
-  color: var(--ink-2);
+  color: var(--kt-muted);
   font-size: 13px;
   line-height: 1.55;
 }

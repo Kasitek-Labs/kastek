@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SharedDesignProvider } from "@kasitek-labs/ui/design-provider";
 import {
   WebSearchModalBody,
   WebSearchModalDialog,
@@ -33,6 +34,16 @@ const CONNECTED_STATE: WebSearchState = {
 };
 
 const NOOP = () => {};
+
+function renderWithDesign(node: ReactNode) {
+  return renderToStaticMarkup(
+    createElement(
+      SharedDesignProvider,
+      { defaultValue: { theme: "light" } },
+      node,
+    ),
+  );
+}
 
 function baseProps(
   webSearch: WebSearchState,
@@ -107,7 +118,7 @@ test("initialWebSearchModalDraft sets mode-appropriate defaults", () => {
 });
 
 test("unconnected card keeps setup closed behind a Connect web search button", () => {
-  const html = renderToStaticMarkup(createElement(WebSearchView, baseProps(UNCONNECTED_STATE)));
+  const html = renderWithDesign(createElement(WebSearchView, baseProps(UNCONNECTED_STATE)));
 
   assert.match(html, /Web search/);
   assert.match(html, /Give agents live web results and page fetch\./);
@@ -120,7 +131,7 @@ test("unconnected card keeps setup closed behind a Connect web search button", (
 });
 
 test("connected card shows summary without inline key field or encryption label", () => {
-  const html = renderToStaticMarkup(createElement(WebSearchView, baseProps(CONNECTED_STATE)));
+  const html = renderWithDesign(createElement(WebSearchView, baseProps(CONNECTED_STATE)));
 
   assert.match(html, /Connected/);
   assert.match(html, /Tavily/);
@@ -136,7 +147,7 @@ test("connected card shows summary without inline key field or encryption label"
 
 test("connect modal body exposes provider combobox, enabled checkbox, API key input and actions", () => {
   const props = baseProps(UNCONNECTED_STATE, { modalMode: "connect" });
-  const html = renderToStaticMarkup(
+  const html = renderWithDesign(
     createElement(WebSearchModalBody, {
       mode: "connect",
       webSearch: props.webSearch,
@@ -167,7 +178,7 @@ test("connect modal body exposes provider combobox, enabled checkbox, API key in
 
 test("edit modal body keeps saved key collapsed behind Replace key", () => {
   const props = baseProps(CONNECTED_STATE, { modalMode: "edit" });
-  const html = renderToStaticMarkup(
+  const html = renderWithDesign(
     createElement(WebSearchModalBody, {
       mode: "edit",
       webSearch: props.webSearch,
@@ -193,7 +204,7 @@ test("edit modal body keeps saved key collapsed behind Replace key", () => {
 
 test("replace modal body opens directly to the API key input", () => {
   const props = baseProps(CONNECTED_STATE, { modalMode: "replace" });
-  const html = renderToStaticMarkup(
+  const html = renderWithDesign(
     createElement(WebSearchModalBody, {
       mode: "replace",
       webSearch: props.webSearch,
@@ -259,7 +270,7 @@ test("initialWebSearchModalDraft enables web search when defaultEnabled is reque
 });
 
 test("WebSearchModalBody renders loading and load-error states cleanly", () => {
-  const loadingHtml = renderToStaticMarkup(
+  const loadingHtml = renderWithDesign(
     createElement(WebSearchModalBody, {
       mode: "connect",
       webSearch: null,
@@ -280,7 +291,7 @@ test("WebSearchModalBody renders loading and load-error states cleanly", () => {
   assert.match(loadingHtml, /Loading web search settings…/);
   assert.doesNotMatch(loadingHtml, /id="web-search-api-key"/);
 
-  const errorHtml = renderToStaticMarkup(
+  const errorHtml = renderWithDesign(
     createElement(WebSearchModalBody, {
       mode: "connect",
       webSearch: null,

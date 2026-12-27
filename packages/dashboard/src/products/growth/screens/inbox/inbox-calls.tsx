@@ -399,7 +399,7 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
                       </LabPill>
                     ) : null}
                     {call.status === "missed" ? (
-                      <PhoneMissed className="size-3.5 text-[var(--warning)]" />
+                      <PhoneMissed className="size-3.5 text-[var(--kt-warning)]" />
                     ) : call.direction === "outbound" ? (
                       <ArrowUpRight className="size-3.5 text-muted-foreground" />
                     ) : (
@@ -616,7 +616,7 @@ export function InboxCallsView({ onCountChange }: { onCountChange?: (count: numb
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">Nomsa Khumalo</p>
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                <span className="size-1.5 rounded-full bg-[var(--success)]" />
+                <span className="size-1.5 rounded-full bg-[var(--kt-green)]" />
                 Live · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
               </p>
             </div>

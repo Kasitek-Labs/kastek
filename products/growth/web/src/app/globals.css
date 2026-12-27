@@ -12,52 +12,19 @@
   --font-geist-mono: "Geist Mono Variable";
 }
 
-/* Public host routes resolve legacy Tailwind helpers through shared tokens. */
-.kt-design.kasitek-design-public {
-  --canvas: var(--kt-bg);
-  --background: var(--kt-bg);
-  --surface: var(--kt-surface);
-  --surface-2: var(--kt-hover);
-  --line: var(--kt-line);
-  --line-strong: var(--kt-strong);
-  --ink-1: var(--kt-ink);
-  --ink-2: var(--kt-muted);
-  --foreground: var(--kt-ink);
-  --muted-foreground: var(--kt-muted);
-  --card: var(--kt-surface);
-  --card-foreground: var(--kt-ink);
-  --popover: var(--kt-surface);
-  --popover-foreground: var(--kt-ink);
-  --primary: var(--kt-accent);
-  --primary-foreground: var(--kt-on-accent);
-  --secondary: var(--kt-hover);
-  --secondary-foreground: var(--kt-ink);
-  --muted: var(--kt-hover);
-  --accent: var(--kt-soft);
-  --accent-foreground: var(--kt-ink);
-  --destructive: var(--kt-red);
-  --destructive-foreground: var(--kt-on-accent);
-  --border: var(--kt-line);
-  --input: var(--kt-line);
-  --ring: var(--kt-accent);
-  --radius: var(--kt-radius);
-  --success: var(--kt-green);
-  --warning: var(--kt-warning);
-  --danger: var(--kt-red);
-  --info: var(--kt-info);
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
 
   html {
-    background: var(--canvas);
+    background: light-dark(#f4f5f6, #141416);
   }
 
   body {
-    @apply bg-background text-foreground text-[14px] leading-5;
+    @apply text-[14px] leading-5;
+    background: light-dark(#f4f5f6, #141416);
+    color: light-dark(#202228, #f2f2f4);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;

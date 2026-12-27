@@ -223,7 +223,7 @@ function ActionCard({
         </div>
       </div>
       {action.blockReason ? (
-        <p className="rounded border border-[color-mix(in_srgb,var(--status-attention)_35%,var(--lab-line))] bg-[color-mix(in_srgb,var(--status-attention)_8%,transparent)] px-2 py-1.5 text-[11px]">
+        <p className="rounded border border-[color-mix(in_srgb,var(--kt-warning)_35%,var(--lab-line))] bg-[color-mix(in_srgb,var(--kt-warning)_8%,transparent)] px-2 py-1.5 text-[11px]">
           {action.blockReason}
         </p>
       ) : null}
@@ -971,7 +971,7 @@ export function AgentDetailPage() {
         ) : null}
 
         {agentsUnavailable ? (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-attention)_40%,var(--lab-line))] bg-[color-mix(in_srgb,var(--status-attention)_8%,transparent)] p-3 text-xs">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,var(--kt-warning)_40%,var(--lab-line))] bg-[color-mix(in_srgb,var(--kt-warning)_8%,transparent)] p-3 text-xs">
             <span className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               Agent functionality is unavailable in this lab condition. Continue with normal tasks,
@@ -1423,8 +1423,8 @@ export function AgentDetailPage() {
                         aria-label={task.done ? `Reopen ${task.title}` : `Complete ${task.title}`}
                         className={`mt-0.5 grid size-4.5 shrink-0 place-items-center rounded border ${
                           task.done
-                            ? "border-[var(--brand)] bg-[var(--brand)] text-white"
-                            : "text-transparent hover:border-[var(--brand)]"
+                            ? "border-[var(--kt-accent)] bg-[var(--kt-accent)] text-white"
+                            : "text-transparent hover:border-[var(--kt-accent)]"
                         }`}
                       >
                         <Check className="size-3" />

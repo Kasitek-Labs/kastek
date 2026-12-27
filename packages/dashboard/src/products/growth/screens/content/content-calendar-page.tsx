@@ -11,10 +11,10 @@ import { ContentNav } from "./content-nav";
 const weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const statusDot: Record<PostStatus, string> = {
-  DRAFT: "var(--ink-3)",
-  SCHEDULED: "var(--info)",
-  NEEDS_APPROVAL: "var(--warning)",
-  PUBLISHED: "var(--success)",
+  DRAFT: "color-mix(in srgb, var(--kt-muted) 78%, transparent)",
+  SCHEDULED: "var(--kt-info)",
+  NEEDS_APPROVAL: "var(--kt-warning)",
+  PUBLISHED: "var(--kt-green)",
 };
 
 const monthFormatter = new Intl.DateTimeFormat("en-ZA", {

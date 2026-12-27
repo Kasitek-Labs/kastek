@@ -6,52 +6,7 @@
  */
 
 html .kt-design[data-dashboard-root] {
-  /* Legacy dashboard + Tailwind tokens mapped onto the design tokens. */
-  --canvas: var(--kt-bg);
-  --background: var(--kt-bg);
-  --surface: var(--kt-surface);
-  --surface-2: var(--kt-hover);
-  --line: var(--kt-line);
-  --line-strong: var(--kt-strong);
-  --ink-1: var(--kt-ink);
-  --ink-2: var(--kt-muted);
-  --ink-3: color-mix(in srgb, var(--kt-muted) 78%, transparent);
-  --foreground: var(--kt-ink);
-  --muted-foreground: var(--kt-muted);
-  --card: var(--kt-surface);
-  --popover: var(--kt-surface);
-  --popover-foreground: var(--kt-ink);
-  --primary: var(--kt-accent);
-  --primary-foreground: var(--kt-on-accent);
-  --secondary: var(--kt-hover);
-  --secondary-foreground: var(--kt-ink);
-  --muted: var(--kt-hover);
-  --accent: var(--kt-soft);
-  --brand: var(--kt-accent);
-  --brand-soft: var(--kt-soft);
-  --destructive: var(--kt-red);
-  --border: var(--kt-line);
-  --input: var(--kt-line);
-  --ring: var(--kt-accent);
-  --success: var(--kt-green);
-  --warning: var(--kt-warning);
-  --danger: var(--kt-red);
-  --info: var(--kt-info);
-  --status-attention: var(--kt-warning);
-  --status-attention-soft: color-mix(in srgb, var(--kt-warning) 12%, transparent);
-  --status-success: var(--kt-green);
-  --status-success-soft: color-mix(in srgb, var(--kt-green) 12%, transparent);
-  --status-info: var(--kt-info);
-  --status-info-soft: color-mix(in srgb, var(--kt-info) 12%, transparent);
-  --status-danger-soft: color-mix(in srgb, var(--kt-red) 12%, transparent);
-  --chart-1: var(--kt-accent);
-  --sidebar-primary: var(--kt-accent);
-  --sidebar-primary-foreground: var(--kt-on-accent);
-  --sidebar-accent: var(--kt-soft);
-  --sidebar-ring: var(--kt-accent);
   /* --overlay intentionally inherits the theme.css dark scrim token (never ink-tinted). */
-  --v-shadow-card: var(--kt-shadow-1);
-  --shadow-panel: var(--kt-shadow-1);
 
   /* Dashboard shell: flat design surfaces instead of the lab wallpaper/glass. */
   --lab-glass-strength: 0;

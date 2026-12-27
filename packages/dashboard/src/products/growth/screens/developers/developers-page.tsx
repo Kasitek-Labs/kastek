@@ -226,7 +226,7 @@ export function DevelopersPage() {
                 const Icon = card.icon;
                 return (
                   <div key={card.title} className="lab-card">
-                    <span className="grid size-10 place-items-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand)]">
+                    <span className="grid size-10 place-items-center rounded-lg bg-[var(--kt-soft)] text-[var(--kt-accent)]">
                       <Icon className="size-5" />
                     </span>
                     <p className="mt-4 text-sm font-semibold">{card.title}</p>
@@ -234,7 +234,7 @@ export function DevelopersPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="mt-3 -ml-2 text-[var(--brand)]"
+                      className="mt-3 -ml-2 text-[var(--kt-accent)]"
                       onClick={() => navigate(`/growth/developers/${card.section}`)}
                     >
                       Open {card.title}
@@ -334,7 +334,7 @@ growth auth login`}</CodeBlock>
               const Icon = resource.icon;
               return (
                 <div key={resource.title} className="lab-card">
-                  <span className="grid size-10 place-items-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand)]">
+                  <span className="grid size-10 place-items-center rounded-lg bg-[var(--kt-soft)] text-[var(--kt-accent)]">
                     <Icon className="size-5" />
                   </span>
                   <p className="mt-4 text-sm font-semibold">{resource.title}</p>
@@ -342,7 +342,7 @@ growth auth login`}</CodeBlock>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="mt-3 -ml-2 text-[var(--brand)]"
+                    className="mt-3 -ml-2 text-[var(--kt-accent)]"
                     onClick={() => toast.info(`${resource.title} docs are next.`)}
                   >
                     Open docs

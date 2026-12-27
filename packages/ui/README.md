@@ -16,7 +16,7 @@ Import the theme after Tailwind in the consumer stylesheet, and import the desig
 @import "@kasitek-labs/ui/design.css";
 ```
 
-`theme.css` owns the workspace tokens and imports `agent.css`; it does not import `design.css`. `design.css` imports `@kasitek/design/styles.css` in the `components` layer and the adapter stylesheets. Import `@kasitek-labs/ui/assistant.css` separately where assistant styles are needed.
+`theme.css` registers this package's source for Tailwind, maps Tailwind theme utilities onto canonical `--kt-*` tokens, provides shared document chrome tokens (`--overlay`, z-index) and imports `agent.css`; it does not import `design.css`. `design.css` owns the design palette and tokens: it imports `@kasitek/design/styles.css` in the `components` layer and the adapter stylesheets. Import `@kasitek-labs/ui/assistant.css` separately where assistant styles are needed.
 
 The theme explicitly registers this package's source with Tailwind. Consumers also register `packages/ui/src` relative to their stylesheet, so scanning works in workspace and Docker builds. Keep the package source in the frontend build context. The shared CSS does not load Tailwind or product layout styles itself.
 

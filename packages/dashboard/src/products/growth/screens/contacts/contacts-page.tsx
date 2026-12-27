@@ -350,7 +350,7 @@ export function ContactsPage() {
                       <Button
                         type="button"
                         variant="ghost"
-                        className="lab-cell-title h-auto justify-start whitespace-normal rounded-none bg-transparent p-0 text-left text-[13px] leading-[20px] font-medium hover:bg-transparent hover:text-[var(--brand)]"
+                        className="lab-cell-title h-auto justify-start whitespace-normal rounded-none bg-transparent p-0 text-left text-[13px] leading-[20px] font-medium hover:bg-transparent hover:text-[var(--kt-accent)]"
                         onClick={(event) => {
                           event.stopPropagation();
                           setSelected(contact);

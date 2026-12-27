@@ -171,7 +171,7 @@ export function TemplateCard({
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
         <button
           type="button"
-          className="lab-glass-btn inline-flex min-h-8 items-center rounded-md bg-[var(--brand)] px-3 text-xs font-medium text-white hover:opacity-90"
+          className="lab-glass-btn inline-flex min-h-8 items-center rounded-md bg-[var(--kt-accent)] px-3 text-xs font-medium text-white hover:opacity-90"
           onClick={onUse}
         >
           {template.customerFacing ? "Start prototype" : "Use template"}
@@ -317,7 +317,7 @@ export function NoAgentsYet({
         {canCreate ? (
           <button
             type="button"
-            className="lab-glass-btn inline-flex min-h-9 items-center rounded-md bg-[var(--brand)] px-3 text-sm font-medium text-white hover:opacity-90"
+            className="lab-glass-btn inline-flex min-h-9 items-center rounded-md bg-[var(--kt-accent)] px-3 text-sm font-medium text-white hover:opacity-90"
             onClick={onCreate}
           >
             Create agent
