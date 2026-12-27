@@ -29,7 +29,6 @@ import {
   DropdownMenuTrigger,
 } from "../dropdown-menu.js";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../empty.js";
-import { useDesignPilotKit } from "../pilot-kit.js";
 import { Skeleton } from "../skeleton.js";
 import {
   Table,
@@ -41,7 +40,7 @@ import {
 } from "../table.js";
 import { cn } from "../utils.js";
 import { ChannelPreview } from "./channel-preview.js";
-import { ContentButton } from "./content-controls.js";
+import { ContentButton, ContentSegmentedControl } from "./content-controls.js";
 import {
   ChannelPlatformIcon,
   ContentTypeIcon,
@@ -89,7 +88,6 @@ export function ContentFeedList({
   resolveMediaUrl,
   className,
 }: ContentFeedListProps) {
-  const kit = useDesignPilotKit();
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [ascending, setAscending] = React.useState(false);
   const [previewPlatformIndex, setPreviewPlatformIndex] = React.useState(0);
@@ -152,51 +150,26 @@ export function ContentFeedList({
             ) : null}
           </div>
           {onDisplayModeChange ? (
-            kit ? (
-              <kit.SegmentedControl
-                label="List display mode"
-                size="sm"
-                value={displayMode}
-                onChange={(value) => onDisplayModeChange(value as "table" | "cards")}
-                options={[
-                  {
-                    value: "table",
-                    label: <span className="sr-only">Table view</span>,
-                    ariaLabel: "Table view",
-                    icon: <PiListBullets className="size-4" />,
-                  },
-                  {
-                    value: "cards",
-                    label: <span className="sr-only">Card feed view</span>,
-                    ariaLabel: "Card feed view",
-                    icon: <PiGridFour className="size-4" />,
-                  },
-                ]}
-              />
-            ) : (
-              <div role="group" aria-label="List display mode" className="inline-flex rounded-md border border-border p-0.5">
-                <Button
-                  type="button"
-                  variant={displayMode === "table" ? "secondary" : "ghost"}
-                  size="icon-sm"
-                  aria-label="Table view"
-                  aria-pressed={displayMode === "table"}
-                  onClick={() => onDisplayModeChange("table")}
-                >
-                  <PiListBullets className="size-4" />
-                </Button>
-                <Button
-                  type="button"
-                  variant={displayMode === "cards" ? "secondary" : "ghost"}
-                  size="icon-sm"
-                  aria-label="Card feed view"
-                  aria-pressed={displayMode === "cards"}
-                  onClick={() => onDisplayModeChange("cards")}
-                >
-                  <PiGridFour className="size-4" />
-                </Button>
-              </div>
-            )
+            <ContentSegmentedControl
+              label="List display mode"
+              size="sm"
+              value={displayMode}
+              onChange={(value) => onDisplayModeChange(value as "table" | "cards")}
+              options={[
+                {
+                  value: "table",
+                  label: <span className="sr-only">Table view</span>,
+                  ariaLabel: "Table view",
+                  icon: <PiListBullets className="size-4" />,
+                },
+                {
+                  value: "cards",
+                  label: <span className="sr-only">Card feed view</span>,
+                  ariaLabel: "Card feed view",
+                  icon: <PiGridFour className="size-4" />,
+                },
+              ]}
+            />
           ) : null}
         </div>
 
@@ -209,7 +182,7 @@ export function ContentFeedList({
         ) : sortedItems.length === 0 ? (
           slots?.empty ? (
             <>{slots.empty.render(context)}</>
-          ) : kit ? (
+          ) : (
             <Empty className="border">
               <EmptyMedia variant="icon">
                 <PiFileText className="size-8" />
@@ -220,13 +193,6 @@ export function ContentFeedList({
                 </EmptyTitle>
               </EmptyHeader>
             </Empty>
-          ) : (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-14 text-center">
-              <PiFileText className="size-8 text-muted-foreground" />
-              <p className="mt-2 text-sm font-medium text-foreground">
-                {context.capabilities.create ? "No content yet" : "No content available"}
-              </p>
-            </div>
           )
         ) : displayMode === "cards" ? (
           <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
@@ -244,7 +210,9 @@ export function ContentFeedList({
                   data-selected={isSelected ? "true" : undefined}
                   className={cn(
                     "flex flex-col overflow-hidden transition-colors",
-                    isSelected ? "border-primary ring-1 ring-primary" : "hover:border-foreground/25",
+                    isSelected
+                      ? "border-[color:var(--kt-accent)] ring-1 ring-[var(--kt-accent)]"
+                      : "hover:border-[var(--kt-strong)]",
                   )}
                 >
                   {thumbSrc && firstMedia?.kind === "image" ? (
@@ -264,7 +232,6 @@ export function ContentFeedList({
                         size="sm"
                         onClick={() => onSelectItem(item)}
                         className="h-auto min-w-0 flex-1 flex-col items-start justify-start gap-0 whitespace-normal rounded-md p-0 text-left"
-                        legacyClassName="min-w-0 flex-1 text-left"
                       >
                         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                           <ContentTypeIcon type={item.type} className="size-3.5" />
@@ -331,7 +298,6 @@ export function ContentFeedList({
                       size="sm"
                       onClick={() => setAscending((value) => !value)}
                       className="h-auto gap-1 p-0 text-xs font-semibold uppercase tracking-wider hover:text-foreground"
-                      legacyClassName="inline-flex items-center gap-1 hover:text-foreground"
                     >
                       Schedule / Date
                       <PiCaretDown
@@ -356,7 +322,7 @@ export function ContentFeedList({
                       data-selected={isSelected ? "true" : undefined}
                       className={cn(
                         "transition-colors hover:bg-muted/30",
-                        isSelected ? "bg-primary/5" : "",
+                        isSelected ? "bg-[var(--kt-soft)]" : "",
                       )}
                     >
                       <TableCell className="px-3 py-3">
@@ -373,7 +339,6 @@ export function ContentFeedList({
                           size="sm"
                           onClick={() => onSelectItem(item)}
                           className="h-auto min-w-0 justify-start gap-3 whitespace-normal rounded-md p-0 text-left"
-                          legacyClassName="flex min-w-0 items-center gap-3 text-left"
                         >
                           <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground">
                             {item.media[0] ? (
@@ -469,7 +434,7 @@ export function ContentFeedList({
                             ) : null}
                             {context.capabilities.remove && onDeleteItem ? (
                               <DropdownMenuItem
-                                className="text-destructive"
+                                className="text-[var(--kt-red)]"
                                 onSelect={() => onDeleteItem(item)}
                               >
                                 <PiTrash className="mr-2 size-3.5" />
@@ -515,41 +480,24 @@ export function ContentFeedList({
           </div>
 
           {selectedItem.type === "social_post" && selectedPlatforms.length > 1 ? (
-            kit ? (
-              <kit.SegmentedControl
-                label="Preview platform"
-                size="sm"
-                value={previewPlatform ?? ""}
-                onChange={(value) =>
-                  setPreviewPlatformIndex(
-                    Math.max(
-                      0,
-                      selectedPlatforms.findIndex((platform) => platform === value),
-                    ),
-                  )
-                }
-                options={selectedPlatforms.map((platform) => ({
-                  value: platform,
-                  label: getChannelLabel(platform),
-                  icon: <ChannelPlatformIcon platform={platform} className="size-3.5" />,
-                }))}
-              />
-            ) : (
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Preview platform">
-                {selectedPlatforms.map((platform, index) => (
-                  <Button
-                    key={platform}
-                    type="button"
-                    size="sm"
-                    variant={previewPlatform === platform ? "secondary" : "ghost"}
-                    onClick={() => setPreviewPlatformIndex(index)}
-                  >
-                    <ChannelPlatformIcon platform={platform} className="size-3.5" />
-                    {getChannelLabel(platform)}
-                  </Button>
-                ))}
-              </div>
-            )
+            <ContentSegmentedControl
+              label="Preview platform"
+              size="sm"
+              value={previewPlatform ?? ""}
+              onChange={(value) =>
+                setPreviewPlatformIndex(
+                  Math.max(
+                    0,
+                    selectedPlatforms.findIndex((platform) => platform === value),
+                  ),
+                )
+              }
+              options={selectedPlatforms.map((platform) => ({
+                value: platform,
+                label: getChannelLabel(platform),
+                icon: <ChannelPlatformIcon platform={platform} className="size-3.5" />,
+              }))}
+            />
           ) : null}
 
           <ChannelPreview

@@ -1,22 +1,20 @@
 "use client";
 
 import * as React from "react";
-import { PiMagnifyingGlass } from "react-icons/pi";
 
+import { Button } from "../button.js";
 import { Checkbox } from "../checkbox.js";
-import { Input } from "../input.js";
+import { SearchField } from "../fields.js";
 import { Label } from "../label.js";
-import { useDesignPilotKit } from "../pilot-kit.js";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select.js";
 import { cn } from "../utils.js";
 
 /**
  * Content Studio control adapters.
  *
- * Existing shared UI controls (Button, Input, Textarea, Badge, Card, Select,
- * Checkbox, Tabs, DropdownMenu, Table, Dialog, AlertDialog) adapt themselves
- * to the design pilot. These helpers cover the remaining bespoke Content
- * Studio controls and keep the original legacy markup when the pilot is off.
+ * These helpers route the bespoke Content Studio controls through the shared
+ * UI adapters so Content Studio uses the same canonical components and
+ * semantics as the rest of the design system.
  */
 
 export type ContentSearchFieldProps = {
@@ -40,32 +38,16 @@ export function ContentSearchField({
   disabled,
   loading,
 }: ContentSearchFieldProps) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <div className={wrapperClassName}>
-        <kit.SearchField
-          aria-label={ariaLabel}
-          placeholder={placeholder}
-          value={value}
-          onChange={(next) => onChange(next)}
-          className={inputClassName}
-          disabled={disabled}
-          loading={loading}
-        />
-      </div>
-    );
-  }
   return (
     <div className={wrapperClassName}>
-      <PiMagnifyingGlass className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
-      <Input
+      <SearchField
         aria-label={ariaLabel}
         placeholder={placeholder}
-        className={cn("pl-9", inputClassName)}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(next) => onChange(next)}
+        className={inputClassName}
         disabled={disabled}
+        loading={loading}
       />
     </div>
   );
@@ -90,7 +72,7 @@ export type ContentSelectProps = {
   size?: "sm" | "md";
 };
 
-/** Thin options wrapper over the shared Radix Select adapter (styled by the pilot). */
+/** Thin options wrapper over the shared Radix Select adapter. */
 export function ContentSelect({
   value,
   onValueChange,
@@ -136,7 +118,7 @@ export type ContentCheckboxProps = {
   name?: string;
 };
 
-/** Native checkbox outside the pilot; shared Checkbox adapter inside the pilot. */
+/** Shared Checkbox adapter inside the shared Label. */
 export function ContentCheckbox({
   checked,
   onChange,
@@ -147,54 +129,29 @@ export function ContentCheckbox({
   id,
   name,
 }: ContentCheckboxProps) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <label className={labelClassName}>
-        <Checkbox
-          checked={checked}
-          onCheckedChange={(next) => onChange(next === true)}
-          disabled={disabled}
-          id={id}
-          name={name}
-          className={inputClassName}
-        />
-        {label}
-      </label>
-    );
-  }
   return (
-    <label className={labelClassName}>
-      <input
-        type="checkbox"
+    <Label className={labelClassName}>
+      <Checkbox
         checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
+        onCheckedChange={(next) => onChange(next === true)}
         disabled={disabled}
         id={id}
         name={name}
         className={inputClassName}
       />
       {label}
-    </label>
+    </Label>
   );
 }
 
-export type ContentLabelProps = React.ComponentProps<"label">;
+export type ContentLabelProps = React.ComponentProps<typeof Label>;
 
-/** Raw label outside the pilot; shared Label adapter inside the pilot. */
+/** Shared Label adapter. */
 export function ContentLabel({ className, children, ...props }: ContentLabelProps) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <Label className={className} {...props}>
-        {children}
-      </Label>
-    );
-  }
   return (
-    <label className={className} {...props}>
+    <Label className={className} {...props}>
       {children}
-    </label>
+    </Label>
   );
 }
 
@@ -206,13 +163,24 @@ export type ContentButtonProps = Omit<
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "sm" | "md" | "lg";
   loading?: boolean;
-  legacyClassName?: string;
 };
 
-/** Preserves bespoke button markup off; uses the scoped kit Button when on. */
+const contentButtonVariants = {
+  primary: "default",
+  secondary: "secondary",
+  ghost: "ghost",
+  danger: "destructive",
+} as const;
+
+const contentButtonSizes = {
+  sm: "sm",
+  md: "default",
+  lg: "lg",
+} as const;
+
+/** Shared Button adapter with Content Studio variant and size names. */
 export function ContentButton({
   className,
-  legacyClassName,
   type = "button",
   variant = "ghost",
   size = "md",
@@ -221,30 +189,147 @@ export function ContentButton({
   disabled,
   ...props
 }: ContentButtonProps) {
-  const kit = useDesignPilotKit();
-  if (kit) {
-    return (
-      <kit.Button
-        {...props}
-        type={type}
-        className={className}
-        variant={variant}
-        size={size}
-        loading={loading}
-        disabled={disabled}
-      >
-        {children}
-      </kit.Button>
-    );
-  }
   return (
-    <button
+    <Button
       {...props}
       type={type}
-      className={legacyClassName ?? className}
-      disabled={disabled || loading}
+      className={className}
+      variant={contentButtonVariants[variant]}
+      size={contentButtonSizes[size]}
+      loading={loading}
+      disabled={disabled}
     >
       {children}
-    </button>
+    </Button>
+  );
+}
+
+export type ContentSegmentedOption<T extends string = string> = {
+  value: T;
+  label?: React.ReactNode;
+  ariaLabel?: string;
+  icon?: React.ReactNode;
+  disabled?: boolean;
+};
+
+export type ContentSegmentedControlProps<T extends string = string> = {
+  options: readonly ContentSegmentedOption<T>[];
+  label?: string;
+  value?: T;
+  defaultValue?: T;
+  onChange?: (value: T) => void;
+  size?: "sm" | "md";
+  fullWidth?: boolean;
+  disabled?: boolean;
+  className?: string;
+};
+
+/**
+ * Canonical single-choice segmented control with radiogroup semantics and
+ * roving focus. Matches the design kit's SegmentedControl contract without
+ * branching on provider availability.
+ */
+export function ContentSegmentedControl<T extends string = string>({
+  options,
+  label,
+  value,
+  defaultValue,
+  onChange,
+  size = "md",
+  fullWidth = false,
+  disabled = false,
+  className,
+}: ContentSegmentedControlProps<T>) {
+  const firstEnabled = options.find((option) => !option.disabled)?.value;
+  const [internal, setInternal] = React.useState<T | undefined>(
+    () => defaultValue ?? firstEnabled,
+  );
+  const current = value !== undefined ? value : internal;
+  const selected =
+    options.find((option) => option.value === current && !option.disabled)?.value ??
+    firstEnabled;
+  const buttons = React.useRef<Record<string, HTMLButtonElement | null>>({});
+
+  function select(next: T, optionDisabled?: boolean) {
+    if (disabled || optionDisabled) return;
+    if (next !== selected) {
+      if (value === undefined) setInternal(next);
+      onChange?.(next);
+    }
+  }
+
+  function onOptionKeyDown(event: React.KeyboardEvent, index: number) {
+    if (disabled) return;
+    const enabled = options
+      .map((option, position) => ({ option, position }))
+      .filter(({ option }) => !option.disabled);
+    if (!enabled.length) return;
+    const at = enabled.findIndex(({ position }) => position === index);
+    if (at < 0) return;
+    let next: (typeof enabled)[number] | undefined;
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        next = enabled[(at + 1) % enabled.length];
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = enabled[(at - 1 + enabled.length) % enabled.length];
+        break;
+      case "Home":
+        next = enabled[0];
+        break;
+      case "End":
+        next = enabled[enabled.length - 1];
+        break;
+      default:
+        return;
+    }
+    if (!next) return;
+    event.preventDefault();
+    select(next.option.value, next.option.disabled);
+    buttons.current[next.option.value]?.focus({ preventScroll: true });
+  }
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      aria-disabled={disabled || undefined}
+      data-slot="segmented-control"
+      data-size={size}
+      data-full-width={fullWidth ? "true" : "false"}
+      className={cn("kt-segmented-control", className)}
+    >
+      {options.map((option, index) => {
+        const checked = option.value === selected;
+        return (
+          <button
+            key={option.value}
+            ref={(node) => {
+              buttons.current[option.value] = node;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            aria-label={option.ariaLabel}
+            tabIndex={checked ? 0 : -1}
+            disabled={disabled || option.disabled}
+            className="kt-segment"
+            onClick={() => select(option.value, option.disabled)}
+            onKeyDown={(event) => onOptionKeyDown(event, index)}
+          >
+            {option.icon != null ? (
+              <span className="kt-segment-icon" aria-hidden="true">
+                {option.icon}
+              </span>
+            ) : null}
+            {option.label != null ? (
+              <span className="kt-segment-label">{option.label}</span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
   );
 }

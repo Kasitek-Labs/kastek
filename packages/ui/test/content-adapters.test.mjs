@@ -124,14 +124,20 @@ function renderPilot(child) {
   );
 }
 
-test("flag-off Content Studio surfaces keep legacy controls and no pilot classes", () => {
-  const studio = renderToStaticMarkup(createElement(ContentStudio, { adapter: sampleAdapter }));
-  assert.doesNotMatch(studio, /kt-/);
+test("Content Studio surfaces render canonical shared controls and semantics", () => {
+  const studio = renderPilot(createElement(ContentStudio, { adapter: sampleAdapter }));
+  assert.match(studio, /role="tablist"/);
+  assert.match(studio, /data-slot="tabs"/);
   assert.match(studio, /aria-label="Content studio sections"/);
   assert.match(studio, /aria-label="Search content"/);
-  assert.match(studio, /class="[^"]*rounded-lg px-3 py-1\.5/);
+  assert.match(studio, /type="search"/);
+  assert.match(studio, /aria-label="Filter status"/);
+  assert.match(studio, /aria-label="Filter platform"/);
+  assert.match(studio, /New content/);
+  assert.match(studio, /kt-nav-tabs/);
+  assert.match(studio, /kt-btn/);
 
-  const composer = renderToStaticMarkup(
+  const composer = renderPilot(
     createElement(ContentComposer, {
       draft: tiktokDraft,
       channels: [],
@@ -142,30 +148,45 @@ test("flag-off Content Studio surfaces keep legacy controls and no pilot classes
       onCancel: noop,
     }),
   );
-  assert.doesNotMatch(composer, /kt-/);
-  assert.match(composer, /type="checkbox"/);
-  assert.match(composer, /aria-label="TikTok privacy"/);
+  assert.match(composer, /role="radiogroup"/);
+  assert.match(composer, /aria-label="Caption preview platform"/);
   assert.match(composer, /Master caption/);
+  assert.match(composer, /aria-label="TikTok privacy"/);
+  assert.match(composer, /role="checkbox"/);
+  assert.match(composer, /data-slot="checkbox"/);
+  assert.match(composer, /Confirm direct publishing consent to TikTok/);
+  assert.match(composer, /kt-segmented-control/);
 
-  const media = renderToStaticMarkup(
+  const media = renderPilot(
     createElement(ContentMediaLibrary, { mediaAdapter: sampleAdapter.media }),
   );
-  assert.doesNotMatch(media, /kt-/);
   assert.match(media, /aria-label="Search media library"/);
+  assert.match(media, /role="checkbox"/);
+  assert.match(media, /data-slot="checkbox"/);
   assert.match(media, /Archived/);
+  assert.match(media, /kt-searchfield/);
 
-  const templates = renderToStaticMarkup(
+  const templates = renderPilot(
     createElement(ContentTemplateLibrary, { templatesAdapter: sampleAdapter.templates }),
   );
-  assert.doesNotMatch(templates, /kt-/);
   assert.match(templates, /aria-label="Search templates"/);
+  assert.match(templates, /role="checkbox"/);
+  assert.match(templates, /data-slot="checkbox"/);
   assert.match(templates, /Archived/);
+  assert.match(templates, /kt-searchfield/);
 });
 
-test("pilot ContentStudio routes sections, search, filters and creation through the kit", () => {
-  const html = renderPilot(createElement(ContentStudio, { adapter: sampleAdapter }));
+test("pilot ContentStudio routes sections, search, filters and creation through shared adapters", () => {
+  const adapterWithToolbar = {
+    ...sampleAdapter,
+    slots: {
+      toolbar: { id: "toolbar", render: () => "Toolbar slot marker" },
+    },
+  };
+  const html = renderPilot(createElement(ContentStudio, { adapter: adapterWithToolbar }));
   assert.match(html, /Content Studio/);
   assert.match(html, /New content/);
+  assert.match(html, /Toolbar slot marker/);
   assert.match(html, /data-slot="tabs"/);
   assert.match(html, /role="tablist"/);
   assert.match(html, /aria-label="Content studio sections"/);
@@ -175,6 +196,17 @@ test("pilot ContentStudio routes sections, search, filters and creation through 
   assert.match(html, /kt-searchfield/);
   assert.match(html, /kt-form-select-trigger/);
   assert.match(html, /aria-label="Filter status"/);
+
+  const customNav = renderPilot(
+    createElement(ContentStudio, {
+      adapter: {
+        ...adapterWithToolbar,
+        renderSectionNav: () => "Custom section nav marker",
+      },
+    }),
+  );
+  assert.match(customNav, /Custom section nav marker/);
+  assert.match(customNav, /Toolbar slot marker/);
 });
 
 test("pilot ContentComposer adapts selects, checkboxes and platform controls", () => {
@@ -193,14 +225,15 @@ test("pilot ContentComposer adapts selects, checkboxes and platform controls", (
   assert.match(html, /kt-form-select-trigger/);
   assert.match(html, /kt-form-label/);
   assert.match(html, /kt-segmented-control/);
-  assert.match(html, /kt-(?:checkbox-input|form-checkbox)/);
+  assert.match(html, /role="radiogroup"/);
+  assert.match(html, /kt-form-checkbox/);
   assert.match(html, /data-slot="checkbox"/);
   assert.match(html, /aria-label="TikTok privacy"/);
   assert.match(html, /Confirm direct publishing consent to TikTok/);
   assert.match(html, /Master caption/);
 });
 
-test("pilot ContentFeedList uses kit cards, selection checkboxes and segmented controls", () => {
+test("pilot ContentFeedList uses canonical cards, selection checkboxes and segmented controls", () => {
   const baseProps = {
     items: [sampleItem],
     channels: [],
@@ -217,13 +250,16 @@ test("pilot ContentFeedList uses kit cards, selection checkboxes and segmented c
       onDisplayModeChange: noop,
     }),
   );
+  assert.match(table, /role="radiogroup"/);
+  assert.match(table, /aria-label="List display mode"/);
   assert.match(table, /kt-segmented-control/);
   assert.match(table, /data-slot="checkbox"/);
-  assert.match(table, /kt-(?:checkbox-input|form-checkbox)/);
+  assert.match(table, /kt-form-checkbox/);
   assert.match(table, /kt-btn/);
   assert.match(table, /kt-table/);
   assert.match(table, /Spring launch post/);
-  assert.match(table, /Preview platform/);
+  assert.match(table, /aria-label="Preview platform"/);
+  assert.match(table, /kt-badge/);
 
   const cards = renderPilot(
     createElement(ContentFeedList, {
@@ -234,6 +270,17 @@ test("pilot ContentFeedList uses kit cards, selection checkboxes and segmented c
   );
   assert.match(cards, /kt-card/);
   assert.match(cards, /Spring launch post/);
+
+  const empty = renderPilot(
+    createElement(ContentFeedList, {
+      ...baseProps,
+      items: [],
+      selectedItem: null,
+      onDisplayModeChange: noop,
+    }),
+  );
+  assert.match(empty, /data-slot="empty"/);
+  assert.match(empty, /No content yet/);
 });
 
 test("pilot ContentCalendar adapts calendar cards and bespoke day actions", () => {
@@ -260,7 +307,7 @@ test("pilot media and template libraries adapt search, filters, checkboxes and t
   assert.match(media, /kt-searchfield/);
   assert.match(media, /kt-form-select-trigger/);
   assert.match(media, /data-slot="checkbox"/);
-  assert.match(media, /kt-(?:checkbox-input|form-checkbox)/);
+  assert.match(media, /kt-form-checkbox/);
   assert.match(media, /kt-btn/);
   assert.match(media, /aria-label="Search media library"/);
   assert.match(media, /aria-label="Media type"/);
@@ -276,14 +323,14 @@ test("pilot media and template libraries adapt search, filters, checkboxes and t
   );
   assert.match(templates, /kt-searchfield/);
   assert.match(templates, /data-slot="checkbox"/);
-  assert.match(templates, /kt-(?:checkbox-input|form-checkbox)/);
+  assert.match(templates, /kt-form-checkbox/);
   assert.match(templates, /kt-input/);
   assert.match(templates, /kt-btn/);
   assert.match(templates, /aria-label="Search templates"/);
   assert.match(templates, /New template/);
 });
 
-test("content adapters stay scoped to the pilot context and avoid static design imports", async () => {
+test("content adapters use shared adapters, tokenized states and no design runtime imports", async () => {
   const dir = new URL("../src/content/", import.meta.url);
   const files = await readdir(dir);
   for (const name of files) {
@@ -292,35 +339,52 @@ test("content adapters stay scoped to the pilot context and avoid static design 
     assert.doesNotMatch(
       source,
       /from ["']@kasitek\/design/,
-      `${name} must read the design kit through pilot-kit`,
+      `${name} must not import the design runtime directly`,
+    );
+    assert.doesNotMatch(
+      source,
+      /useDesignPilotKit|pilot-kit|\blegacyClassName\b|\bkit\./,
+      `${name} must not branch on the pilot kit or legacy class props`,
     );
   }
+
   const controls = await readFile(join(dir.pathname, "content-controls.tsx"), "utf8");
-  assert.match(controls, /useDesignPilotKit/);
-  assert.match(controls, /const kit = useDesignPilotKit\(\)/);
-  assert.match(controls, /<kit\.SearchField/);
-  assert.match(controls, /<kit\.Button/);
-  assert.match(controls, /from "\.\.\/select\.js"/);
+  assert.match(controls, /from "\.\.\/fields\.js"/);
   assert.match(controls, /from "\.\.\/checkbox\.js"/);
   assert.match(controls, /from "\.\.\/label\.js"/);
+  assert.match(controls, /from "\.\.\/button\.js"/);
+  assert.match(controls, /<SearchField\b/);
+  assert.match(controls, /<Checkbox\b/);
+  assert.match(controls, /<Label\b/);
+  assert.match(controls, /<Button\b/);
+  assert.match(controls, /export function ContentSegmentedControl/);
+  assert.match(controls, /role="radiogroup"/);
+  assert.match(controls, /kt-segmented-control/);
 
   const studio = await readFile(join(dir.pathname, "content-studio.tsx"), "utf8");
+  assert.match(studio, /from "\.\.\/feedback\.js"/);
   assert.match(studio, /from "\.\.\/tabs\.js"/);
+  assert.match(studio, /<Callout\b/);
   assert.match(studio, /<Tabs\b/);
+  assert.match(studio, /sectionToolbar/);
+
   const feed = await readFile(join(dir.pathname, "content-feed-list.tsx"), "utf8");
   assert.match(feed, /from "\.\.\/table\.js"/);
   assert.match(feed, /<Table\b/);
   assert.match(feed, /from "\.\.\/dropdown-menu\.js"/);
   assert.match(feed, /<Card\b/);
   assert.match(feed, /<Checkbox\b/);
+  assert.match(feed, /<Empty\b/);
+  assert.match(feed, /<ContentSegmentedControl\b/);
 
-  for (const name of files) {
-    if (!name.endsWith(".tsx")) continue;
-    const source = await readFile(join(dir.pathname, name), "utf8");
-    assert.doesNotMatch(
-      source,
-      /\bkit\.(?:Tabs|Select|Checkbox|Card|DropdownMenu|EmptyState)\b/,
-      `${name} should use the shared UI adapter for kit-rendered primitives`,
-    );
-  }
+  const icons = await readFile(join(dir.pathname, "content-icons.tsx"), "utf8");
+  assert.match(icons, /--kt-green/);
+  assert.match(icons, /--kt-red/);
+  assert.match(icons, /--kt-warning/);
+  assert.match(icons, /--kt-info/);
+  assert.match(icons, /--kt-accent/);
+  assert.doesNotMatch(
+    icons,
+    /bg-status-|text-status-|border-status-|bg-primary\/|border-primary|text-destructive/,
+  );
 });

@@ -41,7 +41,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../dialog.js";
-import { useDesignPilotKit } from "../pilot-kit.js";
+import { Callout } from "../feedback.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../tabs.js";
 import { cn } from "../utils.js";
 import { ContentCalendar } from "./content-calendar.js";
@@ -137,7 +137,6 @@ export function ContentStudio({
   onError,
   className,
 }: ContentStudioProps) {
-  const kit = useDesignPilotKit();
   const defaultSections = React.useMemo<ContentStudioSection[]>(() => {
     if (adapter.config.sections?.length) return [...adapter.config.sections];
     const base: ContentStudioSection[] = ["content", "calendar"];
@@ -592,22 +591,15 @@ export function ContentStudio({
   ) : null;
 
   const errorAlert = errorMessage ? (
-    kit ? (
-      <kit.Callout
-        role="alert"
-        tone="danger"
-        className="rounded-xl px-4 py-3 text-sm text-destructive"
-      >
-        {errorMessage}
-      </kit.Callout>
-    ) : (
-      <div
-        role="alert"
-        className="rounded-xl border border-destructive/40 bg-status-danger-soft px-4 py-3 text-sm text-destructive"
-      >
-        {errorMessage}
-      </div>
-    )
+    <Callout role="alert" tone="danger" className="rounded-xl px-4 py-3 text-sm">
+      {errorMessage}
+    </Callout>
+  ) : null;
+
+  const sectionToolbar = adapter.slots?.toolbar ? (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {adapter.slots.toolbar.render(context)}
+    </div>
   ) : null;
 
   const sectionWorkspace = (
@@ -795,13 +787,19 @@ export function ContentStudio({
         </div>
       </div>
 
-      {kit && !adapter.renderSectionNav ? (
+      {adapter.renderSectionNav ? (
         <>
-          {adapter.slots?.toolbar ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {adapter.slots.toolbar.render(context)}
-            </div>
-          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+            {adapter.renderSectionNav(section)}
+            {sectionToolbar}
+          </div>
+          {filters}
+          {errorAlert}
+          {sectionWorkspace}
+        </>
+      ) : (
+        <>
+          {sectionToolbar}
           <Tabs
             value={section}
             onValueChange={(value) => handleSectionChange(value as ContentStudioSection)}
@@ -831,46 +829,6 @@ export function ContentStudio({
               </TabsContent>
             ))}
           </Tabs>
-        </>
-      ) : (
-        <>
-          {/* Section Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-            {adapter.renderSectionNav ? (
-              adapter.renderSectionNav(section)
-            ) : (
-              <nav aria-label="Content studio sections" className="flex flex-wrap gap-1.5">
-                {defaultSections.map((key) => {
-                  const meta = sectionLabel(key);
-                  const Icon = meta.icon;
-                  const active = section === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => handleSectionChange(key)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-                        active
-                          ? "bg-primary text-primary-foreground"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )}
-                    >
-                      <Icon className="size-4" />
-                      {meta.label}
-                    </button>
-                  );
-                })}
-              </nav>
-            )}
-
-            {adapter.slots?.toolbar ? adapter.slots.toolbar.render(context) : null}
-          </div>
-
-          {filters}
-          {errorAlert}
-          {sectionWorkspace}
         </>
       )}
 

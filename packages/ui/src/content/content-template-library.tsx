@@ -17,9 +17,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../dialog.js";
+import { Empty, EmptyHeader, EmptyTitle } from "../empty.js";
 import { Input } from "../input.js";
 import { Textarea } from "../textarea.js";
-import { useDesignPilotKit } from "../pilot-kit.js";
 import { cn } from "../utils.js";
 import {
   ContentButton,
@@ -49,7 +49,6 @@ export function ContentTemplateLibrary({
   onInstantiated,
   className,
 }: ContentTemplateLibraryProps) {
-  const kit = useDesignPilotKit();
   const [templates, setTemplates] = React.useState<ContentTemplateSummary[]>([]);
   const [selected, setSelected] = React.useState<ContentTemplateSummary | null>(null);
   const [search, setSearch] = React.useState("");
@@ -241,7 +240,7 @@ export function ContentTemplateLibrary({
         </div>
 
         {error && !selected ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-[var(--kt-red)]">
             {error}
           </p>
         ) : null}
@@ -254,13 +253,10 @@ export function ContentTemplateLibrary({
               variant="ghost"
               onClick={() => handleSelect(template)}
               className={cn(
-                "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-xl border p-4 text-left font-normal transition-colors hover:border-primary/60",
-                selected?.id === template.id ? "border-primary bg-primary/5" : "border-border bg-card",
-                kit && "bg-transparent",
-              )}
-              legacyClassName={cn(
-                "rounded-xl border p-4 text-left transition-colors hover:border-primary/60",
-                selected?.id === template.id ? "border-primary bg-primary/5" : "border-border bg-card",
+                "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-xl border p-4 text-left font-normal transition-colors hover:border-[var(--kt-accent)]",
+                selected?.id === template.id
+                  ? "border-[color:var(--kt-accent)] bg-[var(--kt-soft)]"
+                  : "border-[color:var(--kt-line)] bg-card",
               )}
             >
               <div className="line-clamp-4 min-h-20 whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-muted-foreground">
@@ -278,9 +274,11 @@ export function ContentTemplateLibrary({
         </div>
 
         {!loading && templates.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border py-14 text-center text-sm text-muted-foreground">
-            No templates yet.
-          </div>
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyTitle>No templates yet.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : null}
       </div>
 
@@ -311,7 +309,7 @@ export function ContentTemplateLibrary({
             {renderedText ?? selected.content}
           </div>
           {error ? (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="text-xs text-[var(--kt-red)]">
               {error}
             </p>
           ) : null}

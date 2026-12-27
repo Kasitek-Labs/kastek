@@ -30,13 +30,13 @@ import { Badge } from "../badge.js";
 import { Button } from "../button.js";
 import { Input } from "../input.js";
 import { Textarea } from "../textarea.js";
-import { useDesignPilotKit } from "../pilot-kit.js";
 import { cn } from "../utils.js";
 import { ChannelPreview } from "./channel-preview.js";
 import {
   ContentButton,
   ContentCheckbox,
   ContentLabel,
+  ContentSegmentedControl,
   ContentSelect,
 } from "./content-controls.js";
 import {
@@ -114,7 +114,6 @@ export function ContentComposer({
   onCancel,
   className,
 }: ContentComposerProps) {
-  const kit = useDesignPilotKit();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [mediaPickerOpen, setMediaPickerOpen] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
@@ -358,7 +357,7 @@ export function ContentComposer({
             Back
           </Button>
           <div className="flex items-center gap-2">
-            <ContentTypeIcon type={draft.type} className="size-4 text-primary" />
+            <ContentTypeIcon type={draft.type} className="size-4 text-[var(--kt-accent)]" />
             <span className="text-sm font-semibold text-foreground">
               {editingItem ? "Edit content" : `New ${getContentTypeLabel(draft.type).toLowerCase()}`}
             </span>
@@ -385,12 +384,12 @@ export function ContentComposer({
 
         <div className="flex flex-wrap items-center gap-2">
           {validation.valid ? (
-            <span className="inline-flex items-center gap-1 text-xs text-status-success">
+            <span className="inline-flex items-center gap-1 text-xs text-[var(--kt-green)]">
               <PiCheckCircle className="size-4" />
               Ready
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-xs text-status-attention">
+            <span className="inline-flex items-center gap-1 text-xs text-[var(--kt-warning)]">
               <PiWarningCircle className="size-4" />
               {validation.issues.filter((i) => i.severity === "error").length} required
             </span>
@@ -531,8 +530,8 @@ export function ContentComposer({
                         const toggleClass = cn(
                           "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
                           active
-                            ? "border-primary bg-primary/10 text-foreground"
-                            : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                            ? "border-[color:var(--kt-accent)] bg-[var(--kt-soft)] text-[var(--kt-ink)]"
+                            : "border-[color:var(--kt-line)] bg-[var(--kt-surface)] text-[var(--kt-muted)] hover:border-[var(--kt-strong)] hover:text-[var(--kt-ink)]",
                         );
                         return (
                           <ContentButton
@@ -543,12 +542,11 @@ export function ContentComposer({
                             onClick={() => toggleSocialPlatform(platform)}
                             aria-pressed={active}
                             className={cn(toggleClass, "h-auto")}
-                            legacyClassName={toggleClass}
                           >
                             <ChannelPlatformIcon platform={platform} className="size-3.5" />
                             <span>{getChannelLabel(platform)}</span>
                             {matched.length > 0 ? (
-                              <span className="rounded-full bg-status-success-soft px-1.5 py-0.5 text-[10px] text-status-success">
+                              <span className="rounded-full bg-[color-mix(in_srgb,var(--kt-green)_12%,transparent)] px-1.5 py-0.5 text-[10px] text-[var(--kt-green)]">
                                 {matched.length > 1
                                   ? `${matched.length} accounts`
                                   : matched[0]?.handle || "Connected"}
@@ -655,81 +653,37 @@ export function ContentComposer({
 
               <section className="space-y-3 rounded-xl border border-border bg-card p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {kit ? (
-                    <kit.SegmentedControl
-                      label="Caption preview platform"
-                      size="sm"
-                      value={activePreviewPlatform}
-                      onChange={(value) =>
-                        setActivePreviewPlatform(value as ChannelPlatform | "base")
-                      }
-                      options={[
-                        { value: "base", label: "Master caption" },
-                        ...selectedChannels.map((platform) => {
-                          const customized = Boolean(
-                            draft.payload.type === "social_post" &&
-                              draft.payload.variants
-                                .find((v) => v.platform === platform)
-                                ?.content?.trim(),
-                          );
-                          return {
-                            value: platform,
-                            label: (
-                              <span className="inline-flex items-center gap-1.5">
-                                <ChannelPlatformIcon platform={platform} className="size-3" />
-                                {getChannelLabel(platform)}
-                                {customized ? (
-                                  <span className="size-1.5 rounded-full bg-current" />
-                                ) : null}
-                              </span>
-                            ),
-                          };
-                        }),
-                      ]}
-                    />
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setActivePreviewPlatform("base")}
-                        className={cn(
-                          "rounded-md px-2.5 py-1 text-xs font-medium",
-                          activePreviewPlatform === "base"
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        Master caption
-                      </button>
-                      {selectedChannels.map((platform) => {
+                  <ContentSegmentedControl
+                    label="Caption preview platform"
+                    size="sm"
+                    value={activePreviewPlatform}
+                    onChange={(value) =>
+                      setActivePreviewPlatform(value as ChannelPlatform | "base")
+                    }
+                    options={[
+                      { value: "base", label: "Master caption" },
+                      ...selectedChannels.map((platform) => {
                         const customized = Boolean(
                           draft.payload.type === "social_post" &&
                             draft.payload.variants
                               .find((v) => v.platform === platform)
                               ?.content?.trim(),
                         );
-                        return (
-                          <button
-                            key={platform}
-                            type="button"
-                            onClick={() => setActivePreviewPlatform(platform)}
-                            className={cn(
-                              "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium",
-                              activePreviewPlatform === platform
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-muted text-muted-foreground hover:text-foreground",
-                            )}
-                          >
-                            <ChannelPlatformIcon platform={platform} className="size-3" />
-                            {getChannelLabel(platform)}
-                            {customized ? (
-                              <span className="size-1.5 rounded-full bg-current" />
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                        return {
+                          value: platform,
+                          label: (
+                            <span className="inline-flex items-center gap-1.5">
+                              <ChannelPlatformIcon platform={platform} className="size-3" />
+                              {getChannelLabel(platform)}
+                              {customized ? (
+                                <span className="size-1.5 rounded-full bg-current" />
+                              ) : null}
+                            </span>
+                          ),
+                        };
+                      }),
+                    ]}
+                  />
 
                   {slots?.aiAssist ? (
                     <div className="flex items-center gap-1">
@@ -794,7 +748,7 @@ export function ContentComposer({
                     <span
                       className={cn(
                         activeSocialText.length > activeCapabilities.maxTextLength &&
-                          "font-semibold text-destructive",
+                          "font-semibold text-[var(--kt-red)]",
                       )}
                     >
                       {activeSocialText.length} /{" "}
@@ -1442,7 +1396,7 @@ export function ContentComposer({
             </div>
 
             {uploadError ? (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="text-xs text-[var(--kt-red)]">
                 {uploadError}
               </p>
             ) : null}
@@ -1484,7 +1438,7 @@ export function ContentComposer({
               className="space-y-1.5 rounded-xl border border-border bg-card p-4"
             >
               <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <PiSparkle className="size-3.5 text-primary" />
+                <PiSparkle className="size-3.5 text-[var(--kt-accent)]" />
                 Preflight checks
               </p>
               <ul className="space-y-1 text-xs">
@@ -1494,8 +1448,8 @@ export function ContentComposer({
                     className={cn(
                       "flex items-center gap-1.5",
                       issue.severity === "error"
-                        ? "text-destructive"
-                        : "text-status-attention",
+                        ? "text-[var(--kt-red)]"
+                        : "text-[var(--kt-warning)]",
                     )}
                   >
                     <PiWarningCircle className="size-3.5 shrink-0" />
@@ -1522,43 +1476,22 @@ export function ContentComposer({
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-foreground">Live preview</h3>
               {draft.payload.type === "social_post" && selectedChannels.length > 0 ? (
-                kit ? (
-                  <kit.SegmentedControl
-                    label="Preview channel"
-                    size="sm"
-                    value={activeSocialPlatform ?? "base"}
-                    onChange={(value) =>
-                      setActivePreviewPlatform(value as ChannelPlatform | "base")
-                    }
-                    options={selectedChannels.map((platform) => ({
-                      value: platform,
-                      label: (
-                        <span className="sr-only">{getChannelLabel(platform)}</span>
-                      ),
-                      ariaLabel: `Preview ${getChannelLabel(platform)}`,
-                      icon: <ChannelPlatformIcon platform={platform} className="size-3" />,
-                    }))}
-                  />
-                ) : (
-                  <div className="flex flex-wrap gap-1">
-                    {selectedChannels.map((platform) => (
-                      <button
-                        key={platform}
-                        type="button"
-                        onClick={() => setActivePreviewPlatform(platform)}
-                        aria-label={`Preview ${getChannelLabel(platform)}`}
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px]",
-                          activeSocialPlatform === platform
-                            ? "border-primary bg-primary/10 text-foreground"
-                            : "border-border text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        <ChannelPlatformIcon platform={platform} className="size-3" />
-                      </button>
-                    ))}
-                  </div>
-                )
+                <ContentSegmentedControl
+                  label="Preview channel"
+                  size="sm"
+                  value={activeSocialPlatform ?? "base"}
+                  onChange={(value) =>
+                    setActivePreviewPlatform(value as ChannelPlatform | "base")
+                  }
+                  options={selectedChannels.map((platform) => ({
+                    value: platform,
+                    label: (
+                      <span className="sr-only">{getChannelLabel(platform)}</span>
+                    ),
+                    ariaLabel: `Preview ${getChannelLabel(platform)}`,
+                    icon: <ChannelPlatformIcon platform={platform} className="size-3" />,
+                  }))}
+                />
               ) : null}
             </div>
 

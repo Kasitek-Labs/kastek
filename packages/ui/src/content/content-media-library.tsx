@@ -20,9 +20,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../dialog.js";
+import { Empty, EmptyHeader, EmptyTitle } from "../empty.js";
 import { Input } from "../input.js";
 import { Textarea } from "../textarea.js";
-import { useDesignPilotKit } from "../pilot-kit.js";
 import { cn } from "../utils.js";
 import {
   ContentButton,
@@ -48,7 +48,6 @@ export function ComposerMediaGrid({
   onRemove,
   readOnly = false,
 }: ComposerMediaGridProps) {
-  const kit = useDesignPilotKit();
   return (
     <ol aria-label="Media attachments" className="grid grid-cols-2 gap-3 md:grid-cols-3">
       {media.map((item, index) => {
@@ -101,7 +100,7 @@ export function ComposerMediaGrid({
               <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 text-[10px] font-medium">
                 <span className="rounded bg-black/75 px-1.5 py-0.5 text-white">{index + 1}</span>
                 {index === 0 && media.length > 1 ? (
-                  <span className="rounded bg-primary px-1.5 py-0.5 text-primary-foreground">
+                  <span className="rounded bg-[var(--kt-accent)] px-1.5 py-0.5 text-[var(--kt-on-accent)]">
                     Cover
                   </span>
                 ) : null}
@@ -127,11 +126,7 @@ export function ComposerMediaGrid({
                     disabled={index === 0}
                     aria-label={`Move ${label} earlier`}
                     onClick={() => onMove(item.assetId, media[index - 1]!.assetId, "before")}
-                    className={cn(
-                      "h-auto gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-white disabled:opacity-40",
-                      kit && "bg-black/70 hover:bg-black/80",
-                    )}
-                    legacyClassName="inline-flex items-center gap-0.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white disabled:opacity-40"
+                    className="h-auto gap-0.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white hover:bg-black/80 disabled:opacity-40"
                   >
                     <PiDotsSixVertical className="size-3" />
                     Earlier
@@ -169,7 +164,6 @@ export function ContentMediaPicker({
   onSelect,
   validateSelection,
 }: ContentMediaPickerProps) {
-  const kit = useDesignPilotKit();
   const [items, setItems] = React.useState<MediaAssetSummary[]>([]);
   const [search, setSearch] = React.useState("");
   const [kind, setKind] = React.useState("");
@@ -227,7 +221,7 @@ export function ContentMediaPicker({
           />
         </div>
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-[var(--kt-red)]">
             {error}
           </p>
         ) : null}
@@ -250,13 +244,10 @@ export function ContentMediaPicker({
                   onOpenChange(false);
                 }}
                 className={cn(
-                  "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-lg border p-2 text-left font-normal transition-colors hover:border-primary",
-                  selected ? "border-primary bg-primary/5" : "border-border",
-                  kit && "bg-transparent",
-                )}
-                legacyClassName={cn(
-                  "rounded-lg border p-2 text-left transition-colors hover:border-primary",
-                  selected ? "border-primary bg-primary/5" : "border-border",
+                  "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-lg border p-2 text-left font-normal transition-colors hover:border-[var(--kt-accent)]",
+                  selected
+                    ? "border-[color:var(--kt-accent)] bg-[var(--kt-soft)]"
+                    : "border-[color:var(--kt-line)]",
                 )}
               >
                 <div className="aspect-square overflow-hidden rounded-md bg-muted">
@@ -284,7 +275,11 @@ export function ContentMediaPicker({
           })}
         </div>
         {!loading && items.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">No media found.</p>
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>No media found.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : null}
       </DialogContent>
     </Dialog>
@@ -302,7 +297,6 @@ export function ContentMediaLibrary({
   onUseAsset,
   className,
 }: ContentMediaLibraryProps) {
-  const kit = useDesignPilotKit();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [assets, setAssets] = React.useState<MediaAssetSummary[]>([]);
   const [selected, setSelected] = React.useState<MediaAssetSummary | null>(null);
@@ -437,7 +431,7 @@ export function ContentMediaLibrary({
         </div>
 
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-[var(--kt-red)]">
             {error}
           </p>
         ) : null}
@@ -452,13 +446,10 @@ export function ContentMediaLibrary({
                 variant="ghost"
                 onClick={() => selectAsset(asset)}
                 className={cn(
-                  "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-xl border p-2 text-left font-normal transition-colors hover:border-primary/60",
-                  selected?.id === asset.id ? "border-primary bg-primary/5" : "border-border bg-card",
-                  kit && "bg-transparent",
-                )}
-                legacyClassName={cn(
-                  "rounded-xl border p-2 text-left transition-colors hover:border-primary/60",
-                  selected?.id === asset.id ? "border-primary bg-primary/5" : "border-border bg-card",
+                  "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-xl border p-2 text-left font-normal transition-colors hover:border-[var(--kt-accent)]",
+                  selected?.id === asset.id
+                    ? "border-[color:var(--kt-accent)] bg-[var(--kt-soft)]"
+                    : "border-[color:var(--kt-line)] bg-card",
                 )}
               >
                 <div className="aspect-square overflow-hidden rounded-lg bg-muted">
@@ -491,9 +482,11 @@ export function ContentMediaLibrary({
         </div>
 
         {!loading && assets.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border py-14 text-center text-sm text-muted-foreground">
-            No media assets yet.
-          </div>
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyTitle>No media assets yet.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : null}
 
         {nextCursor ? (
