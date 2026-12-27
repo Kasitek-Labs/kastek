@@ -125,8 +125,8 @@ The package exposes lazy shared adapters through public subpaths; Spectra import
 
 - `./design-provider` — `SharedDesignProvider`, `useSharedDesignContext`, appearance constants/types and storage helpers.
 - `./design-appearance` — runtime-free appearance defaults, normalization, storage keys/read/write/clear helpers.
-- `./brand` — `ProductMark`, `productBrands`, `productMarkSvg` and brand types.
-- `./icons` — all `@kasitek/design/icons` components plus `Icon`, `IconName`, `iconNames` (missing upstream icon names remain a design-package gap).
+- `./brand` — `ProductMark`, `productBrands`, `productMarkSvg`, generic `BrandMark`/`BrandLockup` adapters and brand types. `BrandLockup` composes the canonical mark, product-name metadata and an optional byline with class hooks for scoped product styling; `BrandMark` wraps the canonical mark with decorative/class/style hooks.
+- `./icons` — all `@kasitek/design/icons` components plus exact supplemental Lucide glyphs from the existing `react-icons` dependency for canonical names not yet exported upstream (`Braces`, `ChevronUp`, `CircleDashed`, `CircleX`, `Clock`, `Cpu`, `Crosshair`, `EllipsisVertical`, `File`, `Filter`, `GitCompare`, `Headphones`, `History`, `Import`, `Info`, `Library`, `Link`, `Play`, `Plug`, `Target`, `TrendingUp`, `Upload`, `User`, `Wrench`), and `Icon`, `IconName`, `IconComponent`, `IconProps`, `iconNames`, `supplementalIcons`, `supplementalIconNames`. Unknown icon names render nothing instead of substituting an unrelated glyph, and `Icon` defaults decorative icons to `aria-hidden="true"` unless an accessible label is supplied.
 - `./shell` — `AppShell`, `WorkspaceSwitcher`, `ProductSwitcher`, `AccountMenu`, `ServerSwitcher`, `SettingsLayout`, `ContextMenu`, `NotificationCentre`/`NotificationCenter`, `ApiKeyField`, `OfflineState`, `useKeyboardShortcut` and shell prop types.
 - `./fields` — `Field`, `FieldGroup`, `TextField`, `PasswordField`, `NumberInput`, `SearchField`, `ValidatedField`, `MultiSelect`, `TagInput`, `Slider`.
 - `./code` (alias `./editor`) — `Markdown`, `CodeBlock`, `CodeDiff`, `Editor`/`CodeEditor`, `JsonEditor`, `JsonPreview`.

@@ -3,11 +3,99 @@
 import * as React from "react";
 import * as DesignIcons from "@kasitek/design/icons";
 import type { LucideIcon } from "@kasitek/design/icons";
+import type { IconType } from "react-icons";
+import {
+  LuBraces,
+  LuChevronUp,
+  LuCircleDashed,
+  LuCircleX,
+  LuClock,
+  LuCpu,
+  LuCrosshair,
+  LuEllipsisVertical,
+  LuFile,
+  LuFilter,
+  LuGitCompare,
+  LuHeadphones,
+  LuHistory,
+  LuImport,
+  LuInfo,
+  LuLibrary,
+  LuLink,
+  LuPlay,
+  LuPlug,
+  LuTarget,
+  LuTrendingUp,
+  LuUpload,
+  LuUser,
+  LuWrench,
+} from "react-icons/lu";
 
 export * from "@kasitek/design/icons";
 
-export type IconName = keyof typeof DesignIcons;
-export type IconComponent = LucideIcon;
+/**
+ * Exact Lucide glyphs for canonical icon names not yet exported by
+ * `@kasitek/design/icons`. They use the shared `react-icons` dependency rather
+ * than product-local SVG maps, and each name maps to its own glyph instead of a
+ * semantic approximation.
+ */
+export const supplementalIcons = {
+  Braces: LuBraces,
+  ChevronUp: LuChevronUp,
+  CircleDashed: LuCircleDashed,
+  CircleX: LuCircleX,
+  Clock: LuClock,
+  Cpu: LuCpu,
+  Crosshair: LuCrosshair,
+  EllipsisVertical: LuEllipsisVertical,
+  File: LuFile,
+  Filter: LuFilter,
+  GitCompare: LuGitCompare,
+  Headphones: LuHeadphones,
+  History: LuHistory,
+  Import: LuImport,
+  Info: LuInfo,
+  Library: LuLibrary,
+  Link: LuLink,
+  Play: LuPlay,
+  Plug: LuPlug,
+  Target: LuTarget,
+  TrendingUp: LuTrendingUp,
+  Upload: LuUpload,
+  User: LuUser,
+  Wrench: LuWrench,
+} as const satisfies Record<string, IconType>;
+
+export const {
+  Braces,
+  ChevronUp,
+  CircleDashed,
+  CircleX,
+  Clock,
+  Cpu,
+  Crosshair,
+  EllipsisVertical,
+  File,
+  Filter,
+  GitCompare,
+  Headphones,
+  History,
+  Import,
+  Info,
+  Library,
+  Link,
+  Play,
+  Plug,
+  Target,
+  TrendingUp,
+  Upload,
+  User,
+  Wrench,
+} = supplementalIcons;
+
+export type SupplementalIconName = keyof typeof supplementalIcons;
+export type IconName = keyof typeof DesignIcons | SupplementalIconName;
+export type IconComponent = LucideIcon | IconType;
 
 export interface IconProps
   extends Omit<React.ComponentPropsWithoutRef<"svg">, "ref" | "name"> {
@@ -18,24 +106,67 @@ export interface IconProps
 }
 
 /**
- * Render a canonical shared line icon by name. The available names mirror the
- * `@kasitek/design/icons` export surface; missing upstream icons are a design
- * package gap rather than product-local SVG copies.
+ * Render a shared line icon by canonical name. Names resolve from
+ * `@kasitek/design/icons` first and then the exact supplemental Lucide glyphs;
+ * an unknown name renders nothing instead of silently substituting an
+ * unrelated icon. Decorative icons default to `aria-hidden="true"` unless an
+ * accessible label is supplied.
  */
 export function Icon({
   name,
   size = 16,
   strokeWidth = 1.75,
+  absoluteStrokeWidth = false,
+  "aria-hidden": ariaHidden,
   ...props
 }: IconProps) {
-  const Component = (DesignIcons as Record<string, unknown>)[
+  const DesignComponent = (DesignIcons as Record<string, unknown>)[
     name
-  ] as IconComponent | undefined;
-  if (!Component) return null;
-  return <Component size={size} strokeWidth={strokeWidth} {...props} />;
+  ] as LucideIcon | undefined;
+  const SupplementalComponent = (supplementalIcons as Record<string, unknown>)[
+    name
+  ] as IconType | undefined;
+  if (!DesignComponent && !SupplementalComponent) return null;
+
+  const labelled = Boolean(props["aria-label"] || props["aria-labelledby"]);
+  const hidden = ariaHidden ?? (labelled ? undefined : true);
+
+  if (DesignComponent) {
+    return (
+      <DesignComponent
+        {...props}
+        size={size}
+        strokeWidth={strokeWidth}
+        absoluteStrokeWidth={absoluteStrokeWidth}
+        aria-hidden={hidden}
+      />
+    );
+  }
+
+  const resolvedStrokeWidth =
+    absoluteStrokeWidth &&
+    typeof size === "number" &&
+    Number.isFinite(size) &&
+    size > 0
+      ? (Number(strokeWidth) * 24) / size
+      : strokeWidth;
+
+  return (
+    <SupplementalComponent
+      {...props}
+      size={size}
+      strokeWidth={resolvedStrokeWidth}
+      aria-hidden={hidden}
+    />
+  );
 }
 
 /** Stable runtime list of icon names available from the shared adapter. */
-export const iconNames: readonly IconName[] = Object.keys(
-  DesignIcons,
-) as IconName[];
+export const supplementalIconNames = Object.keys(
+  supplementalIcons,
+) as SupplementalIconName[];
+
+export const iconNames: readonly IconName[] = [
+  ...(Object.keys(DesignIcons) as Array<keyof typeof DesignIcons>),
+  ...supplementalIconNames.filter((name) => !(name in DesignIcons)),
+];

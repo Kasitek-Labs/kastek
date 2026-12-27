@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { ProductMark } from "@kasitek-labs/ui/brand";
 import { CopyField as SharedCopyField } from "@kasitek-labs/ui/copy-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@kasitek-labs/ui/dialog";
 import {
@@ -17,24 +16,6 @@ import {
  * stay the single import surface for pages while the shared package owns the
  * visual implementation, tone mapping, roles and feedback behavior.
  */
-
-export function SpectraMark({ size = 28 }: { size?: number }) {
-  return (
-    <span className="spectra-mark" aria-hidden="true" style={{ display: "inline-flex" }}>
-      <ProductMark product="spectra" size={size} surface="auto" />
-    </span>
-  );
-}
-
-export function Brand() {
-  return (
-    <span className="brand">
-      <SpectraMark size={24} />
-      <span className="brand-name">Spectra</span>
-      <span className="brand-by">by KasiTek</span>
-    </span>
-  );
-}
 
 export function StatusPill({ status }: { status: string }) {
   return (

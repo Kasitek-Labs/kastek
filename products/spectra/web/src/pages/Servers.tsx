@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Badge } from "@kasitek-labs/ui/badge";
+import { BrandLockup } from "@kasitek-labs/ui/brand";
 import { Button } from "@kasitek-labs/ui/button";
 import { Card } from "@kasitek-labs/ui/card";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { useSpectra } from "../state/session";
-import { Brand, EmptyState, errorText, formatDate, Notice } from "../components/ui";
+import { EmptyState, errorText, formatDate, Notice } from "../components/ui";
 import { ConfirmDialog, PageIntro } from "../components/workflow";
 import { DirectError, normalizeServerUrl } from "../lib/direct";
 import type { DirectConnection } from "../lib/types";
@@ -185,7 +186,15 @@ export function ServersPage() {
     <div className="servers-page">
       <header className="servers-nav">
         <Link to={directActive ? "/direct" : unauthenticated ? "/" : "/overview"} className="sidebar-brand">
-          <Brand />
+          <BrandLockup
+            product="spectra"
+            size={24}
+            byline="by KasiTek"
+            className="brand"
+            markClassName="spectra-mark"
+            nameClassName="brand-name"
+            bylineClassName="brand-by"
+          />
         </Link>
         <nav className="landing-nav-actions" aria-label="Spectra navigation">
           {directActive ? (

@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
+import { Icon } from "@kasitek-labs/ui/icons";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
@@ -8,7 +9,6 @@ import { useSpectra } from "../state/session";
 import { managedApi, errorMessage, hasRole } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { EmptyState, ErrorBanner, formatDate, formatPercent, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
-import { Icon } from "../components/Icon";
 import { defaultSuite, defaultTarget, targetOptionLabel } from "../lib/targets";
 
 export function newIdempotencyKey(): string {
@@ -131,7 +131,7 @@ export function OverviewPage() {
       <section className="stat-grid" aria-label="Workspace usage">
         <Link to="/runs" className="stat-card stat-link">
           <span className="stat-label">
-            Runs <Icon name="ArrowUpRight" />
+            Runs <Icon name="ArrowUpRight" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
           </span>
           <strong>{usage ? usage.runCount : "—"}</strong>
           <small>{usage ? `${usage.runsToday} today` : " "}</small>
@@ -148,7 +148,7 @@ export function OverviewPage() {
         </div>
         <Link to="/runs" className="stat-card stat-link">
           <span className="stat-label">
-            Cost <Icon name="ArrowUpRight" />
+            Cost <Icon name="ArrowUpRight" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
           </span>
           <strong>{usage ? formatUsd(usage.costUsd) : "—"}</strong>
           <small>{usage ? `${formatUsd(usage.reservedCostUsd)} reserved · limit ${formatUsd(usage.limits.maxCostUsd)}` : " "}</small>

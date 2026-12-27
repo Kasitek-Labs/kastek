@@ -43,8 +43,14 @@ import {
   StatusPill,
   UnsupportedPanel,
 } from "@kasitek-labs/ui/feedback";
-import { ProductMark, productBrands, productMarkSvg } from "@kasitek-labs/ui/brand";
-import { Icon, iconNames } from "@kasitek-labs/ui/icons";
+import {
+  BrandLockup,
+  BrandMark,
+  ProductMark,
+  productBrands,
+  productMarkSvg,
+} from "@kasitek-labs/ui/brand";
+import { Icon, Play, iconNames } from "@kasitek-labs/ui/icons";
 import { Toaster } from "@kasitek-labs/ui/sonner";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -491,10 +497,85 @@ test("brand, icon and toast adapters use shared design exports", () => {
   assert.match(mark, /role="img"/);
   assert.match(mark, /aria-label="Spectra"/);
 
+  const brandMark = render(
+    h(BrandMark, {
+      product: "spectra",
+      size: 24,
+      decorative: true,
+      className: "spectra-mark",
+    }),
+  );
+  assert.match(brandMark, /data-slot="brand-mark"/);
+  assert.match(brandMark, /data-product="spectra"/);
+  assert.match(brandMark, /class="kt-brand-mark spectra-mark"/);
+  assert.match(brandMark, /aria-hidden="true"/);
+  assert.match(brandMark, /class="kt-mark"/);
+
+  const lockup = render(
+    h(BrandLockup, {
+      product: "spectra",
+      size: 24,
+      byline: "by KasiTek",
+      className: "brand",
+      markClassName: "spectra-mark",
+      nameClassName: "brand-name",
+      bylineClassName: "brand-by",
+    }),
+  );
+  assert.match(lockup, /data-slot="brand-lockup"/);
+  assert.match(lockup, /data-product="spectra"/);
+  assert.match(lockup, /class="kt-brand-lockup brand"/);
+  assert.match(lockup, /class="kt-brand-lockup-mark spectra-mark"/);
+  assert.match(lockup, /class="kt-brand-lockup-name brand-name">Spectra</);
+  assert.match(lockup, /class="kt-brand-lockup-by brand-by">by KasiTek</);
+  assert.match(lockup, /aria-hidden="true"/);
+
+  const minimalLockup = render(h(BrandLockup, { product: "nexus" }));
+  assert.match(minimalLockup, />Nexus</);
+  assert.doesNotMatch(minimalLockup, /kt-brand-lockup-by/);
+
+  const supplementalNames = [
+    "Braces",
+    "ChevronUp",
+    "CircleDashed",
+    "CircleX",
+    "Clock",
+    "Cpu",
+    "Crosshair",
+    "EllipsisVertical",
+    "File",
+    "Filter",
+    "GitCompare",
+    "Headphones",
+    "History",
+    "Import",
+    "Info",
+    "Library",
+    "Link",
+    "Play",
+    "Plug",
+    "Target",
+    "TrendingUp",
+    "Upload",
+    "User",
+    "Wrench",
+  ];
+  for (const name of supplementalNames) {
+    assert.ok(iconNames.includes(name), `${name} is exported by the shared icon adapter`);
+  }
+  assert.equal(new Set(iconNames).size, iconNames.length);
+
   assert.ok(iconNames.includes("Search"));
   const icon = render(h(Icon, { name: "Search", size: 20, "aria-label": "Search" }));
   assert.match(icon, /<svg/);
   assert.match(icon, /aria-label="Search"/);
+
+  const decorativeIcon = render(h(Icon, { name: "Play", size: 20 }));
+  assert.match(decorativeIcon, /<svg/);
+  assert.match(decorativeIcon, /aria-hidden="true"/);
+  assert.match(decorativeIcon, /stroke-width="1.75"/);
+  assert.match(render(h(Play, { size: 18 })), /<svg/);
+  assert.equal(render(h(Icon, { name: "MissingGlyph" })), "");
 
   const toast = provider(h(Toaster, { position: "bottom-center" }));
   assert.match(toast, /aria-label="Notifications alt\+T"/i);

@@ -1,14 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { BrandLockup, BrandMark } from "@kasitek-labs/ui/brand";
 import { Button } from "@kasitek-labs/ui/button";
+import { Icon, type IconName } from "@kasitek-labs/ui/icons";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@kasitek-labs/ui/sheet";
 import { Sidebar, type SidebarSection } from "@kasitek-labs/ui/sidebar";
 import { useSpectra } from "./state/session";
 import { useWorkflow } from "./state/workflow";
-import { Brand, Loading, RolePill, SpectraMark } from "./components/ui";
-import { Icon } from "./components/Icon";
+import { Loading, RolePill } from "./components/ui";
 import { ConfirmDialog, SearchPalette, type PaletteLink } from "./components/workflow";
 import { NewRunModalProvider, useNewRunModal } from "./components/NewRunModal";
 import { LandingPage } from "./pages/Landing";
@@ -32,7 +33,7 @@ import { EnvironmentsPage } from "./pages/workflows/Environments";
 interface NavItem {
   to: string;
   label: string;
-  icon: string;
+  icon: IconName;
   end?: boolean;
 }
 
@@ -115,7 +116,7 @@ function ShellSidebar({
       id: item.to,
       label: item.label,
       href: item.to,
-      icon: <Icon name={item.icon} />,
+      icon: <Icon name={item.icon} className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />,
     })),
   }));
 
@@ -138,14 +139,22 @@ function ShellSidebar({
         navigationLabel={navigationLabel}
         header={
           <Link to={brandTo} className="sidebar-brand">
-            <Brand />
+            <BrandLockup
+              product="spectra"
+              size={24}
+              byline="by KasiTek"
+              className="brand"
+              markClassName="spectra-mark"
+              nameClassName="brand-name"
+              bylineClassName="brand-by"
+            />
           </Link>
         }
         search={
           <div className="sidebar-search-slot">
             {workspaceBlock}
             <Button type="button" variant="ghost" className="search-trigger" onClick={onSearch}>
-              <Icon name="Search" />
+              <Icon name="Search" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
               <span>Search</span>
               <kbd>⌘K</kbd>
             </Button>
@@ -162,7 +171,7 @@ function ShellSidebar({
 function BootScreen() {
   return (
     <div className="boot-screen">
-      <SpectraMark size={44} />
+      <BrandMark product="spectra" size={44} decorative className="spectra-mark" />
       <Loading label="Starting Spectra…" />
     </div>
   );
@@ -349,7 +358,7 @@ function ManagedShellContent() {
         <div className="console-topbar">
           {isMobile ? (
             <Button type="button" variant="ghost" size="icon-sm" className="nav-toggle" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
-              <Icon name="Menu" />
+              <Icon name="Menu" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
             </Button>
           ) : null}
           <div className="managed-banner">
@@ -364,7 +373,7 @@ function ManagedShellContent() {
             aria-label="Refresh workspace"
             onClick={() => navigate(0)}
           >
-            <Icon name="RefreshCw" />
+            <Icon name="RefreshCw" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
           </Button>
           <Button
             type="button"
@@ -373,7 +382,7 @@ function ManagedShellContent() {
             disabled={!canRun}
             title={canRun ? "Start a new run" : `Your ${activeWorkspace.role} role cannot start runs`}
           >
-            <Icon name="Plus" />
+            <Icon name="Plus" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
             New run
           </Button>
         </div>
@@ -557,7 +566,7 @@ function DirectShell() {
         <div className="console-topbar">
           {isMobile ? (
             <Button type="button" variant="ghost" size="icon-sm" className="nav-toggle" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
-              <Icon name="Menu" />
+              <Icon name="Menu" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
             </Button>
           ) : null}
           <div className="managed-banner direct-banner">
@@ -572,7 +581,7 @@ function DirectShell() {
             aria-label="Refresh workspace"
             onClick={() => navigate(0)}
           >
-            <Icon name="RefreshCw" />
+            <Icon name="RefreshCw" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
           </Button>
         </div>
         <div className="main-inner" key={`${activeDirect.id}-${directTokenVersion}`}>
@@ -628,7 +637,7 @@ function NotFound() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <SpectraMark size={40} />
+        <BrandMark product="spectra" size={40} decorative className="spectra-mark" />
         <h1>Page not found</h1>
         <p className="muted">
           Nothing lives at <code>{location.pathname}</code>.
