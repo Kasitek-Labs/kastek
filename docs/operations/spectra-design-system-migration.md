@@ -7,8 +7,14 @@ implementation. Workflow, visual and verification checkboxes require the stated 
 A completed file does not imply that its UX or accessibility acceptance is complete.
 
 Related references: [Ripple and Vessel design migration](./ripple-vessel-design-migration.md),
-[design retirement map](./design-retirement-map.md), and the canonical
-[`release-process.md`](../../products/growth/docs/internal/operations/release-process.md).
+[design retirement map](./design-retirement-map.md), the canonical
+[`release-process.md`](../../products/growth/docs/internal/operations/release-process.md), and the
+verification rationale [`spectra-verification-rationale.md`](./spectra-verification-rationale.md).
+
+Verification plan reviewed 2026-12-27 (docs-only): tracked IDs `V-*` in section 7.1 are the single
+reusable verification evidence references. Duplicate verification checkboxes in sections 4.4, 4.5,
+5, 6 and 8 were converted to consolidated references, not marked complete. Counts are recorded in
+[`spectra-checklist-status.md`](./spectra-checklist-status.md).
 
 ## 0. Outcome, scope and guardrails
 
@@ -39,10 +45,11 @@ Non-negotiable guardrails:
 - [ ] The console accent change from the current dark teal (`#66deaf` / `#83eabe`) to the shared
       Spectra lime (`#e9fa37` dark / `#5a6400` light) is an explicit visual migration checkpoint.
       Compare the resulting console screenshots against the approved shared Spectra identity before rollout; request a new decision only if the work introduces an unapproved redesign.
-- [ ] All verification runs in one bounded job: one Node 24 process tree inside
+- [ ] All verification runs in one focused bounded gate: one Node 24 process tree inside
       `systemd-run --user --scope` with `MemoryMax=3G`, `MemorySwapMax=0`, at least 6 GiB
-      `MemAvailable` before start, one Chromium, one worker, sequential stacks. No parallel full
-      stacks. Never run two full Playwright/API stacks at the same time.
+      `MemAvailable` before start, one Chromium, one worker, sequential stacks. Run the tracked
+      gate in section 7.1 once after source/test changes are stable; no per-file or per-phase
+      full-suite reruns, no parallel full stacks. Rerun only failed/affected tests after fixes.
 - [ ] No deploy, publish of hosting artifacts, or push to a shared branch is part of this plan.
       If an upstream npm release is required, prepare it through the existing release process and apply the release authorization available at execution time.
 
@@ -139,17 +146,20 @@ needed wrapper (for example CommandDialog, Popover, Pagination, ConfirmDialog pe
 add it to `@kasitek-labs/ui` (with upstream design work where the component belongs in the design
 system) and consume public exports.
 
-- [ ] Define overlay behavior: topmost-only Escape, focus trap/inert background, scroll-lock
-      reference counting, focus restore to the real trigger, nested dialog support, busy/close
-      guards, and correct z-index/token inheritance for every portal.
-- [ ] Add shared `CommandDialog`/palette and `Popover`/`Pagination`/`ConfirmDialog` support as needed
-      with keyboard and focus tests before Spectra pages use them.
+- Consolidated (tracked as `V-VISUAL-A11Y` and `V-BROWSER`, not a separate checkbox): overlay
+  behavior requires topmost-only Escape, focus trap/inert background, scroll-lock reference
+  counting, focus restore to the real trigger, nested dialog support, busy/close guards, and correct
+  z-index/token inheritance for every portal.
+- Consolidated (superseded by committed P1 shared-adapter evidence `f785ba287`/`09ccff691` and
+  102/102 UI tests, not a separate checkbox): `CommandDialog`/palette, `Popover`/`Pagination` and
+  `ConfirmDialog` support exists in the shared package with adapter tests; any future new shared
+  adapter test is covered by `V-SHARED`.
 - [x] Replace search palette, new-run, page dialogs and every confirmation with the shared stack;
       remove `.modal-backdrop`, `.modal`, `.palette-*` hand-rolled layers from `styles.css`.
       Proof: P3 `123afd33b` uses shared Dialog/AlertDialog/CommandPalette/ConfirmDialog; 42153df06 removes dead `.modal*`/`.palette-*` selectors from `styles.css`; read-only grep at HEAD finds only live `.modal-actions`.
 - [x] Document any native element retained only for semantic/domain reasons (for example
       `<details>` disclosure where a shared disclosure is not appropriate) in the exceptions log.
-      Proof: `docs/operations/spectra-design-exceptions.md` committed `42153df06` enumerates 27 native `<details>` across 11 files, domain wrappers, icon aliases/lockup, metrics/feedback decisions, `DirectBaselinesPage`, and boundary literals; only public landing/auth boundary is plan-approved (plan §0/§2.2), other entries record pending owner sign-off.
+      Proof: `docs/operations/spectra-design-exceptions.md` was committed `42153df06` and updated by `4f9a05321`; the 27 native `<details>` callsites and `MetaGrid`/`dl.meta-grid` are now migrated to shared `Disclosure`/`DescriptionList` in `26b138c9a` (0 TSX callsites remain; source-only evidence `spectra-disclosure-description-list-evidence.md`). Domain wrappers, icon aliases/lockup, metrics/feedback decisions, `DirectBaselinesPage`, and boundary literals remain recorded; only public landing/auth boundary is plan-approved (plan §0/§2.2), other entries record pending owner sign-off. Shared tests and runtime keyboard/layout verification remain unrun (tracked `V-SHARED`/`V-VISUAL-A11Y`/`V-BROWSER`).
 
 ### 1.4 Blocker C — provider tokens do not reach body portals
 
@@ -233,9 +243,10 @@ will beat `@layer components` design/adapter rules regardless of specificity if 
       from `main.tsx`. Replace console typography with the design system's bundled KTGeist/KTMono
       tokens. Keep `landing.css`, `spectra-auth.css` and `landing-fonts.css`; they are already
       scoped to `.evals-landing` / `.spectra-auth` and stay intentionally outside console layers.
-- [ ] Verify no unlayered console rule overrides shared tokens/components, no console CSS leaks into
-      landing/auth, and no hardcoded color remains outside approved brand/public assets or semantic
-      data palettes (classify and record any exception).
+- Consolidated (tracked as `V-STATIC` and `V-VISUAL-A11Y`; public typography in `V-BROWSER`, not a
+  separate checkbox): no unlayered console rule overrides shared tokens/components, no console CSS
+  leaks into landing/auth, and no hardcoded color remains outside approved brand/public assets or
+  semantic data palettes (classify and record any exception).
 - [ ] Remove local `Icon` / `icons.ts` (`dangerouslySetInnerHTML` with 62 embedded SVGs), local
       `SpectraMark` / `Brand` in `ui.tsx`, and replace console icons/brand with shared icon and
       product-mark adapters. Keep approved landing/auth raster/SVG assets and integration/provider
@@ -257,7 +268,11 @@ safe to mix with Radix portals, so add compatible shared wrappers rather than ca
 
 - [ ] Inventory each Spectra primitive/pattern against `@kasitek-labs/ui` exports; record
       implemented, adapted, or missing. Add missing shared components/adapters with unit tests
-      (`packages/ui/test/*.test.mjs`) before migrating pages that need them.
+      (`packages/ui/test/*.test.mjs`) before migrating pages that need them. Source update:
+      `Disclosure` and `DescriptionList` adapters landed in `26b138c9a` with source tests
+      (`packages/ui/test/disclosure.test.mjs`) and all 27 disclosure/MetaGrid callsites migrated;
+      evidence `spectra-disclosure-description-list-evidence.md`; shared tests are unrun (`V-SHARED`)
+      and remaining primitive/pattern decisions stay open.
 - [ ] If a missing component belongs in the design system itself, add it in
       `/home/enoch/aworkspace/design` first, publish an alpha if the public package contract changes,
       then expose/adapt it through `@kasitek-labs/ui`. Keep design runtime imports lazy/out of the
@@ -270,7 +285,7 @@ safe to mix with Radix portals, so add compatible shared wrappers rather than ca
       lockfile includes all new dependencies. Do not modify Vercel config or other workers' hosting
       script; verify only that the existing scripts still run `build:shared` or that the package
       build script itself builds shared dependencies.
-      Proof: `products/spectra/web/Dockerfile` copies monorepo root, runs `pnpm --filter @kasitek/workspace --filter @kasitek/spectra-web... install --frozen-lockfile` and `pnpm --filter @kasitek/spectra-web build`; `products/spectra/web/package.json` (`540a5f117`) chains `pnpm --filter @kasitek-labs/ui build` before Vite build; frozen install PASSED (`09ccff691`/`c02ae55c2`); full Docker image build remains final verification (§7.1/final gate).
+      Proof: `products/spectra/web/Dockerfile` copies monorepo root, runs `pnpm --filter @kasitek/workspace --filter @kasitek/spectra-web... install --frozen-lockfile` and `pnpm --filter @kasitek/spectra-web build`; `products/spectra/web/package.json` (`540a5f117`) chains `pnpm --filter @kasitek-labs/ui build` before Vite build; frozen install PASSED (`09ccff691`/`c02ae55c2`); recheck the Docker/frozen path in `V-SPECTRA-BUILD` only if related files changed (not a per-phase gate).
 - [ ] Update relevant workflow checks only when needed for the new build dependency; keep edits
       minimal and separate from product-page migration commits.
 - [ ] Record release-impact decisions in the release record (see section 7.4): documentation,
@@ -279,13 +294,16 @@ safe to mix with Radix portals, so add compatible shared wrappers rather than ca
 
 ### 1.9 Behavior and security invariants to preserve
 
-- [ ] Backend APIs, Ory sign-in/callback/logout/expiry/revocation, same-origin `returnTo`, direct
-      pairing code exchange, DPoP non-extractable browser key, memory-only access token, pairing
-      metadata redaction, revoked pairing handling, capability gating and workspace role checks
-      are unchanged.
-- [ ] Managed vs direct behavior stays distinct: `NewRunModal` is managed-only; direct runs are
-      inline in `pages/Direct.tsx`; unsupported direct capabilities keep `UnsupportedPanel` /
-      `CapabilityBanner` behavior instead of mocking hosted features.
+- Consolidated (tracked as `V-BROWSER`, `V-SPECTRA-UNIT` and `V-STATIC`, not a separate checkbox):
+  backend APIs, Ory sign-in/callback/logout/expiry/revocation, same-origin `returnTo`, direct
+  pairing code exchange, DPoP non-extractable browser key, memory-only access token, pairing
+  metadata redaction, revoked pairing handling, capability gating and workspace role checks are
+  unchanged. Static source diffs alone are not runtime proof; real-stack browser/unit evidence
+  remains required.
+- Consolidated (tracked as `V-BROWSER` and `V-VISUAL-A11Y`, not a separate checkbox): managed vs
+  direct behavior stays distinct: `NewRunModal` is managed-only; direct runs are inline in
+  `pages/Direct.tsx`; unsupported direct capabilities keep `UnsupportedPanel` / `CapabilityBanner`
+  behavior instead of mocking hosted features.
 - [ ] Preserve all user-visible labels and accessible names used by existing specs unless a
       deliberate selector migration is made with the behavior retained. Update tests for shared
       controls (especially Radix Select/Tabs/Dialog roles) instead of weakening assertions.
@@ -385,20 +403,24 @@ mobile widths; no shared console chrome/sidebar may mount on them.
 | Charts/metrics | Overview stat grid, usage/compare summary visuals; no chart library in Spectra | Shared Card/Metric/Progress/charts adapter where rendered; accessible accompanying table/text | No color-only data encoding, text alternatives, responsive label wrapping; do not add a new chart dependency in Spectra outside shared UI |
 | Editor/code | `JsonEditor`, `JsonPreview`, diffs (`Profiles` diff modal), JSON evidence/capture export | Shared CodeEditor/CodeBlock/CodeDiff wrappers | Read-only vs editable, line wrapping/scroll, no HTML injection, validation/error association, copy/download safety |
 | Icons/brand | `components/Icon.tsx`, `icons.ts` (62 entries), `SpectraMark`/`Brand` | Shared icon adapter + design product mark | Replace `dangerouslySetInnerHTML`; preserve size/class hooks needed by tests or update them; decorative icons `aria-hidden`, buttons keep accessible names |
-| `details` disclosures | 27 occurrences in NewRun/inspection/Direct/Runs/Captures/Connections/Environments/Integrations/Plans | Shared disclosure adapter styled with tokens, or native `<details>` documented exception if semantics are exact | Keyboard toggle, summary name, no lost evidence; classify each occurrence in the exceptions log |
+| `details` disclosures | 27 baseline occurrences; source migrated in `26b138c9a` to shared `Disclosure` (0 raw `<details>`/`<summary>` in Spectra TSX) | Shared `Disclosure` adapter styled with tokens (exceptions log updated `4f9a05321`) | Native Enter/Space toggle, summary name, open state/test IDs preserved; runtime keyboard/layout verification in `V-VISUAL-A11Y`/`V-BROWSER`; shared tests unrun in `V-SHARED` |
 
 ### 3.4 Overlay and nested-modal rules
 
-- [ ] All Spectra overlays use the shared Radix stack; do not render `@kasitek/design` native
-      `<dialog>` components anywhere in Spectra. Verify search palette over a page, new-run/main
-      dialogs with selects/tooltips, delete confirmations over list/detail modals, mobile sidebar
-      sheet, and toast above dialogs.
-- [ ] Portal content uses the provider-owned portal container so all tokens/themes/fonts/density
-      apply. Verify `--kt-*` computed values and focus containment inside each portal.
-- [ ] On close, restore focus to the trigger; for chained dialogs restore to the next visible layer,
-      then original trigger. Scroll lock must release only when the last overlay closes.
-- [ ] Respect existing busy guards: destructive or submit-in-flight dialogs must not close from
-      backdrop/Escape while busy; keep pending labels and disabled state.
+- Consolidated (tracked once in `V-VISUAL-A11Y` and `V-BROWSER`, not separate checkboxes): all
+  Spectra overlays use the shared Radix stack; do not render `@kasitek/design` native `<dialog>`
+  components anywhere in Spectra. Verify search palette over a page, new-run/main dialogs with
+  selects/tooltips, delete confirmations over list/detail modals, mobile sidebar sheet, and toast
+  above dialogs.
+- Consolidated (`V-VISUAL-A11Y`): portal content uses the provider-owned portal container so all
+  tokens/themes/fonts/density apply; verify `--kt-*` computed values and focus containment inside
+  each portal.
+- Consolidated (`V-VISUAL-A11Y`): on close, restore focus to the trigger; for chained dialogs
+  restore to the next visible layer, then original trigger. Scroll lock must release only when the
+  last overlay closes.
+- Consolidated (`V-VISUAL-A11Y` and `V-BROWSER`): respect existing busy guards: destructive or
+  submit-in-flight dialogs must not close from backdrop/Escape while busy; keep pending labels and
+  disabled state.
 
 ### 3.5 Pending labels and async contracts to preserve
 
@@ -413,6 +435,9 @@ retries (NewRunModal, direct run/compare/promote actions), keep inline errors vi
 re-enable submit buttons until the request settles.
 
 ## 4. Inventories
+
+Route/file boxes below track committed source inventory only. Runtime acceptance is verified once
+under the tracked `V-*` IDs in section 7.1 and is not counted again per route, file or phase.
 
 ### 4.1 Route inventory — `src/App.tsx`
 
@@ -553,6 +578,13 @@ columns abbreviate `modal` (`<Modal>`), `confirm` (`<ConfirmDialog>`), `palette`
 states, 48 loadings, 12 page intros, 34 feedbacks, 23 JSON editors/previews, 3 copy fields, 27
 details.
 
+Source follow-up (`26b138c9a`, evidence `spectra-disclosure-description-list-evidence.md`, recorded
+in exceptions `4f9a05321`): all 27 `<details>` callsites and `MetaGrid`/`dl.meta-grid` wrappers now
+use shared `Disclosure`/`DescriptionList`; no raw `<details>`/`<summary>` or TSX `meta-grid` remains.
+No runtime claim: shared tests (`V-SHARED`), browser keyboard/layout (`V-VISUAL-A11Y`/`V-BROWSER`),
+and stale `.meta-grid` test selector migration remain required. Baseline line counts above remain
+historical inventory.
+
 App, entry and state:
 
 - [x] `src/App.tsx` — 545 lines; 11 button, 1 select, 3 confirm, 2 palette, 1 role, 1 loading;
@@ -575,21 +607,21 @@ Components:
       Proof: P3 `123afd33b`; wraps public `@kasitek-labs/ui/icons`; alias table retained and recorded in `spectra-design-exceptions.md` §3 (owner approval pending).
 - [x] `src/components/NewRunModal.tsx` — 627 lines; 8 button, 1 input, 7 select, 1 modal, 8 notice,
       5 error, 1 empty, 3 loading, 1 details; managed-only run modal
-      Proof: P3 `123afd33b`; shared Modal/fields/Tabs/Select/Input/Button/Notice; retained native details recorded in exceptions §1/§2.
+      Proof: P3 `123afd33b`; shared Modal/fields/Tabs/Select/Input/Button/Notice; `<details>` migrated to shared `Disclosure` in `26b138c9a` (exceptions resolved `4f9a05321`; runtime unrun).
 - [x] `src/components/run-inspection.tsx` — 546 lines; 2 pill, 2 notice, 4 details; trial compare
       and inspection cards
-      Proof: `345aaa164` uses shared CodeBlock (0 raw `<pre>`); shared wrappers via `ui.tsx`/`workflow.tsx` `123afd33b`; retained details recorded exceptions §1/§2.
+      Proof: `345aaa164` uses shared CodeBlock (0 raw `<pre>`); shared wrappers via `ui.tsx`/`workflow.tsx` `123afd33b`; `<details>` migrated to shared `Disclosure` in `26b138c9a` (runtime unrun).
 - [x] `src/components/trial-trajectory.tsx` — 313 lines; 3 button, 4 notice, 7 details; trajectory
       view
-      Proof: P4 `2e21a7e52` buttons + `345aaa164` CodeBlock; retained details recorded exceptions §1/§2.
+      Proof: P4 `2e21a7e52` buttons + `345aaa164` CodeBlock; `<details>` migrated to shared `Disclosure` in `26b138c9a` (runtime unrun).
 - [x] `src/components/trial-verification.tsx` — 114 lines; 2 notice, 3 details; verifier list
-      Proof: `345aaa164` CodeBlock; retained details recorded exceptions §1/§2.
+      Proof: `345aaa164` CodeBlock; `<details>` migrated to shared `Disclosure` in `26b138c9a` (runtime unrun).
 - [x] `src/components/ui.tsx` — 164 lines; local primitives (`SpectraMark`, `Brand`, `StatusPill`,
       `RolePill`, `ErrorBanner`, `Notice`, `EmptyState`, `Loading`, `Modal`, `CopyField`, formatters)
       Proof: P3 `123afd33b`; primitives delegate to public `@kasitek-labs/ui` feedback/copy-field/dialog/brand; local `Brand` lockup retained per exceptions §3 (approval pending).
 - [x] `src/components/workflow.tsx` — 476 lines; 4 button, 1 input, 1 textarea, 1 modal, 1 palette,
       1 pill, 2 notice; workflow primitives and SearchPalette
-      Proof: P3 `123afd33b`; PageIntro/ConfirmDialog/JsonEditor/JsonPreview/SearchPalette/UnsupportedPanel delegate shared adapters; local MetaGrid retained per exceptions §2 (approval pending).
+      Proof: P3 `123afd33b`; PageIntro/ConfirmDialog/JsonEditor/JsonPreview/SearchPalette/UnsupportedPanel delegate shared adapters; `MetaGrid` delegates to shared `DescriptionList` in `26b138c9a` (exceptions resolved `4f9a05321`; runtime unrun).
 
 Pages:
 
@@ -663,14 +695,16 @@ CSS (5 files):
 
 - [ ] `src/styles.css` — 2,804 lines, unlayered global legacy console CSS; remove/replace with
       layered shared tokens and delete once no consumer remains (259 color-literal lines)
-      Status: partial cleanup in `42153df06` removed dead overlay/button/palette/nav selectors and mapped accent/status tokens to `--kt-*` with fallbacks; 2,571 lines of live domain layouts and 146 color-literal lines remain; deletion still open.
-- [ ] `src/console-fonts.css` — embedded Geist; replace with design KTGeist/KTMono and remove
-      duplicate face after font loading verification
-      Status: file deleted in `42153df06` and no imports remain; post-cleanup font-loading verification still pending.
-- [ ] `src/landing.css` — 270 lines; approved landing visual treatment; preserve and verify scoped
-      Status: preserved unchanged from `5298d01e6`; scoped visual verification after P3–P6 still pending.
-- [ ] `src/spectra-auth.css` — 266 lines; approved auth visual treatment; preserve and verify scoped
-      Status: preserved unchanged from `5298d01e6`; scoped visual verification after P3–P6 still pending.
+      Status: partial cleanup in `42153df06` removed dead overlay/button/palette/nav selectors and mapped accent/status tokens to `--kt-*` with fallbacks; 2,571 lines of live domain layouts and 146 color-literal lines remain; deletion still open. Runtime/static proof is tracked in `V-STATIC` and `V-VISUAL-A11Y`.
+- Consolidated (source file deleted in `42153df06`, no imports remain; font-loading verification
+  tracked in `V-VISUAL-A11Y`/`V-BROWSER`, not a separate checkbox): `src/console-fonts.css` —
+  embedded Geist replaced by design KTGeist/KTMono; verify font loading after cleanup.
+- Consolidated (preserved unchanged from `5298d01e6`; scoped visual verification tracked in
+  `V-VISUAL-A11Y` and `V-BROWSER`, not a separate checkbox): `src/landing.css` — 270 lines;
+  approved landing visual treatment; preserve and verify scoped rendering.
+- Consolidated (preserved unchanged from `5298d01e6`; scoped visual verification tracked in
+  `V-VISUAL-A11Y` and `V-BROWSER`, not a separate checkbox): `src/spectra-auth.css` — 266 lines;
+  approved auth visual treatment; preserve and verify scoped rendering.
 - [x] `src/landing-fonts.css` — Geist Evals font embedding; preserve for approved landing/auth
       typography
       Proof: unchanged from `5298d01e6`; Geist Evals embedding preserved for approved landing/auth; P2 typography spec passed (`run-20261227-111431.log`); post-migration recheck remains in §4.4/§7.1.
@@ -719,7 +753,7 @@ Config and build files (modify only where required; do not touch Vercel/hosting 
 - [x] `products/spectra/web/index.html` — verify title/meta/favicon/brand head; no HTML UI copied
       Proof: unchanged from `5298d01e6`; title/meta/theme-color/favicon/apple-touch-icon present; no UI markup copied.
 - [x] `products/spectra/web/Dockerfile` — verify shared UI/design build and frozen lockfile
-      Proof: source path verified: Dockerfile copies monorepo root, installs frozen lockfile and runs Spectra web build; `package.json` build chains `@kasitek-labs/ui build` (`540a5f117`); frozen install PASSED in evidence ledger (`09ccff691`/`c02ae55c2`); full Docker image build remains §7.1/final gate.
+      Proof: source path verified: Dockerfile copies monorepo root, installs frozen lockfile and runs Spectra web build; `package.json` build chains `@kasitek-labs/ui build` (`540a5f117`); frozen install PASSED in evidence ledger (`09ccff691`/`c02ae55c2`); Docker/frozen path recheck is conditional in `V-SPECTRA-BUILD`.
 - [x] `products/spectra/web/playwright.config.ts` and `playwright.ory.config.ts` — single-worker
       real stack setup; update only if selectors/helpers change, keep HTTPS/Ory/API servers
       Proof: both configs unchanged from `5298d01e6`; `workers: 1`, `fullyParallel: false`, real Ory/API/Vite/HTTPS webServers verified in source; selector/helper iteration remains §4.4 (working-tree test edits excluded).
@@ -729,60 +763,64 @@ Config and build files (modify only where required; do not touch Vercel/hosting 
 
 ### 4.4 Browser specs — 10 files, 17 tests (and 6 helpers)
 
-All existing specs must pass on real local stacks with the new UI, except intentional selector
-updates that keep the same behavioral assertions:
+Consolidated into tracked gate `V-BROWSER` (one run of the existing suite with one Chromium worker;
+no per-spec or per-phase reruns). All existing specs must pass on real local stacks with the new UI,
+except intentional selector/helper updates that keep the same behavioral assertions. Committed
+selector/helper migration is a prerequisite: the committed tree still has stale native
+select/dialog/palette selectors and the broken direct sign-in helper; working-tree test edits are
+not evidence until committed and verified. Preserve all behavior below:
 
-- [ ] `tests/browser/accessibility.spec.ts` (2 tests):
-  - [ ] managed UI remains responsive, keyboard accessible and fully named at mobile, tablet and
-        desktop sizes (390/820/1360; search palette open/arrow/Escape/focus restore, modal focus and
-        close, unnamed buttons/inputs and overflow checks)
-  - [ ] direct UI remains responsive and named at mobile width with an active connection
-- [ ] `tests/browser/direct.spec.ts` (1 test): direct pairing (wrong code then valid), no secrets in
-      storage, non-extractable DPoP key, inline run, promotion, reload reconnect, results/compare,
-      baseline, authoring, triage, captures, library, connections journey
-- [ ] `tests/browser/direct-switch.spec.ts` (2 tests):
-  - [ ] direct server switching keeps overlapping IDs isolated, guards edits and drops mid-run
-        state
-  - [ ] direct connection failure explains CORS and local-network permission recovery
-- [ ] `tests/browser/https.spec.ts` (3 tests):
-  - [ ] direct server over local HTTPS with trusted self-signed certificate completes a run
-  - [ ] managed HTTPS HTTP-JSON target verifies TLS trust and completes a passing run
-  - [ ] direct server with mismatched CORS origin fails closed with actionable copy
-- [ ] `tests/browser/managed.spec.ts` (4 tests):
-  - [ ] managed UI completes profile, plan, baseline, regression, triage, capture, library, runner
-        journey
-  - [ ] managed UI enforces viewer read-only permissions and surfaces server rejection
-  - [ ] managed UI connects agent servers with API key and OAuth, lists provider models and
-        configures tools, web search and MCP
-  - [ ] managed run stream reconnects from last event cursor without duplicate events or trials
-- [ ] `tests/browser/ory.spec.ts` (1 test): HTTPS Ory and Core browser sign-in, callback, logout,
-      expiry, cancellation and revocation
-- [ ] `tests/browser/private-runner.spec.ts` (1 test): private runner boundary shows outbound
-      inputs, returned results and partial revoke without managed fallback
-- [ ] `tests/browser/rehearsal.spec.ts` (1 test): uninterrupted managed and direct rehearsal:
-      baseline, regression, fix, rerun, resolve, promote, rollback with reloads
-- [ ] `tests/browser/typography.spec.ts` (1 test): landing and sign-in use approved Geist Evals
-      typography (exact family/weight/size/letter spacing/backgrounds) — blocking for public surface
-- [ ] `tests/browser/upgrade.spec.ts` (1 test): direct workspace upgrade, reconnect, post-upgrade
-      plan execution and backup restore preserve React data
-- [ ] Helpers audited and kept compatible: `artifacts.ts` (screenshot masks/artifact dir),
-      `auth.ts`, `direct-fixture.ts`, `direct-pairing.ts`, `ory-fixture.ts`, `ory-test-server.ts`
+- `tests/browser/accessibility.spec.ts` (2 tests): managed UI remains responsive, keyboard
+  accessible and fully named at mobile, tablet and desktop sizes (390/820/1360; search palette
+  open/arrow/Escape/focus restore, modal focus and close, unnamed buttons/inputs and overflow
+  checks); direct UI remains responsive and named at mobile width with an active connection.
+- `tests/browser/direct.spec.ts` (1 test): direct pairing (wrong code then valid), no secrets in
+  storage, non-extractable DPoP key, inline run, promotion, reload reconnect, results/compare,
+  baseline, authoring, triage, captures, library, connections journey.
+- `tests/browser/direct-switch.spec.ts` (2 tests): direct server switching keeps overlapping IDs
+  isolated, guards edits and drops mid-run state; direct connection failure explains CORS and
+  local-network permission recovery.
+- `tests/browser/https.spec.ts` (3 tests): direct server over local HTTPS with trusted self-signed
+  certificate completes a run; managed HTTPS HTTP-JSON target verifies TLS trust and completes a
+  passing run; direct server with mismatched CORS origin fails closed with actionable copy.
+- `tests/browser/managed.spec.ts` (4 tests): managed UI completes profile, plan, baseline,
+  regression, triage, capture, library, runner journey; enforces viewer read-only permissions and
+  surfaces server rejection; connects agent servers with API key and OAuth, lists provider models
+  and configures tools, web search and MCP; run stream reconnects from last event cursor without
+  duplicate events or trials.
+- `tests/browser/ory.spec.ts` (1 test): HTTPS Ory and Core browser sign-in, callback, logout,
+  expiry, cancellation and revocation.
+- `tests/browser/private-runner.spec.ts` (1 test): private runner boundary shows outbound inputs,
+  returned results and partial revoke without managed fallback.
+- `tests/browser/rehearsal.spec.ts` (1 test): uninterrupted managed and direct rehearsal: baseline,
+  regression, fix, rerun, resolve, promote, rollback with reloads.
+- `tests/browser/typography.spec.ts` (1 test): landing and sign-in use approved Geist Evals
+  typography (exact family/weight/size/letter spacing/backgrounds) — blocking for public surface.
+- `tests/browser/upgrade.spec.ts` (1 test): direct workspace upgrade, reconnect, post-upgrade plan
+  execution and backup restore preserve React data.
+- Helpers audited and kept compatible (test migration work, not a separate verification run):
+  `artifacts.ts` (screenshot masks/artifact dir), `auth.ts`, `direct-fixture.ts`,
+  `direct-pairing.ts`, `ory-fixture.ts`, `ory-test-server.ts`.
 
 ### 4.5 Unit tests — 9 files, 40 tests
 
-- [ ] `tests/direct.test.ts` (7): URL normalization, legacy credential purge, pairing loader
-      redaction, memory-only token, non-extractable DPoP/ath proof, direct request semantics
-- [ ] `tests/environments.test.ts` (4): lifecycle/adapters/revisions, leases/quarantine, draft
-      validation, payload round-trip
-- [ ] `tests/managed.test.ts` (3): role ranking, error messages, same-origin return path
-- [ ] `tests/pairing-session.test.ts` (1): server URL change refusal/cached token safety
-- [ ] `tests/runs-ledger.test.ts` (5): execution indexing/origin, filters, NewRun initial tab,
-      trial outcome helpers
-- [ ] `tests/target-selection.test.ts` (5): target/suite defaults and labels
-- [ ] `tests/trajectory.test.ts` (4): ATIF projection, response-only evidence, budget metrics
-- [ ] `tests/verification.test.ts` (2): verifier normalization and counts
-- [ ] `tests/workflow.test.ts` (9): managed/direct normalizers, workspace-scoped requests, DPoP
-      routes, unsupported capability reporting, JSON/dirty helpers, templates
+Consolidated into tracked gate `V-SPECTRA-UNIT` (one run of the existing behavior/security unit
+tests; no new unit tests that merely mirror implementation). The plan's 40-test count differs from
+41 static `test(` declarations by the `pairing-session.test.ts` loop/template case. Preserve:
+
+- `tests/direct.test.ts` (7): URL normalization, legacy credential purge, pairing loader
+  redaction, memory-only token, non-extractable DPoP/ath proof, direct request semantics.
+- `tests/environments.test.ts` (4): lifecycle/adapters/revisions, leases/quarantine, draft
+  validation, payload round-trip.
+- `tests/managed.test.ts` (3): role ranking, error messages, same-origin return path.
+- `tests/pairing-session.test.ts` (1): server URL change refusal/cached token safety.
+- `tests/runs-ledger.test.ts` (5): execution indexing/origin, filters, NewRun initial tab, trial
+  outcome helpers.
+- `tests/target-selection.test.ts` (5): target/suite defaults and labels.
+- `tests/trajectory.test.ts` (4): ATIF projection, response-only evidence, budget metrics.
+- `tests/verification.test.ts` (2): verifier normalization and counts.
+- `tests/workflow.test.ts` (9): managed/direct normalizers, workspace-scoped requests, DPoP routes,
+  unsupported capability reporting, JSON/dirty helpers, templates.
 
 ## 5. Phased implementation and commit ownership
 
@@ -794,12 +832,14 @@ and tick inventory boxes with commit/evidence. No batch may touch unrelated work
 - [x] Recheck npm dist-tags/versions and `/home/enoch/aworkspace/design` HEAD/package/working tree;
       record exact selected versions and dependency integrity.
       Proof: `docs/operations/spectra-baseline-evidence.md` §1.2/§4 records execution recheck: latest/alpha `0.1.0-alpha.0`, versions `0.0.0-stage`/`0.1.0-alpha.0`, integrity `sha512-6KtUpEiJVwK21NlzZkjvBN4aKkJUwoLYwSiodiymMboNMhux8qjSQFT3PrCYXmiXB6NICQc8d/HbqHyolwUCAg==`, design HEAD `7561a22` clean; evidence ledger row PASSED (`09ccff691`/`c02ae55c2`).
-- [ ] Capture baseline screenshots of console routes/workflows in seeded synthetic state at 320,
-      390, 768, 1024 and 1440 px (current dark console; public landing/login at approved light), plus
-      baseline contrast/motion/zoom checks. Store under `/tmp/opencode/...` or ignored artifact dir,
-      never repo.
-- [ ] Inspect every route/file/test listed in section 4; confirm no new TSX/route/test was added
-      since this inventory and update checklists before changing code.
+- Consolidated (not required; historical capture remains `NOT RUN` in
+  `spectra-baseline-evidence.md` §4): pre-migration baseline screenshot recreation is unavailable
+  and is not a gate. Use the approved shared Spectra identity plus targeted visual evidence in
+  `V-VISUAL-A11Y`; do not fabricate or recreate historical baselines.
+- Consolidated (source inventory reconciled in `spectra-coverage-audit.md` and
+  `spectra-checklist-status.md`; not a separate checkbox): every route/file/test in section 4 was
+  inspected and no new committed TSX/route/test was added since the inventory; update checklists if
+  test/helper migration adds files before the final gate.
 - [x] Record implementation direction under the owner’s full shared-design migration authorization. Use shared Spectra lime, preserve the current dark console default, add system/light options through shared appearance controls, and preserve DirectBaselinesPage until consumer review proves removal safe. Validate screenshots against the approved design; seek a new decision only for an additional redesign.
 
 ### Phase P1 — Shared design prerequisites (canonical design repo + `packages/ui`)
@@ -838,13 +878,13 @@ Owner: foundation/shell worker; integrate with shared-design owner for package/A
       screenshots in `/tmp/opencode/spectra-browser-artifacts/`.)
 - [x] Verify Docker/frozen-lockfile build path and CI dependency order; no Vercel config edits.
       (Frozen-lockfile install passed; Dockerfile and workflow order inspected; full Docker image
-      build not run; no Vercel edits.)
+      build not run; no Vercel edits. Final path recheck is conditional in `V-SPECTRA-BUILD`.)
 - [x] Commit build/provider/CSS proof batch with evidence. (Shared fixes `09ccff691`; foundation
       integration + proof harness/evidence batch follows.)
 
 ### Phase P3 — Shell, overlays, primitives and shared workflow components
 
-Owner: foundation/shell worker; run accessibility/typography/unit tests.
+Owner: foundation/shell worker; verification is consolidated in section 7.1 (no per-phase suite).
 
 - [x] Migrate `main.tsx`, `App.tsx` (BootScreen, shells, sidebar/nav, workspace switcher, mobile
       nav sheet, topbar, search shortcut, dirty navigation/workspace/logout confirmations, NotFound),
@@ -854,15 +894,18 @@ Owner: foundation/shell worker; run accessibility/typography/unit tests.
       migrates App/ui/workflow/Icon/NewRunModal; `icons.ts` removed in favour of public
       `@kasitek-labs/ui/icons` aliases; trial-trajectory buttons follow in P4. Typecheck +
       shared UI tests passed; browser selector migration pending.)
-- [ ] Replace native Modal/SearchPalette/ConfirmDialog stack with shared Radix adapters; remove local
-      overlay CSS; verify nested overlays, Escape/focus restore, busy close guards, portal tokens.
-      (Source uses shared Dialog/AlertDialog/CommandPalette/ConfirmDialog adapters in `123afd33b`;
-      overlay CSS removed in `42153df06`; fixture CSS proof `run-20261227-111431.log` covers nested
-      portals/Escape/focus/tokens; app busy-close/nested-overlay browser verification remains pending.)
-- [ ] Keep approved landing/auth surfaces intact (adjust only shared Notice usage if it preserves the
-      typography spec); update shell tests for shared roles/classes and preserve cached-data/role
-      behavior.
-- [ ] Commit batch after focused unit/typecheck/build/accessibility/typography checks.
+- Consolidated (tracked as `V-VISUAL-A11Y` and `V-BROWSER`, not a separate checkbox): shared
+  Radix Modal/SearchPalette/ConfirmDialog stack with local overlay CSS removed; verify nested
+  overlays, Escape/focus restore, busy close guards and portal tokens. (Source uses shared
+  Dialog/AlertDialog/CommandPalette/ConfirmDialog adapters in `123afd33b`; overlay CSS removed in
+  `42153df06`; fixture CSS proof `run-20261227-111431.log` covers nested portals/Escape/focus/tokens;
+  app busy-close/nested-overlay browser verification remains pending.)
+- Consolidated (tracked as `V-BROWSER` blocking `typography.spec.ts` plus `V-VISUAL-A11Y`, not a
+  separate checkbox): approved landing/auth surfaces remain intact; shell tests update for shared
+  roles/classes while preserving cached-data/role behavior.
+- Consolidated (not a separate checkbox): no per-phase focused unit/typecheck/build/accessibility/
+  typography reruns. The batch source is committed; verification runs once in `V-SPECTRA-BUILD`,
+  `V-SPECTRA-UNIT`, `V-BROWSER` and `V-VISUAL-A11Y` after source/test changes are stable.
 
 ### Phase P4 — Managed core pages
 
@@ -883,9 +926,10 @@ Owner: managed-core worker (one writer per file), sequential after P3 compatible
       CopyField/clipboard, confirmations, plus Appearance controls wired to shared provider storage.
       (P4 batch; Appearance uses shared `AppearanceSettings` adapter; CopyField/ConfirmDialog
       delegate to shared adapters.)
-- [ ] Each file batch: remove obsolete CSS only after all consumers migrated, run focused checks, and
-      commit with file checkboxes ticked. (Source committed after bounded typecheck; browser
-      selector migration/checks and P7 CSS removal remain pending.)
+- Consolidated (source/implementation requirement; no per-file focused rerun): remove obsolete CSS
+  only after all consumers migrated and commit with file checkboxes ticked. Source is committed;
+  browser selector migration and P7 CSS removal remain open and verification is tracked once in
+  section 7.1.
 
 ### Phase P5 — Managed workflow pages
 
@@ -913,8 +957,8 @@ Owner: workflow worker; separate commits per logical group.
 - [x] `pages/workflows/Environments.tsx` — environment editor modal, lifecycle validation,
       preflight, archive/restore, leases/quarantines tables and confirmations. (P5 batch; shared
       controls/Table/Modal wrapper.)
-- [ ] Commit each group after focused checks and evidence rows. (Source committed after bounded
-      typecheck; browser selector migration/checks remain pending.)
+- Consolidated (not a separate checkbox): no per-group focused reruns; source is committed and
+  verification runs once in section 7.1 after test/source changes are stable.
 
 ### Phase P6 — Direct workspace, servers and unrouted audit
 
@@ -928,11 +972,12 @@ Owner: direct worker; preserve protocol and storage invariants.
       untouched; audit `DirectBaselinesPage` and either migrate it or record owner-approved removal.
       (P6 batch; migrated in place and export retained pending consumer review; DPoP/token
       handling untouched; shared Select/Table/Card/Badge/CodeBlock.)
-- [ ] Verify direct-shared routes render correctly in direct mode through migrated shared pages and
-      direct shell dirty/switch behavior; no managed-only `NewRunModal` in direct mode. (Browser
-      verification pending selector updates; source keeps NewRunModal managed-only.)
-- [ ] Commit batch with direct/direct-switch/HTTPS/upgrade checks. (Source committed after bounded
-      typecheck; browser checks pending.)
+- Consolidated (tracked as `V-BROWSER` direct/direct-switch/upgrade specs plus `V-VISUAL-A11Y`,
+  not a separate checkbox): direct-shared routes render correctly in direct mode through migrated
+  shared pages and direct shell dirty/switch behavior; no managed-only `NewRunModal` in direct mode.
+  Source keeps NewRunModal managed-only; committed selector migration is required before the run.
+- Consolidated (not a separate checkbox): no per-batch direct/direct-switch/HTTPS/upgrade rerun;
+  those specs run once in `V-BROWSER`.
 
 ### Phase P7 — Legacy removal, public surface polish and records
 
@@ -946,24 +991,29 @@ Owner: integration owner (coordinate with all workers); no behavior additions.
       console accent/status tokens to shared `--kt-*` with scoped fallbacks and removed
       `@source "../tests/fixtures"` from `console.css`. `styles.css` live domain layouts, local
       `Icon` alias adapter and `styles.css` import remain pending documented exceptions/removal.)
-- [ ] Static scan for forbidden patterns: direct `@kasitek/design` imports in Spectra,
-      `@kasitek/product-lab`, `dangerouslySetInnerHTML` for icons, native `alert`/`confirm`/`prompt`
-      or native `<dialog>` mixing, legacy class/selector remnants, unlayered console `:root`/`html`/
-      `body`/`*` controls, color literals outside approved assets, duplicate providers, Tailwind
-      missing CSS/classes. (Source-only scans for removed selectors and `console-fonts` consumers
-      are clean; full forbidden-pattern/color-literal/Tailwind build scan remains open.)
+- Consolidated (tracked as `V-STATIC`, not a separate checkbox): static scan for forbidden
+  patterns: direct `@kasitek/design` imports in Spectra, `@kasitek/product-lab`,
+  `dangerouslySetInnerHTML` for icons, native `alert`/`confirm`/`prompt` or native `<dialog>`
+  mixing, legacy class/selector remnants, unlayered console `:root`/`html`/`body`/`*` controls,
+  color literals outside approved assets, duplicate providers, Tailwind missing CSS/classes.
+  (Source-only scans for removed selectors and `console-fonts` consumers are clean; full
+  forbidden-pattern/color-literal/Tailwind build scan remains open.)
 - [ ] Update internal/package docs and design-system docs/changelog in the same change.
       (Internal/package docs and design-system changelog remain for the integration owner.)
 - [x] Record accepted native/domain exceptions with file, control and reason. (Exceptions log at
-      `docs/operations/spectra-design-exceptions.md`: 27 native `<details>` across 11 files,
-      `MetaGrid`/domain layouts, 24 icon aliases/fallback plus local `Brand` lockup,
-      metrics/loading/feedback decisions, `DirectBaselinesPage` unrouted export, and public
-      boundary/token classification. Owner sign-off and browser verification remain open.)
-      Proof: log committed in `42153df06`. Approval status: public landing/auth boundary is approved
-      by plan §0/§2.2; other retained entries remain pending owner sign-off and are not counted as
-      approved.
-- [ ] Update the release record (section 7.4), rollback rehearsal and evidence ledger; confirm zero
-      console errors and no unintended visual noise or layout churn outside the approved checkpoints.
+      `docs/operations/spectra-design-exceptions.md`: updated `4f9a05321`; the 27 native `<details>`
+      and `MetaGrid`/`dl.meta-grid` source gaps are resolved by shared adapters in `26b138c9a` and
+      retained only for traceability. Domain wrappers, 24 icon aliases/fallback plus local `Brand`
+      lockup, metrics/loading/feedback decisions, `DirectBaselinesPage` unrouted export, and public
+      boundary/token classification remain recorded. Owner sign-off and browser verification remain
+      open.)
+      Proof: log committed in `42153df06`, updated `4f9a05321`; source evidence
+      `spectra-disclosure-description-list-evidence.md`. Approval status: public landing/auth
+      boundary is approved by plan §0/§2.2; other retained entries remain pending owner sign-off
+      and are not counted as approved.
+- [ ] Update the release record (section 7.4) and record `V-BROWSER`/`V-VISUAL-A11Y` zero-console-
+      error and visual-churn outcomes. Rollback rehearsal is consolidated out: section 7.3 documents
+      safe UI-only revert/redeploy instructions, so no temporary-worktree rehearsal is required.
 
 ### Source worker ownership
 
@@ -981,132 +1031,154 @@ approved public-surface review. Never stage or modify the other workers' pre-exi
 
 ## 6. Workflow acceptance matrix
 
-Use seeded synthetic data and real local API/worker/direct fixtures for every row. Check route/deep
-link, history back/forward, refresh, dirty guards, cancel, idempotency, polling, file downloads and
-secret redaction. Mark checkboxes only after the named specs and manual/browser evidence pass.
+Use seeded synthetic data and real local API/worker/direct fixtures. Check route/deep link, history
+back/forward, refresh, dirty guards, cancel, idempotency, polling, file downloads and secret
+redaction. The rows below are consolidated requirements verified by the listed tracked `V-*` IDs in
+section 7.1; they are not separate checkboxes and no row is claimed complete here.
 
 ### 6.1 Public, auth, servers and direct protocol
 
-- [ ] `/` landing renders approved Geist Evals/cream design; `/login` sign-in with Ory redirect;
-      `returnTo` same-origin only; cancelled/expired/revoked sessions show correct notices and
-      redirect; invite hint; 404 NotFound.
-- [ ] `/servers` pair wrong code then valid code; saved pairings; connect/disconnect/reconnect
-      without secrets in storage/DOM; revoke pairing confirmation; `?revoked=1|2` notices; local
-      HTTPS direct server; mismatched CORS fail-closed copy; DPoP key non-extractable and access
-      token memory-only.
-- [ ] Direct server switching isolates overlapping IDs, guards dirty navigation, drops mid-run
-      state; direct upgrade/reconnect/backup restore preserves React data.
+- **`V-BROWSER`, `V-APPEARANCE`, `V-VISUAL-A11Y`, `V-SPECTRA-UNIT`** — `/` landing renders approved
+  Geist Evals/cream design; `/login` sign-in with Ory redirect; `returnTo` same-origin only;
+  cancelled/expired/revoked sessions show correct notices and redirect; invite hint; 404 NotFound.
+- **`V-BROWSER`, `V-SPECTRA-UNIT`** — `/servers` pair wrong code then valid code; saved pairings;
+  connect/disconnect/reconnect without secrets in storage/DOM; revoke pairing confirmation;
+  `?revoked=1|2` notices; local HTTPS direct server; mismatched CORS fail-closed copy; DPoP key
+  non-extractable and access token memory-only.
+- **`V-BROWSER`** — Direct server switching isolates overlapping IDs, guards dirty navigation, drops
+  mid-run state; direct upgrade/reconnect/backup restore preserves React data.
 
 ### 6.2 Shell, navigation, search and dirty guards
 
-- [ ] Managed shell sidebar groups/routes, workspace switch, account chip/sign out, topbar refresh,
-      New run (disabled for viewer with role explanation), mobile sidebar sheet open/close/focus
-      restore, no background focus.
-- [ ] Direct shell connection chip/URL, server switch link, disconnect, no New run button/plan
-      builder contract, mobile navigation.
-- [ ] Cmd/Ctrl+K opens shared search palette from both shells; input focus, ArrowUp/Down, Enter
-      navigates, Escape closes and restores focus to `.search-trigger`/trigger; capability-gated
-      entities fail gracefully; open palette from keyboard and pointer; route changes clear pending
-      dirty confirmation correctly.
-- [ ] Dirty editor navigation, workspace switch and logout open shared confirm dialogs; Cancel keeps
-      edits/focus; Discard clears dirty and completes action; direct disconnect dirty confirm.
-- [ ] All modals/dialogs: Escape closes topmost only, focus trap, overlay click rules, focus return,
-      busy guard prevents close, no console errors, portal tokens inherit theme/density.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Managed shell sidebar groups/routes, workspace switch, account
+  chip/sign out, topbar refresh, New run (disabled for viewer with role explanation), mobile sidebar
+  sheet open/close/focus restore, no background focus.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Direct shell connection chip/URL, server switch link,
+  disconnect, no New run button/plan builder contract, mobile navigation.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Cmd/Ctrl+K opens shared search palette from both shells; input
+  focus, ArrowUp/Down, Enter navigates, Escape closes and restores focus to `.search-trigger`/
+  trigger; capability-gated entities fail gracefully; open palette from keyboard and pointer; route
+  changes clear pending dirty confirmation correctly.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Dirty editor navigation, workspace switch and logout open
+  shared confirm dialogs; Cancel keeps edits/focus; Discard clears dirty and completes action;
+  direct disconnect dirty confirm.
+- **`V-VISUAL-A11Y`, `V-BROWSER`** — All modals/dialogs: Escape closes topmost only, focus trap,
+  overlay click rules, focus return, busy guard prevents close, no console errors, portal tokens
+  inherit theme/density.
 
 ### 6.3 Overview, Runs and inspection
 
-- [ ] Overview usage metrics/runnable form/sample run/view-all-runs links; role guard (viewer cannot
-      run), empty/loading/error states, direct mode behavior.
-- [ ] Runs list filters/search/origin/status and New run entry; sample run pending label.
-- [ ] Run detail tabs (Cases, Compare & regressions, Evidence & CI) keyboard and URL/history
-      behavior; cancel run; delete confirmation; rerun modal; promote baseline confirmation.
-- [ ] Live event stream reconnect from last cursor without duplicates/deleted events; stream status
-      chip/reconnect count/ended state; polling after actions.
-- [ ] Trial inspection: cases list, outcomes/filters, trial cards, responses, trajectory, verifier
-      assertions; comparison baseline selector/regressed/improved cases/filters; evidence preview
-      modal, comparison JSON export, evidence download, artifact store/download; downloads and file
-      names preserved; no secret leakage.
-- [ ] Viewer/read-only states disable destructive actions with server rejection surfaced inline.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Overview usage metrics/runnable form/sample run/view-all-runs
+  links; role guard (viewer cannot run), empty/loading/error states, direct mode behavior.
+- **`V-BROWSER`** — Runs list filters/search/origin/status and New run entry; sample run pending
+  label.
+- **`V-BROWSER`** — Run detail tabs (Cases, Compare & regressions, Evidence & CI) keyboard and
+  URL/history behavior; cancel run; delete confirmation; rerun modal; promote baseline confirmation.
+- **`V-BROWSER`** — Live event stream reconnect from last cursor without duplicates/deleted events;
+  stream status chip/reconnect count/ended state; polling after actions.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Trial inspection: cases list, outcomes/filters, trial cards,
+  responses, trajectory, verifier assertions; comparison baseline selector/regressed/improved
+  cases/filters; evidence preview modal, comparison JSON export, evidence download, artifact
+  store/download; downloads and file names preserved; no secret leakage. Shared Disclosure and
+  DescriptionList source (`26b138c9a`) preserves open state/test IDs/names; runtime keyboard/layout
+  verification remains pending.
+- **`V-BROWSER`, `V-SPECTRA-UNIT`** — Viewer/read-only states disable destructive actions with
+  server rejection surfaced inline.
 
 ### 6.4 Suites, targets, baselines
 
-- [ ] Suites list/search/create/import portable JSON/validate/publish revision/restore/revert stale
-      edit/reload latest/export/download/delete/role guards; dirty prompts; nested confirmation;
-      pending labels (`Validating…`, `Publishing…`, `Importing…`, etc.).
-- [ ] Suite detail turn tabs, grader editing, canonical export, run-this-suite preselects managed
-      NewRunModal (not direct inline run); import validation errors inline with preserved input.
-- [ ] Targets list/filter/new/edit; HTTP JSON, Nexus agent target/revision, fixture target; URL/TLS
-      validation; secret store/delete (write-only, never redisplayed); test target/capability check
-      pending states; delete confirmations; direct mode capabilities/unsupported panels.
-- [ ] Baselines active baseline history/audit; approve baseline modal (label required, conflict,
-      busy close guard); resolve run; rollback baseline modal (reason required, busy, history/audit
-      preserved); role/edit gating; empty/loading/error states; direct/managed parity.
+- **`V-BROWSER`** — Suites list/search/create/import portable JSON/validate/publish revision/
+  restore/revert stale edit/reload latest/export/download/delete/role guards; dirty prompts; nested
+  confirmation; pending labels (`Validating…`, `Publishing…`, `Importing…`, etc.).
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Suite detail turn tabs, grader editing, canonical export,
+  run-this-suite preselects managed NewRunModal (not direct inline run); import validation errors
+  inline with preserved input.
+- **`V-BROWSER`, `V-SPECTRA-UNIT`** — Targets list/filter/new/edit; HTTP JSON, Nexus agent
+  target/revision, fixture target; URL/TLS validation; secret store/delete (write-only, never
+  redisplayed); test target/capability check pending states; delete confirmations; direct mode
+  capabilities/unsupported panels.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Baselines active baseline history/audit; approve baseline
+  modal (label required, conflict, busy close guard); resolve run; rollback baseline modal (reason
+  required, busy, history/audit preserved); role/edit gating; empty/loading/error states;
+  direct/managed parity.
 
 ### 6.5 Profiles and plans
 
-- [ ] Profiles list filters/search/create/import/validate/save draft/publish revision/diff modal/
-      duplicate/archive/unarchive/restore/export/download; JSON errors inline; dirty guards on
-      navigation/duplicate/archive; revision history/read-only states; unsupported direct features.
-- [ ] Plans list filters/archive toggle/create preset or JSON/import/duplicate/link/unlink/reset/
-      export; plan detail PlanBuilder structured selects + JSON editor stay in sync, revision
-      save/preview/launch/execution polling/execution detail modal/export; validation/blockers;
-      direct mode unsupported panel for unavailable capabilities; nested dirty confirmation.
+- **`V-BROWSER`** — Profiles list filters/search/create/import/validate/save draft/publish
+  revision/diff modal/duplicate/archive/unarchive/restore/export/download; JSON errors inline;
+  dirty guards on navigation/duplicate/archive; revision history/read-only states; unsupported
+  direct features.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Plans list filters/archive toggle/create preset or
+  JSON/import/duplicate/link/unlink/reset/export; plan detail PlanBuilder structured selects + JSON
+  editor stay in sync, revision save/preview/launch/execution polling/execution detail modal/
+  export; validation/blockers; direct mode unsupported panel for unavailable capabilities; nested
+  dirty confirmation.
 
 ### 6.6 Library, triage and captures
 
-- [ ] Library tabs (`datasets`, `graders`, targets/trust) sync to `?tab=`; dataset import/download/
-      delete confirmation; grader create/edit/qualify/invalidate/delete; target trust invalidation
-      modal/confirmation; role restrictions and empty/loading/error states.
-- [ ] Triage list status/filter/sync; regression detail transition form with reason/validation/
-      pending/permission disabled state; history/JSON preview; empty/not-found states.
-- [ ] Captures preview/redactions/provenance; create capture record; export JSON download; capture
-      detail modal draft case/publish-to-suite/publish case/rerun; nested modal stack and focus
-      return; reviewer role restrictions; empty/loading/error states.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Library tabs (`datasets`, `graders`, targets/trust) sync to
+  `?tab=`; dataset import/download/delete confirmation; grader create/edit/qualify/invalidate/
+  delete; target trust invalidation modal/confirmation; role restrictions and empty/loading/error
+  states.
+- **`V-BROWSER`** — Triage list status/filter/sync; regression detail transition form with
+  reason/validation/pending/permission disabled state; history/JSON preview; empty/not-found
+  states.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Captures preview/redactions/provenance; create capture
+  record; export JSON download; capture detail modal draft case/publish-to-suite/publish
+  case/rerun; nested modal stack and focus return; reviewer role restrictions; empty/loading/error
+  states.
 
 ### 6.7 Connections, runners, integrations and environments
 
-- [ ] Connections managed: provider OAuth/preset form, secret references/write-only API keys,
-      provider test, delete confirmation, agent servers with API key/OAuth and polling/reload,
-      private runners list/revoke/confirm, runner pending/polling behavior.
-- [ ] Connections direct: server/agent connections, target listing, unsupported hosted-only panels
-      use `UnsupportedPanel`/`CapabilityBanner` without mock data.
-- [ ] Embedded `IntegrationsPanel` on Connections: tools list/add/delete, web search settings/
-      discovery OAuth, MCP connections/tools/OAuth; modal forms, confirmations, pending/error states,
-      direct limitations.
-- [ ] Environments: create/edit modal lifecycle fields and validation per lifecycle; connected vs
-      ephemeral/persistent payload behavior; preflight check; compatibility notice; archive/restore
-      confirmations; leases and quarantines tables (statuses, cleanup/reset, expiry) and empty states;
-      direct/managed permissions.
-- [ ] Polling intervals and cleanup (Connections 2s OAuth/4s runners, Plans execution polling) stop on
-      unmount and do not duplicate requests/state.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Connections managed: provider OAuth/preset form, secret
+  references/write-only API keys, provider test, delete confirmation, agent servers with API
+  key/OAuth and polling/reload, private runners list/revoke/confirm, runner pending/polling
+  behavior.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Connections direct: server/agent connections, target
+  listing, unsupported hosted-only panels use `UnsupportedPanel`/`CapabilityBanner` without mock
+  data.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Embedded `IntegrationsPanel` on Connections: tools
+  list/add/delete, web search settings/discovery OAuth, MCP connections/tools/OAuth; modal forms,
+  confirmations, pending/error states, direct limitations.
+- **`V-BROWSER`, `V-VISUAL-A11Y`** — Environments: create/edit modal lifecycle fields and
+  validation per lifecycle; connected vs ephemeral/persistent payload behavior; preflight check;
+  compatibility notice; archive/restore confirmations; leases and quarantines tables (statuses,
+  cleanup/reset, expiry) and empty states; direct/managed permissions.
+- **`V-BROWSER`** — Polling intervals and cleanup (Connections 2s OAuth/4s runners, Plans
+  execution polling) stop on unmount and do not duplicate requests/state.
 
 ### 6.8 Settings and appearance
 
-- [ ] Workspace tab rename/limits/create workspace with validation/errors; Members tab invite/role/
-      accept/remove/leave confirmations and one-time invite CopyField/copy feedback (no secret in
-      logs); Secrets tab store/delete write-only values and confirmation; Audit tab list; Account
-      tab identity/logout; URL `?tab=`/`?invite=` deep links; role gating (viewer/editor/owner).
-- [ ] Appearance controls: theme system/light/dark, accent spectra, density, UI/content/code sizes,
-      contrast, reduced motion; live update in console and portals; persist across reload; corrupt/
-      unavailable storage fallback; reset defaults; no flash; public landing/auth unaffected.
+- **`V-BROWSER`, `V-SPECTRA-UNIT`, `V-APPEARANCE`** — Workspace tab rename/limits/create
+  workspace with validation/errors; Members tab invite/role/accept/remove/leave confirmations and
+  one-time invite CopyField/copy feedback (no secret in logs); Secrets tab store/delete write-only
+  values and confirmation; Audit tab list; Account tab identity/logout; URL `?tab=`/`?invite=` deep
+  links; role gating (viewer/editor/owner).
+- **`V-APPEARANCE`, `V-VISUAL-A11Y`, `V-BROWSER`** — Appearance controls: theme system/light/dark,
+  accent spectra, density, UI/content/code sizes, contrast, reduced motion; live update in console
+  and portals; persist across reload; corrupt/unavailable storage fallback; reset defaults; no
+  flash; public landing/auth unaffected. Verify once across representative layouts/preferences, not
+  a route x preference matrix.
 
 ## 7. Verification, evidence and release record
 
-### 7.1 Bounded verification job
+### 7.1 Focused tracked verification gate
 
-Run from `kastek` root, after implementation, as one sequential bounded job. Before starting verify
-Node 24 (`node -v` matches `>=24 <25`), `MemAvailable` ≥ 6 GiB in `/proc/meminfo`, and no other
-Playwright/full-stack processes. Example shape (commands may be grouped into a script passed to the
-scope; do not parallelize):
+Run once from `kastek` root after source and test changes are stable, as one sequential bounded job.
+Before starting verify Node 24 (`node -v` matches `>=24 <25`), `MemAvailable` ≥ 6 GiB in
+`/proc/meminfo`, and no other Playwright/full-stack processes. Use one Chromium, one worker and
+sequential stacks; never run two full Playwright/API stacks at once. Do not rerun full suites per
+file/phase; rerun only failed or affected tests after fixes. Example shape (commands may be grouped
+into a script passed to the scope; do not parallelize):
 
 ```sh
 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- \
   timeout 1800 bash -lc '
     set -e
+    # V-SHARED is required while packages/ui has unverified changes (26b138c9a Disclosure/DescriptionList).
     pnpm --filter @kasitek-labs/ui build
     pnpm --filter @kasitek-labs/ui test
-    pnpm --filter @kasitek/spectra-web typecheck
-    pnpm --filter @kasitek/spectra-web build
+    pnpm --filter @kasitek/spectra-web build   # includes UI build + tsc --noEmit + Vite build
     pnpm --filter @kasitek/spectra-web test
     pnpm verify:boundaries
     pnpm --filter @kasitek/spectra-web test:browser
@@ -1114,44 +1186,98 @@ systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- \
   '
 ```
 
-- [ ] Record Node/systemd/MemAvailable values, start/end timestamps, exact commit SHA and command
-      outcomes in the evidence log. Root `test:release` / relevant root checks may be run only if
-      manifests/versioning changed.
-- [ ] Unit/typecheck/build/boundary gate: UI build/tests, Spectra typecheck, production build, unit
-      tests (40), `check-boundaries.mjs` pass. Also run `pnpm --filter @kasitek/spectra-web exec tsc --noEmit`
-      inside the same job; verify frozen-lockfile install/build path used by Docker.
-- [ ] Production preview deep links: serve built `dist` with `vite preview` (one stack at a time),
-      probe direct deep links (`/runs/:id`, `/suites/:suiteId`, `/settings?tab=members`, `/direct/...`,
-      `/login?returnTo=...`, unknown route) for SPA fallback, refresh, assets/fonts and no console
-      errors. Verify no dev-only or stale legacy CSS selectors in built asset.
-- [ ] All 10 browser spec files / 17 tests pass (including `test:browser:ory` separately), with
-      one Chromium worker and real local API/worker/Ory/direct fixtures; normal app routes are not
-      mocked. Report any skipped/unavailable external integration explicitly (do not count mocks as
-      live backend proof).
-- [ ] Responsive/theme/accessibility sweep: 320, 390, 768, 1024 and 1440 px; console light, dark,
-      system and high-contrast; reduced motion; 200% zoom. Check horizontal overflow/clipping,
-      keyboard order, visible focus, dialog/portal accessibility, table handling, long labels,
-      contrast of spectra accent and semantic colors, no console errors. Public landing/auth check
-      remains approved cream/Geist Evals and exact typography spec assertions.
-- [ ] Static/source verification: no `@kasitek/design` import in Spectra, no `@kasitek/product-lab`,
-      no `dangerouslySetInnerHTML`, no native `alert/confirm/prompt`, no mixed native `<dialog>` +
-      Radix portals, no legacy `styles.css`/`console-fonts.css`/local `Icon`/`icons.ts`, no unlayered
-      global console root rules, no duplicate providers, no product-local fallback branches, no
-      hardcoded console colors outside approved assets/tokens, `git diff --check` clean, and only
-      intended files changed.
-- [ ] Rollback rehearsal: from a temporary detached worktree, revert migration commits newest first
-      and verify the known-good pre-migration tree/artifact (`5298d01e6` at baseline, or the recorded
-      SHA before rollout); verify rollback does not alter API/database/schema (not applicable) and
-      document exact rollback commands.
+Tracked IDs are the single reusable evidence references. Duplicate phase/acceptance/final
+checkboxes were converted to references in this plan; no tracked box is claimed complete here.
+
+- [ ] **V-SHARED** — Shared UI build/tests required while `packages/ui` or shared design adapters
+      have unverified changes; currently required because `26b138c9a` adds Disclosure/DescriptionList
+      and `packages/ui/test/disclosure.test.mjs` (unrun). Run `pnpm --filter @kasitek-labs/ui build`
+      and `pnpm --filter @kasitek-labs/ui test`. If `packages/ui` is unchanged at final gate, reuse
+      recorded 102/102 shared UI evidence (`spectra-shared-ui-evidence.md`/`spectra-baseline-evidence.md`)
+      instead of rerunning.
+- [ ] **V-SPECTRA-BUILD** — Spectra typecheck/build once after source is stable:
+      `pnpm --filter @kasitek/spectra-web build` (runs UI build, `tsc --noEmit`, Vite build). Do not
+      also run `typecheck` or a separate `tsc --noEmit` unless build is skipped. Verify the
+      frozen-lockfile/Docker build path only if Dockerfile, lockfile, package manifests or CSS
+      `@source` changed; otherwise reuse recorded frozen-install evidence plus this production build.
+      Full Docker image build is not a per-phase gate.
+- [ ] **V-SPECTRA-UNIT** — Existing Spectra behavior/security unit tests once:
+      `pnpm --filter @kasitek/spectra-web test` (9 files; 41 static declarations vs plan's 40 due
+      `pairing-session.test.ts` loop/template). Preserve existing tests; do not add new unit tests
+      that merely mirror implementation.
+- [ ] **V-BOUNDARY** — `pnpm verify:boundaries` passes.
+- [ ] **V-BROWSER** — Existing browser suite once with one Chromium worker and real local
+      API/worker/Ory/direct fixtures (normal app routes not mocked): `pnpm --filter @kasitek/spectra-web test:browser`
+      (9 specs/16 tests) then `pnpm --filter @kasitek/spectra-web test:browser:ory` (1 test)
+      sequentially; total 10 specs/17 tests. Includes blocking `typography.spec.ts` for approved
+      public cream/Geist Evals. Requires committed selector/helper migration (Radix combobox,
+      `alertdialog` vs `dialog`, palette option, real Ory direct sign-in, `.meta-grid`→shared
+      description-list/text selectors) without weakening assertions; uncommitted working-tree test
+      edits are not evidence until committed. Report any skipped/unavailable external integration
+      explicitly; do not count mocks as live backend proof. Rerun only failed/affected specs after
+      fixes.
+- [ ] **V-APPEARANCE** — Settings Appearance once: theme system/light/dark, accent spectra,
+      density, UI/content/code sizes, contrast, reduced motion; live update in console and portals;
+      reload persistence using `kasitek-spectra-*` keys; corrupt/unavailable storage fallback; reset
+      defaults; no pre-paint flash; public `/` and `/login` unaffected/isolated. Use existing or
+      targeted browser coverage (for example `design-proof.spec.ts` if its assertions changed, once)
+      rather than a route x preference matrix.
+- [ ] **V-VISUAL-A11Y** — Representative responsive/theme/accessibility pass for unique layouts and
+      overlay stacks only: 320/768/1440 representative unique layouts (public landing/login, managed
+      shell + mobile Sheet, direct shell, dense table/form, Settings appearance) plus 200% zoom on
+      one representative shell/form/overlay; console light/dark/system/high-contrast/reduced motion;
+      nested Dialog→Select→Dialog/AlertDialog, Sheet, toast/portal token inheritance, topmost
+      Escape/focus restore/scroll lock/busy-close guard, accessible names including Radix controls,
+      Disclosure/DescriptionList keyboard/layout checks, no horizontal overflow/console errors.
+      Existing `accessibility.spec.ts` fixed assertions run once under `V-BROWSER`; do not enumerate
+      every route x every preference.
+- [ ] **V-PREVIEW** — Production preview deep links once with one `vite preview` stack: probe
+      representative `/runs/:id`, `/suites/:suiteId`, `/settings?tab=members`, `/direct/...`,
+      `/login?returnTo=...` and unknown route for SPA fallback, refresh, assets/fonts, no console
+      errors and no stale dev-only legacy CSS selectors in the built asset.
+- [ ] **V-STATIC** — Static/source verification: no `@kasitek/design` import in Spectra, no
+      `@kasitek/product-lab`, no `dangerouslySetInnerHTML`, no native `alert/confirm/prompt`, no
+      mixed native `<dialog>` + Radix portals, no legacy `styles.css`/`console-fonts.css`/local
+      `Icon`/`icons.ts`, no unlayered global console root rules, no duplicate providers, no
+      product-local fallback branches, no hardcoded console colors outside approved assets/tokens,
+      no raw `<details>`/`<summary>` or TSX `meta-grid` consumers (source scan clean at `26b138c9a`;
+      `.meta-grid` remains only in `styles.css` awaiting cleanup and stale test selectors),
+      `git diff --check` clean, and only intended files changed.
+- [ ] **V-RECORD** — Record Node/systemd/MemAvailable, start/end timestamps, exact commit SHA,
+      commands/results and artifact paths in the section 9 evidence ledger. Root `test:release` or
+      relevant root checks only if manifests/versioning changed. Reuse historical P1/P2/P3–P6
+      evidence; do not recount it as new final-gate work.
+
+Rollback rehearsal is not a gate: section 7.3 documents safe UI-only revert/redeploy instructions
+(revert migration commits newest-first or redeploy the recorded known-good SHA/artifact; no
+API/schema/data migration). Record the pre-rollout SHA/artifact and keep the historical `not run`
+evidence; no temporary-worktree rehearsal is required.
+
+Evidence reuse map:
+
+| Tracked ID | Primary evidence | Reuse / duplicate rule |
+| --- | --- | --- |
+| `V-SHARED` | `spectra-shared-ui-evidence.md`, `spectra-baseline-evidence.md`, new shared adapter tests | Required for `packages/ui` changes (`26b138c9a`); reuse 102/102 only when shared code unchanged |
+| `V-SPECTRA-BUILD` / `V-SPECTRA-UNIT` / `V-BOUNDARY` | Section 9 ledger, build/unit logs | One run after source stable; build subsumes `tsc --noEmit` |
+| `V-BROWSER` | Playwright logs/artifacts under `/tmp/opencode`; spec inventory §4.4 | One run covers all 10 specs/17 tests and Ory; no per-spec/phase reruns |
+| `V-APPEARANCE` | Appearance/design-proof evidence; Settings browser assertions | One representative check; no route x preference Cartesian sweep |
+| `V-VISUAL-A11Y` | Representative screenshots/a11y notes; §6 acceptance references | Unique layouts/overlays incl 200% zoom; fixed `accessibility.spec` runs in `V-BROWSER` |
+| `V-PREVIEW` | Built `dist` preview probe log | One preview stack; no duplicate per-route runs |
+| `V-STATIC` | Static scan output, `git diff --check` | Source-only check; no browser rerun |
+| `V-RECORD` | Section 9 evidence ledger row | Single record for final gate; historical evidence stays as-is |
 
 ### 7.2 Native/domain exceptions log
 
 Each accepted exception records file, element/control, reason, keyboard/accessibility coverage, and
-owner approval. Expected candidates (confirm or eliminate during implementation): approved
-landing/auth visual boundary; semantic `<details>` disclosures that remain native; product-domain
-workflow components (`NewRunModal`, run-inspection/trajectory/verification wrappers) composed from
-shared primitives; task-specific data tables/charts without a shared chart if none is added. Do not
-leave unlisted native dialogs, raw HTML, copied UI or unmigrated controls.
+owner approval. The log (`spectra-design-exceptions.md`, updated `4f9a05321`) resolves the former
+27 native `<details>` and `MetaGrid` source gaps via shared `Disclosure`/`DescriptionList`
+(`26b138c9a`; source-only evidence `spectra-disclosure-description-list-evidence.md`); those are
+retained for traceability, not as retained exceptions, and their shared tests/runtime checks remain
+unrun. Remaining candidates: approved landing/auth visual boundary; product-domain workflow
+components (`NewRunModal`, run-inspection/trajectory/verification wrappers) composed from shared
+primitives; metrics/loading/feedback decisions; `DirectBaselinesPage` export disposition;
+task-specific data tables/charts without a shared chart if none is added. Do not leave unlisted
+native dialogs, raw HTML, copied UI or unmigrated controls.
 
 ### 7.3 Rollback and version identity
 
@@ -1179,37 +1305,46 @@ leave unlisted native dialogs, raw HTML, copied UI or unmigrated controls.
 | Analytics events and success metrics | Not applicable (no analytics events added; no user-data behavior change). Validation based on test/browser/visual evidence; do not add tracking without a separate contract |
 | Logs, metrics, dashboards, alerts | Not applicable (no backend/telemetry change); browser console errors are a verification failure signal |
 | User, API, internal and operational documentation | Update `packages/ui/README.md` for provider/portal/appearance API, design repo changelog/docs for upstream changes, Spectra web/operations docs and this migration plan evidence as needed; public API unchanged |
-| Validation evidence | Section 7.1 bounded job results, all unit/browser specs, production preview/deep links, responsive/theme/accessibility sweep, static scans, rollback rehearsal |
-| Rollback or disable plan | Revert migration commits newest first or redeploy last known-good artifact/SHA; restore prior lockfile/design alpha if adopted; no database/API rollback |
+| Validation evidence | Section 7.1 tracked gate `V-*`: conditional `V-SHARED` (required for `26b138c9a` shared changes), `V-SPECTRA-BUILD`/`V-SPECTRA-UNIT`, `V-BOUNDARY`, `V-BROWSER` (10 specs/17 tests incl. Ory and blocking typography), `V-APPEARANCE`, representative `V-VISUAL-A11Y`, `V-PREVIEW`, `V-STATIC`, `V-RECORD`; no per-phase full-suite reruns, historical baseline recreation, Cartesian route x preference sweep, or rollback rehearsal |
+| Rollback or disable plan | Documented safe revert in section 7.3: revert migration commits newest first or redeploy last known-good artifact/SHA; restore prior lockfile/design alpha if adopted; no database/API rollback; no temporary-worktree rehearsal gate |
 | Post-release review date | Set at rollout; check visual/accessibility reports and console errors after deployment; record follow-up exceptions |
 
 ## 8. Completion gate
 
-Do not mark the migration complete until every gate passes and the evidence ledger is complete:
+Consolidated completion criteria (no duplicate checkboxes; do not mark the migration complete until
+every source/inventory checkbox, every tracked `V-*` box in section 7.1, and the evidence/release
+records are complete):
 
-- [ ] Registry/design source rechecked at execution; selected latest `@kasitek/design` version is
-      actually installed through public `@kasitek-labs/ui` exports; lockfile and build artifacts
-      match; no unresolved `latest`/alpha drift.
-- [ ] All 43 path routes + 2 shell layouts and all 31 TSX files are migrated/verified; embedded
-      `IntegrationsPanel`, `PlanBuilder` and the `DirectBaselinesPage` disposition are resolved;
-      no route or component still renders legacy primitives or local fallback design branches.
-- [ ] Tailwind/plain-CSS build proof passed; layers and scoped resets behave; legacy unlayered CSS
-      and duplicate fonts/icons removed; landing/auth approved typography/visuals preserved.
-- [ ] Single provider/portal/confirmation/toast stack verified; all tokens inherit in every portal;
-      modal stack is consistently shared Radix; nested overlays, Escape/focus restore, scroll lock,
-      pending/close guards and keyboard behavior pass.
-- [ ] All primitives/patterns mapped (section 3) with only documented native/domain exceptions
-      approved; no HTML/copied UI/`@kasitek/product-lab`/direct `@kasitek/design` import in Spectra.
-- [ ] Backend, Ory, direct DPoP/pairing/capability/permission/security behavior is unchanged and
-      verified on real local stacks; no secrets leak into DOM/storage/logs; no mocked normal-app
-      routes.
-- [ ] Unit (40), build, typecheck, boundary and all browser (17 tests across 10 specs, including Ory
-      and direct HTTPS/switch/upgrade/rehearsal) checks pass in the single bounded 3 GB scope job;
-      responsive 320/390/768/1024/1440, light/dark/system/high contrast, 200% zoom, motion,
-      keyboard and contrast checks pass; production preview deep links pass.
-- [ ] Docs/changelog/release record/exceptions/rollback rehearsal/evidence ledger updated; only
-      intended files committed; no unrelated worker files or Vercel configs touched; no push/deploy
-      performed without separate owner instruction.
+- Registry/design source rechecked at execution; selected latest `@kasitek/design` version is
+  actually installed through public `@kasitek-labs/ui` exports; lockfile and build artifacts match;
+  no unresolved `latest`/alpha drift. Evidence: P0/P1 records plus `V-SPECTRA-BUILD`/`V-STATIC`.
+- All 43 path routes + 2 shell layouts and all 31 TSX files are migrated/verified; embedded
+  `IntegrationsPanel`, `PlanBuilder` and the `DirectBaselinesPage` disposition are resolved; no
+  route or component still renders legacy primitives or local fallback design branches. Evidence:
+  section 4 source boxes plus `V-BROWSER`/`V-VISUAL-A11Y`.
+- Tailwind/plain-CSS build proof passed; layers and scoped resets behave; legacy unlayered CSS and
+  duplicate fonts/icons removed; landing/auth approved typography/visuals preserved. Evidence:
+  historical CSS proof `run-20261227-111431.log`, `V-SPECTRA-BUILD`, `V-BROWSER` typography and
+  `V-VISUAL-A11Y`/`V-STATIC`.
+- Single provider/portal/confirmation/toast stack verified; all tokens inherit in every portal;
+  modal stack is consistently shared Radix; nested overlays, Escape/focus restore, scroll lock,
+  pending/close guards and keyboard behavior pass. Evidence: `V-VISUAL-A11Y`/`V-BROWSER`.
+- All primitives/patterns mapped (section 3) with only documented native/domain exceptions
+  approved; no HTML/copied UI/`@kasitek/product-lab`/direct `@kasitek/design` import in Spectra.
+  Evidence: section 3/4 source inventory, exceptions log (updated `4f9a05321`), `V-STATIC`.
+- Backend, Ory, direct DPoP/pairing/capability/permission/security behavior is unchanged and
+  verified on real local stacks; no secrets leak into DOM/storage/logs; no mocked normal-app
+  routes. Evidence: `V-BROWSER` (including Ory) and `V-SPECTRA-UNIT`.
+- Unit (9 files; 40 tests/41 static declarations), build/typecheck, boundary and all browser (17
+  tests across 10 specs, including Ory and direct HTTPS/switch/upgrade/rehearsal) checks pass in the
+  single focused 3 GB scope gate; representative responsive 320/768/1440, light/dark/system/high
+  contrast, 200% zoom, motion, keyboard and contrast checks pass; production preview deep links
+  pass. Evidence: `V-SHARED`, `V-SPECTRA-BUILD`, `V-SPECTRA-UNIT`, `V-BOUNDARY`, `V-BROWSER`,
+  `V-APPEARANCE`, `V-VISUAL-A11Y`, `V-PREVIEW`, `V-RECORD`.
+- Docs/changelog/release record/exceptions/evidence ledger updated; only intended files committed;
+  no unrelated worker files or Vercel configs touched; no push/deploy performed without separate
+  owner instruction. Rollback uses documented safe instructions in section 7.3; no rollback
+  rehearsal gate.
 
 ## 9. Evidence log
 
@@ -1227,6 +1362,8 @@ checks.
 | Workflow pages | P5 workflow batch (this commit) | Workflow pages | Profiles, Plans + PlanBuilder, Library, Triage, Captures, Connections + IntegrationsPanel, Environments | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; shared MultiSelect/CodeDiff/CodeBlock adopted; browser workflow checks pending | `<details>` disclosures retained (no shared disclosure adapter); browser selector migration pending |
 | Direct/servers | P6 direct batch (this commit) | Direct workspace + servers | Servers pairing/saved rows/confirmations; Direct inline run/results/connection/baselines | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; no raw controls/pre left in Direct/Servers | `DirectBaselinesPage` migrated in place and retained (unrouted, pending consumer review); DPoP/token protocol untouched; browser direct checks pending selector updates |
 | Legacy removal (partial source cleanup) | this commit (source cleanup batch) | Foundation/shell source cleanup | Dead legacy modal/palette/nav/button CSS removal, `console-fonts.css` deletion, `console.css` fixture-source fix, console accent/status token alignment with public isolation fallback, exceptions log | Static source checks: removed-selector scan clean (only live `.modal-actions` remains), `console-fonts` consumer scan clean, `git diff --check` clean; no build/typecheck/browser run in this source-only batch; typography/CSS proof/browser/Docker verification remain open | `styles.css` live domain layouts and local `Icon` alias adapter retained; `DirectBaselinesPage` export retained unrouted pending owner decision; fixture-only Tailwind utilities `max-w-5xl`/`md:grid-cols-2` may need fixture-local source scanning; full P7 verification/release/rollback open |
+| Disclosure/DescriptionList source migration | `26b138c9a`, `4f9a05321` | Shared UI + migration source worker | Shared `Disclosure`/`DescriptionList` adapters, 27 disclosure and all MetaGrid/dl.meta-grid callsites, source tests, exceptions/evidence docs | Source-only: `rg` finds 0 raw `<details>`/`<summary>` and 0 TSX `meta-grid`; `git diff --cached --check` clean; shared tests/typecheck/build/browser unrun | Shared tests required in `V-SHARED`; stale `.meta-grid` browser selectors and runtime keyboard/layout checks pending (`V-BROWSER`/`V-VISUAL-A11Y`); no runtime pass claimed |
+| Verification plan consolidation | this commit (docs-only) | Verification/docs | Reviewed plan; tracked reusable `V-*` gate; removed per-file/phase full-suite reruns, Cartesian route x preference sweep, unavailable baseline recreation, rollback rehearsal; preserved historical evidence and all functional/source scope | Docs-only: no builds/tests/typechecks/installs/browser/server/process jobs run; counts and rationale recorded in `spectra-checklist-status.md`/`spectra-verification-rationale.md`; dirty worker edits untouched | Historical failures/not-run rows preserved; implementation gaps, selector/helper migration and all tracked `V-*` checks remain open |
 | Final verification | | | | | |
 
 | Execution started | 2026-12-27 | Three source workers split across OpenDesign, OpenKodo and OpenCode Go DeepSeek Flash 1214. Dark console default retained; shared Spectra accent adopted. | Builds/browser verification queued sequentially after foundation commits. |
