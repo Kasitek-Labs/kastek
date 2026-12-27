@@ -55,6 +55,38 @@ test('verified Agency wildcard retains each tenant host and denies lookalike or 
   assert.equal(canonical.transforms.find(item => item.target.key === 'x-kasitek-tenant-host' && item.op === 'set').args, 'portal.kasitek.co.za');
   assert.throws(() => createVercelRoutes('agency', { ...options, agencyWildcardDomain: '*.other.example' }));
 });
+test('Agency canonical Vessel host keeps legacy portal and wildcard routing with optional legacy redirect', () => {
+  const canonical = { ...options, frontendOrigin: 'https://vessel.kasitek.co.za', agencyWildcardDomain: '*.portal.kasitek.co.za', agencyLegacyOrigins: ['https://portal.kasitek.co.za'] };
+  const config = createVercelRoutes('agency', canonical);
+  for (const host of ['vessel.kasitek.co.za', 'portal.kasitek.co.za']) {
+    const rule = route(config, '/api/tenant/api/partner/auth/start', 'GET', host);
+    assert.equal(rule.dest, 'https://backend.example/$1');
+    assert.deepEqual(rule.transforms.filter(item => item.target.key === 'x-kasitek-tenant-host'), [
+      { type: 'request.headers', op: 'delete', target: { key: 'x-kasitek-tenant-host' } },
+      { type: 'request.headers', op: 'set', target: { key: 'x-kasitek-tenant-host' }, args: host },
+    ]);
+  }
+  const tenant = route(config, '/api/tenant/api/client/me', 'GET', 'alpha.portal.kasitek.co.za');
+  assert.equal(tenant.dest, 'https://backend.example/$1');
+  assert.equal(tenant.transforms.find(item => item.target.key === 'x-kasitek-tenant-host' && item.op === 'set').args, '$tenantHost');
+  for (const host of ['evil.example', 'alpha.vessel.kasitek.co.za', 'nested.alpha.portal.kasitek.co.za']) assert.equal(route(config, '/api/tenant/api/client/me', 'GET', host).status, 421, host);
+  assert.equal(config.routes.some(rule => rule.status === 308), false);
+
+  const redirected = createVercelRoutes('agency', { ...canonical, agencyLegacyRedirect: true });
+  const legacyRedirect = redirected.routes.find(rule => rule.status === 308 && rule.has?.[0]?.type === 'host');
+  assert.deepEqual(legacyRedirect, {
+    src: '/([^.]*)',
+    has: [{ type: 'host', value: 'portal\\.kasitek\\.co\\.za' }],
+    methods: ['GET', 'HEAD'],
+    status: 308,
+    headers: { Location: 'https://vessel.kasitek.co.za/$1' },
+  });
+  assert.equal(route(redirected, '/api/tenant/api/partner/auth/callback', 'GET', 'portal.kasitek.co.za').dest, 'https://backend.example/$1');
+  assert.equal(route(redirected, '/login', 'GET', 'alpha.portal.kasitek.co.za').dest, '/index.html');
+  assert.throws(() => createVercelRoutes('agency', { ...options, agencyLegacyRedirect: true }), /AGENCY_LEGACY_FRONTEND_ORIGINS/);
+  assert.throws(() => createVercelRoutes('agency', { ...canonical, agencyLegacyOrigins: ['https://portal.kasitek.co.za', 'https://portal.kasitek.co.za/'] }), /distinct hosts/);
+  assert.throws(() => createVercelRoutes('agency', { ...canonical, agencyWildcardDomain: '*.other.example' }));
+});
 test('configuration rejects unsafe origins and keeps production HTML private', () => {
   for (const apiOrigin of ['', 'http://backend.example', 'https://user:secret@backend.example', 'https://backend.example/path']) assert.throws(() => createVercelRoutes('growth', { ...options, apiOrigin }));
   const config = createVercelRoutes('agents', { ...options, preview: false });

@@ -35,7 +35,15 @@ function origin(value, name) {
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const header = (key, args) => ({ type: 'request.headers', op: args === undefined ? 'delete' : 'set', target: { key }, ...(args === undefined ? {} : { args }) });
 
-export function createVercelRoutes(product, { apiOrigin, frontendOrigin, growthRoutes = [], preview = true, agencyWildcardDomain }) {
+export function createVercelRoutes(product, {
+  apiOrigin,
+  frontendOrigin,
+  growthRoutes = [],
+  preview = true,
+  agencyWildcardDomain,
+  agencyLegacyOrigins = [],
+  agencyLegacyRedirect = false,
+}) {
   if (!roots[product]) throw Error('Unknown frontend');
   const source = apiSources[product];
   const api = source ? origin(apiOrigin, backendEnv[product] ?? 'API origin') : null;
@@ -44,16 +52,39 @@ export function createVercelRoutes(product, { apiOrigin, frontendOrigin, growthR
     : frontendOrigin
       ? origin(frontendOrigin, 'FRONTEND_URL')
       : null;
+  const legacy = product === 'agency'
+    ? agencyLegacyOrigins.map(value => origin(value, 'AGENCY_LEGACY_FRONTEND_ORIGINS'))
+    : [];
+  if (product === 'agency') {
+    const hosts = [frontend.hostname, ...legacy.map(item => item.hostname)];
+    if (new Set(hosts).size !== hosts.length) throw Error('Agency frontend origins must use distinct hosts');
+    if (agencyLegacyRedirect && !legacy.length) throw Error('Agency legacy redirect requires AGENCY_LEGACY_FRONTEND_ORIGINS');
+  }
   const routes = [{ src: '/.*', headers: { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'cache-control': 'no-store', ...(preview ? { 'x-robots-tag': 'noindex, nofollow' } : {}) }, continue: true }];
   const transforms = [header('forwarded'), header('x-kasitek-tenant-host')];
   if (product === 'agency' && agencyWildcardDomain) {
-    if (agencyWildcardDomain !== `*.${frontend.hostname}` || frontend.port) throw Error('AGENCY_VERIFIED_WILDCARD_DOMAIN must match the configured frontend host');
-    const tenantHost = `[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.${escape(frontend.hostname)}`;
+    const allowedHosts = [frontend.hostname, ...legacy.map(item => item.hostname)];
+    const wildcardHost = typeof agencyWildcardDomain === 'string' && agencyWildcardDomain.startsWith('*.')
+      ? agencyWildcardDomain.slice(2)
+      : null;
+    if (!wildcardHost || !allowedHosts.includes(wildcardHost) || frontend.port || legacy.some(item => item.port))
+      throw Error('AGENCY_VERIFIED_WILDCARD_DOMAIN must match a configured frontend host');
+    const tenantHost = `[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.${escape(wildcardHost)}`;
     // Bind tenant routing to the matched public host, independent of upstream forwarding headers.
     routes.push({ src: source, dest: `${api.origin}/$1`, has: [{ type: 'host', value: `(?<tenantHost>${tenantHost})` }], transforms: [...transforms, header('x-forwarded-proto', 'https'), header('x-kasitek-tenant-host', '$tenantHost')] });
   }
-  if (product === 'agency') transforms.push(header('x-kasitek-tenant-host', frontend.host), header('x-forwarded-proto', 'https'));
-  if (source) routes.push({ src: source, dest: `${api.origin}${product === 'agency' ? '/$1' : '$1'}`, ...(product === 'agency' ? { has: [{ type: 'host', value: escape(frontend.host) }] } : {}), transforms });
+  if (product === 'agency') {
+    for (const host of [frontend.host, ...legacy.map(item => item.host)]) {
+      routes.push({
+        src: source,
+        dest: `${api.origin}/$1`,
+        has: [{ type: 'host', value: escape(host) }],
+        transforms: [...transforms, header('x-kasitek-tenant-host', host), header('x-forwarded-proto', 'https')],
+      });
+    }
+  } else if (source) {
+    routes.push({ src: source, dest: `${api.origin}$1`, transforms });
+  }
   if (product === 'agency') routes.push({ src: '/api/tenant(?:/.*)?', status: 421 });
   routes.push({ src: '/api(?:/.*)?', status: 404 });
   if (product === 'growth') {
@@ -66,6 +97,17 @@ export function createVercelRoutes(product, { apiOrigin, frontendOrigin, growthR
   routes.push({ src: '/(?:.*\\.map|(?:.*/)?\\.[^/]+(?:/.*)?)', status: 404 });
   routes.push({ src: '/assets/.*', headers: { 'cache-control': 'public, max-age=31536000, immutable' }, continue: true });
   routes.push({ src: '/.*', methods: ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], status: 405 });
+  if (product === 'agency' && agencyLegacyRedirect) {
+    for (const legacyOrigin of legacy) {
+      routes.push({
+        src: '/([^.]*)',
+        has: [{ type: 'host', value: escape(legacyOrigin.host) }],
+        methods: ['GET', 'HEAD'],
+        status: 308,
+        headers: { Location: `${frontend.origin}/$1` },
+      });
+    }
+  }
   routes.push({ handle: 'filesystem' });
   routes.push({ src: '/assets/.*', status: 404 });
   if (product === 'growth') {
@@ -99,7 +141,16 @@ export async function packageVercelOutput(product, env = process.env) {
   const apiOrigin = backendEnv[product] ? env[backendEnv[product]] : undefined;
   const frontendOrigin = env.FRONTEND_URL;
   const contract = product === 'growth' ? JSON.parse(await readFile(join(root, 'scripts/route-contract.json'), 'utf8')) : { routes: [] };
-  const config = createVercelRoutes(product, { apiOrigin, frontendOrigin, growthRoutes: contract.routes, preview: env.VERCEL_ENV !== 'production', agencyWildcardDomain: env.AGENCY_VERIFIED_WILDCARD_DOMAIN });
+  const agencyLegacyOrigins = (env.AGENCY_LEGACY_FRONTEND_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
+  const config = createVercelRoutes(product, {
+    apiOrigin,
+    frontendOrigin,
+    growthRoutes: contract.routes,
+    preview: env.VERCEL_ENV !== 'production',
+    agencyWildcardDomain: env.AGENCY_VERIFIED_WILDCARD_DOMAIN,
+    agencyLegacyOrigins,
+    agencyLegacyRedirect: env.AGENCY_LEGACY_REDIRECT_TO_CANONICAL === 'true',
+  });
   await rm(output, { recursive: true, force: true });
   await mkdir(output, { recursive: true });
   await cp(join(root, product === 'growth' ? 'build/client' : 'dist'), join(output, 'static'), {

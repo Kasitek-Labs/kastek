@@ -110,16 +110,37 @@ registration, authorization, token and revocation endpoints remain on that API o
 advertise the Vercel frontend as the canonical MCP resource: Vercel reserves `/.well-known`
 routing, and a function proxy would introduce payload and invocation-duration restrictions.
 
-Agency accepts its exact `FRONTEND_URL` host and an explicitly configured verified wildcard.
-For the existing deployment, set `FRONTEND_URL=https://portal.kasitek.co.za` and
-`AGENCY_VERIFIED_WILDCARD_DOMAIN=*.portal.kasitek.co.za`. The wildcard must match that frontend's
-hostname. Routing removes caller-supplied `x-kasitek-tenant-host`; the canonical portal route sets
-its fixed host, while valid single-label tenant subdomains capture the matched public hostname
-and set `x-kasitek-tenant-host` from that capture. Railway overwrites standard forwarded-host
-headers, so tenant identity must use this separately sanitized header. This preserves each
-tenant's hostname instead of replacing it with the portal hostname. Unrelated, malformed and unconfigured hosts return 421. Other custom domains remain
-blocked. Native edge host forwarding, spoof resistance and tenant/session isolation must pass a
-hosted preview before the existing wildcard production alias can be promoted.
+Agency accepts its exact `FRONTEND_URL` host, exact hosts listed in
+`AGENCY_LEGACY_FRONTEND_ORIGINS`, and an explicitly configured verified wildcard. For the Vessel
+deployment set `FRONTEND_URL=https://vessel.kasitek.co.za`,
+`AGENCY_LEGACY_FRONTEND_ORIGINS=https://portal.kasitek.co.za`, and
+`AGENCY_VERIFIED_WILDCARD_DOMAIN=*.portal.kasitek.co.za`. The wildcard must match one of the
+configured frontend hosts. Routing removes caller-supplied `x-kasitek-tenant-host`; each exact
+host route sets its matched host, while valid single-label tenant subdomains capture the matched
+public hostname and set `x-kasitek-tenant-host` from that capture. Railway overwrites standard
+forwarded-host headers, so tenant identity must use this separately sanitized header. This
+preserves each tenant's hostname instead of replacing it with the portal hostname. Unrelated,
+malformed and unconfigured hosts return 421. Other custom domains remain blocked. Native edge
+host forwarding, spoof resistance and tenant/session isolation must pass a hosted preview before
+production aliases are promoted.
+
+Keep `TENANT_PLATFORM_BASE_DOMAIN=portal.kasitek.co.za` and
+`TENANT_PORTAL_HOST_TARGET=portal.kasitek.co.za` on the Agency API so hosted tenant domains and
+custom-domain verification continue to resolve and compare against the existing portal host.
+The canonical Vessel cutover also requires Agency API
+`TENANT_PARTNER_APP_BASE_URL=https://vessel.kasitek.co.za`,
+`TENANT_PARTNER_OIDC_REDIRECT_URI=https://vessel.kasitek.co.za/api/tenant/api/partner/auth/callback`,
+`TENANT_APP_BASE_URL=https://vessel.kasitek.co.za`, and both origins in
+`TENANT_ALLOWED_ORIGINS`. During the transition set
+`TENANT_PARTNER_LEGACY_APP_BASE_URLS=https://portal.kasitek.co.za` so legacy same-origin partner
+actions remain accepted. The Hydra `agency-partner` client must allow both Vessel and portal
+callback URLs and both `login?audience=partner` post-logout URLs.
+
+Keep `portal.kasitek.co.za` serving until Vessel resolves and the backend and identity
+configuration above is live. Only then may `AGENCY_LEGACY_REDIRECT_TO_CANONICAL=true` be enabled:
+it 308-redirects document requests on exact legacy hosts to the canonical Vessel host while
+leaving `/api/tenant` proxied on legacy hosts for in-flight callbacks. Wildcard tenant hosts are
+never redirected.
 
 Before promoting any alias, verify a real Vercel preview: OIDC callback and logout cookies,
 organization switching, multipart upload above 5 MB where supported by the API, media downloads,
