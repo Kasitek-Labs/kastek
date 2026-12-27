@@ -26,7 +26,7 @@ import {
 } from "@kasitek-labs/ui/select";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import { toast } from "sonner";
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit } from "@kasitek-labs/ui/design-provider";
 import { BrandIcon, BRAND_LABEL } from "@/shared/components/brand-icon";
 import {
   LabDetailSheet,
@@ -61,8 +61,7 @@ function PortfolioPill({
   tone?: StatusTone;
   children: React.ReactNode;
 }) {
-  const kit = useDesignPilotKit();
-  if (!kit) return null;
+  const kit = useDesignKit();
   return <kit.Badge tone={tone}>{children}</kit.Badge>;
 }
 
@@ -73,8 +72,7 @@ function StatusLabel({
   tone?: StatusTone;
   children: React.ReactNode;
 }) {
-  const kit = useDesignPilotKit();
-  if (!kit) return null;
+  const kit = useDesignKit();
   return <kit.Badge tone={tone ?? "neutral"}>{children}</kit.Badge>;
 }
 
@@ -83,8 +81,7 @@ function SurfaceCard({
   children,
   ...props
 }: React.ComponentProps<"div">) {
-  const kit = useDesignPilotKit();
-  if (!kit) return null;
+  const kit = useDesignKit();
   return (
     <kit.Card {...props} className={className}>
       {children}
@@ -112,7 +109,7 @@ const BOARD_COLUMNS: { status: CampaignStatus; label: string }[] = [
 
 export function CampaignsPortfolioView({ context }: { context: MarketingWorkspaceContext }) {
   const navigate = useNavigate();
-  const kit = useDesignPilotKit();
+  const kit = useDesignKit();
   const { prompt } = useConfirmationDialog();
   const { campaigns, deliverables, gates, schedules, playbooks, setActiveCampaignId, actor, scopeKey } =
     useMarketingStore();
@@ -251,8 +248,6 @@ export function CampaignsPortfolioView({ context }: { context: MarketingWorkspac
       return true;
     });
   }, [campaigns, tab, modeFilter, query, owner, channel, durationFilter, objectiveFilter, from, to, deliverables]);
-
-  if (!kit) return null;
 
   function openCampaign(campaign: MarketingCampaign) {
     setActiveCampaignId(campaign.id);

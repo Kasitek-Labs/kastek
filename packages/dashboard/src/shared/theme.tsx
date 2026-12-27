@@ -1,13 +1,37 @@
 import * as React from "react";
 
+import {
+  resolveSharedDesignStoragePrefix,
+  sharedDesignStorageKeys,
+} from "@kasitek-labs/ui/design-appearance";
+import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
+
 import { LAB_ACCENTS, type LabAccentId, type LabAccentPreset } from "@/shared/accent-presets";
 
 export type LabTheme = "light" | "dark";
 export type LabThemePreference = LabTheme | "system";
 
-const THEME_STORAGE_KEY = "kasitek-lab-theme";
+/**
+ * Shared design provider namespace for dashboard appearance. The legacy
+ * `kasitek-lab-theme` and `kasitek-lab-reduce-motion` keys are migrated here
+ * before the provider reads storage.
+ */
+export const DASHBOARD_APPEARANCE_STORAGE_NAMESPACE = "dashboard";
+export const DASHBOARD_APPEARANCE_STORAGE_PREFIX =
+  resolveSharedDesignStoragePrefix({
+    storageNamespace: DASHBOARD_APPEARANCE_STORAGE_NAMESPACE,
+  });
+export const DASHBOARD_APPEARANCE_STORAGE_KEYS = sharedDesignStorageKeys(
+  DASHBOARD_APPEARANCE_STORAGE_PREFIX,
+);
+
+const LEGACY_THEME_STORAGE_KEY = "kasitek-lab-theme";
+const LEGACY_MOTION_STORAGE_KEY = "kasitek-lab-reduce-motion";
+/**
+ * Lab accent and surface controls have no shared appearance equivalent yet, so
+ * they stay dashboard-local under their existing keys.
+ */
 const ACCENT_STORAGE_KEY = "kasitek-lab-accent";
-const MOTION_STORAGE_KEY = "kasitek-lab-reduce-motion";
 
 export const appearanceOptions = {
   glass: {
@@ -99,46 +123,69 @@ function findAccent(id: string | null | undefined): LabAccentPreset {
   return LAB_ACCENTS.find((preset) => preset.id === id) ?? LAB_ACCENTS[0];
 }
 
-function applyPalette(theme: LabTheme, accent: LabAccentId) {
-  const root = document.documentElement;
-  const preset = findAccent(accent);
-  const tokens = theme === "dark" ? preset.dark : preset.light;
-
-  root.dataset.theme = theme;
-  root.dataset.accent = accent;
-  root.classList.toggle("dark", theme === "dark");
-  root.style.colorScheme = theme;
-  root.style.setProperty("--brand", tokens.base);
-  root.style.setProperty("--brand-strong", tokens.strong);
-  root.style.setProperty("--brand-soft", tokens.soft);
-  root.style.setProperty("--appearance-accent", tokens.base);
-  root.style.setProperty("--appearance-accent-strong", tokens.strong);
-  root.style.setProperty("--appearance-accent-soft", tokens.soft);
-  root.style.setProperty("--chart-1", tokens.base);
-}
-
-function initialThemePreference(): LabThemePreference {
+function defaultStorage(): Storage | null {
   try {
-    const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    return stored === "dark" || stored === "system" ? stored : "light";
+    if (typeof window === "undefined") return null;
+    return window.localStorage;
   } catch {
-    return "light";
+    return null;
   }
 }
 
-const darkScheme =
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(prefers-color-scheme: dark)")
-    : null;
-
-function subscribeToScheme(onChange: () => void) {
-  if (!darkScheme) return () => {};
-  darkScheme.addEventListener("change", onChange);
-  return () => darkScheme.removeEventListener("change", onChange);
+function safeGet(storage: Storage, key: string): string | null {
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
-function getSystemTheme(): LabTheme {
-  return darkScheme?.matches ? "dark" : "light";
+function safeSet(storage: Storage, key: string, value: string): void {
+  try {
+    storage.setItem(key, value);
+  } catch {
+    // Storage may be unavailable (private mode/quota); live state still works.
+  }
+}
+
+function safeRemove(storage: Storage, key: string): void {
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Ignore unavailable storage.
+  }
+}
+
+/**
+ * Moves the legacy dashboard theme and reduced-motion preferences into the
+ * shared `dashboard` namespace, then removes the old keys. Lab accent and
+ * glass/layout preferences have no shared equivalent and stay in place.
+ */
+export function migrateLegacyDashboardAppearance(storage?: Storage | null): void {
+  const resolved = storage !== undefined ? storage : defaultStorage();
+  if (!resolved) return;
+  const keys = DASHBOARD_APPEARANCE_STORAGE_KEYS;
+
+  const legacyTheme = safeGet(resolved, LEGACY_THEME_STORAGE_KEY);
+  if (
+    safeGet(resolved, keys.theme) === null &&
+    (legacyTheme === "system" || legacyTheme === "light" || legacyTheme === "dark")
+  ) {
+    safeSet(resolved, keys.theme, legacyTheme);
+  }
+  if (legacyTheme !== null) safeRemove(resolved, LEGACY_THEME_STORAGE_KEY);
+
+  const legacyMotion = safeGet(resolved, LEGACY_MOTION_STORAGE_KEY);
+  const mappedMotion =
+    legacyMotion === "1" || legacyMotion === "true" || legacyMotion === "reduce"
+      ? "reduce"
+      : legacyMotion === "0" || legacyMotion === "false" || legacyMotion === "system"
+        ? "system"
+        : undefined;
+  if (safeGet(resolved, keys.motion) === null && mappedMotion) {
+    safeSet(resolved, keys.motion, mappedMotion);
+  }
+  if (legacyMotion !== null) safeRemove(resolved, LEGACY_MOTION_STORAGE_KEY);
 }
 
 function initialAccent(): LabAccentId {
@@ -170,41 +217,99 @@ function initialAppearance() {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [themePreference, setTheme] = React.useState(initialThemePreference);
-  const systemTheme = React.useSyncExternalStore(subscribeToScheme, getSystemTheme);
-  const theme = themePreference === "system" ? systemTheme : themePreference;
+  const shared = useSharedDesignContext();
+  if (!shared) {
+    throw new Error("ThemeProvider must be used inside DashboardDesignProvider");
+  }
+  const {
+    appearance: sharedAppearance,
+    effectiveAppearance,
+    resolvedTheme: theme,
+    updateAppearance,
+  } = shared;
+
+  const themePreference: LabThemePreference = sharedAppearance.theme;
+  const reduceMotion = sharedAppearance.motion === "reduce";
   const [accent, setAccentState] = React.useState<LabAccentId>(initialAccent);
   const [appearance, setAppearanceState] = React.useState(initialAppearance);
-  const [reduceMotion, setReduceMotion] = React.useState(
-    () => initialNumber(MOTION_STORAGE_KEY, 0, 0, 1) === 1,
+
+  const setTheme = React.useCallback(
+    (next: LabThemePreference) => {
+      updateAppearance({ theme: next });
+    },
+    [updateAppearance],
   );
 
-  React.useLayoutEffect(() => {
-    applyPalette(theme, accent);
-    const root = document.documentElement;
-    root.toggleAttribute("data-reduce-motion", reduceMotion);
-    for (const setting of settings) {
-      const { property, unit } = appearanceOptions[setting];
-      root.style.setProperty(property, String(appearance[setting]) + (unit === "px" ? "px" : ""));
-    }
-  }, [accent, appearance, reduceMotion, theme]);
+  const toggleTheme = React.useCallback(() => {
+    updateAppearance({ theme: theme === "dark" ? "light" : "dark" });
+  }, [theme, updateAppearance]);
 
-  React.useEffect(() => {
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, themePreference);
-      localStorage.setItem(ACCENT_STORAGE_KEY, accent);
-      localStorage.setItem(MOTION_STORAGE_KEY, reduceMotion ? "1" : "0");
-      for (const setting of settings) {
-        localStorage.setItem(appearanceOptions[setting].key, String(appearance[setting]));
-      }
-    } catch {
-      // Keep live customization available when storage is blocked.
-    }
-  }, [accent, appearance, reduceMotion, themePreference]);
+  const setReduceMotion = React.useCallback(
+    (value: boolean) => {
+      updateAppearance({ motion: value ? "reduce" : "system" });
+    },
+    [updateAppearance],
+  );
 
   const setAccent = React.useCallback((next: LabAccentId) => {
     if (LAB_ACCENTS.some((preset) => preset.id === next)) setAccentState(next);
   }, []);
+
+  React.useLayoutEffect(() => {
+    const root = document.documentElement;
+    const preset = findAccent(accent);
+    const tokens = theme === "dark" ? preset.dark : preset.light;
+
+    // Document theme/attributes mirror the shared provider; html[data-accent]
+    // is the provider product accent, not the dashboard-local lab palette.
+    root.dataset.theme = theme;
+    root.dataset.themeMode = themePreference;
+    root.dataset.accent = sharedAppearance.accent;
+    root.classList.toggle("dark", theme === "dark");
+    root.style.colorScheme = theme;
+    root.toggleAttribute(
+      "data-reduce-motion",
+      effectiveAppearance.motion === "reduce",
+    );
+
+    // Dashboard-local lab accent tokens remain available to legacy CSS.
+    root.style.setProperty("--brand", tokens.base);
+    root.style.setProperty("--brand-strong", tokens.strong);
+    root.style.setProperty("--brand-soft", tokens.soft);
+    root.style.setProperty("--appearance-accent", tokens.base);
+    root.style.setProperty("--appearance-accent-strong", tokens.strong);
+    root.style.setProperty("--appearance-accent-soft", tokens.soft);
+    root.style.setProperty("--chart-1", tokens.base);
+
+    for (const setting of settings) {
+      const { property, unit } = appearanceOptions[setting];
+      root.style.setProperty(
+        property,
+        String(appearance[setting]) + (unit === "px" ? "px" : ""),
+      );
+    }
+  }, [
+    accent,
+    appearance,
+    effectiveAppearance.motion,
+    sharedAppearance.accent,
+    theme,
+    themePreference,
+  ]);
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem(ACCENT_STORAGE_KEY, accent);
+      for (const setting of settings) {
+        localStorage.setItem(
+          appearanceOptions[setting].key,
+          String(appearance[setting]),
+        );
+      }
+    } catch {
+      // Keep live customization available when storage is blocked.
+    }
+  }, [accent, appearance]);
 
   const value = React.useMemo<ThemeValue>(
     () => ({
@@ -221,12 +326,22 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       theme,
       themePreference,
       setTheme,
-      toggleTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
+      toggleTheme,
       accent,
       setAccent,
       accentPreset: findAccent(accent),
     }),
-    [accent, appearance, reduceMotion, setAccent, theme, themePreference],
+    [
+      accent,
+      appearance,
+      reduceMotion,
+      setAccent,
+      setReduceMotion,
+      setTheme,
+      theme,
+      themePreference,
+      toggleTheme,
+    ],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

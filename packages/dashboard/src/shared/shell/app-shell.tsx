@@ -4,7 +4,7 @@ import { BarChart3, Moon, Plus } from "@/shared/icons";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
 import { Button } from "@kasitek-labs/ui/button";
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit } from "@kasitek-labs/ui/design-provider";
 
 import { CampaignsIcon, ContactsIcon, ContentIcon, CreditCard, InboxIcon, OverviewIcon } from "@/shared/icons";
 import { isDemoLabMode } from "@/shared/lab-mode";
@@ -31,7 +31,7 @@ export function AppShell({
   contextLabel?: string;
   workspaceId?: string;
 }) {
-  const kit = useDesignPilotKit();
+  const kit = useDesignKit();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { toggleTheme } = useTheme();
@@ -254,7 +254,6 @@ export function AppShell({
     </div>
   );
 
-  if (!kit) return null;
   return (
     <>
       <kit.AppShell

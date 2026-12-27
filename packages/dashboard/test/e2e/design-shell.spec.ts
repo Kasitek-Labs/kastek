@@ -11,7 +11,7 @@ for (const [accent, route] of [
     await expect(page.locator(".lab-content")).toBeVisible();
     const shell = page.locator(".kt-app");
     await expect(shell).toBeVisible();
-    await expect(page.locator("body")).toHaveAttribute("data-accent", accent);
+    await expect(page.locator("html")).toHaveAttribute("data-accent", accent);
     const topbar = shell.locator(".kasitek-pilot-topbar");
     await expect(topbar).toBeVisible();
     expect(await topbar.evaluate(el => el.clientWidth === el.parentElement!.clientWidth)).toBe(true);
@@ -84,5 +84,5 @@ test("Vessel client workspace uses the Vessel shell and retains its client route
   const sidebar = page.locator(".kt-sidebar").first();
   await expect(sidebar.locator('a[href="/agency/clients"]')).toBeVisible();
   await expect(page).toHaveURL(/clients\/labs\/overview$/);
-  await expect(page.locator("body")).toHaveAttribute("data-accent", "vessel");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "vessel");
 });

@@ -1,12 +1,11 @@
 /*
  * Ripple and Vessel design-system theme bridge.
  *
- * Scoped to `.kt-design.kasitek-design-pilot` and the portal-root body class
- * that DashboardDesignProvider adds while mounted.
+ * Scoped to the canonical `.kt-design` provider root and its mirrored
+ * provider-owned portal root. Public routes add `.kasitek-design-public`.
  */
 
-html .kt-design.kasitek-design-pilot,
-body.kt-design.kasitek-design-pilot-portal-root {
+html .kt-design[data-dashboard-root] {
   /* Legacy dashboard + Tailwind tokens mapped onto the design tokens. */
   --canvas: var(--kt-bg);
   --background: var(--kt-bg);
@@ -99,7 +98,7 @@ body.kt-design.kasitek-design-pilot-portal-root {
   --lab-section-radius: 10px;
 }
 
-html .kt-design.kasitek-design-pilot {
+html .kt-design[data-dashboard-root]:not([data-shared-design-portal-root]) {
   height: 100dvh;
   min-height: 100dvh;
   overflow: hidden;
@@ -108,50 +107,42 @@ html .kt-design.kasitek-design-pilot {
 }
 
 /* Public auth and onboarding routes keep the shared boundary without app chrome. */
-.kt-design.kasitek-design-pilot.kasitek-design-public {
+.kt-design[data-dashboard-root].kasitek-design-public {
   height: auto;
   min-height: 100dvh;
   overflow: visible;
 }
 
-body.kt-design.kasitek-design-pilot-portal-root {
+.kt-design[data-shared-design-portal-root] {
   background: var(--kt-bg);
 }
 
-.kt-design.kasitek-design-pilot[data-mode="dark"],
-body.kt-design.kasitek-design-pilot-portal-root[data-mode="dark"] {
+.kt-design[data-dashboard-root][data-mode="dark"] {
   --lab-page-rgb: 20 20 22;
   --lab-glass-rgb: 33 33 36;
 }
 
-/* Legacy fields inside the design pilot use a single accent border on focus. */
-.kt-design.kasitek-design-pilot
-  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible,
-body.kt-design.kasitek-design-pilot-portal-root
+/* Legacy fields inside the design root use a single accent border on focus. */
+.kt-design[data-dashboard-root]
   :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible {
   outline: none;
   box-shadow: none;
   border-color: var(--kt-accent);
 }
 
-.kt-design.kasitek-design-pilot
-  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"]:focus-visible,
-body.kt-design.kasitek-design-pilot-portal-root
+.kt-design[data-dashboard-root]
   :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"]:focus-visible {
   border-color: var(--kt-red);
   box-shadow: 0 0 0 var(--kt-focus-width) var(--kt-accent);
 }
 
 /* Align legacy primary buttons with @kasitek/design's charcoal primary fill. */
-.kt-design.kasitek-design-pilot [data-slot="button"][data-variant="default"],
-body.kt-design.kasitek-design-pilot-portal-root [data-slot="button"][data-variant="default"] {
+.kt-design[data-dashboard-root] [data-slot="button"][data-variant="default"] {
   background: var(--kt-ink);
   color: var(--kt-bg);
 }
 
-.kt-design.kasitek-design-pilot [data-slot="button"][data-variant="default"]:hover:not(:disabled),
-body.kt-design.kasitek-design-pilot-portal-root
-  [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+.kt-design[data-dashboard-root] [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--kt-ink) 88%, var(--kt-bg));
 }
 

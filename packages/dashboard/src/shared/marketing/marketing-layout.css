@@ -1,7 +1,7 @@
 /*
  * Shared marketing layout rules for the campaign portfolio toolbar and the
  * campaign brief stepper. Keep these unlayered so they override Tailwind
- * utility defaults without depending on the design-pilot theme bridge.
+ * utility defaults without depending on the design theme bridge.
  */
 
 .kasitek-campaign-toolbar {

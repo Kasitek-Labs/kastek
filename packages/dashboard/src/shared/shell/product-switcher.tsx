@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit } from "@kasitek-labs/ui/design-provider";
 import { cn } from "@kasitek-labs/ui/utils";
 
 import { Check } from "@/shared/icons";
@@ -91,7 +91,7 @@ export function ProductSwitcher({
   compact?: boolean;
 }) {
   const navigate = useNavigate();
-  const kit = useDesignPilotKit();
+  const kit = useDesignKit();
   const triggerLabel = `Switch product, current ${current.name}`;
 
   function switchTo(product: ProductConfig) {
@@ -99,8 +99,6 @@ export function ProductSwitcher({
     const href = safeInternalHref(product.homeHref);
     if (href) navigate(href);
   }
-
-  if (!kit) return null;
 
   return (
     <kit.Popover
@@ -139,8 +137,6 @@ export function ProductSwitcher({
                   role="menuitem"
                   tabIndex={-1}
                   aria-current={isCurrent ? "true" : undefined}
-                  data-kt-menu-item=""
-                  data-pilot-menu-item=""
                   className={cn(
                     "kt-menu-item flex items-center gap-3 px-2.5 py-2",
                     isCurrent && "bg-accent",

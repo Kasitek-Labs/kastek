@@ -688,7 +688,7 @@ test("Agents hub and template sheets fit mobile and tablet widths with keyboard 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(NORMAL_DEMO + "/growth/agents");
   await page.getByRole("button", { name: /Use dark theme|Use light theme/ }).click();
-  const themeAfterToggle = await page.evaluate(() => localStorage.getItem("kasitek-lab-theme"));
+  const themeAfterToggle = await page.evaluate(() => localStorage.getItem("kasitek-dashboard-theme"));
   expect(themeAfterToggle).toBeTruthy();
   for (const width of [320, 390, 820, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -1062,7 +1062,7 @@ test("Mobile agency client request changes and scoped reset preserves other clie
   await page.getByRole("button", { name: "Activate agent" }).click();
   await expect(page.locator(".lab-content h1")).toContainText("Northwind Keep");
   await page.getByRole("button", { name: /Use dark theme|Use light theme/ }).click();
-  const themeBefore = await page.evaluate(() => localStorage.getItem("kasitek-lab-theme"));
+  const themeBefore = await page.evaluate(() => localStorage.getItem("kasitek-dashboard-theme"));
   await page.goto(LAB_DEMO + "/agency/clients/harbor/agents");
   const marketingBefore = await page.evaluate(() =>
     localStorage.getItem("kasitek-lab:marketing:agency:harbor"),
@@ -1086,7 +1086,7 @@ test("Mobile agency client request changes and scoped reset preserves other clie
       : null;
     return {
       northwindAgents: northwind?.agents?.length ?? 0,
-      theme: localStorage.getItem("kasitek-lab-theme"),
+      theme: localStorage.getItem("kasitek-dashboard-theme"),
       marketing: localStorage.getItem("kasitek-lab:marketing:agency:harbor"),
     };
   });

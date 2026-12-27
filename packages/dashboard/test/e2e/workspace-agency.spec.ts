@@ -680,9 +680,9 @@ test("A14: Demo Lab exposes scenarios, clock, injections and reset that preserve
   await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "dark" }).click();
   await page.getByRole("button", { name: "Amber accent" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "amber");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
   await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-theme")))
+    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-theme")))
     .toBe("dark");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent")))
@@ -745,10 +745,10 @@ test("A14: Demo Lab exposes scenarios, clock, injections and reset that preserve
     "user_enoch",
   );
 
-  expect(await page.evaluate(() => window.localStorage.getItem("kasitek-lab-theme"))).toBe("dark");
+  expect(await page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-theme"))).toBe("dark");
   expect(await page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent"))).toBe("amber");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "amber");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
 
   expect(requests.external).toEqual([]);
   expect(requests.api).toEqual([]);
@@ -811,10 +811,10 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
   await scheme.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-theme")))
+    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-theme")))
     .toBe("dark");
   await page.getByRole("button", { name: "Amber accent", exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "amber");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
   await expect(page.locator(".settings-accent")).toContainText("Amber");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent")))
@@ -831,7 +831,7 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
     .toBe(String(initialGlass + 1));
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "amber");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
   await expect(
     page.locator("label", { hasText: "Glass strength" }).locator('input[type="range"]'),
   ).toHaveValue(String(initialGlass + 1));

@@ -5,7 +5,6 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { useRealAuth } from "@/shared/auth/real-auth";
 import { productLoginPath, productReturnTo } from "@/shared/auth/return-to";
 import type { ProductId } from "@/shared/data/types";
-import { DesignPilotBoundary } from "@/shared/design/pilot-boundary";
 import { useDashboardHostOptions } from "@/shared/host-options";
 import { isValidEmail, normalizeEmail } from "@/shared/simulation/auth";
 import { hasBillingCadence } from "@/shared/simulation/pricing";
@@ -425,13 +424,13 @@ function AgencyRealOnboarding() {
 export function OnboardingPage({ product }: { product: ProductId }) {
   const realAuth = useRealAuth();
   return (
-    <DesignPilotBoundary product={product} variant="public">
+    <>
       {realAuth.mode === "real" ? (
         product === "growth" ? <RealGrowthOnboarding /> : <AgencyRealOnboarding />
       ) : (
         <SimulationOnboardingPage product={product} />
       )}
-    </DesignPilotBoundary>
+    </>
   );
 }
 

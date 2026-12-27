@@ -1,7 +1,7 @@
 import { Bell, CheckCheck, CheckCircle2, CircleAlert, Info, X, XCircle } from "@/shared/icons";
 import { useNavigate } from "react-router";
 
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit, type DesignKit } from "@kasitek-labs/ui/design-provider";
 
 import type { WorkNotification } from "@/shared/data/work";
 import { useWorkStore } from "@/shared/store/work-store";
@@ -20,15 +20,12 @@ const groupOrder: WorkNotification["group"][] = [
   "Agents",
 ];
 
-type DesignPilotKit = NonNullable<ReturnType<typeof useDesignPilotKit>>;
-
 export function NotificationsMenu() {
-  const kit = useDesignPilotKit();
-  if (!kit) return null;
+  const kit = useDesignKit();
   return <PilotNotificationsMenu kit={kit} />;
 }
 
-function PilotNotificationsMenu({ kit }: { kit: DesignPilotKit }) {
+function PilotNotificationsMenu({ kit }: { kit: DesignKit }) {
   const navigate = useNavigate();
   const {
     notifications,

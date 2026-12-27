@@ -1,6 +1,6 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
 import { Button } from "@kasitek-labs/ui/button";
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit, type DesignKit } from "@kasitek-labs/ui/design-provider";
 import { Moon, Search, Sun } from "@/shared/icons";
 
 import { useTheme } from "@/shared/theme";
@@ -17,11 +17,8 @@ type TopbarProps = {
   onOpenCommand: () => void;
 };
 
-type DesignPilotKit = NonNullable<ReturnType<typeof useDesignPilotKit>>;
-
 export function Topbar(props: TopbarProps) {
-  const kit = useDesignPilotKit();
-  if (!kit) return null;
+  const kit = useDesignKit();
   return <PilotTopbar kit={kit} {...props} />;
 }
 
@@ -31,7 +28,7 @@ function PilotTopbar({
   sectionLabel,
   contextLabel,
   onOpenCommand,
-}: TopbarProps & { kit: DesignPilotKit }) {
+}: TopbarProps & { kit: DesignKit }) {
   const { state, account } = useDemoStore();
   const { theme, toggleTheme } = useTheme();
   const themeLabel = theme === "dark" ? "Use light theme" : "Use dark theme";

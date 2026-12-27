@@ -13,7 +13,7 @@ import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit, type DesignKit } from "@kasitek-labs/ui/design-provider";
 
 import { useRealAuth } from "@/shared/auth/real-auth";
 import { useDemoStore } from "@/shared/store/demo-store";
@@ -147,8 +147,6 @@ function PilotMenuAction({
       type="button"
       role="menuitem"
       tabIndex={-1}
-      data-kt-menu-item=""
-      data-pilot-menu-item=""
       data-tone={tone === "danger" ? "danger" : undefined}
       className="kt-menu-item"
       onClick={onSelect}
@@ -163,14 +161,12 @@ function PilotMenuAction({
   );
 }
 
-type PilotKit = NonNullable<ReturnType<typeof useDesignPilotKit>>;
-
 function PilotAccountMenu({
   kit,
   children,
   align = "end",
 }: {
-  kit: PilotKit;
+  kit: DesignKit;
   children: React.ReactNode;
   align?: "start" | "end";
 }) {
@@ -292,8 +288,7 @@ export function AccountMenu({
   children: React.ReactNode;
   align?: "start" | "end";
 }) {
-  const kit = useDesignPilotKit();
-  if (!kit) return null;
+  const kit = useDesignKit();
   return (
     <PilotAccountMenu kit={kit} align={align}>
       {children}

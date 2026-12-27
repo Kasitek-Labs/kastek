@@ -98,7 +98,7 @@ test("VT04 Content Studio and campaign screens fit 320/390/820/1440 in light and
     [LAB_DEMO + "/growth/campaigns/camp_alwayson_leads?stage=Plan", "Always-On Meta & Google Lead Gen"],
   ];
   for (const theme of ["light", "dark"] as const) {
-    await page.evaluate((value) => localStorage.setItem("kasitek-lab-theme", value), theme);
+    await page.evaluate((value) => localStorage.setItem("kasitek-dashboard-theme", value), theme);
     for (const [width, height] of [
       [320, 700],
       [390, 844],

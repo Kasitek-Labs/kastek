@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import { useDesignKit, type DesignKit } from "@kasitek-labs/ui/design-provider";
 
 export type LabCommand = {
   id: string;
@@ -18,11 +18,8 @@ type CommandPaletteProps = {
   commands: LabCommand[];
 };
 
-type DesignPilotKit = NonNullable<ReturnType<typeof useDesignPilotKit>>;
-
 export function CommandPalette(props: CommandPaletteProps) {
-  const kit = useDesignPilotKit();
-  if (!kit) return null;
+  const kit = useDesignKit();
   return <PilotCommandPalette kit={kit} {...props} />;
 }
 
@@ -31,7 +28,7 @@ function PilotCommandPalette({
   open,
   onOpenChange,
   commands,
-}: CommandPaletteProps & { kit: DesignPilotKit }) {
+}: CommandPaletteProps & { kit: DesignKit }) {
   const items = React.useMemo(
     () =>
       commands.map((command) => {
