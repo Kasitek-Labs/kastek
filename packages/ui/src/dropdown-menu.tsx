@@ -4,7 +4,7 @@ import * as React from 'react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { PiCheck as CheckIcon, PiCaretRight as ChevronRightIcon, PiCircleFill as CircleIcon } from "react-icons/pi"
 
-import { useDesignPilotKit } from './pilot-kit.js'
+import { useDesignPilotKit, useSharedDesignPortalContainer } from './pilot-kit.js'
 import { cn } from './utils.js'
 
 function DropdownMenu({
@@ -14,10 +14,16 @@ function DropdownMenu({
 }
 
 function DropdownMenuPortal({
+  container,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
+  const sharedContainer = useSharedDesignPortalContainer()
   return (
-    <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />
+    <DropdownMenuPrimitive.Portal
+      data-slot="dropdown-menu-portal"
+      container={container ?? sharedContainer}
+      {...props}
+    />
   )
 }
 
@@ -40,8 +46,9 @@ function DropdownMenuContent({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   const kit = useDesignPilotKit()
+  const container = useSharedDesignPortalContainer()
   return (
-    <DropdownMenuPrimitive.Portal>
+    <DropdownMenuPrimitive.Portal container={container}>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         data-kt-pilot-nav={kit ? '' : undefined}

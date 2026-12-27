@@ -1,0 +1,126 @@
+/*
+ * Scoped design-token styles for shared provider-boundary adapters that have
+ * no direct upstream equivalent (CopyField, loading status, command palette
+ * wrapper and table/multiselect detail classes). Kept in `@layer components`
+ * so consumer Tailwind utilities still override defaults.
+ */
+
+@layer components {
+  .kt-design .kt-command.kt-cmd {
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--kt-ink);
+  }
+
+  .kt-design .kt-command.kt-cmd .kt-cmd-results {
+    max-height: min(52dvh, 25rem);
+  }
+
+  .kt-design .kt-copy-field {
+    display: flex;
+    align-items: center;
+    gap: var(--kt-space-2);
+    min-width: 0;
+  }
+
+  .kt-design .kt-copy-field-value {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 0.45em 0.65em;
+    border: 1px solid var(--kt-line);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    font-family: var(--kt-mono);
+    font-size: var(--kt-code);
+    white-space: nowrap;
+  }
+
+  .kt-design .kt-notice.kt-callout {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .kt-design .kt-notice-title {
+    display: block;
+    margin-bottom: 2px;
+    font-weight: 560;
+  }
+
+  .kt-design .kt-loading {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
+    color: var(--kt-muted);
+    font-size: var(--kt-sm);
+  }
+
+  .kt-design .kt-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    white-space: nowrap;
+  }
+
+  .kt-design .kt-confirm-dialog .kt-confirm-body {
+    color: var(--kt-ink);
+  }
+
+  .kt-design .kt-confirm-error {
+    margin: 0;
+    color: var(--kt-red);
+    font-size: var(--kt-sm);
+  }
+
+  .kt-design .kt-multiselect-chips {
+    margin-top: var(--kt-space-2);
+  }
+
+  .kt-design .kt-multiselect-count {
+    color: var(--kt-muted);
+    font-size: var(--kt-caption);
+  }
+
+  .kt-design .kt-table-columns-item {
+    display: flex;
+    align-items: center;
+    gap: var(--kt-space-2);
+    padding: 4px 2px;
+  }
+
+  .kt-design .kt-table-columns-note {
+    display: block;
+    color: var(--kt-muted);
+    font-size: var(--kt-caption);
+  }
+
+  .kt-design[data-motion="reduce"] .kt-command.kt-cmd,
+  .kt-design[data-motion="reduce"] .kt-copy-field,
+  .kt-design[data-motion="reduce"] .kt-loading {
+    animation: none;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kt-design .kt-command.kt-cmd,
+    .kt-design .kt-copy-field,
+    .kt-design .kt-loading {
+      animation: none;
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .kt-design .kt-copy-field-value {
+      border-color: CanvasText;
+    }
+  }
+}

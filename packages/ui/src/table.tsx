@@ -123,3 +123,23 @@ export function TableCaption({ className, ...props }: React.HTMLAttributes<HTMLT
     />
   );
 }
+
+export { DataTable } from "./data-table.js";
+export type {
+  Column,
+  DataTableProps,
+  Sort,
+  TableAlign,
+  TableBulkAction,
+  TableBulkActions,
+  TableColumnVisibility,
+  TableDensity,
+  TableDensityControl,
+  TableErrorInfo,
+  TableFilter,
+  TableFilterOption,
+  TablePagination,
+  TablePartialFailure,
+  TableSearch,
+  TableSelection,
+} from "./data-table.js";

@@ -4,7 +4,7 @@ import * as React from "react"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { PiX as XIcon } from "react-icons/pi"
 
-import { useDesignPilotKit } from "./pilot-kit.js"
+import { useDesignPilotKit, useSharedDesignPortalContainer } from "./pilot-kit.js"
 import { cn } from "./utils.js"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
@@ -19,8 +19,15 @@ function SheetClose({ ...props }: React.ComponentProps<typeof SheetPrimitive.Clo
   return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
 }
 
-function SheetPortal({ ...props }: React.ComponentProps<typeof SheetPrimitive.Portal>) {
-  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
+function SheetPortal({ container, ...props }: React.ComponentProps<typeof SheetPrimitive.Portal>) {
+  const sharedContainer = useSharedDesignPortalContainer()
+  return (
+    <SheetPrimitive.Portal
+      data-slot="sheet-portal"
+      container={container ?? sharedContainer}
+      {...props}
+    />
+  )
 }
 
 function SheetOverlay({

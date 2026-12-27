@@ -1,9 +1,22 @@
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, CSSProperties } from "react";
 
 import { useDesignPilotKit } from "./pilot-kit.js";
 import { cn } from "./utils.js";
 
-export function Skeleton({ className, ...props }: ComponentPropsWithoutRef<"div">) {
+export interface SkeletonProps extends ComponentPropsWithoutRef<"div"> {
+  variant?: "line" | "circle" | "rect";
+  width?: string | number;
+  height?: string | number;
+}
+
+export function Skeleton({
+  className,
+  variant,
+  width,
+  height,
+  style,
+  ...props
+}: SkeletonProps) {
   const kit = useDesignPilotKit();
 
   if (kit?.Skeleton) {
@@ -13,7 +26,10 @@ export function Skeleton({ className, ...props }: ComponentPropsWithoutRef<"div"
       <kit.Skeleton
         {...(props as ComponentPropsWithoutRef<"span">)}
         data-slot="skeleton"
-        variant="rect"
+        variant={variant ?? "rect"}
+        width={width}
+        height={height}
+        style={style as CSSProperties | undefined}
         className={className}
       />
     );
@@ -24,6 +40,7 @@ export function Skeleton({ className, ...props }: ComponentPropsWithoutRef<"div"
       aria-hidden="true"
       data-slot="skeleton"
       className={cn("bg-accent animate-pulse rounded-md", className)}
+      style={{ width, height, ...style }}
       {...props}
     />
   );
