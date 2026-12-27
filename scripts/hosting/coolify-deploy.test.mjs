@@ -307,3 +307,124 @@ networks:
   assert.match(migrateText, /product-telemetry-api\.env/);
   assert.doesNotMatch(migrateText, /expose:/);
 });
+
+test("cloud and spectra image groups, migrations, and watch paths are configured", () => {
+  const watchConfig = JSON.parse(
+    readFileSync(new URL("../../infra/railway/watch-paths.json", import.meta.url), "utf8"),
+  );
+  for (const [name, expected] of [
+    [
+      "cloud-api",
+      {
+        image: "kastek-cloud-api",
+        dockerfile: "products/cloud/api/Dockerfile",
+        source: "products/cloud/api/src/composition/server.ts",
+        migration: "cloud-migrate",
+      },
+    ],
+    [
+      "spectra-api",
+      {
+        image: "kastek-spectra-api",
+        dockerfile: "products/spectra/api/Dockerfile",
+        source: "products/spectra/api/src/composition/server.ts",
+        migration: "spectra-migrate",
+      },
+    ],
+    [
+      "spectra-worker",
+      {
+        image: "kastek-spectra-worker",
+        dockerfile: "products/spectra/worker/Dockerfile",
+        source: "products/spectra/worker/src/index.ts",
+        migration: null,
+      },
+    ],
+  ]) {
+    const group = imageGroups[name];
+    assert.ok(group, name);
+    assert.equal(group.image, expected.image, name);
+    assert.equal(group.dockerfile, expected.dockerfile, name);
+    assert.deepEqual(group.composeServices, [name], name);
+    assert.deepEqual(group.watchServices, [name], name);
+    const patterns = watchConfig.services[name];
+    assert.ok(Array.isArray(patterns) && patterns.length > 0, name);
+    assert.ok(patterns.some((pattern) => matchesGlob(expected.source, pattern)), name);
+    if (expected.migration) {
+      assert.deepEqual(migrationJobs[name], {
+        service: expected.migration,
+        command: ["node", "dist/composition/migrate.js"],
+      });
+      assert.ok(group.health.production.some((url) => url.endsWith("/health")), name);
+    } else {
+      assert.equal(migrationJobs[name], undefined, name);
+    }
+  }
+  assert.ok(watchConfig.imageOnlyServices.includes("cloud-db"));
+  assert.ok(watchConfig.imageOnlyServices.includes("spectra-db"));
+});
+
+test("applyMigration preserves database dependencies for the app and migration", () => {
+  const composeWithDatabase = `services:
+  cloud-db:
+    image: postgres:17@sha256:abc
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloud_api"]
+  cloud-api:
+    image: kasi-cloud-api:old
+    restart: unless-stopped
+    depends_on:
+      cloud-db:
+        condition: service_healthy
+    env_file:
+    - path: /opt/kasi/cloud-api.env
+      format: raw
+    expose:
+    - '4160'
+    networks:
+      stack: null
+networks:
+  stack:
+    external: true
+`;
+  const { raw } = applyMigration(
+    composeWithDatabase,
+    ["cloud-api"],
+    migrationJobs["cloud-api"],
+    "ghcr.io/kasitek-labs/kastek-cloud-api:new",
+  );
+  const lines = raw.split("\n");
+  const migrationBlock = findServiceBlock(lines, "cloud-migrate");
+  const apiBlock = findServiceBlock(lines, "cloud-api");
+  assert.ok(migrationBlock);
+  assert.ok(apiBlock);
+  const migrationText = lines.slice(migrationBlock.start, migrationBlock.end).join("\n");
+  const apiText = lines.slice(apiBlock.start, apiBlock.end).join("\n");
+  assert.match(
+    migrationText,
+    /depends_on:\n      cloud-db:\n        condition: service_healthy/,
+  );
+  assert.doesNotMatch(migrationText, /\n      cloud-migrate:/);
+  assert.match(
+    apiText,
+    /depends_on:\n      cloud-db:\n        condition: service_healthy\n      cloud-migrate:\n        condition: service_completed_successfully/,
+  );
+  const reapplied = applyMigration(
+    raw,
+    ["cloud-api"],
+    migrationJobs["cloud-api"],
+    "ghcr.io/kasitek-labs/kastek-cloud-api:new",
+  ).raw;
+  const reappliedLines = reapplied.split("\n");
+  const reappliedMigration = reappliedLines
+    .slice(
+      findServiceBlock(reappliedLines, "cloud-migrate").start,
+      findServiceBlock(reappliedLines, "cloud-migrate").end,
+    )
+    .join("\n");
+  assert.match(
+    reappliedMigration,
+    /depends_on:\n      cloud-db:\n        condition: service_healthy/,
+  );
+  assert.doesNotMatch(reappliedMigration, /\n      cloud-migrate:/);
+});

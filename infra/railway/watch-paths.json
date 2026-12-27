@@ -128,6 +128,24 @@
       "/pnpm-workspace.yaml",
       "/.dockerignore"
     ],
+    "cloud-api": [
+      "/products/cloud/api/src/**",
+      "/products/cloud/api/package.json",
+      "/products/cloud/api/tsconfig.json",
+      "/products/cloud/api/schema/**/*.sql",
+      "/products/cloud/api/Dockerfile",
+      "/packages/contracts/src/**",
+      "/packages/contracts/package.json",
+      "/packages/contracts/tsconfig.json",
+      "/packages/server-support/src/**",
+      "/packages/server-support/package.json",
+      "/packages/server-support/tsconfig.json",
+      "/package.json",
+      "/pnpm-lock.yaml",
+      "/pnpm-workspace.yaml",
+      "/tsconfig.shared.json",
+      "/.dockerignore"
+    ],
     "agency-api": [
       "/products/agency/api/src/**",
       "/products/agency/api/package.json",
@@ -279,6 +297,8 @@
     "analytics-db",
     "operations-db",
     "identity-db",
-    "product-telemetry-db"
+    "product-telemetry-db",
+    "cloud-db",
+    "spectra-db"
   ]
 }

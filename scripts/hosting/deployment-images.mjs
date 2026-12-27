@@ -93,6 +93,36 @@ export const imageGroups = {
       production: ["https://agents-api.kasitek.co.za/health"],
     },
   },
+  "cloud-api": {
+    image: "kastek-cloud-api",
+    composeServices: ["cloud-api"],
+    watchServices: ["cloud-api"],
+    health: {
+      production: ["https://cloud-api.kasitek.co.za/health"],
+    },
+    context: ".",
+    dockerfile: "products/cloud/api/Dockerfile",
+    buildArgs: {},
+  },
+  "spectra-api": {
+    image: "kastek-spectra-api",
+    composeServices: ["spectra-api"],
+    watchServices: ["spectra-api"],
+    health: {
+      production: ["https://spectra-api.kasitek.co.za/health"],
+    },
+    context: ".",
+    dockerfile: "products/spectra/api/Dockerfile",
+    buildArgs: {},
+  },
+  "spectra-worker": {
+    image: "kastek-spectra-worker",
+    composeServices: ["spectra-worker"],
+    watchServices: ["spectra-worker"],
+    context: ".",
+    dockerfile: "products/spectra/worker/Dockerfile",
+    buildArgs: {},
+  },
   "growth-migrate": {
     image: "kastek-growth-migrate",
     composeServices: [],
@@ -269,6 +299,14 @@ export const migrationJobs = {
   "agents-api": {
     service: "agents-migrate",
     command: ["node", "dist/composition/setup.js"],
+  },
+  "cloud-api": {
+    service: "cloud-migrate",
+    command: ["node", "dist/composition/migrate.js"],
+  },
+  "spectra-api": {
+    service: "spectra-migrate",
+    command: ["node", "dist/composition/migrate.js"],
   },
 };
 

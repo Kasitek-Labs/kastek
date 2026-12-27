@@ -153,6 +153,25 @@ function commandLines(command) {
   return ["    command:", ...command.map((item) => `    - ${scalar(item)}`)];
 }
 
+function filterDependsOn(blockLines, excluded) {
+  const out = [blockLines[0]];
+  let index = 1;
+  while (index < blockLines.length) {
+    const match = blockLines[index].match(/^      ([A-Za-z0-9_.-]+):\s*$/);
+    if (!match) {
+      index += 1;
+      continue;
+    }
+    let end = index + 1;
+    while (end < blockLines.length && !/^      [A-Za-z0-9_.-]+:\s*$/.test(blockLines[end])) {
+      end += 1;
+    }
+    if (!excluded.has(match[1])) out.push(...blockLines.slice(index, end));
+    index = end;
+  }
+  return out.length > 1 ? out : null;
+}
+
 function buildMigrationBlock(sourceBlock, migration, image) {
   const lines = sourceBlock.slice(1);
   const out = [`  ${migration.service}:`];
@@ -170,7 +189,7 @@ function buildMigrationBlock(sourceBlock, migration, image) {
       end += 1;
     }
     if (
-      ["depends_on", "ports", "volumes", "expose", "healthcheck", "container_name"].includes(
+      ["ports", "volumes", "expose", "healthcheck", "container_name"].includes(
         key,
       )
     ) {
@@ -184,6 +203,14 @@ function buildMigrationBlock(sourceBlock, migration, image) {
       out.push('    restart: "no"');
     } else if (key === "command") {
       if (migration.command) out.push(...commandLines(migration.command));
+    } else if (key === "depends_on") {
+      // Keep infrastructure dependencies (for example the dedicated Postgres)
+      // on the one-shot migration, but never make it depend on itself.
+      const filtered = filterDependsOn(
+        lines.slice(index, end),
+        new Set([migration.service]),
+      );
+      if (filtered) out.push(...filtered);
     } else if (key === "working_dir" && migration.workingDir) {
       out.push(`    working_dir: ${migration.workingDir}`);
     } else {
@@ -229,6 +256,7 @@ export function applyMigration(raw, composeServices, migration, migrationImage) 
       throw new Error(`Compose service "${service}" not found in Coolify compose`);
     }
     const kept = [];
+    let preservedDependencies = [];
     let index = current.start + 1;
     while (index < current.end) {
       const fieldMatch = lines[index].match(/^    ([A-Za-z0-9_.-]+):/);
@@ -239,11 +267,20 @@ export function applyMigration(raw, composeServices, migration, migrationImage) 
       }
       let end = index + 1;
       while (end < current.end && !/^    [A-Za-z0-9_.-]+:/.test(lines[end])) end += 1;
-      if (fieldMatch[1] !== "depends_on") kept.push(...lines.slice(index, end));
+      if (fieldMatch[1] === "depends_on") {
+        const filtered = filterDependsOn(
+          lines.slice(index, end),
+          new Set([migration.service]),
+        );
+        if (filtered) preservedDependencies = filtered.slice(1);
+      } else {
+        kept.push(...lines.slice(index, end));
+      }
       index = end;
     }
     kept.push(
       "    depends_on:",
+      ...preservedDependencies,
       `      ${migration.service}:`,
       "        condition: service_completed_successfully",
     );
