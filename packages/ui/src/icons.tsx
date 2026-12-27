@@ -143,6 +143,8 @@ export function Icon({
     );
   }
 
+  if (!SupplementalComponent) return null;
+
   const resolvedStrokeWidth =
     absoluteStrokeWidth &&
     typeof size === "number" &&

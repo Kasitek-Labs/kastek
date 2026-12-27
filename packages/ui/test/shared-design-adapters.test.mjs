@@ -525,7 +525,7 @@ test("brand, icon and toast adapters use shared design exports", () => {
   assert.match(lockup, /data-slot="brand-lockup"/);
   assert.match(lockup, /data-product="spectra"/);
   assert.match(lockup, /class="kt-brand-lockup brand"/);
-  assert.match(lockup, /class="kt-brand-lockup-mark spectra-mark"/);
+  assert.match(lockup, /class="kt-brand-mark kt-brand-lockup-mark spectra-mark"/);
   assert.match(lockup, /class="kt-brand-lockup-name brand-name">Spectra</);
   assert.match(lockup, /class="kt-brand-lockup-by brand-by">by KasiTek</);
   assert.match(lockup, /aria-hidden="true"/);
@@ -569,11 +569,16 @@ test("brand, icon and toast adapters use shared design exports", () => {
   const icon = render(h(Icon, { name: "Search", size: 20, "aria-label": "Search" }));
   assert.match(icon, /<svg/);
   assert.match(icon, /aria-label="Search"/);
+  assert.doesNotMatch(icon, /aria-hidden="true"/);
+  assert.match(icon, /width="20"/);
+  assert.match(icon, /height="20"/);
 
   const decorativeIcon = render(h(Icon, { name: "Play", size: 20 }));
   assert.match(decorativeIcon, /<svg/);
   assert.match(decorativeIcon, /aria-hidden="true"/);
   assert.match(decorativeIcon, /stroke-width="1.75"/);
+  assert.match(decorativeIcon, /width="20"/);
+  assert.match(decorativeIcon, /height="20"/);
   assert.match(render(h(Play, { size: 18 })), /<svg/);
   assert.equal(render(h(Icon, { name: "MissingGlyph" })), "");
 
