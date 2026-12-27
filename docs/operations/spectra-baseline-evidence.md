@@ -12,7 +12,9 @@ only from the assigned bounded verification slot.
 - Plan baseline commit: `5298d01e68680cc8178206667935b20cd430c35b` (2026-12-27 09:51:38 +0200)
 - Observed main HEAD during source inventory: `b09497d0e86c4283aab38599d286766aa6c07f56`
   (2026-12-27 10:31:09 +0200; other workers were landing foundation/parent commits
-  concurrently). This batch commits only the new verification/harness files listed below.
+  concurrently). Lockfile commit `c02ae55c2` (`Update lockfile for Spectra web workspace
+  dependencies`) landed concurrently just before this batch commit. This batch commits only the
+  new verification/harness files listed below.
 - Migration execution direction (already recorded in the plan): dark console default
   retained, shared Spectra lime adopted, system/light optional, public landing/auth
   remains approved light cream + Geist Evals. Backend/Ory/direct protocol/crypto untouched.
@@ -63,7 +65,7 @@ Shared UI and Spectra web observed at inventory time:
 | `packages/ui/src/design-provider.tsx` | Still the pre-P1 API (`accent`, `theme: "light" \| "dark"`, `reduceMotion`); no system/density/sizes/contrast or provider-owned portal root yet |
 | `packages/ui/src/sonner.tsx` | Still derives theme from `document.documentElement.dataset.theme`; provider/portal context integration pending |
 | `products/spectra/web/package.json` | Foundation commit now adds `@kasitek-labs/ui: workspace:*`, `tailwindcss`, `@tailwindcss/vite`, `tw-animate-css`; `dev`/`build`/`typecheck` chain `@kasitek-labs/ui build` |
-| Installed `products/spectra/web/node_modules` | Still baseline links only (`react`, `react-dom`, `react-router-dom`, Playwright/Vite/TS); `@kasitek-labs/ui`/Tailwind packages not yet linked — lockfile update/install is pending before the proof can run |
+| `pnpm-lock.yaml` / installed modules | Lockfile updated in concurrent commit `c02ae55c2` for the foundation workspace dependencies (Tailwind 4.3.3, `@tailwindcss/vite` 4.3.3, `tw-animate-css` 1.4.0, `@kasitek-labs/ui` workspace links); installed `products/spectra/web/node_modules` still shows baseline links only (`react`, `react-dom`, `react-router-dom`, Playwright/Vite/TS) — install link step must run before the proof |
 | `products/spectra/web/src/console.css` | Present from foundation commit `f3cff357e`: declares `@layer theme, base, legacy-console, components, utilities`, imports Tailwind theme/utilities, `tw-animate-css`, `@kasitek-labs/ui/theme.css`, `@kasitek-labs/ui/design.css`, legacy `styles.css`; `@source` includes Spectra `src`, `packages/ui/src`, `tests/fixtures`; no global Tailwind preflight import |
 | `products/spectra/web/vite.config.ts` | Foundation adds `tailwindcss()` plugin; existing proxy/HTTPS behavior preserved |
 | Dockerfile / Vercel | `Dockerfile` is `node:24-bookworm-slim` frozen-lockfile build; `vercel.json` untouched (already runs `build:shared`); no Vercel/hosting edits made |
@@ -132,7 +134,7 @@ Design choices for fixture integrity:
 Prerequisites before running:
 
 1. Parent/integration owner has landed the remaining P1 `@kasitek-labs/ui` provider/portal
-   API and updated `pnpm-lock.yaml`/installed workspace dependencies so
+   API and run the workspace install for the updated `pnpm-lock.yaml` (commit `c02ae55c2`) so
    `@kasitek-labs/ui`, `tailwindcss`, `@tailwindcss/vite` and `tw-animate-css` resolve from
    `products/spectra/web`.
 2. Node 24 (`node -v` -> `v24.x`) is selected; no other full Playwright/API stack is running.
@@ -182,9 +184,11 @@ fixture; its config fails fast with a missing-build message.
    asserts resolved `data-mode`, provider-owned portal root token mirroring, and provider-driven
    Sonner theme. These assertions are intentionally red until P1 lands/integrates; do not claim
    the CSS proof passed before then.
-2. **Lockfile/install is pending**: foundation updated `products/spectra/web/package.json` and
-   source, but `pnpm-lock.yaml`/`node_modules` still need the integration owner's frozen
-   install/update before the bounded script can resolve `@kasitek-labs/ui`/Tailwind packages.
+2. **Install is pending**: foundation updated `products/spectra/web/package.json` and
+   `pnpm-lock.yaml` (commit `c02ae55c2`), but this preparation session did not run an install
+   (and must not before the assigned slot); `products/spectra/web/node_modules` does not yet
+   link `@kasitek-labs/ui`/Tailwind packages. Run the frozen install step in the execution slot
+   before the bounded script.
 3. **Node version**: current environment is Node `v26.8.1`, not the required Node 24. The
    script aborts early; use a Node 24 environment for the assigned slot.
 4. **Fixture discovery assumption**: `design-proof.vite.config.ts` auto-detects the single
