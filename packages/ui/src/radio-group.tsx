@@ -1,29 +1,29 @@
-import * as React from "react"
-import * as RadioGroupPrimitive from "@radix-ui/react-radio-group"
-import { PiCircleFill as CircleIcon } from "react-icons/pi"
+import * as React from "react";
+import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
+import { PiCircleFill as CircleIcon } from "react-icons/pi";
 
-import { useDesignPilotKit } from "./pilot-kit.js"
-import { cn } from "./utils.js"
+import { useDesignPilotKit } from "./pilot-kit.js";
+import { cn } from "./utils.js";
 
 function RadioGroup({
   className,
   ...props
 }: React.ComponentProps<typeof RadioGroupPrimitive.Root>) {
-  const kit = useDesignPilotKit()
+  const kit = useDesignPilotKit();
   return (
     <RadioGroupPrimitive.Root
       data-slot="radio-group"
       className={cn(kit ? "kt-form-radio-group" : "grid gap-2", className)}
       {...props}
     />
-  )
+  );
 }
 
 function RadioGroupItem({
   className,
   ...props
 }: React.ComponentProps<typeof RadioGroupPrimitive.Item>) {
-  const kit = useDesignPilotKit()
+  const kit = useDesignPilotKit();
   return (
     <RadioGroupPrimitive.Item
       data-slot="radio-group-item"
@@ -37,12 +37,19 @@ function RadioGroupItem({
     >
       <RadioGroupPrimitive.Indicator
         data-slot="radio-group-indicator"
-        className={kit ? "kt-form-radio-indicator" : "relative flex size-full items-center justify-center"}
+        className={
+          kit
+            ? "kt-form-radio-indicator"
+            : "relative flex size-full items-center justify-center"
+        }
       >
-        <CircleIcon className={kit ? "kt-form-radio-dot" : "size-2 fill-current text-current"} />
+        <CircleIcon
+          aria-hidden="true"
+          className={kit ? "kt-form-radio-dot" : "size-2 fill-current text-current"}
+        />
       </RadioGroupPrimitive.Indicator>
     </RadioGroupPrimitive.Item>
-  )
+  );
 }
 
-export { RadioGroup, RadioGroupItem }
+export { RadioGroup, RadioGroupItem };

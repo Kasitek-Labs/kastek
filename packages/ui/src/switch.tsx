@@ -7,7 +7,13 @@ export interface SwitchProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonE
   onCheckedChange?: (checked: boolean) => void;
 }
 
-export function Switch({ checked = false, onCheckedChange, className, ...props }: SwitchProps) {
+export function Switch({
+  checked = false,
+  onCheckedChange,
+  className,
+  onClick,
+  ...props
+}: SwitchProps) {
   const kit = useDesignPilotKit();
   return (
     <button
@@ -15,7 +21,7 @@ export function Switch({ checked = false, onCheckedChange, className, ...props }
       role="switch"
       aria-checked={checked}
       data-state={checked ? "checked" : "unchecked"}
-      onClick={() => onCheckedChange?.(!checked)}
+      data-slot="switch"
       className={cn(
         kit
           ? "kt-form-switch"
@@ -24,9 +30,15 @@ export function Switch({ checked = false, onCheckedChange, className, ...props }
         className,
       )}
       {...props}
+      onClick={(event) => {
+        onClick?.(event);
+        if (event.defaultPrevented) return;
+        onCheckedChange?.(!checked);
+      }}
     >
       <span
         aria-hidden="true"
+        data-slot="switch-thumb"
         className={
           kit
             ? "kt-form-switch-thumb"

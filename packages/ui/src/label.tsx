@@ -20,6 +20,7 @@ const Label = React.forwardRef<
   return (
     <LabelPrimitive.Root
       ref={ref}
+      data-slot="label"
       className={cn(kit ? "kt-form-label" : labelVariants(), className)}
       {...props}
     />
