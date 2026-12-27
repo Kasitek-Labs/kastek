@@ -227,7 +227,7 @@ function ManagedShellContent() {
       items: [
         { to: "/targets", label: "Targets", icon: "Crosshair" },
         { to: "/environments", label: "Environments", icon: "Box" },
-        { to: "/connections", label: "Connections & runners", icon: "Plug" },
+        { to: "/connections", label: "Connections", icon: "Plug" },
         { to: "/captures", label: "Captures & evidence", icon: "ShieldCheck" },
         { to: "/servers", label: "Servers", icon: "Globe" },
         { to: "/settings", label: "Settings", icon: "Settings" },
