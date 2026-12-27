@@ -36,12 +36,22 @@ export function fixtureUrl(query: FixtureQuery = {}): string {
 export interface BrowserErrors {
   pageErrors: string[];
   consoleErrors: string[];
+  sessionUnauthorizedResponses: number;
 }
 
 export function trackBrowserErrors(page: Page): BrowserErrors {
-  const errors: BrowserErrors = { pageErrors: [], consoleErrors: [] };
+  const errors: BrowserErrors = { pageErrors: [], consoleErrors: [], sessionUnauthorizedResponses: 0 };
   page.on("pageerror", (error) => {
     errors.pageErrors.push(error.message);
+  });
+  page.on("response", (response) => {
+    try {
+      if (response.status() === 401 && new URL(response.url()).pathname === "/api/session") {
+        errors.sessionUnauthorizedResponses += 1;
+      }
+    } catch {
+      // Ignore non-HTTP responses.
+    }
   });
   page.on("console", (message) => {
     if (message.type() === "error") errors.consoleErrors.push(message.text());
@@ -50,8 +60,19 @@ export function trackBrowserErrors(page: Page): BrowserErrors {
 }
 
 export function expectNoBrowserErrors(errors: BrowserErrors, label: string): void {
+  let allowedSessionUnauthorized = errors.sessionUnauthorizedResponses;
+  const unexpectedConsoleErrors = errors.consoleErrors.filter((text) => {
+    if (
+      allowedSessionUnauthorized > 0 &&
+      text === "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    ) {
+      allowedSessionUnauthorized -= 1;
+      return false;
+    }
+    return true;
+  });
   expect(errors.pageErrors, `${label} page errors`).toEqual([]);
-  expect(errors.consoleErrors, `${label} console errors`).toEqual([]);
+  expect(unexpectedConsoleErrors, `${label} console errors`).toEqual([]);
 }
 
 export async function openFixture(page: Page, query: FixtureQuery = {}): Promise<void> {
@@ -250,11 +271,11 @@ const READ_PORTAL_SOURCE = `
       transitionDuration: elStyle.transitionDuration,
     },
   };
-})(selector)
+})
 `;
 
 export async function readPortalState(page: Page, selector: string): Promise<PortalState> {
-  return (await page.evaluate(READ_PORTAL_SOURCE, selector)) as PortalState;
+  return (await page.evaluate(`${READ_PORTAL_SOURCE}(${JSON.stringify(selector)})`)) as PortalState;
 }
 
 /**

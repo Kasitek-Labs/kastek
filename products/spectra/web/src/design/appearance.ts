@@ -1,102 +1,63 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  DEFAULT_SHARED_APPEARANCE,
+  getSystemPrefersDark,
+  normalizeSharedAppearance,
+  readSharedDesignStorage,
+  resolveSharedDesignStoragePrefix,
+  resolveSharedTheme,
+  sharedDesignStorageKeys,
+  type SharedDesignAppearance,
+  type SharedDesignStorageOptions,
+  type SharedDesignTheme,
+  type SharedResolvedTheme,
+} from "@kasitek-labs/ui/design-appearance";
 
 /**
- * Spectra appearance foundation bridge.
+ * Spectra appearance bridge over the shared design-system storage helper.
  *
- * The shared @kasitek-labs/ui provider currently accepts only `theme: "light" | "dark"`
- * and does not own storage or a portal root yet. This module keeps Spectra's
- * namespaced theme preference, dark console default, and system/light resolution
- * local and synchronous before first paint until the additive shared provider
- * API lands. Replace this bridge with the shared provider props/storage helper
- * during parent integration; do not grow it into a second appearance system.
+ * The single SharedDesignProvider owns appearance state and persistence under
+ * the Spectra namespace. This module only supplies Spectra defaults (dark
+ * console, spectra accent), route surface classification, synchronous
+ * pre-paint document attributes and public-surface light isolation.
  */
 
-export type SpectraThemePreference = "dark" | "light" | "system";
-export type ResolvedSpectraTheme = "light" | "dark";
+export type SpectraThemePreference = SharedDesignTheme;
+export type ResolvedSpectraTheme = SharedResolvedTheme;
 export type SpectraSurface = "public" | "console";
 
-export const SPECTRA_APPEARANCE_STORAGE_PREFIX = "kasitek-spectra-";
-export const SPECTRA_APPEARANCE_STORAGE_KEYS = {
-  theme: `${SPECTRA_APPEARANCE_STORAGE_PREFIX}theme`,
-  reduceMotion: `${SPECTRA_APPEARANCE_STORAGE_PREFIX}pref-reduce-motion`,
-} as const;
+export const SPECTRA_APPEARANCE_STORAGE_NAMESPACE = "spectra";
+export const SPECTRA_APPEARANCE_STORAGE_PREFIX = resolveSharedDesignStoragePrefix({
+  storageNamespace: SPECTRA_APPEARANCE_STORAGE_NAMESPACE,
+});
+export const SPECTRA_APPEARANCE_STORAGE_KEYS = sharedDesignStorageKeys(
+  SPECTRA_APPEARANCE_STORAGE_PREFIX,
+);
+export const SPECTRA_APPEARANCE_STORAGE_OPTIONS: SharedDesignStorageOptions =
+  Object.freeze({
+    persist: true,
+    storageNamespace: SPECTRA_APPEARANCE_STORAGE_NAMESPACE,
+  });
 
-export const SPECTRA_DEFAULT_THEME: SpectraThemePreference = "dark";
-
-function getStorage(): Storage | null {
-  try {
-    if (typeof window === "undefined") return null;
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-function isThemePreference(value: string | null): value is SpectraThemePreference {
-  return value === "dark" || value === "light" || value === "system";
-}
+export const SPECTRA_DEFAULT_APPEARANCE: Readonly<SharedDesignAppearance> =
+  Object.freeze(
+    normalizeSharedAppearance({
+      ...DEFAULT_SHARED_APPEARANCE,
+      theme: "dark",
+      accent: "spectra",
+    }),
+  );
+export const SPECTRA_DEFAULT_THEME: SpectraThemePreference =
+  SPECTRA_DEFAULT_APPEARANCE.theme;
 
 export function isSpectraPublicSurfacePath(pathname: string): boolean {
   return pathname === "/" || pathname === "/login";
 }
 
-export function readSpectraThemePreference(storage: Storage | null = getStorage()): SpectraThemePreference {
-  if (!storage) return SPECTRA_DEFAULT_THEME;
-  try {
-    const value = storage.getItem(SPECTRA_APPEARANCE_STORAGE_KEYS.theme);
-    return isThemePreference(value) ? value : SPECTRA_DEFAULT_THEME;
-  } catch {
-    return SPECTRA_DEFAULT_THEME;
-  }
-}
-
-export function writeSpectraThemePreference(
-  theme: SpectraThemePreference,
-  storage: Storage | null = getStorage(),
+/** Keeps document-level surface/theme attributes in sync before and during render. */
+export function applySpectraDocumentSurface(
+  surface: SpectraSurface,
+  theme: ResolvedSpectraTheme,
 ): void {
-  if (!storage) return;
-  try {
-    if (theme === SPECTRA_DEFAULT_THEME) storage.removeItem(SPECTRA_APPEARANCE_STORAGE_KEYS.theme);
-    else storage.setItem(SPECTRA_APPEARANCE_STORAGE_KEYS.theme, theme);
-  } catch {
-    // Storage can be unavailable (private mode/quota); defaults still apply.
-  }
-}
-
-export function readSpectraReduceMotion(storage: Storage | null = getStorage()): boolean {
-  if (!storage) return false;
-  try {
-    return storage.getItem(SPECTRA_APPEARANCE_STORAGE_KEYS.reduceMotion) === "true";
-  } catch {
-    return false;
-  }
-}
-
-export function writeSpectraReduceMotion(value: boolean, storage: Storage | null = getStorage()): void {
-  if (!storage) return;
-  try {
-    if (value) storage.setItem(SPECTRA_APPEARANCE_STORAGE_KEYS.reduceMotion, "true");
-    else storage.removeItem(SPECTRA_APPEARANCE_STORAGE_KEYS.reduceMotion);
-  } catch {
-    // Storage can be unavailable (private mode/quota); defaults still apply.
-  }
-}
-
-export function prefersDarkColorScheme(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
-export function resolveSpectraTheme(
-  preference: SpectraThemePreference,
-  systemPrefersDark: boolean = prefersDarkColorScheme(),
-): ResolvedSpectraTheme {
-  if (preference === "system") return systemPrefersDark ? "dark" : "light";
-  return preference;
-}
-
-/** Keeps document-level surface/theme attributes in sync for the shared Sonner bridge. */
-export function applySpectraDocumentSurface(surface: SpectraSurface, theme: ResolvedSpectraTheme): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.surface = surface;
@@ -105,81 +66,35 @@ export function applySpectraDocumentSurface(surface: SpectraSurface, theme: Reso
   root.style.colorScheme = theme;
 }
 
-export function bootstrapSpectraAppearance(): {
+export function readSpectraAppearance(
+  storage?: Storage | null,
+): SharedDesignAppearance {
+  const persisted = readSharedDesignStorage({
+    ...SPECTRA_APPEARANCE_STORAGE_OPTIONS,
+    ...(storage !== undefined ? { storage } : {}),
+  });
+  return normalizeSharedAppearance(
+    { ...SPECTRA_DEFAULT_APPEARANCE, ...persisted },
+    SPECTRA_DEFAULT_APPEARANCE,
+  );
+}
+
+export function bootstrapSpectraAppearance(storage?: Storage | null): {
   surface: SpectraSurface;
   preference: SpectraThemePreference;
   theme: ResolvedSpectraTheme;
+  appearance: SharedDesignAppearance;
 } {
-  const pathname = typeof window === "undefined" ? "/" : window.location.pathname;
-  const surface: SpectraSurface = isSpectraPublicSurfacePath(pathname) ? "public" : "console";
-  const preference = readSpectraThemePreference();
-  const theme: ResolvedSpectraTheme = surface === "public" ? "light" : resolveSpectraTheme(preference);
+  const pathname =
+    typeof window === "undefined" ? "/" : window.location.pathname;
+  const surface: SpectraSurface = isSpectraPublicSurfacePath(pathname)
+    ? "public"
+    : "console";
+  const appearance = readSpectraAppearance(storage);
+  const theme: ResolvedSpectraTheme =
+    surface === "public"
+      ? "light"
+      : resolveSharedTheme(appearance.theme, getSystemPrefersDark());
   applySpectraDocumentSurface(surface, theme);
-  return { surface, preference, theme };
-}
-
-export interface SpectraAppearanceState {
-  preference: SpectraThemePreference;
-  resolvedTheme: ResolvedSpectraTheme;
-  reduceMotion: boolean;
-  setPreference: (theme: SpectraThemePreference) => void;
-  setReduceMotion: (value: boolean) => void;
-  reset: () => void;
-}
-
-export function useSpectraAppearance(): SpectraAppearanceState {
-  const [preference, setPreferenceState] = useState<SpectraThemePreference>(() => readSpectraThemePreference());
-  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => prefersDarkColorScheme());
-  const [reduceMotion, setReduceMotionState] = useState<boolean>(() => readSpectraReduceMotion());
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setSystemPrefersDark(query.matches);
-    onChange();
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === SPECTRA_APPEARANCE_STORAGE_KEYS.theme || event.key === null) {
-        setPreferenceState(readSpectraThemePreference());
-      }
-      if (event.key === SPECTRA_APPEARANCE_STORAGE_KEYS.reduceMotion || event.key === null) {
-        setReduceMotionState(readSpectraReduceMotion());
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
-  const setPreference = useCallback((theme: SpectraThemePreference) => {
-    setPreferenceState(theme);
-    writeSpectraThemePreference(theme);
-  }, []);
-
-  const setReduceMotion = useCallback((value: boolean) => {
-    setReduceMotionState(value);
-    writeSpectraReduceMotion(value);
-  }, []);
-
-  const reset = useCallback(() => {
-    setPreferenceState(SPECTRA_DEFAULT_THEME);
-    writeSpectraThemePreference(SPECTRA_DEFAULT_THEME);
-    setReduceMotionState(false);
-    writeSpectraReduceMotion(false);
-  }, []);
-
-  const resolvedTheme = resolveSpectraTheme(preference, systemPrefersDark);
-
-  return useMemo(() => ({
-    preference,
-    resolvedTheme,
-    reduceMotion,
-    setPreference,
-    setReduceMotion,
-    reset,
-  }), [preference, resolvedTheme, reduceMotion, setPreference, setReduceMotion, reset]);
+  return { surface, preference: appearance.theme, theme, appearance };
 }

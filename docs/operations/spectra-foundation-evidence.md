@@ -77,28 +77,33 @@ backend files were changed.
 
 ## Known gaps / parent integration
 
-- Shared provider additive API is not available yet; foundation uses current compatible props
-  and a local appearance bridge. Parent must replace the bridge with shared provider
-  theme/density/size/contrast/motion/storage-namespace props and reconcile storage keys with
-  the shared storage helper.
-- Shared provider-owned portal root is not available yet; Radix portals and Sonner currently
-  append to `document.body` outside `.kt-design`, so portal token inheritance and the
-  `.kt-design [data-sonner-toast]` feedback adapter styles are not yet proven. `html[data-theme]`
-  is kept in sync for the current Sonner document-theme fallback.
-- CSS proof gate (fresh production build/preview, computed styles/screenshots in light/dark/high
-  contrast, portal tokens, no global preflight damage to landing/auth) was not run in this
-  source-only batch. Use the test fixture or parent verification stack; Toaster visual proof
-  needs a toast trigger from the shared UI/verification harness.
-- `pnpm-lock.yaml` install/update is owned by the parent; no install was run. Dockerfile frozen
-  lockfile path and CI dependency order still need parent verification; Dockerfile already
-  copies the monorepo root and package scripts now build `@kasitek-labs/ui`.
+Resolved by the parent integration batch (foundation + shared UI `09ccff691`):
+
+- `SpectraDesignFoundation` now mounts one `SharedDesignProvider` with Spectra defaults
+  (`theme: "dark"`, `accent: "spectra"`, shared density/size defaults), `persist` and
+  `storageNamespace="spectra"`, reading persisted values synchronously before first paint.
+  The local appearance state bridge is removed; `appearance.ts` now uses the shared
+  `@kasitek-labs/ui/design-appearance` storage/validation helpers for synchronous pre-paint
+  document attributes and public-surface light isolation.
+- Provider-owned portal root and Sonner context integration are verified by the CSS proof
+  (nested Radix portals inherit tokens in dark/light/high-contrast; toast portal tokens checked).
+- CSS proof gate passed on the fresh production build: 7/7 Playwright tests (4 fixture tests,
+  public isolation/typography, real Ory managed + direct flow, blocking typography spec) under
+  Node `v24.22.3` in the bounded 3 GB scope; log
+  `/tmp/opencode/spectra-design-proof/run-20261227-111431.log` and artifacts under
+  `/tmp/opencode/spectra-browser-artifacts/`.
+
+Still pending after this foundation batch:
+
 - Unmigrated pages still use legacy `--sp-*` dark tokens and teal literals; light/system console
   preference and shared Spectra lime only apply to shared components until P3+ page migration.
 - `console-fonts.css` remains on disk (unimported) until P7 deletion.
-- No Settings Appearance controls exist yet (pages not edited in P2).
+- Settings Appearance controls are wired in P4 using the shared provider context/adapters;
+  browser persistence/reset checks run with that batch.
+- `styles.css` legacy rules remain layered under `@layer legacy-console` until P7 removal.
 - Release impact: visual-only foundation; no analytics, structured logging, backend/API, data
   migration, or version/release identity changes. Rollback is reverting this source batch and
-  the parent lockfile update; runtime behavior/auth/direct protocol unchanged.
+  the shared UI fix; runtime behavior/auth/direct protocol unchanged.
 
 ## Lightweight checks performed
 

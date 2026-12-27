@@ -164,17 +164,30 @@ pnpm --filter @kasitek/spectra-web exec playwright test --config playwright.desi
 Do not run the `playwright.design-proof.config.ts` suite directly before building `dist` and the
 fixture; its config fails fast with a missing-build message.
 
-## 4. Verification evidence ledger (placeholders only — NOT RUN)
+## 4. Verification evidence ledger (execution results)
 
 | Check | Command | Result | Commit | Evidence artifacts |
 | --- | --- | --- | --- | --- |
-| Registry/design source recheck at execution | `npm view @kasitek/design dist-tags versions --json` + `git -C /home/enoch/aworkspace/design status/HEAD` | NOT RUN (read-only prep values in section 1.2) | pending | append log/values |
-| P0 baseline screenshots (320/390/768/1024/1440, console dark + public landing/login light) | assigned bounded slot, baseline dist or baseline source before migration | NOT RUN (no screenshots in `/tmp/opencode`; existing dist provenance in section 1.3) | pending | `/tmp/opencode/...` |
-| Fresh UI build + Spectra build + fixture build | `design-proof-run.sh` (runs `pnpm --filter @kasitek-labs/ui build`, `pnpm --filter @kasitek/spectra-web build`, fixture `vite build`) | NOT RUN | pending | `/tmp/opencode/spectra-design-proof/run-*.log` |
-| CSS proof fixture (themes, sizes, density, contrast, motion, nested portals, typography) | `design-proof.spec.ts` via `design-proof-run.sh` | NOT RUN | pending | screenshots + Playwright output |
-| Existing blocking typography contract | `typography.spec.ts` via `design-proof-run.sh` | NOT RUN | pending | Playwright output |
-| Real managed API/Ory login + real direct pairing smoke | `design-proof.spec.ts` test 5 via `design-proof-run.sh` | NOT RUN | pending | screenshots + Playwright output |
-| Full existing browser suite (17 tests / 10 specs) + Ory HTTPS config | plan section 7.1 bounded job | NOT RUN | pending | later final verification |
+| Registry/design source recheck at execution | `npm view @kasitek/design dist-tags versions --json` + `git -C /home/enoch/aworkspace/design status/HEAD` | PASSED (2026-12-27): latest/alpha `0.1.0-alpha.0`; versions `0.0.0-stage`, `0.1.0-alpha.0`; design repo HEAD `7561a22` clean; installed `@kasitek/design` `0.1.0-alpha.0` | `09ccff691` | terminal recheck during verification slot |
+| P0 baseline screenshots (320/390/768/1024/1440, console dark + public landing/login light) | assigned bounded slot, baseline dist or baseline source before migration | NOT RUN — fresh pre-migration baseline captures were not produced; existing ignored `dist/` provenance in section 1.3 remains reference-only | pending | none |
+| Frozen workspace install | `pnpm install --frozen-lockfile` inside systemd-run scope (Node `v24.22.3`, `MemoryMax=3G`) | PASSED: lockfile up to date; Spectra links `@kasitek-labs/ui`, `tailwindcss`, `@tailwindcss/vite`, `tw-animate-css` resolved | `09ccff691` + lockfile `c02ae55c2` | terminal log |
+| Shared UI build/typecheck/tests | `pnpm --filter @kasitek-labs/ui build && typecheck && test` bounded | PASSED: build/typecheck clean; 102/102 tests pass after `09ccff691` fixes | `09ccff691` | `/tmp/opencode/ui-build-test.log`, `/tmp/opencode/ui-test-after-motion.log` |
+| Fresh UI build + Spectra build + fixture build | `design-proof-run.sh` (runs `pnpm --filter @kasitek-labs/ui build`, `pnpm --filter @kasitek/spectra-web build`, fixture `vite build`) | PASSED on Node `v24.22.3` in `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0` using alternate ports 3190/3191/4190 to preserve existing 3180 preview service | `09ccff691` + foundation batch | `/tmp/opencode/spectra-design-proof/run-20261227-111431.log` |
+| CSS proof fixture (themes, sizes, density, contrast, motion, nested portals, typography) | `design-proof.spec.ts` via `design-proof-run.sh` | PASSED: 4/4 design-proof fixture tests, including dark/light/system, density, 14/15/13 and 18/20/16 sizes, high contrast 3px focus, provider/media reduced motion, nested Radix portals + tokens in dark/light, public isolation | `09ccff691` + foundation batch | screenshots `design-proof-*.png`, log `run-20261227-111431.log` |
+| Existing blocking typography contract | `typography.spec.ts` via `design-proof-run.sh` | PASSED (1/1): Geist Evals/cream landing + sign-in metrics | `09ccff691` + foundation batch | log `run-20261227-111431.log` |
+| Real managed API/Ory login + real direct pairing smoke | `design-proof.spec.ts` test 6 via `design-proof-run.sh` | PASSED: real Ory login reaches `/overview`, provider default dark/spectra tokens, Toaster region mounted, real `/servers` pairing reaches `/direct` | `09ccff691` + foundation batch | `design-proof-real-managed-overview.png`, `design-proof-real-direct-workspace.png`, log |
+| Full existing browser suite (17 tests / 10 specs) + Ory HTTPS config | plan section 7.1 bounded job | NOT RUN — pending after P3–P6 migration batches | pending | later final verification |
+
+### Execution harness adjustments
+
+- `design-proof-run.sh` now preserves Node 24 through `systemd-run` (non-login inner shell) and
+  checks/exports configurable `SPECTRA_TEST_WEB_PORT`, `SPECTRA_DESIGN_PROOF_PORT` and
+  `SPECTRA_TEST_API_PORT` so an existing user-owned `vite preview` on 3180 can stay running.
+- `design-proof-harness.ts` fixes portal selector serialization, scopes expected unauthenticated
+  `/api/session` 401 console filtering to actual session 401 responses, and accepts blockified
+  flex display on buttons inside flex containers.
+- `ory-fixture.ts` accepts the configured test web origin in addition to the default 3180 origins.
+- `design-proof.spec.ts` uses exact badge text and checks the Sonner mount region when idle.
 
 ## 5. Unresolved items / fixtures to watch at execution
 

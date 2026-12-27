@@ -32,9 +32,12 @@ if ! command -v systemd-run >/dev/null 2>&1; then
 fi
 
 if command -v ss >/dev/null 2>&1; then
-  for port in 3180 3181 4180 4443; do
+  API_PORT="${SPECTRA_TEST_API_PORT:-4180}"
+  WEB_PORT="${SPECTRA_TEST_WEB_PORT:-3180}"
+  FIXTURE_PORT="${SPECTRA_DESIGN_PROOF_PORT:-3181}"
+  for port in "$WEB_PORT" "$FIXTURE_PORT" "$API_PORT" 4443; do
     if ss -ltnH "sport = :${port}" 2>/dev/null | grep -q .; then
-      echo "ERROR: port ${port} is already in use; stop the other stack before running." >&2
+      echo "ERROR: port ${port} is already in use; stop the other stack or set SPECTRA_TEST_WEB_PORT / SPECTRA_DESIGN_PROOF_PORT / SPECTRA_TEST_API_PORT." >&2
       exit 2
     fi
   done
@@ -47,6 +50,9 @@ fi
 
 export SPECTRA_BROWSER_ARTIFACTS="${SPECTRA_BROWSER_ARTIFACTS:-/tmp/opencode/spectra-browser-artifacts}"
 export SPECTRA_DESIGN_PROOF_DIST="${SPECTRA_DESIGN_PROOF_DIST:-/tmp/opencode/spectra-design-proof-fixture}"
+export SPECTRA_TEST_API_PORT="${SPECTRA_TEST_API_PORT:-4180}"
+export SPECTRA_TEST_WEB_PORT="${SPECTRA_TEST_WEB_PORT:-3180}"
+export SPECTRA_DESIGN_PROOF_PORT="${SPECTRA_DESIGN_PROOF_PORT:-3181}"
 if [[ -n "${SPECTRA_CONSOLE_CSS:-}" ]]; then
   export SPECTRA_CONSOLE_CSS
 fi
@@ -78,7 +84,7 @@ INNER
 
 set +e
 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- \
-  timeout 1800 bash -lc "$INNER_SCRIPT" 2>&1 | tee "$LOG_FILE"
+  timeout 1800 bash -c "$INNER_SCRIPT" 2>&1 | tee "$LOG_FILE"
 STATUS=${PIPESTATUS[0]}
 set -e
 exit "$STATUS"

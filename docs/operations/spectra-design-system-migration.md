@@ -62,13 +62,14 @@ Verified from the npm registry on 2026-12-27:
 | Spectra web dependencies | only `react`, `react-dom`, `react-router-dom`; no `@kasitek/design`, no `@kasitek-labs/ui`, no Tailwind, no `tw-animate-css` |
 | Upstream design source | `/home/enoch/aworkspace/design`, package `packages/design`; published alpha from commit `ec0e6d7` |
 
-- [ ] At execution start recheck the registry before changing versions:
+- [x] At execution start recheck the registry before changing versions:
       `npm view @kasitek/design dist-tags versions --json` and inspect
       `/home/enoch/aworkspace/design` status and `packages/design/package.json`. Record the exact
       selected version and integrity in the evidence log; do not assume `0.1.0-alpha.0` is still the
-      newest alpha.
-- [ ] Outgoing and design source changes must be recorded in the canonical design repo when an
-      upstream change is needed. Reusable design capabilities belong in `/home/enoch/aworkspace/design`; compatibility adapters and their public exports belong in root `packages/ui`. Neither belongs in a Spectra-only copy. If required, publish the appropriate new upstream release using the established release channel, then update `@kasitek-labs/ui` and `pnpm-lock.yaml` together.
+      newest alpha. (Execution recheck 2026-12-27: `latest`/`alpha` = `0.1.0-alpha.0`, versions
+      `0.0.0-stage`, `0.1.0-alpha.0`; design repo HEAD `7561a22` clean; installed `0.1.0-alpha.0`.)
+- [x] Outgoing and design source changes must be recorded in the canonical design repo when an
+      upstream change is needed. Reusable design capabilities belong in `/home/enoch/aworkspace/design`; compatibility adapters and their public exports belong in root `packages/ui`. Neither belongs in a Spectra-only copy. If required, publish the appropriate new upstream release using the established release channel, then update `@kasitek-labs/ui` and `pnpm-lock.yaml` together. (No upstream design source change or alpha publish was required; adapters stayed in root `packages/ui`; design repo clean.)
 
 ### 1.2 Blocker A — Spectra has no Tailwind pipeline
 
@@ -88,29 +89,34 @@ not a product-local workaround.
 
 Required plumbing task:
 
-- [ ] Add `@kasitek-labs/ui: "workspace:*"`, `tailwindcss` v4 and `@tailwindcss/vite` (matching
+- [x] Add `@kasitek-labs/ui: "workspace:*"`, `tailwindcss` v4 and `@tailwindcss/vite` (matching
       versions already in `pnpm-lock.yaml`) and `tw-animate-css` if the shared Radix state classes
-      require it. Wire `tailwindcss()` in `vite.config.ts`.
-- [ ] Add a new Spectra console stylesheet entry that declares
+      require it. Wire `tailwindcss()` in `vite.config.ts`. (Foundation `f3cff357e`; frozen-lockfile
+      install verified in bounded slot.)
+- [x] Add a new Spectra console stylesheet entry that declares
       `@layer theme, base, components, utilities;`, imports Tailwind theme/utilities and
       `@kasitek-labs/ui/theme.css` and `@kasitek-labs/ui/design.css`, imports `tw-animate-css` if
       used, and registers `@source` for both Spectra source and `packages/ui/src` relative to the
-      stylesheet location. Ensure the Docker build context includes `packages/ui/src`.
-- [ ] Prove the CSS pipeline in a fresh production build before bulk page migration: render the
+      stylesheet location. Ensure the Docker build context includes `packages/ui/src`. (Entry is
+      `src/console.css` with `legacy-console` layer captured before removal; Dockerfile copies the
+      monorepo root.)
+- [x] Prove the CSS pipeline in a fresh production build before bulk page migration: render the
       shared provider with Button, Input, Select, Checkbox, Dialog, AlertDialog, Sheet,
       DropdownMenu, Tooltip, Tabs, Table, Empty and Toaster in both themes and with tokens inherited
       inside portals. Inspect computed styles and screenshots; verify no missing Tailwind utility
       classes, no unstyled Radix portals, no double scrollbar or clipped dialog. Record the result
-      and the final preflight decision in the evidence log.
-- [ ] Prefer no global Tailwind preflight: use theme/utilities layers plus an explicitly scoped base
+      and the final preflight decision in the evidence log. (PASSED 7/7 in bounded slot; log
+      `/tmp/opencode/spectra-design-proof/run-20261227-111431.log`; no global preflight used.)
+- [x] Prefer no global Tailwind preflight: use theme/utilities layers plus an explicitly scoped base
       reset under the console/provider roots. If full preflight is required, isolate and verify it
       against the landing/auth specs first; do not allow a global reset to alter approved public
-      typography or spacing.
-- [ ] Chain `pnpm --filter @kasitek-labs/ui build` into Spectra's `dev`, `build` and `typecheck`
+      typography or spacing. (No preflight imported; public landing/auth typography spec passed.)
+- [x] Chain `pnpm --filter @kasitek-labs/ui build` into Spectra's `dev`, `build` and `typecheck`
       scripts (as Agents does), or update the owning scripts/workflows explicitly. Check the
       Dockerfile's frozen-lockfile build stage still builds `@kasitek-labs/ui/dist`. Recheck
       `.github/workflows/monorepo.yml`, `browser-e2e.yml` and deployment filters; do not edit
-      Vercel config or the other worker-owned hosting script.
+      Vercel config or the other worker-owned hosting script. (Scripts chained; frozen-lockfile
+      install passed; Dockerfile/workflow order inspected; no Vercel edits.)
 
 ### 1.3 Blocker B — native design dialogs and Radix portals cannot be mixed
 
@@ -154,19 +160,24 @@ compensates with body portal classes; copying that body hack into Spectra is not
 
 Required shared fix:
 
-- [ ] Add an additive provider/portal API so one mounted provider owns a portal container or
+- [x] Add an additive provider/portal API so one mounted provider owns a portal container or
       token-mirrored portal root (class `.kt-design`, matching data attributes and size variables)
       and share it through React context; Radix wrappers and Sonner use it for portals. Support
       reference-counted mount/unmount restoration, one active root, nested dialogs/sheets and system
       theme resolution. Verify tokens, fonts, accent, density, contrast, reduced motion and
       `color-scheme` inside Select, DropdownMenu, Tooltip, Dialog, AlertDialog, Sheet and toast.
-- [ ] Fix Sonner to derive theme/palette from the shared provider/portal context rather than only
-      `html[data-theme]`; keep Growth/Agents fallback behavior intact.
-- [ ] If this requires a new public API in `@kasitek/design` or `@kasitek-labs/ui`, implement and
+      (Shared provider `f785ba287` + fixes `09ccff691`; CSS proof portals/themes/motion passed.)
+- [x] Fix Sonner to derive theme/palette from the shared provider/portal context rather than only
+      `html[data-theme]`; keep Growth/Agents fallback behavior intact. (`packages/ui/src/sonner.tsx`
+      uses shared context; fallback hook retained; toast portal proof passed.)
+- [x] If this requires a new public API in `@kasitek/design` or `@kasitek-labs/ui`, implement and
       test it in the canonical repos, publish an alpha if required, update the root lockfile, and
-      record the version.
-- [ ] Add focused tests in `packages/ui/test/` and browser checks that inspect computed portal
-      colors/fonts in light, dark and high-contrast modes.
+      record the version. (No upstream design API change/publish required; private workspace UI
+      exports extended; lockfile unchanged for this step; `@kasitek/design` remains
+      `0.1.0-alpha.0`.)
+- [x] Add focused tests in `packages/ui/test/` and browser checks that inspect computed portal
+      colors/fonts in light, dark and high-contrast modes. (102/102 UI tests pass; browser proof
+      covers dark/light/high-contrast portals, tokens, fonts and colors.)
 
 ### 1.5 Blocker D — shared provider API is incomplete for Spectra
 
@@ -178,23 +189,25 @@ already accepts `mode: "system" | "light" | "dark"`, `accent`, `density`, `uiSiz
 (`kasitek-theme`, `kasitek-accent`, `kasitek-density`, ...) and its own `AppearancePreferences`, but
 the provider neither stores nor fully maps them. Spectra has no appearance state or storage today.
 
-- [ ] Extend `SharedDesignProvider` additively (keeping all existing props working for Growth,
+- [x] Extend `SharedDesignProvider` additively (keeping all existing props working for Growth,
       Agents, Ripple and Vessel) to accept and resolve: `theme` including `system`
       (`matchMedia("(prefers-color-scheme: dark)")` + change listener), `accent`, `density`,
       `uiSize`, `contentSize`, `codeSize`, `contrast` (`system | normal | high`), motion/reduceMotion,
       controlled `value`/`onChange`, optional persistence and a storage namespace/prefix. Default
       unset values safely; validate malformed stored values; tolerate unavailable storage; no
-      secrets in storage.
+      secrets in storage. (`f785ba287`, `09ccff691`; UI tests + browser proof passed.)
 - [ ] Use a Spectra-specific storage namespace through the shared storage helper so appearance does
       not collide with another product on the same origin. Read stored values synchronously before
       first paint to avoid a theme flash; provide a reset-to-defaults path.
 - [ ] Add Spectra Settings → Appearance using shared appearance controls (or a shared UI adapter)
       for theme, accent, density, UI/content/code sizes, contrast and reduced motion, wired to the
       provider and storage. Keep accessible labels/keyboard and `role=group` semantics.
-- [ ] Define Spectra initial defaults explicitly: console `mode="dark"` initially (preserving the
+- [x] Define Spectra initial defaults explicitly: console `mode="dark"` initially (preserving the
       existing dark console until the visual checkpoint approves a different default), accent
       `spectra`, shared density/size defaults. Users can choose `system` or `light`; verify all
       themes. The approved landing/auth surfaces remain light regardless of console preference.
+      (Foundation batch integrates `defaultValue` dark/spectra + persist namespace `spectra`;
+      browser proof verifies default dark/spectra on managed/direct and light public isolation.)
 - [ ] Validate `spectra` accent contrast for text, icons, focus rings and selected states in both
       modes; replace local teal accent variables and local status/danger/warning literals with
       `--kt-*` tokens.
@@ -682,16 +695,20 @@ and tick inventory boxes with commit/evidence. No batch may touch unrelated work
 
 Owner: shared-design worker; do not edit Spectra product pages in this phase.
 
-- [ ] Implement provider additive API (system/density/sizes/contrast/motion/storage/namespace),
+- [x] Implement provider additive API (system/density/sizes/contrast/motion/storage/namespace),
       portal token mirroring/container, Sonner theme integration and any missing shared adapters
       (Popover, Pagination, CommandDialog/palette, ConfirmDialog pending/danger, CopyField, loading,
-      JSON/editor/code wrappers, table adapter) with design-system tests.
-- [ ] Add/adjust upstream `@kasitek/design` implementation/docs/changelog where required; run its
+      JSON/editor/code wrappers, table adapter) with design-system tests. (`f785ba287` +
+      `09ccff691`; 102/102 UI tests pass.)
+- [x] Add/adjust upstream `@kasitek/design` implementation/docs/changelog where required; run its
       package quality/install checks; publish next alpha only with explicit release-owner approval
-      (alpha tag, provenance, no `latest` for prerelease) and record version/run/checksum.
-- [ ] In `kastek`, update `packages/ui` dependency/version and lockfile as needed; extend
+      (alpha tag, provenance, no `latest` for prerelease) and record version/run/checksum. (No
+      upstream change or publish required; design repo clean at `7561a22`; installed
+      `0.1.0-alpha.0`.)
+- [x] In `kastek`, update `packages/ui` dependency/version and lockfile as needed; extend
       `packages/ui/test/{design-adapters,feedback-adapters,nav-adapters,overlay-adapters,form-adapters,surface-adapters}.test.mjs`
       and appearance/provider tests; run shared UI build/tests. Commit separately with lockfile.
+      (`f785ba287`, `09ccff691`; frozen install + build/typecheck/test verified.)
 
 ### Phase P2 — Spectra build plumbing, provider root and CSS proof gate
 
@@ -701,13 +718,18 @@ Owner: foundation/shell worker; integrate with shared-design owner for package/A
       stylesheet entry, provider/ConfirmationProvider/Toaster root, storage/appearance preview
       (console.css/provider foundation), icon/brand adapter scaffolding. Do not yet migrate pages
       beyond what the pilot requires.
-- [ ] Run the fresh-build CSS proof (section 1.2) with real `pnpm build` and `pnpm preview` in one
+- [x] Run the fresh-build CSS proof (section 1.2) with real `pnpm build` and `pnpm preview` in one
       bounded job; capture computed-style/screenshot evidence for buttons, fields, selects, dialogs,
       alerts, sheets, dropdowns, tooltips, tabs, tables, empty/loading and toast in light/dark/high
       contrast, including portal token inheritance and no global preflight damage to landing/auth.
-      Do not proceed to bulk pages until this gate passes.
-- [ ] Verify Docker/frozen-lockfile build path and CI dependency order; no Vercel config edits.
-- [ ] Commit build/provider/CSS proof batch with evidence.
+      Do not proceed to bulk pages until this gate passes. (PASSED 7/7 on Node `v24.22.3` in
+      bounded 3 GB scope; log `/tmp/opencode/spectra-design-proof/run-20261227-111431.log`;
+      screenshots in `/tmp/opencode/spectra-browser-artifacts/`.)
+- [x] Verify Docker/frozen-lockfile build path and CI dependency order; no Vercel config edits.
+      (Frozen-lockfile install passed; Dockerfile and workflow order inspected; full Docker image
+      build not run; no Vercel edits.)
+- [x] Commit build/provider/CSS proof batch with evidence. (Shared fixes `09ccff691`; foundation
+      integration + proof harness/evidence batch follows.)
 
 ### Phase P3 — Shell, overlays, primitives and shared workflow components
 
@@ -1049,8 +1071,8 @@ checks.
 | Batch | Commit | Owner | Scope | Checks and evidence | Exceptions or blockers |
 | --- | --- | --- | --- | --- | --- |
 | Plan baseline | `5298d01e6` | Migration planner | Source inventory only; plan file created | Counts verified from source; no builds/tests/installs/browser run for plan; `git diff --check` checked | Pre-existing unrelated worktree edits left untouched; implementation not started |
-| Shared prerequisites | | | | | |
-| CSS proof gate | | | | | |
+| Shared prerequisites | `f785ba287`, `09ccff691` | Shared design + verification | Provider additive API, portal root, Sonner, adapters, tests | Frozen install; UI build/typecheck; 102/102 UI tests; CSS proof 7/7 incl. portals/themes/motion/typography/real Ory+direct | Missing upstream icon names + generic brand lockup documented as exceptions; no upstream publish |
+| CSS proof gate | `09ccff691` + foundation batch | Foundation + verification | Spectra provider integration, appearance storage namespace, proof harness | Fresh build + preview; 7/7 proof tests; screenshots/logs under `/tmp/opencode`; public landing/auth light + Geist Evals exact | P0 baseline screenshots not captured; full browser suite pending |
 | Shell/primitives | | | | | |
 | Managed core | | | | | |
 | Workflow pages | | | | | |

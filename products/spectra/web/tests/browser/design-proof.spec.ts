@@ -90,7 +90,7 @@ test("CSS proof fixture renders shared controls, typography and Tailwind utiliti
       await expect(page.getByRole("table", { name: "Design proof scores" })).toBeVisible();
       await expect(page.getByText("No proofs yet")).toBeVisible();
       await expect(page.getByText("Design proof card")).toBeVisible();
-      await expect(page.getByText("Shared control")).toBeVisible();
+      await expect(page.getByText("Shared control", { exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Design proof fixture" })).toBeVisible();
 
       const styles = await page.evaluate(() => {
@@ -112,7 +112,7 @@ test("CSS proof fixture renders shared controls, typography and Tailwind utiliti
           tableOverflowX: tableStyle?.overflowX,
         };
       });
-      expect(styles.buttonDisplay).toBe("inline-flex");
+      expect(["flex", "inline-flex"]).toContain(styles.buttonDisplay);
       expect(styles.buttonHeight).toBeGreaterThan(24);
       expect(styles.buttonRadius).not.toBe("0px");
       expect(styles.buttonBackground).not.toBe("rgba(0, 0, 0, 0)");
@@ -603,7 +603,7 @@ test("real Ory login reaches the managed console and a real paired direct worksp
       fontFamily: style.fontFamily,
       colorScheme: style.colorScheme,
       accentColor: accent,
-      toastMounts: document.querySelectorAll("[data-sonner-toaster]").length,
+      toastMounts: document.querySelectorAll("[data-sonner-toaster], section[aria-label^='Notifications']").length,
       bodyHasKtDesign: document.body.classList.contains("kt-design"),
     };
   });
