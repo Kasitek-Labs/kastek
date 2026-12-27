@@ -62,7 +62,7 @@ process.env.SPECTRA_TEST_WEB_ORIGIN = baseURL;
 
 export default defineConfig({
   testDir: path.join(webDir, "tests/browser"),
-  testIgnore: ["**/ory.spec.ts"],
+  testIgnore: ["**/ory.spec.ts", "**/design-proof.spec.ts"],
   outputDir: path.join(artifactsDir, "test-output"),
   timeout: 180_000,
   expect: { timeout: 15_000 },

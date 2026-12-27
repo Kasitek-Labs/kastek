@@ -3,6 +3,7 @@ import { apiJson, shot } from "./artifacts";
 import { signIn } from "./auth";
 import { startDirectFixture } from "./direct-fixture";
 import { pairFixture } from "./direct-pairing";
+import { selectSharedOption } from "./shared-controls";
 import {
   expectDialogFitsViewport,
   expectNoBrowserErrors,
@@ -430,9 +431,14 @@ test("public landing and sign-in stay isolated from console theme/preflight and 
   const errors = trackBrowserErrors(page);
   await page.emulateMedia({ colorScheme: "dark" });
   await page.addInitScript(() => {
+    // Foreign product keys must be ignored; Spectra reads its own namespace.
     localStorage.setItem("kasitek-theme", "dark");
     localStorage.setItem("kasitek-density", "compact");
     localStorage.setItem("kasitek-accent", "indigo");
+    localStorage.setItem("kasitek-spectra-theme", "dark");
+    localStorage.setItem("kasitek-spectra-density", "compact");
+    localStorage.setItem("kasitek-spectra-accent", "spectra");
+    localStorage.setItem("kasitek-spectra-contrast", "high");
   });
   await page.setViewportSize({ width: 1360, height: 900 });
 
@@ -576,8 +582,208 @@ test("public landing and sign-in stay isolated from console theme/preflight and 
   await expectNoHorizontalOverflow(page, "login mobile");
   await shot(page, "design-proof-public-login-mobile");
 
+  // Light console preference must not alter the approved public cream/light surface.
+  await page.evaluate(() => {
+    localStorage.setItem("kasitek-spectra-theme", "light");
+    localStorage.removeItem("kasitek-spectra-contrast");
+  });
+  for (const path of ["/", "/login"]) {
+    await page.goto(path);
+    await page.locator(path === "/" ? ".evals-landing h1" : ".spectra-auth h1").waitFor();
+    const isolated = await page.evaluate(() => {
+      const provider = document.querySelector<HTMLElement>(".spectra-public-surface");
+      const surface = document.querySelector<HTMLElement>(".evals-landing, .spectra-auth");
+      return {
+        providerColorScheme: provider ? getComputedStyle(provider).colorScheme : null,
+        providerBackground: provider ? getComputedStyle(provider).backgroundColor : null,
+        surfaceBackground: surface ? getComputedStyle(surface).backgroundColor : null,
+        htmlTheme: document.documentElement.dataset.theme,
+        htmlSurface: document.documentElement.dataset.surface,
+      };
+    });
+    expect(isolated.providerColorScheme).toBe("light");
+    expect(isolated.providerBackground).toBe("rgb(243, 242, 200)");
+    expect(isolated.surfaceBackground).toBe("rgb(243, 242, 200)");
+    expect(isolated.htmlTheme).toBe("light");
+    expect(isolated.htmlSurface).toBe("public");
+  }
+
   await page.emulateMedia({ colorScheme: null });
   expectNoBrowserErrors(errors, "public landing/login isolation");
+});
+
+test("Settings Appearance persists shared preferences, resets, tolerates corrupt storage and keeps portals isolated", async ({ page }) => {
+  const errors = trackBrowserErrors(page);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await signIn(page, `appearance.${Date.now()}@example.com`, "Appearance Browser", "/settings");
+  await page.waitForURL("**/settings");
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await page.waitForURL(/\/settings\?tab=appearance/);
+  await page.getByRole("heading", { name: "Appearance" }).waitFor();
+
+  const readState = () =>
+    page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>(
+        ".kt-design:not([data-shared-design-portal-root])",
+      );
+      return {
+        mode: root?.dataset.mode ?? null,
+        accent: root?.dataset.accent ?? null,
+        density: root?.dataset.density ?? null,
+        contrast: root?.dataset.contrast ?? null,
+        motion: root?.dataset.motion ?? null,
+        ui: root?.style.getPropertyValue("--kt-ui").trim() ?? "",
+        htmlTheme: document.documentElement.dataset.theme ?? null,
+        htmlSurface: document.documentElement.dataset.surface ?? null,
+        stored: Object.fromEntries(
+          Object.keys(localStorage)
+            .filter((key) => key.startsWith("kasitek-spectra-"))
+            .map((key) => [key, localStorage.getItem(key)]),
+        ),
+      };
+    });
+
+  let state = await readState();
+  expect(state).toMatchObject({
+    mode: "dark",
+    accent: "spectra",
+    density: "comfortable",
+    contrast: null,
+    motion: null,
+    ui: "0.875rem",
+    htmlTheme: "dark",
+    htmlSurface: "console",
+  });
+
+  await selectSharedOption(page, "Colour mode", { label: "Light", exact: true });
+  await selectSharedOption(page, "Density", { label: "Compact", exact: true });
+  await selectSharedOption(page, "Contrast", { label: "High", exact: true });
+  await selectSharedOption(page, "Motion", { label: "Reduced", exact: true });
+  await page.getByRole("button", { name: "Increase interface size" }).click();
+  await expect.poll(async () => (await readState()).mode).toBe("light");
+  state = await readState();
+  expect(state).toMatchObject({
+    mode: "light",
+    accent: "spectra",
+    density: "compact",
+    contrast: "high",
+    motion: "reduce",
+    ui: "0.9375rem",
+    htmlTheme: "light",
+  });
+  expect(state.stored["kasitek-spectra-theme"]).toBe("light");
+  expect(state.stored["kasitek-spectra-density"]).toBe("compact");
+  expect(state.stored["kasitek-spectra-contrast"]).toBe("high");
+  expect(state.stored["kasitek-spectra-motion"]).toBe("reduce");
+  expect(state.stored["kasitek-spectra-ui-size"]).toBe("15");
+
+  await page.getByRole("combobox", { name: "Colour mode" }).click();
+  const portal = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>(
+      ".kt-design[data-shared-design-portal-root]",
+    );
+    const content = document.querySelector<HTMLElement>('[data-slot="select-content"]');
+    return host
+      ? {
+          mode: host.dataset.mode,
+          accent: host.dataset.accent,
+          density: host.dataset.density,
+          contrast: host.dataset.contrast,
+          motion: host.dataset.motion,
+          ui: host.style.getPropertyValue("--kt-ui").trim(),
+          font: content ? getComputedStyle(content).fontFamily : "",
+        }
+      : null;
+  });
+  expect(portal).toMatchObject({
+    mode: "light",
+    accent: "spectra",
+    density: "compact",
+    contrast: "high",
+    motion: "reduce",
+    ui: "0.9375rem",
+  });
+  expect(portal?.font).toContain("KTGeist");
+  await page.keyboard.press("Escape");
+
+  await page.reload();
+  await page.getByRole("heading", { name: "Appearance" }).waitFor();
+  state = await readState();
+  expect(state).toMatchObject({
+    mode: "light",
+    density: "compact",
+    contrast: "high",
+    motion: "reduce",
+    ui: "0.9375rem",
+    htmlTheme: "light",
+  });
+
+  await page.getByRole("button", { name: "Reset appearance" }).click();
+  await expect.poll(async () => (await readState()).mode).toBe("dark");
+  state = await readState();
+  expect(state).toMatchObject({
+    mode: "dark",
+    accent: "spectra",
+    density: "comfortable",
+    contrast: null,
+    motion: null,
+    ui: "0.875rem",
+    htmlTheme: "dark",
+  });
+  expect(Object.keys(state.stored)).toHaveLength(0);
+
+  await page.evaluate(() => {
+    localStorage.setItem("kasitek-spectra-theme", "neon");
+    localStorage.setItem("kasitek-spectra-accent", "blue");
+    localStorage.setItem("kasitek-spectra-density", "dense");
+    localStorage.setItem("kasitek-spectra-ui-size", "nope");
+    localStorage.setItem("kasitek-spectra-contrast", "extreme");
+    localStorage.setItem("kasitek-spectra-motion", "slow");
+  });
+  await page.reload();
+  await page.getByRole("heading", { name: "Appearance" }).waitFor();
+  state = await readState();
+  expect(state).toMatchObject({
+    mode: "dark",
+    accent: "spectra",
+    density: "comfortable",
+    contrast: null,
+    motion: null,
+    ui: "0.875rem",
+    htmlTheme: "dark",
+  });
+
+  // Public sign-in/landing stay light even after a light console preference.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("kasitek-spectra-")) localStorage.removeItem(key);
+    }
+    localStorage.setItem("kasitek-spectra-theme", "light");
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/login/);
+  for (const path of ["/", "/login"]) {
+    await page.goto(path);
+    await page.locator(path === "/" ? ".evals-landing h1" : ".spectra-auth h1").waitFor();
+    const publicSurface = await page.evaluate(() => {
+      const provider = document.querySelector<HTMLElement>(".spectra-public-surface");
+      const surface = document.querySelector<HTMLElement>(".evals-landing, .spectra-auth");
+      return {
+        colorScheme: provider ? getComputedStyle(provider).colorScheme : null,
+        background: surface ? getComputedStyle(surface).backgroundColor : null,
+        htmlSurface: document.documentElement.dataset.surface,
+        htmlTheme: document.documentElement.dataset.theme,
+      };
+    });
+    expect(publicSurface).toEqual({
+      colorScheme: "light",
+      background: "rgb(243, 242, 200)",
+      htmlSurface: "public",
+      htmlTheme: "light",
+    });
+  }
+  expectNoBrowserErrors(errors, "settings appearance and public isolation");
 });
 
 test("real Ory login reaches the managed console and a real paired direct workspace with shared provider tokens", async ({ page }) => {

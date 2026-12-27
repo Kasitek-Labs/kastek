@@ -15,9 +15,18 @@ async function assertResponsiveAndNamed(page: Page, label: string): Promise<void
     const buttons = Array.from(document.querySelectorAll("button")).filter(visible);
     const unnamedButtons = buttons
       .filter((button) => {
+        const id = button.getAttribute("id");
+        const label = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`) : button.closest("label");
+        const labelledBy = (button.getAttribute("aria-labelledby") ?? "")
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((ref) => document.getElementById(ref)?.textContent ?? "")
+          .join(" ");
         const name =
           button.getAttribute("aria-label")?.trim() ||
+          labelledBy.trim() ||
           button.getAttribute("title")?.trim() ||
+          label?.textContent?.trim() ||
           button.textContent?.trim() ||
           button.querySelector("img")?.getAttribute("alt")?.trim() ||
           "";
@@ -27,6 +36,7 @@ async function assertResponsiveAndNamed(page: Page, label: string): Promise<void
     const unnamedInputs = Array.from(document.querySelectorAll("input, select, textarea"))
       .filter(visible)
       .filter((input) => {
+        if (input.getAttribute("aria-hidden") === "true") return false;
         const id = input.getAttribute("id");
         const label = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`) : input.closest("label");
         const name =
@@ -85,6 +95,7 @@ test("managed UI remains responsive, keyboard accessible and fully named at mobi
     "/triage",
     "/captures",
     "/connections",
+    "/environments",
     "/targets",
     "/servers",
     "/settings",
@@ -95,12 +106,37 @@ test("managed UI remains responsive, keyboard accessible and fully named at mobi
     await page.waitForTimeout(200);
     await assertResponsiveAndNamed(page, `${path} mobile`);
   }
+
+  // Mobile navigation uses the shared Radix Sheet: focus moves inside, the
+  // background is hidden from assistive technology, Escape restores focus.
+  await page.goto("/overview");
+  await page.locator("h1").first().waitFor();
+  const menuTrigger = page.getByRole("button", { name: "Open navigation" });
+  await menuTrigger.focus();
+  await page.keyboard.press("Enter");
+  const navSheet = page.getByRole("dialog", { name: "Navigation" });
+  await navSheet.waitFor();
+  await expect
+    .poll(async () => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]'))))
+    .toBe(true);
+  expect(
+    await page.evaluate(() =>
+      Boolean(document.querySelector(".spectra-console-root")?.closest('[aria-hidden="true"]')),
+    ),
+  ).toBe(true);
+  await expect(navSheet.getByRole("button", { name: "Close" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(navSheet).toHaveCount(0);
+  await expect
+    .poll(async () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""))
+    .toBe("Open navigation");
+
   await page.goto("/connections");
   await page.getByRole("heading", { name: "Tools, MCP & web search" }).waitFor();
   await shot(page, "a11y-mobile-connections");
 
   await page.setViewportSize({ width: 820, height: 1180 });
-  for (const path of ["/overview", "/profiles", "/plans", "/connections"]) {
+  for (const path of ["/overview", "/profiles", "/plans", "/connections", "/environments"]) {
     await page.goto(path);
     await page.locator("h1, .page-head h1").first().waitFor();
     await page.waitForTimeout(200);
@@ -113,6 +149,61 @@ test("managed UI remains responsive, keyboard accessible and fully named at mobi
   await page.locator("h1, .page-head h1").first().waitFor();
   await assertResponsiveAndNamed(page, "overview desktop");
 
+  // Approved responsive breakpoints and a 200% zoom equivalent (half viewport).
+  for (const [width, height, label] of [
+    [320, 640, "320"],
+    [768, 1024, "768"],
+    [1024, 768, "1024"],
+    [1440, 900, "1440"],
+    [680, 450, "200%-zoom"],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const path of ["/overview", "/runs", "/connections"]) {
+      await page.goto(path);
+      await page.locator("h1, .page-head h1").first().waitFor();
+      await page.waitForTimeout(150);
+      await assertResponsiveAndNamed(page, `${path} ${label}`);
+    }
+  }
+  await page.setViewportSize({ width: 1360, height: 900 });
+
+  // Console follows system light/dark and reduced-motion media preferences.
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto("/overview");
+  await page.locator("h1").first().waitFor();
+  const mediaState = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>(
+      ".kt-design:not([data-shared-design-portal-root])",
+    );
+    return {
+      mode: root?.dataset.mode,
+      motion: root?.dataset.motion,
+      htmlTheme: document.documentElement.dataset.theme,
+    };
+  });
+  await page.evaluate(() => localStorage.setItem("kasitek-spectra-theme", "system"));
+  await page.reload();
+  await page.locator("h1").first().waitFor();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const root = document.querySelector<HTMLElement>(
+          ".kt-design:not([data-shared-design-portal-root])",
+        );
+        return {
+          mode: root?.dataset.mode,
+          motion: root?.dataset.motion,
+          htmlTheme: document.documentElement.dataset.theme,
+        };
+      }),
+    )
+    .toEqual({ mode: "light", motion: "reduce", htmlTheme: "light" });
+  expect(mediaState.htmlTheme === "light" || mediaState.htmlTheme === "dark").toBe(true);
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+  await page.evaluate(() => localStorage.removeItem("kasitek-spectra-theme"));
+  await page.reload();
+  await page.locator("h1").first().waitFor();
+
   // Keyboard: focus search, open via Enter, move with arrows, close with Escape and restore focus.
   await page.locator(".search-trigger").focus();
   await page.keyboard.press("Enter");
@@ -122,7 +213,7 @@ test("managed UI remains responsive, keyboard accessible and fully named at mobi
     .poll(async () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute("aria-label") ?? ""))
     .toContain("Search pages");
   await page.keyboard.press("ArrowDown");
-  await expect.poll(async () => palette.locator(".palette-item.active").count()).toBe(1);
+  await expect.poll(async () => palette.locator('[role="option"][aria-selected="true"]').count()).toBe(1);
   await page.keyboard.press("Escape");
   await expect(palette).toHaveCount(0);
   await expect.poll(async () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.className ?? "")).toContain("search-trigger");
@@ -160,7 +251,20 @@ test("direct UI remains responsive and named at mobile width with an active conn
     await page.waitForTimeout(250);
     await assertResponsiveAndNamed(page, "direct workspace mobile");
 
-    for (const path of ["/direct/profiles", "/direct/plans", "/direct/connections", "/direct/connection", "/direct/results"]) {
+    for (const path of [
+      "/direct",
+      "/direct/profiles",
+      "/direct/plans",
+      "/direct/connections",
+      "/direct/connection",
+      "/direct/results",
+      "/direct/suites",
+      "/direct/targets",
+      "/direct/library",
+      "/direct/triage",
+      "/direct/captures",
+      "/direct/environments",
+    ]) {
       await page.goto(path);
       await page.locator("h1, .page-head h1, .page-head h2, .empty strong").first().waitFor();
       await page.waitForTimeout(250);

@@ -56,7 +56,7 @@ export default defineConfig({
   resolve: {
     dedupe: ["react", "react-dom", "sonner"],
     alias: {
-      "@design-proof-console.css": consoleCss,
+      "@design-proof-console.css": path.join(browserTestsDir, "design-proof.css"),
       sonner: uiSonner,
     },
   },

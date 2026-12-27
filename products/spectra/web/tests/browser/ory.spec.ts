@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { shot } from "./artifacts";
 import { ORY_TEST_ISSUER, startOryBrowserStub } from "./ory-fixture";
+import { readSharedOptions, selectSharedOption } from "./shared-controls";
 
 const SESSION_SECRET = "ory-browser-session-secret-value-long-enough-1234";
 
@@ -23,25 +24,26 @@ test("HTTPS Ory and Core browser sign-in, callback, logout, expiry, cancellation
   const stub = await startOryBrowserStub();
   const originalOrgs = stub.scenario.orgsBySubject["ory-browser-alice"]!;
   try {
-    await page.goto("https://127.0.0.1:3180/login?returnTo=%2Fruns");
+    await page.goto("/login?returnTo=%2Fruns");
     await page.getByRole("heading", { name: "Sign in to Spectra" }).waitFor();
     await page.getByRole("link", { name: "Continue with KasiTek" }).click();
-    await page.waitForURL("https://127.0.0.1:3180/runs");
+    await page.waitForURL((url) => url.pathname === "/runs");
+    const origin = new URL(page.url()).origin;
 
     await page.getByLabel("Switch workspace").waitFor();
-    const options = await page.getByLabel("Switch workspace").locator("option").allInnerTexts();
+    const options = await readSharedOptions(page, "Switch workspace");
     expect(options).toContain("Acme Browser Org");
     expect(options).toContain("Personal workspace");
     expect(options).not.toContain("Disabled Browser Org");
 
-    const cookies = await context.cookies("https://127.0.0.1:3180");
+    const cookies = await context.cookies(origin);
     const sessionCookie = cookies.find((cookie) => cookie.name === "kasitek_spectra_session");
     expect(sessionCookie).toBeTruthy();
     expect(sessionCookie!.secure).toBe(true);
     expect(sessionCookie!.httpOnly).toBe(true);
     expect(cookies.some((cookie) => cookie.name === "kasitek_spectra_oidc")).toBe(false);
 
-    await page.getByLabel("Switch workspace").selectOption({ label: "Acme Browser Org" });
+    await selectSharedOption(page, "Switch workspace", "Acme Browser Org");
     await page.waitForURL("**/overview");
     await page.getByRole("heading", { name: "Acme Browser Org", level: 1 }).waitFor();
     await page.locator(".workspace-meta").getByText("editor", { exact: true }).waitFor();
@@ -71,7 +73,7 @@ test("HTTPS Ory and Core browser sign-in, callback, logout, expiry, cancellation
     expect(denied.body).not.toContain("Sample");
     await page.reload();
     await page.locator("h1").first().waitFor();
-    const afterRevocation = await page.getByLabel("Switch workspace").locator("option").allInnerTexts();
+    const afterRevocation = await readSharedOptions(page, "Switch workspace");
     expect(afterRevocation).not.toContain("Acme Browser Org");
     expect(afterRevocation).toContain("Personal workspace");
     stub.scenario.orgsBySubject["ory-browser-alice"] = originalOrgs;
@@ -79,7 +81,7 @@ test("HTTPS Ory and Core browser sign-in, callback, logout, expiry, cancellation
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.waitForURL(/\/login/);
     expect(await page.evaluate(async () => (await fetch("/api/session")).status)).toBe(401);
-    await page.goto("https://127.0.0.1:3180/runs");
+    await page.goto("/runs");
     await page.waitForURL(/\/login/);
 
     // Cancelled provider flow returns to login with a clear message and no session.
@@ -88,30 +90,30 @@ test("HTTPS Ory and Core browser sign-in, callback, logout, expiry, cancellation
     await page.waitForURL(/\/login\?error=cancelled/);
     await page.getByText(/Sign-in was cancelled/).waitFor();
     expect(await page.evaluate(async () => (await fetch("/api/session")).status)).toBe(401);
-    expect((await context.cookies("https://127.0.0.1:3180")).some((cookie) => cookie.name === "kasitek_spectra_session")).toBe(false);
+    expect((await context.cookies(origin)).some((cookie) => cookie.name === "kasitek_spectra_session")).toBe(false);
 
     // Expired signed session cookie is rejected and redirects to login.
     await context.addCookies([
       {
         name: "kasitek_spectra_session",
         value: expiredSessionCookie(),
-        url: "https://127.0.0.1:3180",
+        url: origin,
         httpOnly: true,
         secure: true,
         sameSite: "Lax",
       },
     ]);
-    await page.goto("https://127.0.0.1:3180/overview");
+    await page.goto(`${origin}/overview`);
     await page.waitForURL(/\/login/);
     await page.getByRole("heading", { name: "Sign in to Spectra" }).waitFor();
 
     // Expired identity token at the callback is rejected with no session.
     await context.clearCookies();
     stub.scenario.expireIdToken = true;
-    await page.goto("https://127.0.0.1:3180/login?returnTo=/runs");
+    await page.goto("/login?returnTo=/runs");
     await page.getByRole("link", { name: "Continue with KasiTek" }).click();
     await page.getByText(/Identity token has expired/).waitFor();
-    const cookiesAfterExpiredToken = await context.cookies("https://127.0.0.1:3180");
+    const cookiesAfterExpiredToken = await context.cookies(origin);
     expect(cookiesAfterExpiredToken.some((cookie) => cookie.name === "kasitek_spectra_session")).toBe(false);
     stub.scenario.expireIdToken = false;
     await shot(page, "ory-browser-02-expired-token");

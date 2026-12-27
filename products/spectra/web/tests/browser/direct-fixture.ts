@@ -2763,6 +2763,11 @@ export async function startDirectFixture(options: DirectFixtureOptions = {}): Pr
           },
         }),
       ) as DirectFixtureSnapshot,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+        server.closeIdleConnections?.();
+      }),
   };
 }

@@ -3,24 +3,13 @@ import { shot } from "./artifacts";
 import { signIn } from "./auth";
 import { startDirectFixture } from "./direct-fixture";
 import { pairFixture, signInForDirect } from "./direct-pairing";
+import { selectSharedOption } from "./shared-controls";
 
 async function waitForDirectReload(page: Page, name: string): Promise<void> {
   await page.locator(".direct-name", { hasText: name }).waitFor();
   if (page.url().endsWith("/direct")) {
     await page.getByRole("heading", { name: "Local workspace" }).waitFor();
   }
-}
-
-async function optionValue(page: Page, label: string, includes: string): Promise<string> {
-  const value = await page
-    .getByLabel(label)
-    .locator("option")
-    .evaluateAll((options, needle) => {
-      const found = options.find((option) => (option.textContent ?? "").toLowerCase().includes(String(needle).toLowerCase()));
-      return found ? (found as HTMLOptionElement).value : "";
-    }, includes);
-  expect(value, `option containing ${includes}`).not.toBe("");
-  return value;
 }
 
 test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rerun, resolve, promote and rollback with reloads", async ({ browser }) => {
@@ -37,10 +26,9 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
     await test.step("managed: good run → promote baseline → reload", async () => {
       const suiteSelect = managedPage.getByLabel("Suite");
       await expect
-        .poll(async () => suiteSelect.locator("option").count(), { timeout: 20_000 })
-        .toBeGreaterThan(0);
-      const goodTarget = await optionValue(managedPage, "Target", "good");
-      await managedPage.getByLabel("Target").selectOption(goodTarget);
+        .poll(async () => suiteSelect.isEnabled(), { timeout: 20_000 })
+        .toBe(true);
+      await selectSharedOption(managedPage, "Target", /good/);
       await managedPage.getByRole("button", { name: "Run evaluation" }).click();
       await managedPage.waitForURL(/\/runs\/[0-9a-f-]+$/);
       goodBaselineRunId = managedPage.url().split("/").pop()!;
@@ -61,8 +49,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.getByRole("button", { name: "Rerun" }).click();
       const rerunDialog = managedPage.getByRole("dialog", { name: "Rerun suite" });
       await rerunDialog.waitFor();
-      const brokenTarget = await optionValue(managedPage, "Rerun target", "broken");
-      await rerunDialog.getByLabel("Rerun target").selectOption(brokenTarget);
+      await selectSharedOption(rerunDialog, "Rerun target", /broken/);
       await rerunDialog.getByRole("button", { name: "Rerun with selected target" }).click();
       await managedPage.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && !url.toString().endsWith(goodBaselineRunId));
       brokenRunId = managedPage.url().split("/").pop()!;
@@ -81,8 +68,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.getByRole("button", { name: "Rerun" }).click();
       const rerunDialog = managedPage.getByRole("dialog", { name: "Rerun suite" });
       await rerunDialog.waitFor();
-      const goodTarget = await optionValue(managedPage, "Rerun target", "good");
-      await rerunDialog.getByLabel("Rerun target").selectOption(goodTarget);
+      await selectSharedOption(rerunDialog, "Rerun target", /good/);
       await rerunDialog.getByRole("button", { name: "Rerun with selected target" }).click();
       await managedPage.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && !url.toString().endsWith(brokenRunId));
       fixedRunId = managedPage.url().split("/").pop()!;
@@ -105,7 +91,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.waitForURL(/\/triage\/[^/]+$/);
 
       const transition = async (action: string, extras: { reason?: string } = {}) => {
-        await managedPage.getByLabel("Action").selectOption({ label: action });
+        await selectSharedOption(managedPage, "Action", { label: action, exact: true });
         if (extras.reason) {
           await managedPage.locator("label.field", { hasText: /^Reason/ }).locator("textarea").fill(extras.reason);
         }
@@ -167,7 +153,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         await result.getByText("100%", { exact: true }).first().waitFor();
         await direct.getByLabel("Baseline label on your server").fill("rehearsal direct good");
         await direct.getByRole("button", { name: "Promote to baseline" }).click();
-        const dialog = direct.getByRole("dialog", { name: "Promote run to active baseline?" });
+        const dialog = direct.getByRole("alertdialog", { name: "Promote run to active baseline?" });
         await dialog.getByRole("button", { name: "Promote to baseline" }).click();
         await direct.getByText(/Baseline saved on your server/).waitFor();
         await direct.reload();
@@ -177,15 +163,15 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       });
 
       await test.step("direct: broken rerun → compare regression → reload reconnect", async () => {
-        await direct.getByLabel("Direct target").selectOption("targets/wrong-agent.yaml");
+        await selectSharedOption(direct, "Direct target", /targets\/wrong-agent\.yaml/);
         await direct.getByRole("button", { name: "Run suite on this server" }).click();
         const result = direct.locator(".direct-run-result");
         await result.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
         await result.getByText("66.7%", { exact: true }).first().waitFor();
         await direct.getByRole("link", { name: "Open result bundle" }).click();
         await direct.waitForURL("**/direct/results?bundle=*");
-        await direct.getByLabel("Baseline bundle").selectOption("bundle-direct-run-1");
-        await direct.getByLabel("Candidate bundle").selectOption("bundle-direct-run-2");
+        await selectSharedOption(direct, "Baseline bundle", /bundle-direct-run-1/);
+        await selectSharedOption(direct, "Candidate bundle", /bundle-direct-run-2/);
         await direct.getByRole("button", { name: "Compare on server" }).click();
         await direct.locator(".compare-case.cmp-regressed").waitFor();
         await expect(direct.locator(".compare-case.cmp-regressed")).toHaveCount(1);
@@ -198,15 +184,15 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await test.step("direct: fix rerun → clean compare → triage resolve → reload", async () => {
         await direct.getByRole("link", { name: "Workspace", exact: true }).click();
         await direct.waitForURL("**/direct");
-        await direct.getByLabel("Direct target").selectOption("targets/fixture.yaml");
+        await selectSharedOption(direct, "Direct target", /targets\/fixture\.yaml/);
         await direct.getByRole("button", { name: "Run suite on this server" }).click();
         const result = direct.locator(".direct-run-result");
         await result.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
         await result.getByText("100%", { exact: true }).first().waitFor();
         await direct.getByRole("link", { name: "Open result bundle" }).click();
         await direct.waitForURL("**/direct/results?bundle=*");
-        await direct.getByLabel("Baseline bundle").selectOption("bundle-direct-run-1");
-        await direct.getByLabel("Candidate bundle").selectOption("bundle-direct-run-3");
+        await selectSharedOption(direct, "Baseline bundle", /bundle-direct-run-1/);
+        await selectSharedOption(direct, "Candidate bundle", /bundle-direct-run-3/);
         await direct.getByRole("button", { name: "Compare on server" }).click();
         await direct.locator(".compare-case.cmp-pass").first().waitFor({ timeout: 20_000 });
         await expect(direct.locator(".compare-case.cmp-regressed")).toHaveCount(0);
@@ -218,10 +204,10 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         const row = direct.locator(".data-table tbody tr", { hasText: "States the refund window" }).first();
         await row.getByRole("link").click();
         await direct.waitForURL(/\/direct\/triage\/reg-1$/);
-        await direct.getByLabel("Action").selectOption("confirm");
+        await selectSharedOption(direct, "Action", { label: "Confirm regression", exact: true });
         await direct.getByRole("button", { name: "Apply transition" }).click();
         await direct.getByText(/Transition "confirm" recorded\./).waitFor();
-        await direct.getByLabel("Action").selectOption("resolve");
+        await selectSharedOption(direct, "Action", { label: "Resolve (reason required)", exact: true });
         await direct.locator("label.field", { hasText: /^Reason/ }).locator("textarea").fill("Fixed target passes again");
         await direct.getByRole("button", { name: "Apply transition" }).click();
         await direct.getByText(/Transition "resolve" recorded\./).waitFor();
@@ -240,7 +226,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         await direct.locator(".suite-picker button", { hasText: "bundle-direct-run-3" }).click();
         await direct.getByPlaceholder("e.g. good agent baseline").fill("rehearsal direct fixed");
         await direct.locator(".promote-row").getByRole("button", { name: "Promote to baseline" }).click();
-        const promote = direct.getByRole("dialog", { name: "Promote bundle to active baseline?" });
+        const promote = direct.getByRole("alertdialog", { name: "Promote bundle to active baseline?" });
         await promote.getByRole("button", { name: "Promote to baseline" }).click();
         await direct.getByText(/is now the active baseline for support on your server/).waitFor();
         await direct.reload();

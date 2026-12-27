@@ -46,13 +46,13 @@ test("direct server switching keeps overlapping IDs isolated, guards edits and d
 
       await editor.fill(JSON.stringify({ ...base, description: "Unsaved server A edit" }, null, 2));
       await page.getByRole("link", { name: "Switch server" }).click();
-      const guard = page.getByRole("dialog", { name: "Discard unsaved edits?" });
+      const guard = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
       await guard.waitFor();
       await guard.getByRole("button", { name: "Cancel" }).click();
       expect(page.url()).toContain("/direct/profiles/support-agent");
       expect(await editor.inputValue()).toContain("Unsaved server A edit");
       await page.getByRole("link", { name: "Switch server" }).click();
-      const guardAgain = page.getByRole("dialog", { name: "Discard unsaved edits?" });
+      const guardAgain = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
       await guardAgain.waitFor();
       await guardAgain.getByRole("button", { name: "Discard and continue" }).click();
       await page.waitForURL("**/servers");

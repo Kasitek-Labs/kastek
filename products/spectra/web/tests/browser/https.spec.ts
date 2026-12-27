@@ -7,6 +7,7 @@ import { shot } from "./artifacts";
 import { signIn } from "./auth";
 import { startDirectFixture } from "./direct-fixture";
 import { assertNoBrowserSecrets, pairFixture, signInForDirect } from "./direct-pairing";
+import { selectSharedOption } from "./shared-controls";
 
 test.use({ ignoreHTTPSErrors: true });
 
@@ -87,7 +88,7 @@ test("managed HTTPS HTTP-JSON target verifies TLS trust and completes a passing 
     await page.getByRole("link", { name: "New target" }).click();
     await page.waitForURL("**/targets/new");
     await page.getByLabel("Name", { exact: true }).fill("Local HTTPS agent");
-    await page.getByLabel("Target type").selectOption("http-json");
+    await selectSharedOption(page, "Target type", /HTTP JSON endpoint/);
     await page.getByLabel("Endpoint URL", { exact: true }).fill(agentUrl);
     await page.getByLabel("Reply output path").fill("output");
     await page.getByLabel("Request body template").fill('{"message":"{{input}}"}');
@@ -101,7 +102,7 @@ test("managed HTTPS HTTP-JSON target verifies TLS trust and completes a passing 
 
     await page.getByRole("link", { name: "Use in run", exact: true }).click();
     await page.waitForURL("**/runs?target=*");
-    await expect(page.getByLabel("Run target")).toHaveValue(targetId);
+    await expect(page.getByLabel("Run target")).toContainText("Local HTTPS agent");
     await page.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
     await page.getByRole("button", { name: "Run evaluation" }).click();
     await page.waitForURL(/\/runs\/[0-9a-f-]+$/);
