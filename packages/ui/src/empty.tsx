@@ -21,10 +21,16 @@ function Empty({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function EmptyHeader({ className, ...props }: React.ComponentProps<"div">) {
+  const kit = useDesignPilotKit();
   return (
     <div
       data-slot="empty-header"
-      className={cn("flex max-w-sm flex-col items-center gap-2 text-center", className)}
+      className={cn(
+        kit
+          ? "kt-empty-header"
+          : "flex max-w-sm flex-col items-center gap-2 text-center",
+        className,
+      )}
       {...props}
     />
   );
@@ -51,12 +57,17 @@ function EmptyMedia({
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof emptyMediaVariants>) {
   const kit = useDesignPilotKit();
-  if (kit && variant === "icon") {
+  if (kit) {
     return (
       <div
         data-slot="empty-icon"
         data-variant={variant}
-        className={cn("kt-empty-icon [&_svg]:pointer-events-none [&_svg]:shrink-0", className)}
+        className={cn(
+          variant === "icon"
+            ? "kt-empty-icon [&_svg]:pointer-events-none [&_svg]:shrink-0"
+            : "kt-empty-media [&_svg]:pointer-events-none [&_svg]:shrink-0",
+          className,
+        )}
         {...props}
       />
     );
@@ -71,12 +82,15 @@ function EmptyMedia({
   );
 }
 
-function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
+function EmptyTitle({ className, ...props }: React.ComponentProps<"h3">) {
   const kit = useDesignPilotKit();
   return (
-    <div
+    <h3
       data-slot="empty-title"
-      className={cn(kit ? "kt-empty-title" : "text-lg font-medium tracking-tight", className)}
+      className={cn(
+        kit ? "kt-empty-title" : "text-lg font-medium tracking-tight",
+        className,
+      )}
       {...props}
     />
   );
@@ -85,7 +99,7 @@ function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
 function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
   const kit = useDesignPilotKit();
   return (
-    <div
+    <p
       data-slot="empty-description"
       className={cn(
         kit

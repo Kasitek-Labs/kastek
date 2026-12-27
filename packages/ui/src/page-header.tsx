@@ -25,19 +25,41 @@ function PageHeaderContent({ className, ...props }: React.ComponentProps<"div">)
   );
 }
 
-function PageHeaderTitle({ className, ...props }: React.ComponentProps<"h1">) {
+type PageHeaderTitleLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
+type PageHeaderTitleProps = Omit<React.ComponentProps<"h1">, "children"> & {
+  children?: React.ReactNode;
+  level?: PageHeaderTitleLevel;
+};
+
+function PageHeaderTitle({
+  className,
+  level = 1,
+  ...props
+}: PageHeaderTitleProps) {
   const kit = useDesignPilotKit();
   if (kit) {
     return (
       <kit.Heading
-        level={1}
+        level={level}
+        size="display"
         data-slot="page-header-title"
         className={cn("kt-page-header-title", className)}
         {...props}
       />
     );
   }
-  return <h1 data-slot="page-header-title" className={cn("text-xl leading-7 font-semibold tracking-[-0.025em] text-ink-1", className)} {...props} />;
+  const HeadingTag = `h${level}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
+  return (
+    <HeadingTag
+      data-slot="page-header-title"
+      className={cn(
+        "text-xl leading-7 font-semibold tracking-[-0.025em] text-ink-1",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 function PageHeaderDescription({ className, ...props }: React.ComponentProps<"p">) {

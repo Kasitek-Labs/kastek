@@ -9,7 +9,7 @@ function Card({ className, children, ...props }: React.ComponentProps<'div'>) {
     return (
       <kit.Card
         data-slot="card"
-        className={cn('v-card kt-surface-card flex flex-col', className)}
+        className={cn('kt-surface-card flex flex-col', className)}
         {...props}
       >
         {children}

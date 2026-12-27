@@ -70,7 +70,7 @@ export function TableRow({ className, ...props }: React.HTMLAttributes<HTMLTable
       className={cn(
         kit
           ? "kt-surface-table-row transition-colors"
-          : "hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors",
+          : "hover:bg-muted/50 data-[state=selected]:bg-muted data-[selected=true]:bg-muted border-b transition-colors",
         className,
       )}
       {...props}

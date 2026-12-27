@@ -45,7 +45,12 @@ function AvatarFallback({
   return (
     <AvatarPrimitive.Fallback
       data-slot="avatar-fallback"
-      className={cn(!kit && 'bg-muted flex size-full items-center justify-center rounded-full', className)}
+      className={cn(
+        kit
+          ? 'kt-avatar-fallback'
+          : 'bg-muted flex size-full items-center justify-center rounded-full',
+        className,
+      )}
       {...props}
     />
   )
