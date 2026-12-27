@@ -5,8 +5,8 @@ Owner approval covers production frontend deployment, the four additional Vercel
 | Client | Project | State | Source SHA | Deployment |
 | --- | --- | --- | --- | --- |
 | Demo | kasitek-demo | Promoted and verified | 5298d01e68680cc8178206667935b20cd430c35b | dpl_Hwhz3AhnXGMZRBBV7QjsLfMhddF5 |
-| Nexus | kasitek-nexus | Blocked: no production Cloud API origin | Pending | Pending |
-| Spectra | kasitek-spectra | Blocked: no production Spectra API origin | Pending | Pending |
+| Nexus | kasitek-nexus | Promoted and verified | acd6dc6f672ceec71d1fce81fce86173229d74af | dpl_Fob7JZNRPgGfLNq2KygGjxDvVzuv |
+| Spectra | kasitek-spectra | Promoted and verified | acd6dc6f672ceec71d1fce81fce86173229d74af | dpl_BpvTaLP9yfMmdJ3etxcokZDZPNHp |
 | Console | kasitek-console | Promoted and verified | 5298d01e68680cc8178206667935b20cd430c35b | dpl_4t4KUYKkqrJGrEeUM2aiGe1pWKDN |
 | Vessel | kasitek-portal | Promoted; logout follow-up in progress | 022739fa0c917ad950236d41355a4c48e1861c2b | dpl_8ZT5zcPUrh6n9qZ4UNfbet4r5k42 |
 | Ripple | kasitek | Promoted and verified | 47a9c03988c430a58b18a9acd01ec426c6a92d7a | dpl_G5waepPfy8TFzpETBGA7ztghwaVX |
@@ -32,6 +32,90 @@ Vercel production environment sets `VITE_OIDC_AUTHORITY=https://auth.kasitek.co.
 Canonical checks returned HTTP 200 for `/`, `/callback` and nested SPA routes with `no-store` HTML and the shared security headers, without `X-Robots-Tag` or Vercel SSO. `/api` and `/api/*` returned 404, missing assets and source maps returned 404, hidden files returned 404, disallowed methods returned 405, and existing `/assets/*` returned immutable 200. The bundle references the Ory issuer and public client ID and contains the fail-closed and Console-data-unavailable states; no Console API origin is configured. An authorization request for the canonical callback returned 302 to the Ory login endpoint, while unregistered callbacks were rejected.
 
 Interactive sign-in and signed-in Console data were not exercised because no test credentials were supplied and no Console API exists; a signed-in session is expected to show Console data unavailable. No prior production deployment existed for this project before the rollout. The temporary candidate-authentication bypass was revoked after verification; rollback is to unpublish the new aliases.
+
+## Nexus evidence
+
+Public URL is https://nexus.kasitek.co.za. Backend origin is https://cloud-api.kasitek.co.za;
+backend deployment, services, databases, migrations, Hydra client and DNS are recorded in
+[`2026-12-27-nexus-spectra-backends.md`](./2026-12-27-nexus-spectra-backends.md). Production Vercel
+environment sets `CLOUD_API_PROXY_TARGET=https://cloud-api.kasitek.co.za` and
+`FRONTEND_URL=https://nexus.kasitek.co.za`; `VITE_CLOUD_API_BASE` is unset for same-origin
+rewrites. Cloudflare hosts `nexus.kasitek.co.za` as an unproxied CNAME to
+`1e935f1d8e05a4f6.vercel-dns-017.com` (record `fcc67e25184894ec00fcf5145b962a33`); Vercel reports
+the domain verified with an issued certificate expiring 2027-03-27.
+
+Deployment `dpl_Fob7JZNRPgGfLNq2KygGjxDvVzuv` was built remotely from source
+`acd6dc6f672ceec71d1fce81fce86173229d74af` using CLI source upload with `--prod --skip-domain
+--meta sourceSha=acd6dc6f672ceec71d1fce81fce86173229d74af`. Candidate URL
+`https://kasitek-nexus-ce1sb9i7z-iamenochchirimas-projects.vercel.app` returned HTTP 200 through
+deployment protection; checks confirmed the SPA title `Nexus by KasiTek — Build and operate AI
+agents`, `no-store` HTML, shared security headers, immutable assets, and backend rewrite behavior.
+The temporary automation protection bypass created for verification was revoked; Vercel
+Authentication protection and custom-domain handling remain unchanged. The candidate was promoted
+after verification and holds the production target and domain.
+
+Canonical checks: `/`, `/overview`, `/login` and `/settings/connections/abc` returned 200 SPA HTML
+with `no-store`, `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: strict-origin-when-cross-origin`, without `X-Robots-Tag`; existing
+`/assets/index-DB44C5EB.js` (935,445 bytes) and CSS returned immutable 200; missing assets, source
+maps, `/.env` and `/api` returned 404; `POST /overview` returned 405. Native rewrites reached the
+real Cloud API: `/health` returned 200 `{"status":"ok"}`, `/api/auth/config` returned 200, `/api`
+unknown paths returned the backend JSON 404, `/api/v1/session` returned 401, `/api/auth/login`
+returned 302 to `https://auth.kasitek.co.za/oauth2/auth` with `client_id=nexus`, PKCE challenge and
+redirect URI `https://nexus.kasitek.co.za/api/auth/callback`; `/v1/inference/models` returned 401
+`AUTH_REQUIRED`; `/.well-known/nexus/configuration` and `/.well-known/nexus/jwks.json` returned
+200. Backend `https://cloud-api.kasitek.co.za/health` returned 200 and a malformed callback state
+returned 401.
+
+No prior production deployment existed for this project; rollback is to unpublish the new domain
+and aliases, remove the Vercel production environment values, and follow the backend rollback in
+the backend release record. Interactive signed-in OIDC callback/logout, workspace mutations,
+authenticated DPoP and authenticated inference calls were not exercised because no production
+test credentials were supplied.
+
+## Spectra evidence
+
+Public URL is https://spectra.kasitek.co.za. Backend origin is https://spectra-api.kasitek.co.za;
+backend deployment, services, databases, migrations, Hydra client and DNS are recorded in
+[`2026-12-27-nexus-spectra-backends.md`](./2026-12-27-nexus-spectra-backends.md). Production Vercel
+environment sets `SPECTRA_API_PROXY_TARGET=https://spectra-api.kasitek.co.za` and
+`FRONTEND_URL=https://spectra.kasitek.co.za`; `VITE_SPECTRA_API_BASE` is unset for same-origin
+rewrites. Cloudflare hosts `spectra.kasitek.co.za` as an unproxied CNAME to
+`42524bfcd0b04142.vercel-dns-017.com` (record `a0ab32677266840385194e94b0f970e8`); Vercel reports
+the domain verified with an issued certificate expiring 2027-03-27.
+
+Deployment `dpl_BpvTaLP9yfMmdJ3etxcokZDZPNHp` was built remotely from source
+`acd6dc6f672ceec71d1fce81fce86173229d74af` using CLI source upload with `--prod --skip-domain
+--meta sourceSha=acd6dc6f672ceec71d1fce81fce86173229d74af`. Candidate URL
+`https://kasitek-spectra-odmp4u0zl-iamenochchirimas-projects.vercel.app` returned HTTP 200 through
+deployment protection; checks confirmed the SPA title `Spectra by KasiTek — Build more reliable
+agents`, static headers and backend rewrites. The temporary automation protection bypass created
+for verification was revoked; Vercel Authentication protection and custom-domain handling remain
+unchanged. The candidate was promoted after verification and holds the production target and
+domain.
+
+Canonical checks: `/`, `/login`, `/workspace/example` and `/runs/example` returned 200 SPA HTML
+with `no-store`, `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: strict-origin-when-cross-origin`, without `X-Robots-Tag`; existing
+`/assets/index-CBpElXkt.js` (1,092,514 bytes) and CSS returned immutable 200; missing assets,
+source maps, `/.env` and `/api` returned 404; `POST /login` returned 405. Native rewrites reached the
+real Spectra API: `/health` returned 200
+`{"status":"ok","service":"spectra-api","maintenanceMode":"off"}`, `/api/auth/config` returned 200
+mode `ory`, unknown `/api/*` returned the backend JSON 404, `/api/workspaces` returned 401,
+`/api/auth/login` returned 302 to `https://auth.kasitek.co.za/oauth2/auth` with
+`client_id=spectra`, PKCE challenge and redirect URI
+`https://spectra.kasitek.co.za/api/auth/callback`, `/api/pairing/config` returned 200,
+`/.well-known/spectra-server-pairing` and `/.well-known/spectra-server-pairing/jwks` returned 200
+with issuer `https://spectra.kasitek.co.za` and one ES256 key. The run-stream and run-events paths
+reached the backend (`Workspace not found` 404 for an unknown workspace). Backend
+`https://spectra-api.kasitek.co.za/health` returned 200 and a malformed callback state returned
+401.
+
+No prior production deployment existed for this project; rollback is to unpublish the new domain
+and aliases, remove the Vercel production environment values, and follow the backend rollback in
+the backend release record. Interactive signed-in OIDC callback/logout, workspace mutations,
+authenticated pairing DPoP exchanges and authenticated SSE first-chunk/reconnect/multipart/media
+downloads were not exercised because no production test credentials were supplied.
 
 ## Existing client evidence
 
@@ -77,9 +161,14 @@ Canonical checks: `/`, `/ripple/`, `/ripple/quickstart/`, `/ripple/api/public-v1
 
 Previous production deployment was `dpl_3hjzdHNhDK9m4onCtfHqyN7e9Yfx`. Rollback restores that deployment and its aliases.
 
-## Blocked clients
+## Previously blocked clients
 
-Nexus and Spectra were not configured, deployed or promoted. Recheck on 2026-12-27 found no production Cloud API or Spectra API service in Coolify (`kasitek-prod`), Railway `KasiTek` or GCP Cloud Run, no matching container or `/opt/kasi/*.env` file, and no `cloud-api` or `spectra-api` DNS record. `CLOUD_API_PROXY_TARGET` and `SPECTRA_API_PROXY_TARGET` require real HTTPS origins; inventing a backend is prohibited. Both projects remain without production environment variables, deployments, domains or aliases until a real production backend origin exists.
+Nexus and Spectra were initially blocked because no production Cloud API or Spectra API origin
+existed. That blocker was resolved on 2026-12-27 by deploying the real backends on `kasitek-prod`
+with dedicated Postgres databases, migrations, Ory clients and HTTPS routing as recorded in
+[`2026-12-27-nexus-spectra-backends.md`](./2026-12-27-nexus-spectra-backends.md). Both frontends
+were then configured with their real HTTPS proxy targets, built remotely from the recorded source
+SHA, verified as candidates and promoted.
 
 ## Release verification and rollback
 

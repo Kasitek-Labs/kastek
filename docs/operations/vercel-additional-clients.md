@@ -1,11 +1,13 @@
 # Vercel configuration for Nexus, Spectra, Console and Demo
 
-Status: Console and Demo are deployed and verified as recorded in
-`docs/operations/releases/2026-12-27-vercel-frontends.md`. Nexus and Spectra remain source
-configuration only: no production API origin exists, so they have no Vercel environment
-configuration, deployment, alias, DNS record or hosted verification. This document defines the
-checked-in Vercel Build Output API contracts for four additional clients and the production
-decisions that remain open.
+Status: Nexus, Spectra, Console and Demo are deployed and verified as recorded in
+`docs/operations/releases/2026-12-27-vercel-frontends.md`. Production origins are
+`https://nexus.kasitek.co.za` and `https://cloud-api.kasitek.co.za` for Nexus, and
+`https://spectra.kasitek.co.za` and `https://spectra-api.kasitek.co.za` for Spectra. The
+corresponding production backends, dedicated Postgres databases, Ory clients and DNS records
+are recorded in `docs/operations/releases/2026-12-27-nexus-spectra-backends.md`. This document
+defines the checked-in Vercel Build Output API contracts for the four additional clients and
+their production runtime configuration.
 
 The existing Growth, Agency and Agents configurations are unchanged. The deployment workflow and
 frontend selection catalog (`scripts/hosting/deployment-frontends.mjs` and
@@ -144,14 +146,15 @@ selects `vite --mode lab` or `dev:lab`. The packaging script rejects a Demo pack
 that selects Lab mode and packages only the resulting `dist`. Hosted preview acceptance must still
 confirm that no Lab panel, Lab control or Lab-only copy is present in the built bundle.
 
-## Production runtime and missing decisions
+## Production runtime configuration
 
 ### Nexus backend
 
-No production Cloud API public origin is established in the repository. Before packaging, decide
-and configure the backend HTTPS origin and set `CLOUD_API_PROXY_TARGET` to that origin and
-`FRONTEND_URL` to the public Nexus origin. The backend runtime must remain aligned with the
-frontend routing and checked-in Ory client:
+The production Cloud API origin is `https://cloud-api.kasitek.co.za` and the Nexus frontend
+origin is `https://nexus.kasitek.co.za`. Vercel production sets
+`CLOUD_API_PROXY_TARGET=https://cloud-api.kasitek.co.za` and
+`FRONTEND_URL=https://nexus.kasitek.co.za`; `VITE_CLOUD_API_BASE` remains unset for same-origin
+rewrites. The backend runtime remains aligned with the frontend routing and checked-in Ory client:
 
 - `NODE_ENV=production`, `CLOUD_STORE=postgres` (`memory` is rejected in production),
   `CLOUD_DATABASE_URL`.
@@ -173,10 +176,12 @@ frontend routing and checked-in Ory client:
 
 ### Spectra backend
 
-No production Spectra API public origin is established in the repository. Decide and configure
-the backend HTTPS origin and set `SPECTRA_API_PROXY_TARGET` to that origin and `FRONTEND_URL` to
-the public Spectra origin. The backend runtime must remain aligned with the frontend routing and
-checked-in Ory client:
+The production Spectra API origin is `https://spectra-api.kasitek.co.za` and the Spectra frontend
+origin is `https://spectra.kasitek.co.za`. Vercel production sets
+`SPECTRA_API_PROXY_TARGET=https://spectra-api.kasitek.co.za` and
+`FRONTEND_URL=https://spectra.kasitek.co.za`; `VITE_SPECTRA_API_BASE` remains unset for
+same-origin rewrites. The backend runtime remains aligned with the frontend routing and checked-in
+Ory client:
 
 - `NODE_ENV=production`, `SPECTRA_STORE=postgres` (default; `memory` is rejected in production),
   `SPECTRA_DATABASE_URL`.
@@ -325,3 +330,14 @@ previous deployment or withhold promotion if the host or non-lab artifact cannot
 
 Post-release review date: not scheduled; set it when a production promotion is approved and
 verified.
+
+## Production outcome
+
+On 2026-12-27 Nexus and Spectra were built remotely from source
+`acd6dc6f672ceec71d1fce81fce86173229d74af`, verified and promoted. Nexus deployment
+`dpl_Fob7JZNRPgGfLNq2KygGjxDvVzuv` serves `https://nexus.kasitek.co.za` and Spectra deployment
+`dpl_BpvTaLP9yfMmdJ3etxcokZDZPNHp` serves `https://spectra.kasitek.co.za`. The full production
+origins, headers, rewrite, OIDC, DNS, candidate and rollback evidence is in
+[`releases/2026-12-27-vercel-frontends.md`](./releases/2026-12-27-vercel-frontends.md); the
+backends are recorded in
+[`releases/2026-12-27-nexus-spectra-backends.md`](./releases/2026-12-27-nexus-spectra-backends.md).
