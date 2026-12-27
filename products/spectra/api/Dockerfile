@@ -24,5 +24,6 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/dist ./dist
 COPY --from=build /out/schema ./schema
 EXPOSE 4180
+RUN mkdir -p /data/artifacts && chown node:node /data/artifacts
 USER node
 CMD ["node", "dist/composition/server.js"]
