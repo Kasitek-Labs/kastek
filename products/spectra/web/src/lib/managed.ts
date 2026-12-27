@@ -2,13 +2,17 @@ import type {
   Artifact,
   AuditEvent,
   Baseline,
+  ConfirmServerEnrollmentResponse,
+  CreateServerEnrollmentResponse,
   Invitation,
   Member,
+  PairingPermission,
   Run,
   RunComparison,
   RunDetail,
   RunEvent,
   SecretRecord,
+  ServerEnrollment,
   Suite,
   SuiteCase,
   SuitePreviewResult,
@@ -771,6 +775,45 @@ export const managedApi = {
     }),
   assignRunRunner: (workspaceId: string, runId: string, runnerId: string | null) =>
     request<{ run: Run }>(`/api/workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/runner`, { method: "POST", body: { runnerId } }),
+  pairingConfig: (signal?: AbortSignal) =>
+    request<{
+      protocolVersion: string;
+      product?: string;
+      issuer: string;
+      enrollment_protocol_version?: string;
+      enrollment_inspect_url?: string;
+      enrollment_claim_url?: string;
+      enrollment_token_ttl_seconds?: number;
+      permissions: PairingPermission[];
+    }>("/api/pairing/config", { signal }),
+  createServerEnrollment: (
+    workspaceId: string,
+    body: { name?: string; expectedServerUrl?: string | null; requestedPermissions?: PairingPermission[] },
+  ) =>
+    request<CreateServerEnrollmentResponse>(`/api/workspaces/${workspaceId}/server-enrollments`, {
+      method: "POST",
+      body,
+    }),
+  getServerEnrollment: (workspaceId: string, enrollmentId: string, signal?: AbortSignal) =>
+    request<{ enrollment: ServerEnrollment }>(
+      `/api/workspaces/${workspaceId}/server-enrollments/${encodeURIComponent(enrollmentId)}`,
+      { signal },
+    ),
+  confirmServerEnrollment: (
+    workspaceId: string,
+    enrollmentId: string,
+    body: { dpopPublicJwk: unknown; name?: string; permissions?: PairingPermission[] },
+    dpopProof: string,
+  ) =>
+    request<ConfirmServerEnrollmentResponse>(
+      `/api/workspaces/${workspaceId}/server-enrollments/${encodeURIComponent(enrollmentId)}/confirm`,
+      { method: "POST", headers: { dpop: dpopProof }, body },
+    ),
+  cancelServerEnrollment: (workspaceId: string, enrollmentId: string) =>
+    request<{ enrollment: ServerEnrollment }>(
+      `/api/workspaces/${workspaceId}/server-enrollments/${encodeURIComponent(enrollmentId)}/cancel`,
+      { method: "POST", body: {} },
+    ),
   telemetry: (signal?: AbortSignal) => request<ProductTelemetryStatus>("/api/telemetry", { signal }),
 };
 

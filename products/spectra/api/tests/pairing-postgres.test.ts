@@ -17,9 +17,9 @@ test("PostgreSQL migrations and store persist server pairings, replay guards and
     await runMigrations(pool, schemaDirectory);
     await runMigrations(pool, schemaDirectory);
     const tables = await pool.query<{ table_name: string }>(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'spectra' AND table_name IN ('server_pairings','pairing_replay_guards','pairing_signing_keys') ORDER BY table_name",
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'spectra' AND table_name IN ('server_pairings','server_enrollments','pairing_replay_guards','pairing_signing_keys') ORDER BY table_name",
     );
-    assert.deepEqual(tables.rows.map((row) => row.table_name), ["pairing_replay_guards", "pairing_signing_keys", "server_pairings"]);
+    assert.deepEqual(tables.rows.map((row) => row.table_name), ["pairing_replay_guards", "pairing_signing_keys", "server_enrollments", "server_pairings"]);
 
     const account = await store.ensureAccount({ issuer: "development", subject: "pg-pairing@example.com", email: "pg-pairing@example.com", displayName: "PG Pairing" });
     const workspace = await store.ensurePersonalWorkspace(account.id);

@@ -9,11 +9,13 @@ import type {
   CreateTargetInput,
   EnsureAccountInput,
   InvitationRecord,
+  PairingPermission,
   PairingSigningKeyRecord,
   PromoteBaselineInput,
   RunEventRecord,
   RunRecord,
   SecretRecord,
+  ServerEnrollmentRecord,
   ServerPairingRecord,
   SpectraAccount,
   SpectraWorkspace,
@@ -55,6 +57,28 @@ export interface CreateArtifactInput {
   storageKey: string;
   sizeBytes: number;
 }
+
+export interface ClaimServerEnrollmentInput {
+  id: string;
+  claimedServerId: string;
+  claimedServerName: string;
+  claimedServerUrl: string;
+  claimedServerPublicJwk: Record<string, unknown>;
+  claimedServerKeyThumbprint: string;
+  approvedPermissions: PairingPermission[];
+  serverVersion: string | null;
+  capabilities: string[] | Record<string, unknown> | null;
+  claimedAt: string;
+  updatedAt: string;
+}
+
+export type ClaimServerEnrollmentResult =
+  | { outcome: "claimed" | "idempotent"; record: ServerEnrollmentRecord }
+  | { outcome: "not_found" }
+  | { outcome: "expired"; record: ServerEnrollmentRecord }
+  | { outcome: "already_claimed"; record: ServerEnrollmentRecord }
+  | { outcome: "cancelled"; record: ServerEnrollmentRecord }
+  | { outcome: "already_completed"; record: ServerEnrollmentRecord };
 
 export interface SpectraStore {
   ensureAccount(input: EnsureAccountInput): Promise<SpectraAccount>;
@@ -144,6 +168,13 @@ export interface SpectraStore {
   listPairingSigningKeys(): Promise<PairingSigningKeyRecord[]>;
   savePairingSigningKey(record: PairingSigningKeyRecord): Promise<PairingSigningKeyRecord>;
   updatePairingSigningKey(kid: string, patch: Partial<PairingSigningKeyRecord>): Promise<PairingSigningKeyRecord | null>;
+
+  createServerEnrollment(record: ServerEnrollmentRecord): Promise<ServerEnrollmentRecord>;
+  getServerEnrollmentById(id: string): Promise<ServerEnrollmentRecord | null>;
+  getServerEnrollmentByTokenHash(tokenHash: string): Promise<ServerEnrollmentRecord | null>;
+  getServerEnrollmentByPairingId(pairingId: string): Promise<ServerEnrollmentRecord | null>;
+  claimServerEnrollment(input: ClaimServerEnrollmentInput): Promise<ClaimServerEnrollmentResult>;
+  updateServerEnrollment(id: string, patch: Partial<ServerEnrollmentRecord>): Promise<ServerEnrollmentRecord | null>;
 
   close(): Promise<void>;
 }

@@ -783,8 +783,9 @@ function RunnersPanel() {
   const [runnerId, setRunnerId] = useState("");
   const [runnerName, setRunnerName] = useState("");
   const [runnerGrantTtl, setRunnerGrantTtl] = useState("900");
-  const [runnerPairingTtl, setRunnerPairingTtl] = useState("600");
+  const [runnerPairingTtl, setRunnerPairingTtl] = useState("300");
   const [pairingInfo, setPairingInfo] = useState<Record<string, unknown> | null>(null);
+  const [pairingExpired, setPairingExpired] = useState(false);
   const [revokeRunner, setRevokeRunner] = useState<PrivateRunnerRecord | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
   const [assignOpen, setAssignOpen] = useState(false);
@@ -811,7 +812,7 @@ function RunnersPanel() {
           ...(runnerId.trim() ? { id: runnerId.trim() } : {}),
           ...(runnerName.trim() ? { name: runnerName.trim() } : {}),
           grantTtlSeconds: Number(runnerGrantTtl) || 900,
-          pairingTtlSeconds: Number(runnerPairingTtl) || 600,
+          pairingTtlSeconds: Number(runnerPairingTtl) || 300,
         }),
       "Private runner created with a short-lived pairing token.",
     );
@@ -819,6 +820,7 @@ function RunnersPanel() {
       setRunnerModalOpen(false);
       setRunnerId("");
       setRunnerName("");
+      setPairingExpired(false);
       setPairingInfo(result);
       runnersQuery.reload();
     }
@@ -827,6 +829,7 @@ function RunnersPanel() {
   const issuePairing = async (runner: PrivateRunnerRecord) => {
     const result = await action.run(() => client.runnerPairingToken(runner.id, {}), "New pairing token issued.");
     if (result) {
+      setPairingExpired(false);
       setPairingInfo({ ...result, runnerId: runner.id, runnerName: runner.name });
       runnersQuery.reload();
     }
@@ -858,15 +861,42 @@ function RunnersPanel() {
     }
   };
 
+  const pairingRunnerId = pairingInfo
+    ? String(pairingInfo.runnerId ?? (pairingInfo.runner as Record<string, unknown> | undefined)?.id ?? "")
+    : "";
+  const pairingRunner = pairingRunnerId ? runners.find((item) => item.id === pairingRunnerId) : undefined;
+  const pairingExpiresAtMs = typeof pairingInfo?.pairingExpiresAt === "string" ? Date.parse(pairingInfo.pairingExpiresAt) : NaN;
+  const pairingTerminal =
+    pairingRunner?.status === "active"
+    || pairingRunner?.status === "revoked"
+    || pairingExpired
+    || (Number.isFinite(pairingExpiresAtMs) && pairingExpiresAtMs <= Date.now());
+
   useEffect(() => {
-    if (!pairingInfo?.pairingToken) return;
-    const timer = setInterval(() => runnersQuery.reload(), 4000);
-    return () => clearInterval(timer);
-  }, [pairingInfo?.pairingToken]);
+    if (!pairingInfo?.pairingToken || pairingTerminal) return;
+    let active = true;
+    const timer = setInterval(() => {
+      if (!active) return;
+      if (Number.isFinite(pairingExpiresAtMs) && Date.now() >= pairingExpiresAtMs) {
+        setPairingExpired(true);
+        clearInterval(timer);
+        return;
+      }
+      runnersQuery.reload();
+    }, 4000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [pairingInfo?.pairingToken, pairingTerminal, pairingExpiresAtMs, runnersQuery.reload]);
 
   const serverUrl = typeof window !== "undefined" ? window.location.origin : "https://spectra.example.com";
-  const pairingCommand = pairingInfo?.pairingToken
-    ? `SPECTRA_RUNNER_SECRET_API_KEY=... pnpm --filter @kasitek/spectra-api runner -- \\\n  --server ${serverUrl} \\\n  --pairing-token ${String(pairingInfo.pairingToken)} \\\n  --data-dir ./spectra-runner-data`
+  const runnerEnvCommand = `read -r -s SPECTRA_RUNNER_PAIRING_TOKEN && export SPECTRA_RUNNER_PAIRING_TOKEN`;
+  const cliPairingCommand = pairingInfo?.pairingToken
+    ? `printf '%s\\n' "$SPECTRA_RUNNER_PAIRING_TOKEN" | \\\nSPECTRA_RUNNER_SECRET_API_KEY=... pnpm --filter @kasitek/spectra-api runner -- \\\n  --server ${serverUrl} \\\n  --data-dir ./spectra-runner-data \\\n  --token-stdin`
+    : "";
+  const dockerPairingCommand = pairingInfo?.pairingToken
+    ? `printf '%s\\n' "$SPECTRA_RUNNER_PAIRING_TOKEN" | \\\ndocker run --rm -i \\\n  -e SPECTRA_RUNNER_SECRET_API_KEY \\\n  -v "$PWD/spectra-runner-data:/data" \\\n  ghcr.io/kasitek/spectra-runner:latest \\\n  --server ${serverUrl} \\\n  --data-dir /data \\\n  --token-stdin`
     : "";
   const boundaryRunner = boundaryRunnerId ? runners.find((item) => item.id === boundaryRunnerId) : undefined;
 
@@ -1003,7 +1033,7 @@ function RunnersPanel() {
                 <Input value={runnerGrantTtl} onChange={(event) => setRunnerGrantTtl(event.target.value)} inputMode="numeric" />
               </Label>
               <Label className="field field-grow">
-                <span>Pairing token TTL (seconds, max 600)</span>
+                <span>Pairing token TTL (seconds, max 300)</span>
                 <Input value={runnerPairingTtl} onChange={(event) => setRunnerPairingTtl(event.target.value)} inputMode="numeric" />
               </Label>
             </div>
@@ -1021,30 +1051,70 @@ function RunnersPanel() {
       ) : null}
 
       {pairingInfo?.pairingToken ? (
-        <Modal title="Pair private runner" onClose={() => setPairingInfo(null)} wide>
+        <Modal
+          title="Pair private runner"
+          onClose={() => {
+            setPairingInfo(null);
+            setPairingExpired(false);
+          }}
+          wide
+        >
           <div className="stack">
-            <Notice tone="warning">
-              This pairing token is short-lived and can be used once. Start the outbound runner command before it expires; issue a new token
-              from the runner row if needed.
-            </Notice>
+            {pairingRunner?.status === "active" ? (
+              <Notice tone="success">
+                Runner <code>{pairingRunnerId}</code> is paired and active.
+              </Notice>
+            ) : pairingRunner?.status === "revoked" ? (
+              <Notice tone="error">
+                Runner <code>{pairingRunnerId}</code> has been revoked. Create a new runner to pair again.
+              </Notice>
+            ) : pairingExpired || (Number.isFinite(pairingExpiresAtMs) && pairingExpiresAtMs <= Date.now()) ? (
+              <Notice tone="warning">
+                This pairing token has expired. Issue a new pairing token from the runner row to connect.
+              </Notice>
+            ) : (
+              <Notice tone="warning">
+                This pairing token expires in 5 minutes and can be used once. Load it into your environment and pipe it via stdin (never pass the token directly in CLI arguments).
+              </Notice>
+            )}
             <MetaGrid
               entries={[
-                ["Runner ID", <code key="rid">{String(pairingInfo.runnerId ?? (pairingInfo.runner as Record<string, unknown> | undefined)?.id ?? "")}</code>],
+                ["Runner ID", <code key="rid">{pairingRunnerId}</code>],
                 ["Server ID", <code key="sid">{String(pairingInfo.serverId ?? "")}</code>],
+                ["Status", <StatusPill key="st" status={pairingRunner?.status ?? (pairingExpired ? "expired" : "pending")} />],
                 ["Pairing expires", formatDate(String(pairingInfo.pairingExpiresAt ?? ""))],
               ]}
             />
-            <CopyField label="pairing token" value={String(pairingInfo.pairingToken)} />
-            <div>
-              <span className="muted small">Run the outbound worker from the Spectra API package:</span>
-              <CodeBlock code={pairingCommand} copyable={false} />
-            </div>
+            {!pairingTerminal ? (
+              <>
+                <CopyField label="pairing token" value={String(pairingInfo.pairingToken)} />
+                <div className="stack">
+                  <span className="muted small">1. Load the token without adding it to shell history or process arguments:</span>
+                  <CodeBlock code={runnerEnvCommand} copyable />
+                </div>
+                <div className="stack">
+                  <span className="muted small">2a. CLI runner (reads token from stdin via <code>--token-stdin</code>):</span>
+                  <CodeBlock code={cliPairingCommand} copyable />
+                </div>
+                <div className="stack">
+                  <span className="muted small">2b. Docker runner (reads token from stdin via <code>--token-stdin</code>):</span>
+                  <CodeBlock code={dockerPairingCommand} copyable />
+                </div>
+              </>
+            ) : null}
             <p className="muted small">
               Provide target credentials with environment variables like <code>SPECTRA_RUNNER_SECRET_API_KEY</code>. Runner state is
               saved under the data directory so offline results flush on reconnect without managed fallback.
             </p>
             <div className="modal-actions">
-              <Button variant="default" type="button" onClick={() => setPairingInfo(null)}>
+              <Button
+                variant="default"
+                type="button"
+                onClick={() => {
+                  setPairingInfo(null);
+                  setPairingExpired(false);
+                }}
+              >
                 Done
               </Button>
             </div>

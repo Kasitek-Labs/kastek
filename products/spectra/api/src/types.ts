@@ -444,3 +444,38 @@ export interface PairingSigningKeyRecord {
   createdAt: string;
   rotatedAt: string | null;
 }
+
+export type ServerEnrollmentStatus =
+  | "pending"
+  | "awaiting_confirmation"
+  | "connected"
+  | "cancelled"
+  | "expired";
+
+export interface ServerEnrollmentRecord {
+  id: string;
+  product: "spectra";
+  workspaceId: string;
+  accountId: string;
+  issuer: string;
+  name: string;
+  expectedServerUrl: string | null;
+  tokenHash: string;
+  requestedPermissions: PairingPermission[];
+  status: ServerEnrollmentStatus;
+  claimedServerId: string | null;
+  claimedServerName: string | null;
+  claimedServerUrl: string | null;
+  claimedServerPublicJwk: Record<string, unknown> | null;
+  claimedServerKeyThumbprint: string | null;
+  approvedPermissions: PairingPermission[];
+  serverVersion: string | null;
+  capabilities: string[] | Record<string, unknown> | null;
+  claimedAt: string | null;
+  pairingId: string | null;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+}

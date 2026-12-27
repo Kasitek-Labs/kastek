@@ -15,6 +15,7 @@ import {
 } from "../lib/managed";
 import {
   DirectError,
+  claimDirectServerEnrollment,
   clearAllDirectTokens,
   clearDirectToken,
   getActiveDirectId,
@@ -33,7 +34,7 @@ import {
   type StorageLike,
 } from "../lib/direct";
 import { deleteDpopKey } from "../lib/dpop";
-import type { DirectConnection } from "../lib/types";
+import type { DirectConnection, PairingPermission } from "../lib/types";
 
 type Workspace = SessionResponse["workspaces"][number];
 
@@ -77,6 +78,12 @@ export interface SpectraContextValue {
   directRevoked: boolean;
   directNotice: { tone: "success" | "warning" | "error"; text: string } | null;
   connectDirect: (input: { name?: string; baseUrl: string; code: string }) => Promise<DirectConnection>;
+  connectEnrollment: (input: {
+    enrollmentId: string;
+    name?: string;
+    permissions?: PairingPermission[];
+    expectedServerUrl?: string | null;
+  }) => Promise<DirectConnection>;
   reconnectDirect: (connection: DirectConnection) => Promise<DirectConnection>;
   disconnectDirect: () => void;
   forgetDirect: (connectionId: string) => void;
@@ -284,6 +291,27 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
     return result.connection;
   }, [activeWorkspaceId, workspaces]);
 
+  const connectEnrollment = useCallback(async (input: {
+    enrollmentId: string;
+    name?: string;
+    permissions?: PairingPermission[];
+    expectedServerUrl?: string | null;
+  }) => {
+    const workspace = workspaces.find((item) => item.id === activeWorkspaceId);
+    if (!workspace) throw new DirectError("invalid_workspace", "Sign in to a Spectra workspace before connecting a server");
+    const result = await claimDirectServerEnrollment({ ...input, workspaceId: workspace.id });
+    const previousId = getActiveDirectId(storage());
+    if (previousId && previousId !== result.connection.id) clearDirectToken(previousId);
+    const next = upsertDirectConnection(result.connection, storage());
+    setDirectConnections(next);
+    setActiveDirectId(result.connection.id, storage());
+    setActiveDirectIdState(result.connection.id);
+    setDirectRevoked(false);
+    setDirectNotice(null);
+    setDirectTokenVersion((value) => value + 1);
+    return result.connection;
+  }, [activeWorkspaceId, workspaces]);
+
   const reconnectDirect = useCallback(async (connection: DirectConnection) => {
     const result = await reconnectDirectConnection(connection);
     const previousId = getActiveDirectId(storage());
@@ -384,6 +412,7 @@ export function SpectraProvider({ children }: { children: ReactNode }) {
     directRevoked,
     directNotice,
     connectDirect,
+    connectEnrollment,
     reconnectDirect,
     disconnectDirect,
     forgetDirect,

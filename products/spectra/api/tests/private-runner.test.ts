@@ -4,7 +4,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import { loadRunnerStates, pairPrivateRunner, runPrivateRunnerOnce } from "../src/private-runner.js";
+import { Readable } from "node:stream";
+import { loadRunnerStates, pairPrivateRunner, readRunnerPairingToken, runPrivateRunnerOnce } from "../src/private-runner.js";
 import { runWorkerOnce } from "../src/worker.js";
 import { as, createTestApp, session } from "./helpers.js";
 
@@ -65,7 +66,7 @@ test("private runner matches managed fixture results, never falls back to manage
   assert.equal(runner.runner.status, "pending");
   assert.ok(Date.parse(runner.pairingExpiresAt) > Date.now());
   const grantTtl = Date.parse(runner.pairingExpiresAt) - Date.now();
-  assert.ok(grantTtl <= 600_000 + 1000, "pairing token is short-lived");
+  assert.ok(grantTtl > 250_000 && grantTtl <= 300_000 + 1000, "pairing token defaults to 300s (5 min) TTL");
 
   const dataDir = await mkdtemp(join(tmpdir(), "spectra-runner-"));
   const state = await pairPrivateRunner({ serverUrl: originA, dataDir, pairingToken: runner.pairingToken, fetchImpl: fetchA, name: "Laptop runner" });
@@ -467,4 +468,75 @@ test("partial private run loses remaining trials after disconnect/revoke without
   const firstTrialId = returnedJob.trialId;
   assert.equal(completed.trials.find((trial: any) => trial.id === firstTrialId).workerId, "runner:partial-a");
   assert.ok(completed.trials.filter((trial: any) => trial.id !== firstTrialId).every((trial: any) => trial.workerId === "runner:partial-b"));
+});
+
+test("private runner bounds pairing TTL to 300s, consumes token atomically once, and reads env/stdin tokens without logging", async () => {
+  const a = await createTestApp({}, {});
+  const origin = "https://spectra-runner-enroll.test";
+  const fetchImpl = makeFetch({ [origin]: a.app });
+  const owner = await workspace(a.app, "runner-ttl@example.com");
+
+  // Requesting a larger TTL is clamped to 300s.
+  const runner = await createRunner(a.app, owner.base, owner.headers, {
+    id: "ttl-runner",
+    pairingTtlSeconds: 3600,
+  });
+  const ttlMs = Date.parse(runner.pairingExpiresAt) - Date.now();
+  assert.ok(ttlMs > 250_000 && ttlMs <= 300_000 + 1000, "pairing TTL is clamped to 300s max");
+
+  // Concurrent registration attempts with the same token allow exactly one winner.
+  const [r1, r2] = await Promise.all([
+    a.app.inject({ method: "POST", url: "/api/runners/register", payload: { pairingToken: runner.pairingToken, name: "Winner" } }),
+    a.app.inject({ method: "POST", url: "/api/runners/register", payload: { pairingToken: runner.pairingToken, name: "Competing" } }),
+  ]);
+  const statuses = [r1.statusCode, r2.statusCode].sort((x, y) => x - y);
+  assert.deepEqual(statuses, [200, 401]);
+
+  // Reading pairing token via env var works cleanly.
+  const envRunner = await createRunner(a.app, owner.base, owner.headers, { id: "env-runner" });
+  const envToken = await readRunnerPairingToken({ env: { SPECTRA_RUNNER_PAIRING_TOKEN: `  ${envRunner.pairingToken}\n` } });
+  assert.equal(envToken, envRunner.pairingToken);
+  const envDir = await mkdtemp(join(tmpdir(), "spectra-runner-env-"));
+  const envState = await pairPrivateRunner({
+    serverUrl: origin,
+    dataDir: envDir,
+    env: { SPECTRA_RUNNER_PAIRING_TOKEN: envRunner.pairingToken },
+    fetchImpl,
+  });
+  assert.equal(envState.runnerId, "env-runner");
+
+  // Reading pairing token via stdin (--token-stdin) works cleanly.
+  const stdinRunner = await createRunner(a.app, owner.base, owner.headers, { id: "stdin-runner" });
+  const stdinToken = await readRunnerPairingToken({
+    tokenStdin: true,
+    env: {},
+    stdin: Readable.from([`${stdinRunner.pairingToken}\n`]),
+  });
+  assert.equal(stdinToken, stdinRunner.pairingToken);
+  const stdinDir = await mkdtemp(join(tmpdir(), "spectra-runner-stdin-"));
+  const stdinState = await pairPrivateRunner({
+    serverUrl: origin,
+    dataDir: stdinDir,
+    tokenStdin: true,
+    env: {},
+    stdin: Readable.from([`${stdinRunner.pairingToken}\n`]),
+    fetchImpl,
+  });
+  assert.equal(stdinState.runnerId, "stdin-runner");
+
+  // Error messages never echo the pairing token.
+  await assert.rejects(
+    () =>
+      pairPrivateRunner({
+        serverUrl: origin,
+        env: { SPECTRA_RUNNER_PAIRING_TOKEN: stdinRunner.pairingToken },
+        fetchImpl,
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.equal(err.message.includes(stdinRunner.pairingToken), false);
+      return true;
+    },
+  );
+  await a.app.close();
 });

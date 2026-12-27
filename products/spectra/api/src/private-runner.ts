@@ -70,6 +70,8 @@ export interface PrivateRunnerOptions {
   serverUrl: string;
   dataDir?: string;
   pairingToken?: string;
+  tokenStdin?: boolean;
+  stdin?: AsyncIterable<Uint8Array | string>;
   name?: string;
   capabilities?: Record<string, unknown>;
   fetchImpl?: FetchLike;
@@ -79,6 +81,32 @@ export interface PrivateRunnerOptions {
   credentials?: Record<string, string>;
   env?: Record<string, string | undefined>;
   requestTimeoutMs?: number;
+}
+
+export async function readRunnerPairingToken(options: {
+  pairingToken?: string;
+  env?: Record<string, string | undefined>;
+  tokenStdin?: boolean;
+  stdin?: AsyncIterable<Uint8Array | string>;
+}): Promise<string | undefined> {
+  if (typeof options.pairingToken === "string" && options.pairingToken.trim()) {
+    return options.pairingToken.trim();
+  }
+  const env = options.env ?? process.env;
+  const fromEnv = env.SPECTRA_RUNNER_PAIRING_TOKEN;
+  if (typeof fromEnv === "string" && fromEnv.trim()) {
+    return fromEnv.trim();
+  }
+  if (options.tokenStdin) {
+    const stream = options.stdin ?? process.stdin;
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk));
+    }
+    const fromStdin = Buffer.concat(chunks).toString("utf8").trim();
+    if (fromStdin) return fromStdin;
+  }
+  return undefined;
 }
 
 const defaultPolicy: TargetPolicy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 10_000 };
@@ -156,20 +184,22 @@ export async function resolveLocalCredential(
  * server identity so overlapping runner ids across isolated servers never mix.
  */
 export async function pairPrivateRunner(options: PrivateRunnerOptions): Promise<PrivateRunnerState> {
-  if (!options.pairingToken) throw new Error("pairingToken is required to pair a private runner");
+  const pairingToken = await readRunnerPairingToken(options);
+  if (!pairingToken) throw new Error("pairingToken (or SPECTRA_RUNNER_PAIRING_TOKEN / --token-stdin) is required to pair a private runner");
   const fetchImpl = options.fetchImpl ?? fetch;
   const serverUrl = normaliseServerUrl(options.serverUrl);
   const { status, body } = await httpJson(fetchImpl, `${serverUrl}/api/runners/register`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      pairingToken: options.pairingToken,
+      pairingToken,
       ...(options.name ? { name: options.name } : {}),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
     }),
   });
   if (status !== 200) {
-    throw new Error(`Runner pairing failed (${status}): ${body?.error?.message ?? "unknown error"}`);
+    const message = typeof body?.error?.message === "string" ? body.error.message : "unknown error";
+    throw new Error(`Runner pairing failed (${status}): ${message}`);
   }
   const timestamp = new Date().toISOString();
   const state: PrivateRunnerState = {
@@ -389,8 +419,9 @@ export async function runPrivateRunnerOnce(options: PrivateRunnerOptions): Promi
   }
   let paired = false;
   if (!state) {
-    if (!options.pairingToken) return { paired: false, processed: false, pending: false };
-    state = await pairPrivateRunner(options);
+    const pairingToken = await readRunnerPairingToken(options);
+    if (!pairingToken) return { paired: false, processed: false, pending: false };
+    state = await pairPrivateRunner({ ...options, pairingToken });
     paired = true;
   }
   const persist = async () => {
