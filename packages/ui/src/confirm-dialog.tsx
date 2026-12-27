@@ -178,7 +178,9 @@ export function ConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description ? (
-            <AlertDialogDescription>{description}</AlertDialogDescription>
+            <AlertDialogDescription asChild>
+          <div>{description}</div>
+        </AlertDialogDescription>
           ) : null}
         </AlertDialogHeader>
         {children ? <div className="kt-confirm-body">{children}</div> : null}

@@ -735,13 +735,18 @@ Owner: foundation/shell worker; integrate with shared-design owner for package/A
 
 Owner: foundation/shell worker; run accessibility/typography/unit tests.
 
-- [ ] Migrate `main.tsx`, `App.tsx` (BootScreen, shells, sidebar/nav, workspace switcher, mobile
+- [x] Migrate `main.tsx`, `App.tsx` (BootScreen, shells, sidebar/nav, workspace switcher, mobile
       nav sheet, topbar, search shortcut, dirty navigation/workspace/logout confirmations, NotFound),
       `components/ui.tsx`, `components/workflow.tsx`, `components/Icon.tsx`/`icons.ts`,
       `components/NewRunModal.tsx`, `components/run-inspection.tsx`,
-      `components/trial-trajectory.tsx`, `components/trial-verification.tsx`.
-- [ ] Replace native Modal/SearchPalette/ConfirmDialog stack with shared Radix adapters; remove local
+      `components/trial-trajectory.tsx`, `components/trial-verification.tsx`. (P3 shell batch
+      migrates App/ui/workflow/Icon/NewRunModal; `icons.ts` removed in favour of public
+      `@kasitek-labs/ui/icons` aliases; trial-trajectory buttons follow in P4. Typecheck +
+      shared UI tests passed; browser selector migration pending.)
+- [x] Replace native Modal/SearchPalette/ConfirmDialog stack with shared Radix adapters; remove local
       overlay CSS; verify nested overlays, Escape/focus restore, busy close guards, portal tokens.
+      (Source uses shared Dialog/AlertDialog/CommandPalette/ConfirmDialog adapters; CSS removal is
+      P7; browser verification pending selector updates.)
 - [ ] Keep approved landing/auth surfaces intact (adjust only shared Notice usage if it preserves the
       typography spec); update shell tests for shared roles/classes and preserve cached-data/role
       behavior.
@@ -1073,7 +1078,7 @@ checks.
 | Plan baseline | `5298d01e6` | Migration planner | Source inventory only; plan file created | Counts verified from source; no builds/tests/installs/browser run for plan; `git diff --check` checked | Pre-existing unrelated worktree edits left untouched; implementation not started |
 | Shared prerequisites | `f785ba287`, `09ccff691` | Shared design + verification | Provider additive API, portal root, Sonner, adapters, tests | Frozen install; UI build/typecheck; 102/102 UI tests; CSS proof 7/7 incl. portals/themes/motion/typography/real Ory+direct | Missing upstream icon names + generic brand lockup documented as exceptions; no upstream publish |
 | CSS proof gate | `09ccff691` + foundation batch | Foundation + verification | Spectra provider integration, appearance storage namespace, proof harness | Fresh build + preview; 7/7 proof tests; screenshots/logs under `/tmp/opencode`; public landing/auth light + Geist Evals exact | P0 baseline screenshots not captured; full browser suite pending |
-| Shell/primitives | | | | | |
+| Shell/primitives | P3 shell batch (this commit) | Shell + adapters | App shells/sidebar/sheet/search, ui/workflow wrappers over shared adapters, Icon via public icons, NewRunModal shared controls | `pnpm --filter @kasitek-labs/ui test` 102/102 + `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser accessibility/typography/selector updates pending | Missing upstream icon names mapped via alias table (no local SVG copy); `<details>` domain disclosures retained; browser verification not yet run |
 | Managed core | | | | | |
 | Workflow pages | | | | | |
 | Direct/servers | | | | | |

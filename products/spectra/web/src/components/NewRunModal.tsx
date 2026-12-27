@@ -9,6 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { useSpectra } from "../state/session";
 import { useWorkflow } from "../state/workflow";
 import { errorMessage, managedApi } from "../lib/managed";
@@ -17,6 +22,10 @@ import { resolveInitialNewRunTab, type NewRunTab } from "../lib/runs-ledger";
 import { defaultSuite, defaultTarget, targetOptionLabel } from "../lib/targets";
 import { EmptyState, ErrorBanner, Loading, Modal, Notice } from "./ui";
 import type { NexusTargetConfig } from "../lib/types";
+
+const MANAGED_RUNNER_VALUE = "__managed_workers__";
+const NO_ENVIRONMENT_VALUE = "__none__";
+const SERVER_DEFAULT_PROVIDER_VALUE = "__server_default__";
 
 export interface NewRunModalOptions {
   tab?: NewRunTab;
@@ -126,6 +135,11 @@ function NewRunModalDialog({
   const [providerConnectionId, setProviderConnectionId] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const requestClose = () => {
+    if (busy) return;
+    onClose();
+  };
 
   const plansQuery = useQuery(["new-run-plans", sourceKey, epoch], (signal) => client.listPlans(false, signal), true);
   const runnersQuery = useQuery(
@@ -283,345 +297,356 @@ function NewRunModalDialog({
   const suitePreview = suitePreviewQuery.data;
 
   return (
-    <Modal title="New run" onClose={onClose} wide>
-      <div className="tabs" role="tablist" aria-label="Run type">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "plan"}
-          className={`tab ${tab === "plan" ? "active" : ""}`}
-          onClick={() => selectTab("plan")}
-        >
-          Regression plan{activePlans.length > 0 ? ` (${activePlans.length})` : ""}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "quick"}
-          className={`tab ${tab === "quick" ? "active" : ""}`}
-          onClick={() => selectTab("quick")}
-        >
-          Quick run
-        </button>
-      </div>
+    <Modal title="New run" onClose={requestClose} wide>
+      <Tabs value={tab} onValueChange={(value) => selectTab(value as NewRunTab)}>
+        <TabsList aria-label="Run type">
+          <TabsTrigger value="plan">
+            Regression plan{activePlans.length > 0 ? ` (${activePlans.length})` : ""}
+          </TabsTrigger>
+          <TabsTrigger value="quick">Quick run</TabsTrigger>
+        </TabsList>
 
-      {!canRun ? (
-        <Notice tone="info">Your {activeWorkspace!.role} role can read results but cannot start runs.</Notice>
-      ) : null}
-      {submitError ? <Notice tone="error">{submitError}</Notice> : null}
+        {!canRun ? (
+          <Notice tone="info">Your {activeWorkspace!.role} role can read results but cannot start runs.</Notice>
+        ) : null}
+        {submitError ? <Notice tone="error">{submitError}</Notice> : null}
 
-      {tab === "plan" ? (
-        plansQuery.loading && !plansQuery.data ? (
-          <Loading label="Loading regression plans…" />
-        ) : plansQuery.error ? (
-          <ErrorBanner error={plansQuery.error} onRetry={plansQuery.reload} />
-        ) : activePlans.length === 0 ? (
-          <EmptyState title="No regression plans yet">
-            <span>Regression plans bundle agent profiles, suites, and targets into repeatable release and CI checks.</span>
-            <div className="empty-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  onClose();
-                  navigate("/plans");
-                }}
-              >
-                Create regression plan
-              </button>
-              <button type="button" className="btn" onClick={() => selectTab("quick")}>
-                Use quick run instead
-              </button>
-            </div>
-          </EmptyState>
-        ) : (
-          <form className="stack" onSubmit={launchPlan}>
-            <label className="field">
-              <span>Regression plan</span>
-              <select
-                aria-label="Regression plan"
-                value={selectedPlan?.id ?? ""}
-                onChange={(event) => setPlanId(event.target.value)}
-              >
-                {activePlans.map((plan) => (
-                  <option key={plan.id} value={plan.id}>
-                    {plan.name} · r{plan.revision}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {activeRunners.length > 0 ? (
-              <label className="field">
-                <span>Runner</span>
-                <select
-                  aria-label="Execution runner"
-                  value={runnerId}
-                  onChange={(event) => setRunnerId(event.target.value)}
-                >
-                  <option value="">Managed workers</option>
-                  {activeRunners.map((runner) => (
-                    <option key={runner.id} value={runner.id}>
-                      {runner.name} ({runner.status})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-
-            {selectedPlan ? (
-              <div className="new-run-summary">
-                <div className="chip-row" style={{ margin: 0 }}>
-                  <span className="version-badge">r{selectedPlan.revision}</span>
-                  <span className="chip">{selectedPlan.comparisonMode}</span>
-                  <span className={`chip ${selectedPlan.freshness.stale ? "chip-regressed" : "chip-improved"}`}>
-                    {selectedPlan.freshness.stale ? "stale" : "fresh"}
-                  </span>
+        <TabsContent value="plan">
+          {tab === "plan" ? (
+            plansQuery.loading && !plansQuery.data ? (
+              <Loading label="Loading regression plans…" />
+            ) : plansQuery.error ? (
+              <ErrorBanner error={plansQuery.error} onRetry={plansQuery.reload} />
+            ) : activePlans.length === 0 ? (
+              <EmptyState title="No regression plans yet">
+                <span>Regression plans bundle agent profiles, suites, and targets into repeatable release and CI checks.</span>
+                <div className="empty-actions">
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      requestClose();
+                      navigate("/plans");
+                    }}
+                  >
+                    Create regression plan
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => selectTab("quick")}>
+                    Use quick run instead
+                  </Button>
                 </div>
-                {selectedPlan.description ? <p className="muted small" style={{ margin: 0 }}>{selectedPlan.description}</p> : null}
-                {planPreviewQuery.loading && !planPreview ? <Loading label="Checking plan readiness…" /> : null}
-                {planPreviewQuery.error ? <ErrorBanner error={planPreviewQuery.error} onRetry={planPreviewQuery.reload} /> : null}
-                {planPreview ? (
-                  planPreview.valid ? (
+              </EmptyState>
+            ) : (
+              <form className="stack" onSubmit={launchPlan}>
+                <div className="field">
+                  <Label htmlFor="new-run-plan">Regression plan</Label>
+                  <Select value={selectedPlan?.id ?? ""} onValueChange={setPlanId}>
+                    <SelectTrigger id="new-run-plan" aria-label="Regression plan" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {activePlans.map((plan) => (
+                        <SelectItem key={plan.id} value={plan.id}>
+                          {plan.name} · r{plan.revision}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {activeRunners.length > 0 ? (
+                  <div className="field">
+                    <Label htmlFor="new-run-runner">Runner</Label>
+                    <Select
+                      value={runnerId || MANAGED_RUNNER_VALUE}
+                      onValueChange={(value) => setRunnerId(value === MANAGED_RUNNER_VALUE ? "" : value)}
+                    >
+                      <SelectTrigger id="new-run-runner" aria-label="Execution runner" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={MANAGED_RUNNER_VALUE}>Managed workers</SelectItem>
+                        {activeRunners.map((runner) => (
+                          <SelectItem key={runner.id} value={runner.id}>
+                            {runner.name} ({runner.status})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+
+                {selectedPlan ? (
+                  <div className="new-run-summary">
+                    <div className="chip-row" style={{ margin: 0 }}>
+                      <span className="version-badge">r{selectedPlan.revision}</span>
+                      <span className="chip">{selectedPlan.comparisonMode}</span>
+                      <span className={`chip ${selectedPlan.freshness.stale ? "chip-regressed" : "chip-improved"}`}>
+                        {selectedPlan.freshness.stale ? "stale" : "fresh"}
+                      </span>
+                    </div>
+                    {selectedPlan.description ? <p className="muted small" style={{ margin: 0 }}>{selectedPlan.description}</p> : null}
+                    {planPreviewQuery.loading && !planPreview ? <Loading label="Checking plan readiness…" /> : null}
+                    {planPreviewQuery.error ? <ErrorBanner error={planPreviewQuery.error} onRetry={planPreviewQuery.reload} /> : null}
+                    {planPreview ? (
+                      planPreview.valid ? (
+                        <>
+                          <p className="muted small" style={{ margin: 0 }}>
+                            Ready to launch
+                            {planMatrixCount > 0 ? ` · ${planMatrixCount} planned run(s)` : ""}
+                            {planSuiteCount !== undefined ? ` · ${planSuiteCount} suite(s)` : ""}
+                          </p>
+                          {planPreview.warnings.length > 0 ? (
+                            <Notice tone="warning">
+                              <strong>Warnings:</strong> {planPreview.warnings.join(" ")}
+                            </Notice>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          <Notice tone="error">
+                            <strong>Blockers:</strong> {planPreview.blockers.join(" ") || "Plan is not ready to launch."}
+                          </Notice>
+                          <div>
+                            <Link
+                              to={`/plans/${encodeURIComponent(selectedPlan.id)}`}
+                              className="small"
+                              onClick={(event) => {
+                                if (busy) event.preventDefault();
+                                else requestClose();
+                              }}
+                            >
+                              Open plan to fix
+                            </Link>
+                          </div>
+                        </>
+                      )
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="modal-actions">
+                  <Button type="button" variant="outline" onClick={requestClose}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    loading={busy}
+                    loadingLabel="Launching…"
+                    disabled={!canRun || busy || !selectedPlan || Boolean(planPreview && !planPreview.valid)}
+                  >
+                    Launch plan
+                  </Button>
+                </div>
+              </form>
+            )
+          ) : null}
+        </TabsContent>
+
+        <TabsContent value="quick">
+          {tab === "quick" ? (
+            <form className="stack" onSubmit={submitQuickRun}>
+              <ErrorBanner error={suitesQuery.error} onRetry={suitesQuery.reload} />
+              <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
+              <div className="field">
+                <Label htmlFor="new-run-suite">Suite</Label>
+                <Select value={chosenSuite?.id ?? ""} onValueChange={setSuiteId}>
+                  <SelectTrigger id="new-run-suite" aria-label="Run suite" disabled={suites.length === 0} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {suites.map((suite) => (
+                      <SelectItem key={suite.id} value={suite.id}>
+                        {suite.name} · v{suite.version} · {suite.cases.length} case{suite.cases.length === 1 ? "" : "s"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="field">
+                <Label htmlFor="new-run-target">Target</Label>
+                <Select value={chosenTarget?.id ?? ""} onValueChange={setTargetId}>
+                  <SelectTrigger id="new-run-target" aria-label="Run target" disabled={targets.length === 0} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {targets.map((target) => (
+                      <SelectItem key={target.id} value={target.id}>
+                        {targetOptionLabel(target)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {chosenTarget?.kind === "codex" || chosenTarget?.kind === "opencode" ? (() => {
+                const config = chosenTarget.config as { command?: string; version?: string; model?: string };
+                return (
+                  <Notice tone="info">
+                    <strong>{chosenTarget.kind === "codex" ? "Codex" : "OpenCode"} CLI runtime:</strong> {config.command ?? chosenTarget.kind}
+                    {config.version ? ` · pinned ${config.version}` : ""}
+                    {config.model ? ` · model ${config.model}` : ""}
+                    <br />
+                    <span className="muted small">
+                      Requires an authorized local/private runner (or ephemeral environment) to execute in an isolated workspace with native ATIF v2 capture.
+                    </span>
+                  </Notice>
+                );
+              })() : chosenTarget?.kind === "nexus" ? (() => {
+                const config = chosenTarget.config as NexusTargetConfig;
+                const runners = activeRunners.find((runner) => runner.id === runnerId);
+                return (
+                  <Notice tone="info">
+                    <strong>Nexus execution target:</strong> {config.agentName ?? config.agentId} ·{" "}
+                    {config.agentVersion !== undefined ? `revision v${config.agentVersion}` : `revision ${config.versionId.slice(0, 8)}`} · deployment{" "}
+                    <span className="mono">{config.deploymentId.slice(0, 8)}</span>
+                    {config.model ? ` · model ${config.model}` : ""} · server <span className="mono">{config.baseUrl ?? config.connectionId}</span>
+                    <br />
+                    <span className="muted small">
+                      Isolated temporary session per trial · execution:{" "}
+                      {runners ? `private runner ${runners.name}` : "hosted managed worker (localhost/private servers require assigning a private runner)"}
+                    </span>
+                  </Notice>
+                );
+              })() : null}
+
+              <div className="field">
+                <Label htmlFor="new-run-environment">Evaluation environment (optional)</Label>
+                <Select
+                  value={environmentId || NO_ENVIRONMENT_VALUE}
+                  onValueChange={(value) => setEnvironmentId(value === NO_ENVIRONMENT_VALUE ? "" : value)}
+                >
+                  <SelectTrigger id="new-run-environment" aria-label="Run environment" disabled={environments.length === 0} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_ENVIRONMENT_VALUE}>None · run the selected target directly</SelectItem>
+                    {environments.map((environment) => (
+                      <SelectItem key={String(environment.id)} value={String(environment.id)}>
+                        {String(environment.name ?? environment.id)} · r{String(environment.revision ?? 1)} · {String(environment.lifecycle ?? "")} / {String(environment.adapterId ?? "")}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {chosenEnvironment ? (
+                <div className="new-run-summary">
+                  <p className="muted small" style={{ margin: 0 }}>
+                    {chosenEnvironment.lifecycle === "connected"
+                      ? "Connected environment — the selected target is evaluated on its existing server."
+                      : `${chosenEnvironment.lifecycle === "persistent" ? "Persistent test-only server" : "Ephemeral container"} — pinned Agent Profile revision is deployed onto the environment, executed, then ${chosenEnvironment.lifecycle === "persistent" ? "verified-reset" : "destroyed"}.`}
+                  </p>
+                  {environmentNeedsProfile ? (
+                    <div className="field-row">
+                      <div className="field field-grow">
+                        <Label htmlFor="new-run-profile">Agent Profile</Label>
+                        <Select value={profileId} onValueChange={setProfileId}>
+                          <SelectTrigger id="new-run-profile" aria-label="Run environment profile" className="w-full">
+                            <SelectValue placeholder="Select profile…" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {profiles.map((profile) => (
+                              <SelectItem key={profile.id} value={profile.id}>
+                                {profile.name} ({profile.id}) · r{profile.currentRevision} · {profile.runtimeKind ?? "nexus"}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="field" style={{ minWidth: 150 }}>
+                        <Label htmlFor="new-run-profile-revision">Profile revision</Label>
+                        <Input
+                          id="new-run-profile-revision"
+                          type="number"
+                          min={1}
+                          step={1}
+                          aria-label="Run environment profile revision"
+                          value={profileRevision}
+                          onChange={(event) => setProfileRevision(event.target.value)}
+                          placeholder={chosenProfile?.currentRevision ? String(chosenProfile.currentRevision) : "latest"}
+                        />
+                      </div>
+                      <div className="field field-grow">
+                        <Label htmlFor="new-run-provider-connection">Provider connection (optional)</Label>
+                        <Select
+                          value={providerConnectionId || SERVER_DEFAULT_PROVIDER_VALUE}
+                          onValueChange={(value) => setProviderConnectionId(value === SERVER_DEFAULT_PROVIDER_VALUE ? "" : value)}
+                        >
+                          <SelectTrigger id="new-run-provider-connection" aria-label="Run environment provider connection" className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={SERVER_DEFAULT_PROVIDER_VALUE}>Server default / deterministic</SelectItem>
+                            {providerConnections.map((provider) => (
+                              <SelectItem key={provider.id} value={provider.id}>
+                                {provider.name} · {provider.preset ?? "provider"}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {chosenSuite ? (
+                <div className="new-run-summary">
+                  {suitePreviewQuery.loading && !suitePreview ? <Loading label="Checking suite…" /> : null}
+                  {suitePreviewQuery.error ? <ErrorBanner error={suitePreviewQuery.error} onRetry={suitePreviewQuery.reload} /> : null}
+                  {suitePreview ? (
                     <>
                       <p className="muted small" style={{ margin: 0 }}>
-                        Ready to launch
-                        {planMatrixCount > 0 ? ` · ${planMatrixCount} planned run(s)` : ""}
-                        {planSuiteCount !== undefined ? ` · ${planSuiteCount} suite(s)` : ""}
+                        {suitePreview.ok
+                          ? `Ready: ${suitePreview.trialIds.length} planned trial(s)`
+                          : "Plan compilation found blockers. Resolve them in the suite before submitting."}
                       </p>
-                      {planPreview.warnings.length > 0 ? (
+                      {suitePreview.blockers.length > 0 ? (
+                        <Notice tone="error">
+                          <strong>Blockers:</strong> {suitePreview.blockers.map((blocker) => blocker.message).join(" ")}
+                        </Notice>
+                      ) : null}
+                      {suitePreview.warnings.length > 0 ? (
                         <Notice tone="warning">
-                          <strong>Warnings:</strong> {planPreview.warnings.join(" ")}
+                          <strong>Warnings:</strong> {suitePreview.warnings.map((warning) => warning.message).join(" ")}
                         </Notice>
                       ) : null}
                     </>
-                  ) : (
-                    <>
-                      <Notice tone="error">
-                        <strong>Blockers:</strong> {planPreview.blockers.join(" ") || "Plan is not ready to launch."}
-                      </Notice>
-                      <div>
-                        <Link
-                          to={`/plans/${encodeURIComponent(selectedPlan.id)}`}
-                          className="small"
-                          onClick={onClose}
-                        >
-                          Open plan to fix
-                        </Link>
-                      </div>
-                    </>
-                  )
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="modal-actions">
-              <button type="button" className="btn" onClick={onClose}>
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={!canRun || busy || !selectedPlan || Boolean(planPreview && !planPreview.valid)}
-              >
-                {busy ? "Launching…" : "Launch plan"}
-              </button>
-            </div>
-          </form>
-        )
-      ) : (
-        <form className="stack" onSubmit={submitQuickRun}>
-          <ErrorBanner error={suitesQuery.error} onRetry={suitesQuery.reload} />
-          <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
-          <label className="field">
-            <span>Suite</span>
-            <select
-              aria-label="Run suite"
-              value={chosenSuite?.id ?? ""}
-              onChange={(event) => setSuiteId(event.target.value)}
-              disabled={suites.length === 0}
-            >
-              {suites.map((suite) => (
-                <option key={suite.id} value={suite.id}>
-                  {suite.name} · v{suite.version} · {suite.cases.length} case{suite.cases.length === 1 ? "" : "s"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Target</span>
-            <select
-              aria-label="Run target"
-              value={chosenTarget?.id ?? ""}
-              onChange={(event) => setTargetId(event.target.value)}
-              disabled={targets.length === 0}
-            >
-              {targets.map((target) => (
-                <option key={target.id} value={target.id}>
-                  {targetOptionLabel(target)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {chosenTarget?.kind === "codex" || chosenTarget?.kind === "opencode" ? (() => {
-            const config = chosenTarget.config as { command?: string; version?: string; model?: string };
-            return (
-              <Notice tone="info">
-                <strong>{chosenTarget.kind === "codex" ? "Codex" : "OpenCode"} CLI runtime:</strong> {config.command ?? chosenTarget.kind}
-                {config.version ? ` · pinned ${config.version}` : ""}
-                {config.model ? ` · model ${config.model}` : ""}
-                <br />
-                <span className="muted small">
-                  Requires an authorized local/private runner (or ephemeral environment) to execute in an isolated workspace with native ATIF v2 capture.
-                </span>
-              </Notice>
-            );
-          })() : chosenTarget?.kind === "nexus" ? (() => {
-            const config = chosenTarget.config as NexusTargetConfig;
-            const runners = activeRunners.find((runner) => runner.id === runnerId);
-            return (
-              <Notice tone="info">
-                <strong>Nexus execution target:</strong> {config.agentName ?? config.agentId} ·{" "}
-                {config.agentVersion !== undefined ? `revision v${config.agentVersion}` : `revision ${config.versionId.slice(0, 8)}`} · deployment{" "}
-                <span className="mono">{config.deploymentId.slice(0, 8)}</span>
-                {config.model ? ` · model ${config.model}` : ""} · server <span className="mono">{config.baseUrl ?? config.connectionId}</span>
-                <br />
-                <span className="muted small">
-                  Isolated temporary session per trial · execution:{" "}
-                  {runners ? `private runner ${runners.name}` : "hosted managed worker (localhost/private servers require assigning a private runner)"}
-                </span>
-              </Notice>
-            );
-          })() : null}
-
-          <label className="field">
-            <span>Evaluation environment (optional)</span>
-            <select
-              aria-label="Run environment"
-              value={environmentId}
-              onChange={(event) => setEnvironmentId(event.target.value)}
-              disabled={environments.length === 0}
-            >
-              <option value="">None · run the selected target directly</option>
-              {environments.map((environment) => (
-                <option key={String(environment.id)} value={String(environment.id)}>
-                  {String(environment.name ?? environment.id)} · r{String(environment.revision ?? 1)} · {String(environment.lifecycle ?? "")} / {String(environment.adapterId ?? "")}
-                </option>
-              ))}
-            </select>
-          </label>
-          {chosenEnvironment ? (
-            <div className="new-run-summary">
-              <p className="muted small" style={{ margin: 0 }}>
-                {chosenEnvironment.lifecycle === "connected"
-                  ? "Connected environment — the selected target is evaluated on its existing server."
-                  : `${chosenEnvironment.lifecycle === "persistent" ? "Persistent test-only server" : "Ephemeral container"} — pinned Agent Profile revision is deployed onto the environment, executed, then ${chosenEnvironment.lifecycle === "persistent" ? "verified-reset" : "destroyed"}.`}
-              </p>
-              {environmentNeedsProfile ? (
-                <div className="field-row">
-                  <label className="field field-grow">
-                    <span>Agent Profile</span>
-                    <select
-                      aria-label="Run environment profile"
-                      value={profileId}
-                      onChange={(event) => setProfileId(event.target.value)}
-                    >
-                      <option value="">Select profile…</option>
-                      {profiles.map((profile) => (
-                        <option key={profile.id} value={profile.id}>
-                          {profile.name} ({profile.id}) · r{profile.currentRevision} · {profile.runtimeKind ?? "nexus"}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="field" style={{ minWidth: 150 }}>
-                    <span>Profile revision</span>
-                    <input
-                      type="number"
-                      min={1}
-                      step={1}
-                      aria-label="Run environment profile revision"
-                      value={profileRevision}
-                      onChange={(event) => setProfileRevision(event.target.value)}
-                      placeholder={chosenProfile?.currentRevision ? String(chosenProfile.currentRevision) : "latest"}
-                    />
-                  </label>
-                  <label className="field field-grow">
-                    <span>Provider connection (optional)</span>
-                    <select
-                      aria-label="Run environment provider connection"
-                      value={providerConnectionId}
-                      onChange={(event) => setProviderConnectionId(event.target.value)}
-                    >
-                      <option value="">Server default / deterministic</option>
-                      {providerConnections.map((provider) => (
-                        <option key={provider.id} value={provider.id}>
-                          {provider.name} · {provider.preset ?? "provider"}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  ) : null}
+                  {chosenSuite.cases.length > 0 ? (
+                    <details className="new-run-cases">
+                      <summary>
+                        Preview {chosenSuite.cases.length} case{chosenSuite.cases.length === 1 ? "" : "s"}
+                      </summary>
+                      <ul>
+                        {chosenSuite.cases.map((item) => (
+                          <li key={item.id}>{item.title || item.id}</li>
+                        ))}
+                      </ul>
+                      {suitePreview?.digest ? (
+                        <div className="muted small mono">digest {suitePreview.digest.slice(0, 16)}…</div>
+                      ) : null}
+                    </details>
+                  ) : null}
                 </div>
               ) : null}
-            </div>
-          ) : null}
 
-          {chosenSuite ? (
-            <div className="new-run-summary">
-              {suitePreviewQuery.loading && !suitePreview ? <Loading label="Checking suite…" /> : null}
-              {suitePreviewQuery.error ? <ErrorBanner error={suitePreviewQuery.error} onRetry={suitePreviewQuery.reload} /> : null}
-              {suitePreview ? (
-                <>
-                  <p className="muted small" style={{ margin: 0 }}>
-                    {suitePreview.ok
-                      ? `Ready: ${suitePreview.trialIds.length} planned trial(s)`
-                      : "Plan compilation found blockers. Resolve them in the suite before submitting."}
-                  </p>
-                  {suitePreview.blockers.length > 0 ? (
-                    <Notice tone="error">
-                      <strong>Blockers:</strong> {suitePreview.blockers.map((blocker) => blocker.message).join(" ")}
-                    </Notice>
-                  ) : null}
-                  {suitePreview.warnings.length > 0 ? (
-                    <Notice tone="warning">
-                      <strong>Warnings:</strong> {suitePreview.warnings.map((warning) => warning.message).join(" ")}
-                    </Notice>
-                  ) : null}
-                </>
-              ) : null}
-              {chosenSuite.cases.length > 0 ? (
-                <details className="new-run-cases">
-                  <summary>
-                    Preview {chosenSuite.cases.length} case{chosenSuite.cases.length === 1 ? "" : "s"}
-                  </summary>
-                  <ul>
-                    {chosenSuite.cases.map((item) => (
-                      <li key={item.id}>{item.title || item.id}</li>
-                    ))}
-                  </ul>
-                  {suitePreview?.digest ? (
-                    <div className="muted small mono">digest {suitePreview.digest.slice(0, 16)}…</div>
-                  ) : null}
-                </details>
-              ) : null}
-            </div>
+              <div className="modal-actions">
+                <Button type="button" variant="outline" onClick={requestClose}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  loading={busy}
+                  loadingLabel="Submitting…"
+                  disabled={!canRun || busy || !chosenSuite || !chosenTarget || (environmentNeedsProfile && !profileId) || Boolean(suitePreview && !suitePreview.ok)}
+                >
+                  Run evaluation
+                </Button>
+              </div>
+            </form>
           ) : null}
-
-          <div className="modal-actions">
-            <button type="button" className="btn" onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={!canRun || busy || !chosenSuite || !chosenTarget || (environmentNeedsProfile && !profileId) || Boolean(suitePreview && !suitePreview.ok)}
-            >
-              {busy ? "Submitting…" : "Run evaluation"}
-            </button>
-          </div>
-        </form>
-      )}
+        </TabsContent>
+      </Tabs>
     </Modal>
   );
 }
