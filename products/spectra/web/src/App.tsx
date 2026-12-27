@@ -229,7 +229,7 @@ function ManagedShellContent() {
         { to: "/environments", label: "Environments", icon: "Box" },
         { to: "/connections", label: "Connections & runners", icon: "Plug" },
         { to: "/captures", label: "Captures & evidence", icon: "ShieldCheck" },
-        { to: "/servers", label: "Self-hosted servers", icon: "Globe" },
+        { to: "/servers", label: "Evaluation servers", icon: "Globe" },
         { to: "/settings", label: "Settings", icon: "Settings" },
       ],
     },

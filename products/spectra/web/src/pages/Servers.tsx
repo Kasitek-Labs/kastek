@@ -9,7 +9,7 @@ import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { useSpectra } from "../state/session";
-import { EmptyState, errorText, formatDate, Notice } from "../components/ui";
+import { EmptyState, errorText, formatDate, Modal, Notice } from "../components/ui";
 import { ConfirmDialog } from "../components/workflow";
 import { DirectError, normalizeServerUrl } from "../lib/direct";
 import type { DirectConnection } from "../lib/types";
@@ -168,9 +168,20 @@ export function ServersPage() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
   const directActive = Boolean(activeDirect && activeDirectToken);
   const issuerUrl = typeof window !== "undefined" ? window.location.origin : "https://spectra.example";
   const workspaceId = activeWorkspace?.id ?? "<workspace-id>";
+
+  const openConnect = () => {
+    setError(null);
+    setConnectOpen(true);
+  };
+
+  const closeConnect = () => {
+    if (busy) return;
+    setConnectOpen(false);
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -179,6 +190,7 @@ export function ServersPage() {
     try {
       normalizeServerUrl(baseUrl);
       await connectDirect({ name: name.trim() || undefined, baseUrl, code });
+      setConnectOpen(false);
       navigate("/direct");
     } catch (caught) {
       setError(caught instanceof DirectError || caught instanceof Error ? caught.message : String(caught));
@@ -191,9 +203,16 @@ export function ServersPage() {
     <>
       <header className="page-head">
         <div>
-          <h1>Servers</h1>
-          <p className="muted">Connect a self-hosted evaluation server.</p>
+          <h1>Evaluation servers</h1>
+          <p className="muted">Connect self-hosted evaluation servers.</p>
         </div>
+        {directConnections.length > 0 ? (
+          <div className="page-actions">
+            <Button type="button" size="sm" onClick={openConnect}>
+              Connect server
+            </Button>
+          </div>
+        ) : null}
       </header>
 
       {revoked ? (
@@ -221,85 +240,70 @@ export function ServersPage() {
         </Notice>
       ) : null}
 
-      <div className="servers-grid">
-        <Card className="panel min-w-0 gap-3.5 p-4">
-          <div className="panel-head">
-            <h2>Connect server</h2>
+      {directConnections.length === 0 ? (
+        <EmptyState title="No servers connected">
+          <div className="empty-actions">
+            <Button type="button" onClick={openConnect}>
+              Connect server
+            </Button>
           </div>
-          <div className="stack gap-3.5">
-            {error ? <Notice tone="error">{error}</Notice> : null}
-            <form className="form-stack" onSubmit={submit}>
-              <div className="field">
-                <Label htmlFor="server-display-name">Display name (optional)</Label>
-                <Input
-                  id="server-display-name"
-                  type="text"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Lab evals server"
-                  maxLength={80}
-                />
-              </div>
-              <div className="field">
-                <Label htmlFor="server-url">Server URL</Label>
-                <Input
-                  id="server-url"
-                  type="url"
-                  className="mono"
-                  value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                  required
-                  placeholder="http://127.0.0.1:4320"
-                />
-                <small className="muted">Use HTTPS for remote servers. Loopback HTTP is allowed for local development.</small>
-              </div>
-              <div className="field">
-                <Label htmlFor="server-pairing-code">Pairing code</Label>
-                <Input
-                  id="server-pairing-code"
-                  type="password"
-                  autoComplete="off"
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                  required
-                  placeholder="spc_…"
-                />
-                <small className="muted">
-                  One-time code from <code>evals pairing init</code>.
-                </small>
-              </div>
-              <div className="page-actions">
-                <Button type="submit" size="lg" disabled={busy}>
-                  {busy ? "Pairing server…" : "Pair server and open workspace"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </Card>
+        </EmptyState>
+      ) : (
+        <ul className="connection-list">
+          {directConnections.map((connection) => (
+            <SavedConnectionRow key={connection.id} connection={connection} />
+          ))}
+        </ul>
+      )}
 
-        <Card className="panel min-w-0 gap-3.5 p-4">
-          <div className="panel-head">
-            <h2>Saved servers</h2>
-          </div>
-          <div className="stack gap-3.5">
-            {directConnections.length === 0 ? (
-              <EmptyState title="No paired servers yet." />
-            ) : (
-              <ul className="connection-list">
-                {directConnections.map((connection) => (
-                  <SavedConnectionRow key={connection.id} connection={connection} />
-                ))}
-              </ul>
-            )}
-          </div>
-        </Card>
-      </div>
-
-      <Disclosure className="panel min-w-0 servers-help gap-3.5 p-4" summary={<strong>Server setup</strong>}>
-        <div className="stack gap-3.5">
-          <CodeBlock
-            copyable={false}
-            code={`# Evaluation server data root: ./spectra-workspace
+      {connectOpen ? (
+        <Modal title="Connect server" onClose={closeConnect}>
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          <form className="form-stack" onSubmit={submit}>
+            <div className="field">
+              <Label htmlFor="server-display-name">Display name (optional)</Label>
+              <Input
+                id="server-display-name"
+                type="text"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Lab evals server"
+                maxLength={80}
+              />
+            </div>
+            <div className="field">
+              <Label htmlFor="server-url">Server URL</Label>
+              <Input
+                id="server-url"
+                type="url"
+                className="mono"
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                required
+                placeholder="http://127.0.0.1:4320"
+              />
+              <small className="muted">Use HTTPS for remote servers. Loopback HTTP is allowed for local development.</small>
+            </div>
+            <div className="field">
+              <Label htmlFor="server-pairing-code">Pairing code</Label>
+              <Input
+                id="server-pairing-code"
+                type="password"
+                autoComplete="off"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                required
+                placeholder="spc_…"
+              />
+              <small className="muted">
+                One-time code from <code>evals pairing init</code>.
+              </small>
+            </div>
+            <Disclosure className="min-w-0" summary={<strong>Setup help</strong>}>
+              <div className="stack gap-3.5">
+                <CodeBlock
+                  copyable={false}
+                  code={`# Evaluation server data root: ./spectra-workspace
 EVALS_CORS_ORIGINS=${issuerUrl} \\
 node packages/cli/dist/cli.js serve --data-dir ./spectra-workspace --port 4320
 
@@ -309,36 +313,47 @@ node packages/cli/dist/cli.js pairing init \\
   --workspace ${workspaceId} \\
   --permissions read,run \\
   --data-dir ./spectra-workspace`}
-          />
-          <p className="muted small">The command prints a one-time code. The server needs no tunnel and no static console token.</p>
-          <div className="help-grid">
-            <div>
-              <h3>Pairing</h3>
-              <p className="muted small">
-                Each code expires and works once. The evaluation server verifies Spectra&apos;s short-lived ES256 tokens against its pinned issuer, exact workspace and server identity, then enforces the local permission ceiling.
-              </p>
+                />
+                <p className="muted small">The command prints a one-time code. The server needs no tunnel and no static console token.</p>
+                <div className="help-grid">
+                  <div>
+                    <h3>Pairing</h3>
+                    <p className="muted small">
+                      Each code expires and works once. The evaluation server verifies Spectra&apos;s short-lived ES256 tokens against its pinned issuer, exact workspace and server identity, then enforces the local permission ceiling.
+                    </p>
+                  </div>
+                  <div>
+                    <h3>DPoP &amp; storage</h3>
+                    <p className="muted small">
+                      Requests carry a per-request DPoP proof signed by a non-extractable browser key. Refreshing or signing back in renews access without pasting a key; logout and server switches clear memory. Pairings are revoked on both sides manually or from <code>evals pairing revoke</code>.
+                    </p>
+                  </div>
+                  <div>
+                    <h3>CORS</h3>
+                    <p className="muted small">
+                      Add this page&apos;s origin to <code>EVALS_CORS_ORIGINS</code> (comma-separated). A CORS failure is reported as “could not reach the server”.
+                    </p>
+                  </div>
+                  <div>
+                    <h3>SDK keys</h3>
+                    <p className="muted small">
+                      <code>EVALS_API_TOKEN</code> remains for standalone SDK and CLI clients. The browser console no longer accepts static server API tokens; legacy saved console metadata is purged and requires pairing.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </Disclosure>
+            <div className="modal-actions">
+              <Button type="button" variant="outline" onClick={closeConnect} disabled={busy}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Connecting…" : "Connect server"}
+              </Button>
             </div>
-            <div>
-              <h3>DPoP &amp; storage</h3>
-              <p className="muted small">
-                Requests carry a per-request DPoP proof signed by a non-extractable browser key. Refreshing or signing back in renews access without pasting a key; logout and server switches clear memory. Pairings are revoked on both sides manually or from <code>evals pairing revoke</code>.
-              </p>
-            </div>
-            <div>
-              <h3>CORS</h3>
-              <p className="muted small">
-                Add this page&apos;s origin to <code>EVALS_CORS_ORIGINS</code> (comma-separated). A CORS failure is reported as “could not reach the server”.
-              </p>
-            </div>
-            <div>
-              <h3>SDK keys</h3>
-              <p className="muted small">
-                <code>EVALS_API_TOKEN</code> remains for standalone SDK and CLI clients. The browser console no longer accepts static server API tokens; legacy saved console metadata is purged and requires pairing.
-              </p>
-            </div>
-          </div>
-        </div>
-      </Disclosure>
+          </form>
+        </Modal>
+      ) : null}
     </>
   );
 
