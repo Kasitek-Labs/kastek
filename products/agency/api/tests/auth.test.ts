@@ -941,6 +941,7 @@ test(
       Object.assign(oidcJwk, { kid: 'agency-test-key', alg: 'RS256', use: 'sig' });
       let signedIdToken = '';
       let observedTokenForm = '';
+      let tokenResponseOverride: Record<string, unknown> | null = null;
       const revoked: string[] = [];
       const oidcServer = createServer(async (request, response) => {
         const url = new URL(request.url ?? '/', `http://${request.headers.host}`);
@@ -959,7 +960,7 @@ test(
           let body = '';
           for await (const part of request) body += part;
           observedTokenForm = body;
-          response.end(JSON.stringify({ id_token: signedIdToken }));
+          response.end(JSON.stringify(tokenResponseOverride ?? { id_token: signedIdToken }));
         } else if (request.method === 'DELETE' && url.pathname.startsWith('/admin/')) {
           revoked.push(url.pathname + url.search);
           response.statusCode = 204;
@@ -1038,16 +1039,43 @@ test(
         assert.equal(partnerCookie.secure, true);
         assert.equal(partnerCookie.sameSite, 'Lax');
         assert.equal(partnerCookie.domain, undefined);
-        assert.equal(
-          (await call('GET', '/api/partner/auth/me', undefined, `${partnerCookie.name}=${partnerCookie.value}`)).json().partner.email,
-          'partner-oidc@example.test',
-        );
+        const partnerIdToken = signedIdToken;
+        const storedSession = (await pool.query(
+          'SELECT id_token,provider_sid FROM agency_partner_sessions WHERE token_hash=$1',
+          [tokenHash(partnerCookie.value)],
+        )).rows[0];
+        assert.equal(storedSession.id_token, partnerIdToken);
+        assert.equal(storedSession.provider_sid, 'provider-session-test');
+        const me = await call('GET', '/api/partner/auth/me', undefined, `${partnerCookie.name}=${partnerCookie.value}`);
+        assert.equal(me.json().partner.email, 'partner-oidc@example.test');
+        assert.equal(JSON.stringify(me.json()).includes(partnerIdToken), false);
+        assert.equal('id_token' in me.json().partner, false);
         const replay = await app.inject({
           method: 'GET',
           url: `/api/partner/auth/callback?code=authorization-code-test&state=${encodeURIComponent(flowState)}`,
           headers: { host: 'localhost:3010', cookie: `kasitek.agency.login-flow=${flowCookie.value}` },
         });
         assert.equal(replay.statusCode, 401);
+
+        const exchangeErrorStart = await app.inject({
+          method: 'GET',
+          url: '/api/partner/auth/start',
+          headers: { host: 'localhost:3010' },
+        });
+        const exchangeErrorAuthorize = new URL(exchangeErrorStart.headers.location!);
+        const exchangeErrorState = exchangeErrorAuthorize.searchParams.get('state')!;
+        const exchangeErrorCookie = exchangeErrorStart.cookies.find((c) => c.name === 'kasitek.agency.login-flow')!;
+        tokenResponseOverride = { error: 'invalid_grant' };
+        const exchangeError = await app.inject({
+          method: 'GET',
+          url: `/api/partner/auth/callback?code=bad-code&state=${encodeURIComponent(exchangeErrorState)}`,
+          headers: {
+            host: 'localhost:3010',
+            cookie: `kasitek.agency.login-flow=${exchangeErrorCookie.value}`,
+          },
+        });
+        tokenResponseOverride = null;
+        assert.equal(exchangeError.statusCode, 401);
 
         const unverifiedStart = await app.inject({
           method: 'GET',
@@ -1087,6 +1115,23 @@ test(
           0,
         );
 
+        for (const origin of [undefined, 'https://evil.example']) {
+          const rejected = await app.inject({
+            method: 'POST',
+            url: '/api/partner/auth/logout',
+            headers: {
+              host: 'localhost:3010',
+              ...(origin ? { origin } : {}),
+              cookie: `${partnerCookie.name}=${partnerCookie.value}`,
+            },
+          });
+          assert.equal(rejected.statusCode, 401);
+        }
+        assert.equal(
+          (await call('GET', '/api/partner/auth/me', undefined, `${partnerCookie.name}=${partnerCookie.value}`)).statusCode,
+          200,
+        );
+
         const logout = await app.inject({
           method: 'POST',
           url: '/api/partner/auth/logout',
@@ -1097,24 +1142,96 @@ test(
           },
         });
         assert.equal(logout.statusCode, 200, logout.body);
+        assert.equal(logout.headers['cache-control'], 'no-store');
+        assert.match(String(logout.headers['set-cookie']), new RegExp(`${config.partner_session_cookie_name}=;`));
         const logoutDestination = new URL(logout.json().logoutUrl);
         assert.equal(logoutDestination.pathname, '/logout');
         assert.equal(logoutDestination.searchParams.get('client_id'), 'agency-partner-test');
+        assert.equal(logoutDestination.searchParams.get('id_token_hint'), partnerIdToken);
         assert.equal(logoutDestination.searchParams.get('post_logout_redirect_uri'), 'http://localhost:3010/login?audience=partner');
+        const revokedSession = (await pool.query(
+          'SELECT revoked_at,id_token FROM agency_partner_sessions WHERE token_hash=$1',
+          [tokenHash(partnerCookie.value)],
+        )).rows[0];
+        assert.ok(revokedSession.revoked_at);
+        assert.equal(revokedSession.id_token, null);
         assert.equal(
           (await call('GET', '/api/partner/auth/me', undefined, `${partnerCookie.name}=${partnerCookie.value}`)).statusCode,
           401,
         );
+        const unknownSessionLogout = await app.inject({
+          method: 'POST',
+          url: '/api/partner/auth/logout',
+          headers: {
+            host: 'localhost:3010',
+            origin: context.config.partner_app_base_url,
+            cookie: `${config.partner_session_cookie_name}=unknown-session`,
+          },
+        });
+        assert.equal(unknownSessionLogout.statusCode, 200, unknownSessionLogout.body);
+        assert.equal(unknownSessionLogout.json().logoutUrl, 'http://localhost:3010/login?audience=partner');
 
         const oidcPartner = (await pool.query(
           "SELECT id FROM agency_partners WHERE issuer=$1 AND subject='provider-subject-test'",
           [oidcIssuer],
         )).rows[0];
-        const logoutAllToken = newToken();
+        context.config.partner_legacy_app_base_urls = ['http://legacy.localhost:3010'];
+        const legacyToken = newToken();
+        await pool.query(
+          `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,id_token,expires_at,last_used_at)
+           VALUES('partner-session-legacy-origin',$1,$2,$3,NOW()+INTERVAL '30 days',NOW())`,
+          [oidcPartner.id, tokenHash(legacyToken), partnerIdToken],
+        );
+        const legacyLogout = await app.inject({
+          method: 'POST',
+          url: '/api/partner/auth/logout',
+          headers: {
+            host: 'localhost:3010',
+            origin: 'http://legacy.localhost:3010',
+            cookie: `${config.partner_session_cookie_name}=${legacyToken}`,
+          },
+        });
+        assert.equal(legacyLogout.statusCode, 200, legacyLogout.body);
+        const legacyDestination = new URL(legacyLogout.json().logoutUrl);
+        assert.equal(legacyDestination.pathname, '/logout');
+        assert.equal(legacyDestination.searchParams.get('id_token_hint'), partnerIdToken);
+        assert.equal(legacyDestination.searchParams.get('post_logout_redirect_uri'), 'http://localhost:3010/login?audience=partner');
+        context.config.partner_legacy_app_base_urls = [];
+
+        const noIdToken = newToken();
         await pool.query(
           `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,provider_sid,expires_at,last_used_at)
-           VALUES('partner-session-logout-all',$1,$2,'provider-session-test',NOW()+INTERVAL '30 days',NOW())`,
-          [oidcPartner.id, tokenHash(logoutAllToken)],
+           VALUES('partner-session-no-id-token',$1,$2,'provider-session-test',NOW()+INTERVAL '30 days',NOW())`,
+          [oidcPartner.id, tokenHash(noIdToken)],
+        );
+        const noIdTokenLogout = await app.inject({
+          method: 'POST',
+          url: '/api/partner/auth/logout',
+          headers: {
+            host: 'localhost:3010',
+            origin: context.config.partner_app_base_url,
+            cookie: `${config.partner_session_cookie_name}=${noIdToken}`,
+          },
+        });
+        assert.equal(noIdTokenLogout.statusCode, 200, noIdTokenLogout.body);
+        assert.equal(noIdTokenLogout.json().logoutUrl, 'http://localhost:3010/login?audience=partner');
+        assert.equal(noIdTokenLogout.headers['set-cookie']?.includes(`${config.partner_session_cookie_name}=;`), true);
+        const noIdTokenDestination = new URL(noIdTokenLogout.json().logoutUrl);
+        assert.equal(noIdTokenDestination.searchParams.get('id_token_hint'), null);
+        assert.equal(noIdTokenDestination.searchParams.get('post_logout_redirect_uri'), null);
+        assert.ok((await pool.query(
+          "SELECT revoked_at FROM agency_partner_sessions WHERE id='partner-session-no-id-token'",
+        )).rows[0].revoked_at);
+        assert.equal(
+          (await call('GET', '/api/partner/auth/me', undefined, `${config.partner_session_cookie_name}=${noIdToken}`)).statusCode,
+          401,
+        );
+
+        const logoutAllToken = newToken();
+        await pool.query(
+          `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,provider_sid,id_token,expires_at,last_used_at)
+           VALUES('partner-session-logout-all',$1,$2,'provider-session-test',$3,NOW()+INTERVAL '30 days',NOW())`,
+          [oidcPartner.id, tokenHash(logoutAllToken), partnerIdToken],
         );
         const logoutAll = await app.inject({
           method: 'POST',
@@ -1132,15 +1249,17 @@ test(
           '/admin/oauth2/auth/sessions/login?subject=provider-subject-test',
           '/admin/oauth2/auth/sessions/consent?subject=provider-subject-test',
         ]);
-        assert.ok((await pool.query(
-          "SELECT revoked_at FROM agency_partner_sessions WHERE id='partner-session-logout-all'",
-        )).rows[0].revoked_at);
+        const logoutAllRow = (await pool.query(
+          "SELECT revoked_at,id_token FROM agency_partner_sessions WHERE id='partner-session-logout-all'",
+        )).rows[0];
+        assert.ok(logoutAllRow.revoked_at);
+        assert.equal(logoutAllRow.id_token, null);
 
         const backchannelToken = newToken();
         await pool.query(
-          `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,provider_sid,expires_at,last_used_at)
-           VALUES('partner-session-backchannel',$1,$2,'provider-session-backchannel',NOW()+INTERVAL '30 days',NOW())`,
-          [oidcPartner.id, tokenHash(backchannelToken)],
+          `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,provider_sid,id_token,expires_at,last_used_at)
+           VALUES('partner-session-backchannel',$1,$2,'provider-session-backchannel',$3,NOW()+INTERVAL '30 days',NOW())`,
+          [oidcPartner.id, tokenHash(backchannelToken), partnerIdToken],
         );
         const logoutEvent = 'http://schemas.openid.net/event/backchannel-logout';
         const logoutJwt = await new SignJWT({
@@ -1161,9 +1280,11 @@ test(
           payload: { logout_token: logoutJwt },
         });
         assert.equal(backchannel.statusCode, 204, backchannel.body);
-        assert.ok((await pool.query(
-          "SELECT revoked_at FROM agency_partner_sessions WHERE id='partner-session-backchannel'",
-        )).rows[0].revoked_at);
+        const backchannelRow = (await pool.query(
+          "SELECT revoked_at,id_token FROM agency_partner_sessions WHERE id='partner-session-backchannel'",
+        )).rows[0];
+        assert.ok(backchannelRow.revoked_at);
+        assert.equal(backchannelRow.id_token, null);
       } finally {
         await new Promise<void>((resolve, reject) => {
           oidcServer.close((error) => error ? reject(error) : resolve());

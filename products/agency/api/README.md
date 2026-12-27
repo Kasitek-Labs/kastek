@@ -50,7 +50,7 @@ Useful auth and portal settings:
 - `TENANT_PARTNER_OIDC_REDIRECT_URI` and `TENANT_PARTNER_APP_BASE_URL`
 - `TENANT_INVITE_TTL_HOURS`
 
-The optional partner OIDC flow needs a separately registered Hydra client and matching callback. For all-device logout, configure private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL`. Tenant staff and client accounts remain separate.
+The optional partner OIDC flow needs a separately registered Hydra client and matching callback. Partner sessions retain the provider ID token server-side so RP-initiated logout can send `id_token_hint` with `post_logout_redirect_uri`; the token is never returned by session APIs and is cleared when the session is revoked. Sessions created before the additive `agency_partner_sessions.id_token` migration fall back to the local partner login redirect instead of sending an invalid Hydra logout URL. For all-device logout, configure private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL`. Tenant staff and client accounts remain separate.
 
 Analytics publication is a separate worker process. To enable it, set these values in the Tenant
 service environment; the token must match the `tenant-platform` credential configured in the

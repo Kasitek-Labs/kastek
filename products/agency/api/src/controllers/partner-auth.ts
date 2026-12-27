@@ -95,13 +95,44 @@ function safeText(value: unknown, max = 200) {
     : null;
 }
 
-function logoutUrl(client: OidcClient, context: TenantContext) {
-  const returnTo = partnerHome(context, '/login?audience=partner');
+function partnerLogin(context: TenantContext) {
+  return partnerHome(context, '/login?audience=partner');
+}
+
+function logoutUrl(
+  client: OidcClient,
+  context: TenantContext,
+  idToken: string,
+) {
+  const returnTo = partnerLogin(context);
   if (!client.metadata.end_session_endpoint) return returnTo;
   const url = new URL(client.metadata.end_session_endpoint);
+  // Hydra rejects post_logout_redirect_uri when id_token_hint is absent.
+  url.searchParams.set('id_token_hint', idToken);
   url.searchParams.set('client_id', context.config.partner_oidc_client_id);
   url.searchParams.set('post_logout_redirect_uri', returnTo);
   return url.toString();
+}
+
+async function revokePartnerSession(
+  context: TenantContext,
+  tokenHash: string,
+): Promise<string | null> {
+  const row = (
+    await context.pool.query(
+      `WITH current_session AS (
+         SELECT id,id_token FROM agency_partner_sessions
+         WHERE token_hash=$1 AND revoked_at IS NULL
+       )
+       UPDATE agency_partner_sessions s
+       SET revoked_at=NOW(),updated_at=NOW(),id_token=NULL
+       FROM current_session
+       WHERE s.id=current_session.id AND s.revoked_at IS NULL
+       RETURNING current_session.id_token`,
+      [tokenHash],
+    )
+  ).rows[0];
+  return typeof row?.id_token === 'string' ? row.id_token : null;
 }
 
 async function revokeProviderSessions(
@@ -128,6 +159,7 @@ async function createPartnerSession(
   request: FastifyRequest,
   context: TenantContext,
   claims: JWTPayload,
+  idToken: string,
 ) {
   const issuer = context.config.partner_oidc_issuer_url;
   const subject = safeText(claims.sub, 255);
@@ -156,13 +188,14 @@ async function createPartnerSession(
     )).rows[0];
     if (!account) throw forbidden();
     await tx.query(
-      `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,provider_sid,expires_at,last_used_at,ip_address,user_agent,created_at,updated_at)
-       VALUES($1,$2,$3,$4,$5,NOW(),$6,$7,NOW(),NOW())`,
+      `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,provider_sid,id_token,expires_at,last_used_at,ip_address,user_agent,created_at,updated_at)
+       VALUES($1,$2,$3,$4,$5,$6,NOW(),$7,$8,NOW(),NOW())`,
       [
         sessionId,
         account.id,
         hashPartnerToken(token),
         safeText(claims.sid, 255),
+        idToken,
         expiresAt,
         request.raw.socket.remoteAddress ?? null,
         request.headers['user-agent'] ?? null,
@@ -271,7 +304,12 @@ export function registerPartnerAuthRoutes(
       clockTolerance: 5,
     });
     if (verified.payload.nonce !== flow.nonce) throw unauthorized();
-    const { partner, token, expiresAt } = await createPartnerSession(request, context, verified.payload);
+    const { partner, token, expiresAt } = await createPartnerSession(
+      request,
+      context,
+      verified.payload,
+      tokenBody.id_token,
+    );
     clearSessionCookie(reply, context.config);
     clearClientSessionCookie(reply, context);
     setPartnerSessionCookie(reply, context, token, expiresAt);
@@ -308,14 +346,16 @@ export function registerPartnerAuthRoutes(
 
   app.post('/api/partner/auth/logout', async (request, reply) => {
     requirePartnerSameOrigin(request, context);
+    reply.header('Cache-Control', 'no-store');
     const token = request.cookies[context.config.partner_session_cookie_name]?.trim();
-    if (token) await context.pool.query(
-      'UPDATE agency_partner_sessions SET revoked_at=NOW(),updated_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL',
-      [hashPartnerToken(token)],
-    );
+    const idToken = token
+      ? await revokePartnerSession(context, hashPartnerToken(token))
+      : null;
     clearPartnerSessionCookie(reply, context);
-    const oidc = oidcEnabled(context) ? await oidcClient(context) : null;
-    return { logoutUrl: oidc ? logoutUrl(oidc, context) : partnerHome(context, '/login') };
+    if (!oidcEnabled(context)) return { logoutUrl: partnerHome(context, '/login') };
+    if (!idToken) return { logoutUrl: partnerLogin(context) };
+    const oidc = await oidcClient(context);
+    return { logoutUrl: logoutUrl(oidc, context, idToken) };
   });
 
   app.post('/api/partner/auth/logout-all', async (request, reply) => {
@@ -323,11 +363,11 @@ export function registerPartnerAuthRoutes(
     const partner = await requireAgencyPartner(request, context);
     await revokeProviderSessions(context, partner);
     await context.pool.query(
-      'UPDATE agency_partner_sessions SET revoked_at=NOW(),updated_at=NOW() WHERE partner_id=$1 AND revoked_at IS NULL',
+      'UPDATE agency_partner_sessions SET revoked_at=NOW(),updated_at=NOW(),id_token=NULL WHERE partner_id=$1 AND revoked_at IS NULL',
       [partner.id],
     );
     clearPartnerSessionCookie(reply, context);
-    return { logoutUrl: partnerHome(context, '/login?audience=partner') };
+    return { logoutUrl: partnerLogin(context) };
   });
 
   app.post<{ Body: { logout_token?: string } }>(
@@ -352,12 +392,12 @@ export function registerPartnerAuthRoutes(
       ) throw unauthorized();
       if (payload.sid) {
         await context.pool.query(
-          'UPDATE agency_partner_sessions SET revoked_at=NOW(),updated_at=NOW() WHERE provider_sid=$1 AND revoked_at IS NULL',
+          'UPDATE agency_partner_sessions SET revoked_at=NOW(),updated_at=NOW(),id_token=NULL WHERE provider_sid=$1 AND revoked_at IS NULL',
           [payload.sid],
         );
       } else {
         await context.pool.query(
-          `UPDATE agency_partner_sessions s SET revoked_at=NOW(),updated_at=NOW()
+          `UPDATE agency_partner_sessions s SET revoked_at=NOW(),updated_at=NOW(),id_token=NULL
            FROM agency_partners p WHERE p.id=s.partner_id AND p.issuer=$1 AND p.subject=$2 AND s.revoked_at IS NULL`,
           [oidc.metadata.issuer, payload.sub],
         );
