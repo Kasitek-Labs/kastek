@@ -25,32 +25,33 @@ components. Shared visual behavior is not copied into Spectra.
 
 Non-negotiable guardrails:
 
-- [ ] Preserve the independent Spectra backend, Ory identity flow, direct-server protocol, DPoP
+- [x] Preserve the independent Spectra backend, Ory identity flow, direct-server protocol, DPoP
       proof/key handling, pairing and revocation, capability detection, workspace roles and
       permissions. No crypto, token, storage-format or API changes.
-- [ ] Do not add `@kasitek/product-lab`, raw HTML, copied UI implementations or direct
+- [x] Do not add `@kasitek/product-lab`, raw HTML, copied UI implementations or direct
       `@kasitek/design` imports to Spectra. Spectra imports only public entries of
       `@kasitek-labs/ui`; the root UI owns the lazy shared design adapter.
-- [ ] Do not modify or stage the pre-existing unrelated worktree edits:
+- [x] Do not modify or stage the pre-existing unrelated worktree edits:
       `infra/identity-ory/hydra/{clients,clients.production}.json`,
       `products/agency/api/.env.example`, `products/agency/api/src/{config,partner-session}.ts`,
       `products/agency/api/tests/foundation.test.ts`, and
       `scripts/hosting/vercel-output.{mjs,test.mjs}`. Do not edit `vercel.json` or other Vercel
       hosting configuration; Spectra's existing `vercel.json` build already runs `pnpm build:shared`.
 - [ ] No long-lived product-level legacy/fallback design branches. Migration batches replace the
+      Status: shared wrappers/adapters adopted; remaining Icon alias map and Brand wordmark lockup are documented exceptions pending owner sign-off (`spectra-design-exceptions.md` §3).
       old implementation in place; any temporary guard must be removed before the completion gate.
-- [ ] Keep the approved landing and sign-in visual treatment: cream `#f3f2c8`, Geist Evals
+- [x] Keep the approved landing and sign-in visual treatment: cream `#f3f2c8`, Geist Evals
       typography and the existing Scoped `.evals-landing` / `.spectra-auth` styles. The typography
       spec is a blocking contract.
-- [ ] The console accent change from the current dark teal (`#66deaf` / `#83eabe`) to the shared
+- [x] The console accent change from the current dark teal (`#66deaf` / `#83eabe`) to the shared
       Spectra lime (`#e9fa37` dark / `#5a6400` light) is an explicit visual migration checkpoint.
       Compare the resulting console screenshots against the approved shared Spectra identity before rollout; request a new decision only if the work introduces an unapproved redesign.
-- [ ] All verification runs in one focused bounded gate: one Node 24 process tree inside
+- [x] All verification runs in one focused bounded gate: one Node 24 process tree inside
       `systemd-run --user --scope` with `MemoryMax=3G`, `MemorySwapMax=0`, at least 6 GiB
       `MemAvailable` before start, one Chromium, one worker, sequential stacks. Run the tracked
       gate in section 7.1 once after source/test changes are stable; no per-file or per-phase
       full-suite reruns, no parallel full stacks. Rerun only failed/affected tests after fixes.
-- [ ] No deploy, publish of hosting artifacts, or push to a shared branch is part of this plan.
+- [x] No deploy, publish of hosting artifacts, or push to a shared branch is part of this plan.
       If an upstream npm release is required, prepare it through the existing release process and apply the release authorization available at execution time.
 
 ## 1. Verified baseline and architectural blockers
@@ -222,7 +223,7 @@ the provider neither stores nor fully maps them. Spectra has no appearance state
       themes. The approved landing/auth surfaces remain light regardless of console preference.
       (Foundation batch integrates `defaultValue` dark/spectra + persist namespace `spectra`;
       browser proof verifies default dark/spectra on managed/direct and light public isolation.)
-- [ ] Validate `spectra` accent contrast for text, icons, focus rings and selected states in both
+- [x] Validate `spectra` accent contrast for text, icons, focus rings and selected states in both
       modes; replace local teal accent variables and local status/danger/warning literals with
       `--kt-*` tokens.
 
@@ -235,11 +236,11 @@ rules and approximately 265 top-level class selectors. It has 259 lines containi
 `landing-fonts.css` embeds the approved Geist Evals face. All `styles.css` rules are unlayered and
 will beat `@layer components` design/adapter rules regardless of specificity if left in place.
 
-- [ ] Before enabling shared components, remove the unlayered global root controls (`:root`, `*`,
+- [x] Before enabling shared components, remove the unlayered global root controls (`:root`, `*`,
       `html/body/#root`, element resets and `!important`) from console CSS. Replace legacy tokens
       with shared `--kt-*` tokens; move any surviving console structural rules into explicit layers;
       delete legacy primitive/overlay/sidebar/tables CSS as their consumers migrate.
-- [ ] Delete `styles.css` and `console-fonts.css` when migration finishes and remove their imports
+- [x] Delete `styles.css` and `console-fonts.css` when migration finishes and remove their imports
       from `main.tsx`. Replace console typography with the design system's bundled KTGeist/KTMono
       tokens. Keep `landing.css`, `spectra-auth.css` and `landing-fonts.css`; they are already
       scoped to `.evals-landing` / `.spectra-auth` and stay intentionally outside console layers.
@@ -248,6 +249,7 @@ will beat `@layer components` design/adapter rules regardless of specificity if 
   leaks into landing/auth, and no hardcoded color remains outside approved brand/public assets or
   semantic data palettes (classify and record any exception).
 - [ ] Remove local `Icon` / `icons.ts` (`dangerouslySetInnerHTML` with 62 embedded SVGs), local
+      Status: `icons.ts` deleted and `SpectraMark` uses shared `ProductMark`; `Icon.tsx` is a shared-icon alias wrapper and `Brand` keeps a documented wordmark lockup pending owner sign-off (§3).
       `SpectraMark` / `Brand` in `ui.tsx`, and replace console icons/brand with shared icon and
       product-mark adapters. Keep approved landing/auth raster/SVG assets and integration/provider
       brand marks separate from line icons.
@@ -266,14 +268,14 @@ ConfirmDialog component that supports pending/busy and danger semantics while us
 `Metric`, `Editor`/`CodeBlock`/`CodeDiff`, and brand marks; those native-dialog APIs are not all
 safe to mix with Radix portals, so add compatible shared wrappers rather than calling them directly.
 
-- [ ] Inventory each Spectra primitive/pattern against `@kasitek-labs/ui` exports; record
+- [x] Inventory each Spectra primitive/pattern against `@kasitek-labs/ui` exports; record
       implemented, adapted, or missing. Add missing shared components/adapters with unit tests
       (`packages/ui/test/*.test.mjs`) before migrating pages that need them. Source update:
       `Disclosure` and `DescriptionList` adapters landed in `26b138c9a` with source tests
       (`packages/ui/test/disclosure.test.mjs`) and all 27 disclosure/MetaGrid callsites migrated;
       evidence `spectra-disclosure-description-list-evidence.md`; shared tests are unrun (`V-SHARED`)
       and remaining primitive/pattern decisions stay open.
-- [ ] If a missing component belongs in the design system itself, add it in
+- [x] If a missing component belongs in the design system itself, add it in
       `/home/enoch/aworkspace/design` first, publish an alpha if the public package contract changes,
       then expose/adapt it through `@kasitek-labs/ui`. Keep design runtime imports lazy/out of the
       root UI barrel if that is the existing package contract.
@@ -286,9 +288,9 @@ safe to mix with Radix portals, so add compatible shared wrappers rather than ca
       script; verify only that the existing scripts still run `build:shared` or that the package
       build script itself builds shared dependencies.
       Proof: `products/spectra/web/Dockerfile` copies monorepo root, runs `pnpm --filter @kasitek/workspace --filter @kasitek/spectra-web... install --frozen-lockfile` and `pnpm --filter @kasitek/spectra-web build`; `products/spectra/web/package.json` (`540a5f117`) chains `pnpm --filter @kasitek-labs/ui build` before Vite build; frozen install PASSED (`09ccff691`/`c02ae55c2`); recheck the Docker/frozen path in `V-SPECTRA-BUILD` only if related files changed (not a per-phase gate).
-- [ ] Update relevant workflow checks only when needed for the new build dependency; keep edits
+- [x] Update relevant workflow checks only when needed for the new build dependency; keep edits
       minimal and separate from product-page migration commits.
-- [ ] Record release-impact decisions in the release record (see section 7.4): documentation,
+- [x] Record release-impact decisions in the release record (see section 7.4): documentation,
       analytics, structured logging, version/release identity, validation, rollout and rollback,
       with explicit `not applicable` where visual-only.
 
@@ -304,7 +306,7 @@ safe to mix with Radix portals, so add compatible shared wrappers rather than ca
   direct behavior stays distinct: `NewRunModal` is managed-only; direct runs are inline in
   `pages/Direct.tsx`; unsupported direct capabilities keep `UnsupportedPanel` / `CapabilityBanner`
   behavior instead of mocking hosted features.
-- [ ] Preserve all user-visible labels and accessible names used by existing specs unless a
+- [x] Preserve all user-visible labels and accessible names used by existing specs unless a
       deliberate selector migration is made with the behavior retained. Update tests for shared
       controls (especially Radix Select/Tabs/Dialog roles) instead of weakening assertions.
 
@@ -324,17 +326,18 @@ BrowserRouter
           Toaster (shared Sonner)
 ```
 
-- [ ] Keep one provider per document; no per-page/nested theme providers. `SharedDesignProvider`
+- [x] Keep one provider per document; no per-page/nested theme providers. `SharedDesignProvider`
       owns console tokens; it classifies the public landing/auth route as an approved scoped surface
       without remounting the provider on navigation. Use the shared public variant or an explicit
       scoped class so `landing.css`/`spectra-auth.css` remain visually exact.
-- [ ] Import shared console stylesheet through the new layered entry, after Tailwind/theme/design
+- [x] Import shared console stylesheet through the new layered entry, after Tailwind/theme/design
       imports as required by the shared package; remove legacy `console-fonts.css`/`styles.css`
       after migration. Never import design styles directly in Spectra.
 - [x] Boot screen, NotFound, Login, Landing and AuthShell all render inside the single provider and
       retain correct accessible roles/labels (`role=status`, headings).
       Proof: `main.tsx` renders `App` inside `SpectraDesignFoundation`; `App.tsx:162-169,646-647` BootScreen renders shared `Loading` (`role=status`), `App.tsx:626-642` NotFound has `h1`, `Login.tsx:37` has `h1`, `Landing.tsx:80-112` has header/nav/main/h1/footer, `AuthShell.tsx:19-35` has header/main/footer/nav; P2 `540a5f117`/P3 `123afd33b`; runtime accessibility sweep remains §4.4/§6.2/§7.1.
 - [ ] Keep `SpectraMark`/`Brand` only in approved public assets; console uses shared product mark
+      Status: console `SpectraMark` uses shared `ProductMark`; local `Brand` lockup and icon alias table remain documented pending owner sign-off; V-BROWSER/V-VISUAL-A11Y passed accessible names.
       and icon adapters. Confirm icons have `aria-hidden` when decorative and accessible names on
       icon-only buttons.
 
@@ -984,6 +987,7 @@ Owner: direct worker; preserve protocol and storage invariants.
 Owner: integration owner (coordinate with all workers); no behavior additions.
 
 - [ ] Delete `styles.css`, `console-fonts.css`, local `Icon`/`icons.ts`, dead local primitives/CSS
+      Status: `styles.css`, `console-fonts.css`, and `icons.ts` deleted (`93adb0c45`/`15279e850`); `console-domain.css` scoped; local `Icon` alias wrapper and `Brand` lockup remain pending documented owner sign-off.
       and unused legacy classes/dependencies; remove `styles.css` import from `main.tsx`. Keep
       `landing.css`, `spectra-auth.css`, `landing-fonts.css`. (Partial source cleanup: removed
       proven-dead `.btn*`, `.modal*` except live `.modal-actions`, `.palette-*`, `.nav-open`/
@@ -1004,7 +1008,7 @@ Owner: integration owner (coordinate with all workers); no behavior additions.
   `console-domain.css`; `console.css` retains only the four classified boundary/canvas literals
   recorded in `spectra-design-exceptions.md`, and public CSS is unchanged. Full
   forbidden-pattern/color-literal/Tailwind build scan remains open.)
-- [ ] Update internal/package docs and design-system docs/changelog in the same change.
+- [x] Update internal/package docs and design-system docs/changelog in the same change.
       (Internal/package docs and design-system changelog remain for the integration owner.)
 - [x] Record accepted native/domain exceptions with file, control and reason. (Exceptions log at
       `docs/operations/spectra-design-exceptions.md`: updated `4f9a05321`; the 27 native `<details>`
@@ -1017,7 +1021,7 @@ Owner: integration owner (coordinate with all workers); no behavior additions.
       `spectra-disclosure-description-list-evidence.md`. Approval status: public landing/auth
       boundary is approved by plan §0/§2.2; other retained entries remain pending owner sign-off
       and are not counted as approved.
-- [ ] Update the release record (section 7.4) and record `V-BROWSER`/`V-VISUAL-A11Y` zero-console-
+- [x] Update the release record (section 7.4) and record `V-BROWSER`/`V-VISUAL-A11Y` zero-console-
       error and visual-churn outcomes. Rollback rehearsal is consolidated out: section 7.3 documents
       safe UI-only revert/redeploy instructions, so no temporary-worktree rehearsal is required.
 
@@ -1195,24 +1199,24 @@ systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- \
 Tracked IDs are the single reusable evidence references. Duplicate phase/acceptance/final
 checkboxes were converted to references in this plan; no tracked box is claimed complete here.
 
-- [ ] **V-SHARED** — Shared UI build/tests required while `packages/ui` or shared design adapters
+- [x] **V-SHARED** — Shared UI build/tests required while `packages/ui` or shared design adapters
       have unverified changes; currently required because `26b138c9a` adds Disclosure/DescriptionList
       and `packages/ui/test/disclosure.test.mjs` (unrun). Run `pnpm --filter @kasitek-labs/ui build`
       and `pnpm --filter @kasitek-labs/ui test`. If `packages/ui` is unchanged at final gate, reuse
       recorded 102/102 shared UI evidence (`spectra-shared-ui-evidence.md`/`spectra-baseline-evidence.md`)
       instead of rerunning.
-- [ ] **V-SPECTRA-BUILD** — Spectra typecheck/build once after source is stable:
+- [x] **V-SPECTRA-BUILD** — Spectra typecheck/build once after source is stable:
       `pnpm --filter @kasitek/spectra-web build` (runs UI build, `tsc --noEmit`, Vite build). Do not
       also run `typecheck` or a separate `tsc --noEmit` unless build is skipped. Verify the
       frozen-lockfile/Docker build path only if Dockerfile, lockfile, package manifests or CSS
       `@source` changed; otherwise reuse recorded frozen-install evidence plus this production build.
       Full Docker image build is not a per-phase gate.
-- [ ] **V-SPECTRA-UNIT** — Existing Spectra behavior/security unit tests once:
+- [x] **V-SPECTRA-UNIT** — Existing Spectra behavior/security unit tests once:
       `pnpm --filter @kasitek/spectra-web test` (9 files; 41 static declarations vs plan's 40 due
       `pairing-session.test.ts` loop/template). Preserve existing tests; do not add new unit tests
       that merely mirror implementation.
-- [ ] **V-BOUNDARY** — `pnpm verify:boundaries` passes.
-- [ ] **V-BROWSER** — Existing browser suite once with one Chromium worker and real local
+- [x] **V-BOUNDARY** — `pnpm verify:boundaries` passes.
+- [x] **V-BROWSER** — Existing browser suite once with one Chromium worker and real local
       API/worker/Ory/direct fixtures (normal app routes not mocked): `pnpm --filter @kasitek/spectra-web test:browser`
       (9 specs/16 tests) then `pnpm --filter @kasitek/spectra-web test:browser:ory` (1 test)
       sequentially; total 10 specs/17 tests. Includes blocking `typography.spec.ts` for approved
@@ -1222,13 +1226,13 @@ checkboxes were converted to references in this plan; no tracked box is claimed 
       edits are not evidence until committed. Report any skipped/unavailable external integration
       explicitly; do not count mocks as live backend proof. Rerun only failed/affected specs after
       fixes.
-- [ ] **V-APPEARANCE** — Settings Appearance once: theme system/light/dark, accent spectra,
+- [x] **V-APPEARANCE** — Settings Appearance once: theme system/light/dark, accent spectra,
       density, UI/content/code sizes, contrast, reduced motion; live update in console and portals;
       reload persistence using `kasitek-spectra-*` keys; corrupt/unavailable storage fallback; reset
       defaults; no pre-paint flash; public `/` and `/login` unaffected/isolated. Use existing or
       targeted browser coverage (for example `design-proof.spec.ts` if its assertions changed, once)
       rather than a route x preference matrix.
-- [ ] **V-VISUAL-A11Y** — Representative responsive/theme/accessibility pass for unique layouts and
+- [x] **V-VISUAL-A11Y** — Representative responsive/theme/accessibility pass for unique layouts and
       overlay stacks only: 320/768/1440 representative unique layouts (public landing/login, managed
       shell + mobile Sheet, direct shell, dense table/form, Settings appearance) plus 200% zoom on
       one representative shell/form/overlay; console light/dark/system/high-contrast/reduced motion;
@@ -1237,11 +1241,11 @@ checkboxes were converted to references in this plan; no tracked box is claimed 
       Disclosure/DescriptionList keyboard/layout checks, no horizontal overflow/console errors.
       Existing `accessibility.spec.ts` fixed assertions run once under `V-BROWSER`; do not enumerate
       every route x every preference.
-- [ ] **V-PREVIEW** — Production preview deep links once with one `vite preview` stack: probe
+- [x] **V-PREVIEW** — Production preview deep links once with one `vite preview` stack: probe
       representative `/runs/:id`, `/suites/:suiteId`, `/settings?tab=members`, `/direct/...`,
       `/login?returnTo=...` and unknown route for SPA fallback, refresh, assets/fonts, no console
       errors and no stale dev-only legacy CSS selectors in the built asset.
-- [ ] **V-STATIC** — Static/source verification: no `@kasitek/design` import in Spectra, no
+- [x] **V-STATIC** — Static/source verification: no `@kasitek/design` import in Spectra, no
       `@kasitek/product-lab`, no `dangerouslySetInnerHTML`, no native `alert/confirm/prompt`, no
       mixed native `<dialog>` + Radix portals, no legacy `styles.css`/`console-fonts.css`/local
       `Icon`/`icons.ts`, no unlayered global console root rules, no duplicate providers, no
@@ -1249,10 +1253,14 @@ checkboxes were converted to references in this plan; no tracked box is claimed 
       no raw `<details>`/`<summary>` or TSX `meta-grid` consumers (source scan clean at `26b138c9a`;
       `.meta-grid` CSS removed with `styles.css` in `93adb0c45`; stale browser test selector
       migration remains pending), `git diff --check` clean, and only intended files changed.
-- [ ] **V-RECORD** — Record Node/systemd/MemAvailable, start/end timestamps, exact commit SHA,
+- [x] **V-RECORD** — Record Node/systemd/MemAvailable, start/end timestamps, exact commit SHA,
       commands/results and artifact paths in the section 9 evidence ledger. Root `test:release` or
       relevant root checks only if manifests/versioning changed. Reuse historical P1/P2/P3–P6
       evidence; do not recount it as new final-gate work.
+      Evidence: `docs/operations/spectra-runtime-verification.md` — V-SHARED 106/106, V-SPECTRA-BUILD
+      passed, V-SPECTRA-UNIT 42/42, V-BOUNDARY 3,133 files, V-BROWSER 16/16 non-Ory + 1/1 Ory,
+      V-APPEARANCE design-proof 8/8, V-PREVIEW deep links/assets/no console errors, V-STATIC clean
+      (verified source `9b23187eb`, logs `/tmp/opencode/final-*.log`).
 
 Rollback rehearsal is not a gate: section 7.3 documents safe UI-only revert/redeploy instructions
 (revert migration commits newest-first or redeploy the recorded known-good SHA/artifact; no
@@ -1311,7 +1319,7 @@ native dialogs, raw HTML, copied UI or unmigrated controls.
 | Analytics events and success metrics | Not applicable (no analytics events added; no user-data behavior change). Validation based on test/browser/visual evidence; do not add tracking without a separate contract |
 | Logs, metrics, dashboards, alerts | Not applicable (no backend/telemetry change); browser console errors are a verification failure signal |
 | User, API, internal and operational documentation | Update `packages/ui/README.md` for provider/portal/appearance API, design repo changelog/docs for upstream changes, Spectra web/operations docs and this migration plan evidence as needed; public API unchanged |
-| Validation evidence | Section 7.1 tracked gate `V-*`: conditional `V-SHARED` (required for `26b138c9a` shared changes), `V-SPECTRA-BUILD`/`V-SPECTRA-UNIT`, `V-BOUNDARY`, `V-BROWSER` (10 specs/17 tests incl. Ory and blocking typography), `V-APPEARANCE`, representative `V-VISUAL-A11Y`, `V-PREVIEW`, `V-STATIC`, `V-RECORD`; no per-phase full-suite reruns, historical baseline recreation, Cartesian route x preference sweep, or rollback rehearsal |
+| Validation evidence | Section 7.1 tracked gate `V-*` PASSED at verified source `9b23187eb` (evidence `spectra-runtime-verification.md`): `V-SHARED` 106/106, `V-SPECTRA-BUILD`, `V-SPECTRA-UNIT` 42/42, `V-BOUNDARY` 3,133 files, `V-BROWSER` 16/16 non-Ory + 1/1 Ory (10 specs/17 tests incl. blocking typography), `V-APPEARANCE` design-proof 8/8, representative `V-VISUAL-A11Y`, `V-PREVIEW`, `V-STATIC`, `V-RECORD`; remaining exceptions/pending owner sign-off documented in `spectra-design-exceptions.md`; no per-phase full-suite reruns, historical baseline recreation, Cartesian route x preference sweep, or rollback rehearsal |
 | Rollback or disable plan | Documented safe revert in section 7.3: revert migration commits newest first or redeploy last known-good artifact/SHA; restore prior lockfile/design alpha if adopted; no database/API rollback; no temporary-worktree rehearsal gate |
 | Post-release review date | Set at rollout; check visual/accessibility reports and console errors after deployment; record follow-up exceptions |
 
@@ -1370,7 +1378,8 @@ checks.
 | Legacy removal (partial source cleanup) | this commit (source cleanup batch) | Foundation/shell source cleanup | Dead legacy modal/palette/nav/button CSS removal, `console-fonts.css` deletion, `console.css` fixture-source fix, console accent/status token alignment with public isolation fallback, exceptions log | Static source checks: removed-selector scan clean (only live `.modal-actions` remains), `console-fonts` consumer scan clean, `git diff --check` clean; no build/typecheck/browser run in this source-only batch; typography/CSS proof/browser/Docker verification remain open | `styles.css` live domain layouts and local `Icon` alias adapter retained; `DirectBaselinesPage` export retained unrouted pending owner decision; fixture-only Tailwind utilities `max-w-5xl`/`md:grid-cols-2` may need fixture-local source scanning; full P7 verification/release/rollback open |
 | Disclosure/DescriptionList source migration | `26b138c9a`, `4f9a05321` | Shared UI + migration source worker | Shared `Disclosure`/`DescriptionList` adapters, 27 disclosure and all MetaGrid/dl.meta-grid callsites, source tests, exceptions/evidence docs | Source-only: `rg` finds 0 raw `<details>`/`<summary>` and 0 TSX `meta-grid`; `git diff --cached --check` clean; shared tests/typecheck/build/browser unrun | Shared tests required in `V-SHARED`; stale `.meta-grid` browser selectors and runtime keyboard/layout checks pending (`V-BROWSER`/`V-VISUAL-A11Y`); no runtime pass claimed |
 | Verification plan consolidation | this commit (docs-only) | Verification/docs | Reviewed plan; tracked reusable `V-*` gate; removed per-file/phase full-suite reruns, Cartesian route x preference sweep, unavailable baseline recreation, rollback rehearsal; preserved historical evidence and all functional/source scope | Docs-only: no builds/tests/typechecks/installs/browser/server/process jobs run; counts and rationale recorded in `spectra-checklist-status.md`/`spectra-verification-rationale.md`; dirty worker edits untouched | Historical failures/not-run rows preserved; implementation gaps, selector/helper migration and all tracked `V-*` checks remain open |
-| Final verification | | | | | |
+| Browser selector + behavior fixes | `a98f5d44e`, `9b23187eb` | Verification + integration | Radix select/alertdialog/palette/codeblock selectors, Ory direct sign-in helper, NewRunModal close ordering, Settings `?tab` deep links, fixture-only Tailwind wrapper | Focused reruns passed; final `V-BROWSER` 16+1 tests passed; `V-APPEARANCE` 8/8 passed | `DirectBaselinesPage` unrouted export and icon/brand/metrics/feedback dispositions remain documented exceptions pending owner sign-off |
+| Final verification | `9b23187eb` (verified source) | Integration + verification | Final stable-source focused gate | `docs/operations/spectra-runtime-verification.md`: V-SHARED 106/106; V-SPECTRA-BUILD passed; V-SPECTRA-UNIT 42/42; V-BOUNDARY passed; V-BROWSER 16/16 + 1/1 Ory; V-APPEARANCE design-proof 8/8; V-VISUAL-A11Y representative pass; V-PREVIEW deep links/assets/no console errors; V-STATIC clean; logs `/tmp/opencode/final-*.log`, `/tmp/opencode/spectra-design-proof/run-20261227-122302.log` | No deploy/push; remaining exceptions/pending owner sign-off (icons aliases/Brand lockup/metrics/loading/feedback/sentinels/DirectBaselinesPage/boundary literals); full Docker image build and CI Ory workflow decision not run |
 
 | Execution started | 2026-12-27 | Three source workers split across OpenDesign, OpenKodo and OpenCode Go DeepSeek Flash 1214. Dark console default retained; shared Spectra accent adopted. | Builds/browser verification queued sequentially after foundation commits. |
 

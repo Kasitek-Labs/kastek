@@ -11,25 +11,29 @@ and is not counted as evidence.
 
 - Before verification-plan consolidation: 145 checked / 122 open (267 checkboxes).
 - After verification-plan consolidation: 145 checked / 34 open (179 checkboxes).
-- Net change: 88 fewer open checkboxes. 98 old open checkboxes were converted to consolidated
-  text/references or replaced, and 10 new tracked `V-*` checkboxes were added in section 7.1. No
-  previously open checkbox was marked checked; checked count stays 145. No historical evidence,
-  failure or functional scope was removed.
+- After final runtime gate and documentation evidence updates (2026-12-27): **175 checked / 4 open
+  (179 checkboxes)**. Remaining open boxes are the retained exception/cleanup dispositions pending
+  owner sign-off: no long-lived legacy branches, local Icon/Brand removal, console SpectraMark/Brand
+  restriction, and P7 local Icon/Brand deletion; all tracked `V-*` gates are checked with evidence
+  in `spectra-runtime-verification.md`.
+- Net change from consolidation: 88 fewer open checkboxes. 98 old open checkboxes were converted to
+  consolidated text/references or replaced, and 10 new tracked `V-*` checkboxes were added in
+  section 7.1. No historical evidence, failure or functional scope was removed.
 
 ## Categories
 
 | Category | Checked | Open | Meaning |
 | --- | ---: | ---: | --- |
-| Guardrails (§0) | 0 | 8 | Preservation/process constraints; runtime and release guardrails remain open. |
-| Baseline and prerequisites (§1) | 18 | 9 | P1/P2 plumbing and source providers are evidenced; remaining CSS, contrast, adapter, workflow, release and invariant work stays open. Five duplicate verification boxes were consolidated. |
-| Architecture and overlay rules (§2.1, §3.4) | 1 | 3 | Single-provider markup role ticked as source; four overlay verification boxes were consolidated into `V-VISUAL-A11Y`/`V-BROWSER`. |
-| Inventories (§4.1–§4.5) | 100 | 1 | 45 route entries + 3 embedded/special cases, 31 TSX files and CSS/TS/config source inventory ticked from committed source; 34 duplicate CSS/test verification boxes were consolidated; `styles.css` cleanup remains open. |
-| Phase batches (§5) | 26 | 3 | P0 registry recheck, P1/P2 and committed P3–P6 source batches are evidenced; 10 per-phase/per-batch verification boxes were consolidated; remaining CSS/docs/release boxes stay open. |
+| Guardrails (§0) | 7 | 1 | Runtime/process guardrails verified by final gate; remaining open is no-long-lived legacy branches pending documented Icon/Brand exception owner sign-off. |
+| Baseline and prerequisites (§1) | 26 | 1 | P1/P2 plumbing, provider, accent contrast, scoped CSS, adapter inventory, workflow/release source decisions and invariants evidenced; remaining open is local Icon/Brand removal pending owner sign-off. |
+| Architecture and overlay rules (§2.1, §3.4) | 3 | 1 | Single-provider, scoped public surface and layered stylesheet verified; remaining open is SpectraMark/Brand restriction pending documented Brand lockup owner sign-off. |
+| Inventories (§4.1–§4.5) | 101 | 0 | 45 route entries + 3 embedded/special cases, 31 TSX files and CSS/TS/config source inventory ticked; `styles.css` deleted in `93adb0c45`; final runtime gate verified. |
+| Phase batches (§5) | 28 | 1 | P0–P7 source/cleanup/docs batches evidenced and runtime-verified; remaining open is P7 local Icon/Brand deletion pending owner sign-off. |
 | Workflow acceptance (§6) | 0 | 0 | All 30 acceptance requirements remain as consolidated references to tracked `V-*` IDs (no duplicate checkboxes). |
-| Bounded verification (§7.1) | 0 | 10 | Focused tracked gate `V-SHARED`, `V-SPECTRA-BUILD`, `V-SPECTRA-UNIT`, `V-BOUNDARY`, `V-BROWSER`, `V-APPEARANCE`, `V-VISUAL-A11Y`, `V-PREVIEW`, `V-STATIC`, `V-RECORD`. |
+| Bounded verification (§7.1) | 10 | 0 | Focused tracked gate `V-SHARED`, `V-SPECTRA-BUILD`, `V-SPECTRA-UNIT`, `V-BOUNDARY`, `V-BROWSER`, `V-APPEARANCE`, `V-VISUAL-A11Y`, `V-PREVIEW`, `V-STATIC`, `V-RECORD`. |
 | Completion gate (§8) | 0 | 0 | Eight completion criteria remain as consolidated references to source boxes and `V-*` IDs (no duplicate checkboxes). |
 
-Total: 145 checked / 34 open (179 checkboxes).
+Total: 175 checked / 4 open (179 checkboxes).
 
 ## Source proof update: Disclosure/DescriptionList
 

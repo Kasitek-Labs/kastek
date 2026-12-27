@@ -56,7 +56,7 @@ Approval: no exception is requested; source disposition is resolved.
 | `MetaGrid` and local `dl.meta-grid` — resolved in source | `MetaGrid` at `products/spectra/web/src/components/workflow.tsx:198-207` now delegates to shared `DescriptionList`/`DescriptionListItem` (`packages/ui/src/description-list.tsx`); direct `dl.meta-grid` sites in `Settings.tsx`, `Runs.tsx` and `Suites.tsx` migrated; no `meta-grid` TSX consumers remain | Shared `DescriptionList` fills the missing primitive while preserving semantic `dl/dt/dd`, arbitrary compound label/value content and responsive token-grid layout | Shared CSS is scoped to `.kt-description-list*`; shared UI test source added; browser layout check pending | Resolved in source; not a retained exception |
 | `NewRunModal` domain wrapper | `products/spectra/web/src/components/NewRunModal.tsx`; shared `Modal`/fields/buttons plus `.modal-actions` layout hook | Composes shared primitives for a product workflow form; retained structural class keeps action row layout | Uses shared `Modal` focus trap/Escape restore and shared form controls; browser modal check pending | Retained; owner sign-off pending |
 | Run inspection / trajectory / verification wrappers | `products/spectra/web/src/components/run-inspection.tsx`, `trial-trajectory.tsx`, `trial-verification.tsx`; code/JSON rendered through shared `CodeBlock`/`JsonPreview`, disclosures through shared `Disclosure` | Domain evidence layout with nested shared disclosures and structured result rows; no shared equivalent for the full inspection composition | Shared disclosure/code block semantics in §1; browser checks pending | Retained; owner sign-off pending |
-| Legacy domain layout CSS | `products/spectra/web/src/styles.css` (`@layer legacy-console`) retains live domain layouts (`.app-shell`, `.sidebar`, `.panel`, `.stat-grid`, `.workflow-grid`, `.diff-*`, `.run-log`, etc.); proven-dead `.btn*`, `.modal-*` (except live `.modal-actions`), `.palette-*`, `.nav-open`/`.nav-scrim` rules removed. `.meta-grid` rules still exist in `styles.css` but have no TSX consumers and await CSS-worker cleanup | These classes still have TSX consumers; removing them would break live layouts. Layer order keeps shared components/utilities above them | No behavior additions; static source scan and whitespace check run; browser responsive/theme sweep pending | Retained; CSS-worker cleanup and P7 full `styles.css` deletion remain open |
+| Legacy domain layout CSS | `products/spectra/web/src/styles.css` was deleted in `93adb0c45`; surviving live domain layouts live in `products/spectra/web/src/console-domain.css` under scoped `:where(.spectra-console-root:not(.spectra-public-surface))` selectors in `@layer console-domain` using shared `--kt-*` tokens. `console.css` imports it below components/utilities and keeps only the four classified boundary/canvas literals. | Shared component layer remains above domain layout rules; no legacy `--sp-*`, teal, `!important`, or dead overlay/button/palette/nav selectors remain. | Final `V-STATIC` scan clean; `V-BROWSER`/`V-VISUAL-A11Y` representative layouts and public isolation passed (`spectra-runtime-verification.md`). | Source cleanup verified; only the documented pending owner-sign-off exceptions in this log remain |
 
 ## 3. Upstream icon missing mappings and brand lockup
 
@@ -158,7 +158,11 @@ Verification: direct-mode browser route/export review pending; no runtime claim 
   for owned files, export surface and static checks. Browser specs that still target `.meta-grid`
   (for example `tests/browser/direct.spec.ts` and `upgrade.spec.ts` in the concurrent dirty
   test worktree) are integration-worker owned and need selector updates to `.kt-description-list`.
-- Open verification (not claimed): typecheck/build, CSS proof, full browser suite (including
-  stale `.palette-item.active` selector in `tests/browser/accessibility.spec.ts:125` which is
-  test-owned and intentionally untouched), responsive/theme/contrast/accessibility sweep,
-  direct-mode checks, Docker frozen build, rollback rehearsal, release record/evidence ledger.
+- Final verification (`docs/operations/spectra-runtime-verification.md`, verified source
+  `9b23187eb`): shared UI build/tests 106/106, Spectra production build, unit 42/42, boundaries,
+  full browser suite 16/16 non-Ory + 1/1 Ory, design-proof/Appearance 8/8, production preview
+  deep-link/asset/console probe, and static scans all passed. The earlier `.palette-item.active`
+  selector was migrated to shared option semantics and `.meta-grid` selectors migrated to
+  `.kt-description-list`; fixture-only Tailwind scanning lives in `tests/browser/design-proof.css`.
+  Docker full image build and CI Ory workflow decision were not run (source path/frozen install
+  previously verified); remaining retained exceptions above await owner sign-off.
