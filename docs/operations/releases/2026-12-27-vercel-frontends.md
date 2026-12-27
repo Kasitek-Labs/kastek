@@ -8,7 +8,7 @@ Owner approval covers production frontend deployment, the four additional Vercel
 | Nexus | kasitek-nexus | Promoted and verified | acd6dc6f672ceec71d1fce81fce86173229d74af | dpl_Fob7JZNRPgGfLNq2KygGjxDvVzuv |
 | Spectra | kasitek-spectra | Promoted and verified | acd6dc6f672ceec71d1fce81fce86173229d74af | dpl_BpvTaLP9yfMmdJ3etxcokZDZPNHp |
 | Console | kasitek-console | Promoted and verified | 5298d01e68680cc8178206667935b20cd430c35b | dpl_4t4KUYKkqrJGrEeUM2aiGe1pWKDN |
-| Vessel | kasitek-portal | Promoted; logout follow-up in progress | 022739fa0c917ad950236d41355a4c48e1861c2b | dpl_8ZT5zcPUrh6n9qZ4UNfbet4r5k42 |
+| Vessel | kasitek-portal | Promoted; logout backend repair deployed | 022739fa0c917ad950236d41355a4c48e1861c2b | dpl_8ZT5zcPUrh6n9qZ4UNfbet4r5k42 |
 | Ripple | kasitek | Promoted and verified | 47a9c03988c430a58b18a9acd01ec426c6a92d7a | dpl_G5waepPfy8TFzpETBGA7ztghwaVX |
 | Agents | kasitek-agents | Promoted and verified | 47a9c03988c430a58b18a9acd01ec426c6a92d7a | dpl_2oCRhr76vdARZCCgHy96kR7fgJ73 |
 | Admin | kasiai-admin | Promoted and verified | 47a9c03988c430a58b18a9acd01ec426c6a92d7a | dpl_Htb3ozGZKEJCoLoKXgc5A8dPsSfk |
@@ -198,3 +198,9 @@ Credential-free production checks after deployment:
 - Hydra still returns `invalid_request` when it receives `post_logout_redirect_uri` without `id_token_hint`; the pre-fix response was captured before deploying.
 
 Focused integration tests cover valid logout URL construction with `id_token_hint`, token confidentiality, revocation cleanup, legacy sessions without an ID token, origin errors, legacy-origin allowlisting, token-exchange errors and backchannel logout. Interactive signed-in logout was not exercised because no production test credentials were supplied; full provider-round-trip acceptance remains unverified until a real partner session runs through Hydra. Rollback restores the prior `kasi-agency-api:47a9c03` service compose; the additive nullable column is safe to retain.
+
+## Release completion
+
+All ten listed frontend projects have been promoted. The Nexus and Spectra backend deployments and additive schema setup are documented separately in [2026-12-27-nexus-spectra-backends.md](./2026-12-27-nexus-spectra-backends.md). Vessel's logout backend repair is deployed as recorded above. Interactive production sign-in, workspace mutations, authenticated uploads/streams and provider logout were not verified using a real user account. Console has no data API; its unavailable state remains intentional and is not a full signed-in data integration.
+
+Exact deployed source revisions are preserved with deploy/frontends and deploy/vessel Git tags. Concurrent Spectra design work remains separate from this release and must be verified before any later promotion.
