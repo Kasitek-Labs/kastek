@@ -32,11 +32,16 @@
   }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) a {
-    color: var(--kt-accent);
     text-decoration: none;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) a:hover {
+  /* Shared button anchors keep their canonical component colors and never
+     inherit the plain-link accent/underline treatment. */
+  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn)) {
+    color: var(--kt-accent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn)):hover {
     text-decoration: underline;
   }
 
@@ -905,7 +910,7 @@
     background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .data-table td a {
+  :where(.spectra-console-root:not(.spectra-public-surface)) .data-table td a:where(:not([data-slot="button"]):not(.kt-btn)) {
     color: var(--kt-accent);
   }
 
