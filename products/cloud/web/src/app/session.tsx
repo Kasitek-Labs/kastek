@@ -8,11 +8,192 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useLocation } from "react-router-dom";
 import type { CloudAccount, CloudWorkspace } from "@kasitek-labs/contracts";
+import { ConfirmationProvider } from "@kasitek-labs/ui/confirmation-provider";
+import {
+  DEFAULT_SHARED_APPEARANCE,
+  getSystemPrefersDark,
+  normalizeSharedAppearance,
+  readSharedDesignStorage,
+  resolveSharedDesignStoragePrefix,
+  resolveSharedTheme,
+  sharedDesignStorageKeys,
+  type SharedDesignAppearance,
+  type SharedDesignStorageOptions,
+  type SharedDesignTheme,
+  type SharedResolvedTheme,
+} from "@kasitek-labs/ui/design-appearance";
+import {
+  SharedDesignProvider,
+  useSharedDesignContext,
+} from "@kasitek-labs/ui/design-provider";
+import { Toaster } from "@kasitek-labs/ui/sonner";
 import { CloudApiError, cloudApi, errorMessage } from "./api";
 import { clearAllDirectCredentials } from "./nexusTransport";
 
 export type ThemeMode = "light" | "dark";
+
+export type NexusSurface = "public" | "console";
+
+export const NEXUS_APPEARANCE_STORAGE_NAMESPACE = "nexus";
+export const NEXUS_APPEARANCE_STORAGE_PREFIX = resolveSharedDesignStoragePrefix({
+  storageNamespace: NEXUS_APPEARANCE_STORAGE_NAMESPACE,
+});
+export const NEXUS_APPEARANCE_STORAGE_KEYS = sharedDesignStorageKeys(
+  NEXUS_APPEARANCE_STORAGE_PREFIX,
+);
+export const NEXUS_APPEARANCE_STORAGE_OPTIONS: SharedDesignStorageOptions =
+  Object.freeze({
+    persist: true,
+    storageNamespace: NEXUS_APPEARANCE_STORAGE_NAMESPACE,
+  });
+
+export const NEXUS_DEFAULT_APPEARANCE: Readonly<SharedDesignAppearance> =
+  Object.freeze(
+    normalizeSharedAppearance({
+      ...DEFAULT_SHARED_APPEARANCE,
+      theme: "system",
+      accent: "nexus",
+    }),
+  );
+
+const LEGACY_THEME_KEY = "kasitek-cloud:theme";
+const PUBLIC_SURFACE_PATHS = new Set(["/", "/pricing", "/get-started", "/login"]);
+
+export function isNexusPublicSurfacePath(pathname: string): boolean {
+  return PUBLIC_SURFACE_PATHS.has(pathname);
+}
+
+/** Keeps document-level surface/theme attributes in sync before and during render. */
+export function applyNexusDocumentSurface(
+  surface: NexusSurface,
+  theme: SharedResolvedTheme,
+): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.surface = surface;
+  root.dataset.theme = theme;
+  root.classList.toggle("dark", theme === "dark");
+  root.style.colorScheme = theme;
+}
+
+function defaultStorage(): Storage | null {
+  try {
+    if (typeof window === "undefined") return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function migrateLegacyTheme(storage: Storage | null): void {
+  if (!storage) return;
+  try {
+    const sharedTheme = storage.getItem(NEXUS_APPEARANCE_STORAGE_KEYS.theme);
+    const legacy = storage.getItem(LEGACY_THEME_KEY);
+    if (!sharedTheme && (legacy === "light" || legacy === "dark")) {
+      storage.setItem(NEXUS_APPEARANCE_STORAGE_KEYS.theme, legacy);
+    }
+    if (legacy !== null) storage.removeItem(LEGACY_THEME_KEY);
+  } catch {
+    // Storage may be unavailable in private contexts.
+  }
+}
+
+export function readNexusAppearance(
+  storage?: Storage | null,
+): SharedDesignAppearance {
+  const persisted = readSharedDesignStorage({
+    ...NEXUS_APPEARANCE_STORAGE_OPTIONS,
+    ...(storage !== undefined ? { storage } : {}),
+  });
+  return normalizeSharedAppearance(
+    { ...NEXUS_DEFAULT_APPEARANCE, ...persisted },
+    NEXUS_DEFAULT_APPEARANCE,
+  );
+}
+
+export function bootstrapNexusAppearance(storage?: Storage | null): {
+  surface: NexusSurface;
+  preference: SharedDesignTheme;
+  theme: SharedResolvedTheme;
+  appearance: SharedDesignAppearance;
+} {
+  const resolvedStorage = storage !== undefined ? storage : defaultStorage();
+  migrateLegacyTheme(resolvedStorage);
+  const pathname =
+    typeof window === "undefined" ? "/" : window.location.pathname;
+  const surface: NexusSurface = isNexusPublicSurfacePath(pathname)
+    ? "public"
+    : "console";
+  const appearance = readNexusAppearance(resolvedStorage);
+  const theme: SharedResolvedTheme =
+    surface === "public"
+      ? "light"
+      : resolveSharedTheme(appearance.theme, getSystemPrefersDark());
+  applyNexusDocumentSurface(surface, theme);
+  return { surface, preference: appearance.theme, theme, appearance };
+}
+
+function NexusDocumentSurface({
+  surface,
+  children,
+}: {
+  surface: NexusSurface;
+  children: ReactNode;
+}) {
+  const shared = useSharedDesignContext();
+  const theme: SharedResolvedTheme =
+    surface === "public" ? "light" : (shared?.resolvedTheme ?? "light");
+
+  useEffect(() => {
+    applyNexusDocumentSurface(surface, theme);
+  }, [surface, theme]);
+
+  return (
+    <ConfirmationProvider>
+      {children}
+      <Toaster />
+    </ConfirmationProvider>
+  );
+}
+
+/**
+ * Single design-system root for Nexus.
+ *
+ * One SharedDesignProvider owns console appearance state, persistence and the
+ * provider-owned portal root. Nexus defaults to the system theme with the
+ * shared nexus accent; persisted preferences are read synchronously before
+ * first paint. Public landing/auth routes stay an approved light scoped
+ * surface without remounting the provider.
+ */
+export function NexusDesignFoundation({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  const surface: NexusSurface = isNexusPublicSurfacePath(location.pathname)
+    ? "public"
+    : "console";
+  const className = useMemo(
+    () =>
+      surface === "public"
+        ? "nexus-public-surface"
+        : "nexus-console-root",
+    [surface],
+  );
+
+  return (
+    <SharedDesignProvider
+      defaultValue={NEXUS_DEFAULT_APPEARANCE}
+      persist
+      storageNamespace={NEXUS_APPEARANCE_STORAGE_NAMESPACE}
+      className={className}
+    >
+      <NexusDocumentSurface surface={surface}>
+        {children}
+      </NexusDocumentSurface>
+    </SharedDesignProvider>
+  );
+}
 
 interface CloudContextValue {
   loading: boolean;
@@ -31,17 +212,15 @@ interface CloudContextValue {
 }
 
 const CloudContext = createContext<CloudContextValue | null>(null);
-const THEME_KEY = "kasitek-cloud:theme";
 const WORKSPACE_KEY = "kasitek-cloud:workspace";
 
-function initialTheme(): ThemeMode {
+function fallbackTheme(): ThemeMode {
   if (typeof window === "undefined") return "light";
-  const stored = window.localStorage.getItem(THEME_KEY);
-  if (stored === "dark" || stored === "light") return stored;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 export function CloudProvider({ children }: { children: ReactNode }) {
+  const shared = useSharedDesignContext();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [unauthenticated, setUnauthenticated] = useState(false);
@@ -49,13 +228,17 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   const [workspaces, setWorkspaces] = useState<CloudWorkspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [theme, setThemeState] = useState<ThemeMode>(initialTheme);
+  const [localTheme, setLocalTheme] = useState<ThemeMode>(fallbackTheme);
   const accountIdRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem(THEME_KEY, theme);
-  }, [theme]);
+  const theme: ThemeMode = shared?.resolvedTheme ?? localTheme;
+  const setTheme = useCallback(
+    (next: ThemeMode) => {
+      if (shared) shared.updateAppearance({ theme: next });
+      else setLocalTheme(next);
+    },
+    [shared],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -153,10 +336,10 @@ export function CloudProvider({ children }: { children: ReactNode }) {
       refresh,
       refreshVersion,
       theme,
-      setTheme: setThemeState,
+      setTheme,
       logout,
     };
-  }, [account, activeWorkspaceId, createWorkspace, error, loading, logout, refresh, refreshVersion, selectWorkspace, theme, unauthenticated, workspaces]);
+  }, [account, activeWorkspaceId, createWorkspace, error, loading, logout, refresh, refreshVersion, selectWorkspace, setTheme, theme, unauthenticated, workspaces]);
 
   return <CloudContext.Provider value={value}>{children}</CloudContext.Provider>;
 }

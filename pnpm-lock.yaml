@@ -797,6 +797,9 @@ importers:
       '@kasitek-labs/docs-help':
         specifier: workspace:*
         version: link:../../../packages/docs-help
+      '@kasitek-labs/ui':
+        specifier: workspace:*
+        version: link:../../../packages/ui
       lucide-react:
         specifier: ^0.577.0
         version: 0.577.0(react@19.2.3)
@@ -815,7 +818,13 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
+      tw-animate-css:
+        specifier: ^1.4.0
+        version: 1.4.0
     devDependencies:
+      '@tailwindcss/vite':
+        specifier: ^4.0.0
+        version: 4.3.3(vite@7.3.8(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
       '@types/node':
         specifier: ^20.19.22
         version: 20.19.43
@@ -831,6 +840,9 @@ importers:
       playwright:
         specifier: 1.62.1
         version: 1.62.1
+      tailwindcss:
+        specifier: ^4
+        version: 4.3.3
       tsx:
         specifier: ^4.20.6
         version: 4.23.15

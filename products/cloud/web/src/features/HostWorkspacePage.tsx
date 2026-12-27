@@ -7,7 +7,7 @@ import {
   Bot,
   Plus,
   Server,
-} from "lucide-react";
+} from "@kasitek-labs/ui/icons";
 import type { CloudHost } from "@kasitek-labs/contracts";
 import {
   AppShell,
@@ -165,7 +165,6 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
         routeMode="history"
         basePath={basePathFor(host.id)}
         initialRoute="/overview"
-        themeKey="kasitek-cloud:theme"
       >
         <HostWorkspaceBody
           host={host}

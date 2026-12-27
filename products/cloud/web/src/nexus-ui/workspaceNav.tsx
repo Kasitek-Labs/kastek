@@ -12,7 +12,7 @@ import {
   Workflow,
   Wrench,
   Bot,
-} from "lucide-react";
+} from "@kasitek-labs/ui/icons";
 import type { ShellIcon, ShellNavGroup } from "./shell";
 
 export interface WorkspaceNavItemDef {

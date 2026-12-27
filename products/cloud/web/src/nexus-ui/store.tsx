@@ -35,6 +35,7 @@ import {
   type ViewRole,
 } from "./context";
 import { computeDraftVersion } from "./agentVersions";
+import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
 
 export { computeDraftVersion };
 
@@ -74,7 +75,6 @@ export interface AgentsUiRuntimeProviderProps {
   routeMode?: "history" | "memory";
   basePath?: string;
   initialRoute?: string;
-  themeKey?: string;
 }
 
 function legacyRouteFromQuery(): string | null {
@@ -621,8 +621,8 @@ export function AgentsUiRuntimeProvider({
   routeMode = "history",
   basePath = "/ui",
   initialRoute = "/overview",
-  themeKey = "kasitek-console-theme",
 }: AgentsUiRuntimeProviderProps) {
+  const shared = useSharedDesignContext();
   const runtimeMode: RuntimeMode = mode;
   const initialAgents = fixturesProp?.agents ?? [];
   const initialApplications = fixturesProp?.applications ?? [];
@@ -660,11 +660,20 @@ export function AgentsUiRuntimeProvider({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [fixtureMode, setFixtureMode] = useState<FixtureMode>("populated");
   const [viewRole, setViewRole] = useState<ViewRole>("owner");
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const stored = window.localStorage.getItem(themeKey);
-    if (stored === "light" || stored === "dark") return stored;
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
+  const [localTheme, setLocalTheme] = useState<ThemeMode>(() =>
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light",
+  );
+  const theme: ThemeMode = shared?.resolvedTheme ?? localTheme;
+  const setTheme = useCallback(
+    (next: ThemeMode) => {
+      if (shared) shared.updateAppearance({ theme: next });
+      else setLocalTheme(next);
+    },
+    [shared],
+  );
   const [toast, setToast] = useState<ToastState | null>(null);
   const [route, setRoute] = useState(() => (routeMode === "history" ? readRoute(basePath) : initialRoute));
   const [allAgents, setAllAgents] = useState<AgentFixture[]>(runtimeMode === "fixture" ? initialAgents : []);
@@ -694,11 +703,6 @@ export function AgentsUiRuntimeProvider({
 
   const inviteTokenFromUrl = useMemo(() => new URLSearchParams(window.location.search).get("invite") ?? "", []);
   const inviteEmailFromUrl = useMemo(() => new URLSearchParams(window.location.search).get("email") ?? "", []);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem(themeKey, theme);
-  }, [theme, themeKey]);
 
   useEffect(() => {
     if (routeMode !== "history") return;
@@ -2137,6 +2141,7 @@ export function AgentsUiRuntimeProvider({
       fixtureMode,
       viewRole,
       theme,
+      setTheme,
       toast,
       pushToast,
       route,

@@ -1,0 +1,560 @@
+/*
+ * Nexus web stylesheet entry for the shared @kasitek-labs/ui foundation.
+ *
+ * Layer order:
+ *   theme          Tailwind theme variables
+ *   base           document canvas + scoped reset helpers (no Tailwind preflight)
+ *   nexus-legacy   existing Nexus design tokens and feature styles
+ *   nexus-domain   cloud/feature page styles (cloud.css, playground-chat.css)
+ *   components     @kasitek-labs/ui design system, adapters and shell compatibility
+ *   utilities      Tailwind utilities
+ *
+ * Legacy Nexus tokens live in nexus-legacy so they keep winning for legacy
+ * page semantics while shared --kt-* tokens and Tailwind mappings resolve.
+ * Public landing/auth styles stay unlayered and scoped in their own files.
+ */
+@layer theme, base, nexus-legacy, nexus-domain, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@import "@kasitek-labs/ui/theme.css";
+@import "@kasitek-labs/ui/design.css";
+@import "../nexus-ui/styles/app.css" layer(nexus-legacy);
+
+/*
+ * Temporary Nexus legacy token precedence while legacy app.css is still loaded
+ * in nexus-legacy. The shared theme stylesheet is unlayered, so its overlapping
+ * token names would otherwise override the Nexus palette. Removed with the
+ * legacy token block in B7.
+ */
+:root {
+  --bg: #f4f5f6;
+  --panel: #ffffff;
+  --tile: #ffffff;
+  --hover: #eceef0;
+  --canvas: var(--panel);
+  --surface: var(--tile);
+  --surface-2: var(--hover);
+  --surface-3: #e6e8eb;
+  --ink: #202228;
+  --ink-2: #3b3f47;
+  --fg: var(--ink);
+  --muted: #666c77;
+  --sub: #666c77;
+  --faint: #7c828d;
+  --line: #e1e3e6;
+  --line-strong: #d3d6db;
+  --green: #007e67;
+  --purple: #7256d1;
+  --amber: #a2610b;
+  --blue: #336dc7;
+  --red: #b02a22;
+  --accent: var(--green);
+  --accent-hover: #006957;
+  --accent-soft: color-mix(in srgb, var(--green) 10%, transparent);
+  --accent-ink: var(--green);
+  --accent-contrast: #ffffff;
+  --accent-solid: var(--ink);
+  --accent-solid-hover: #2d3038;
+  --accent-solid-ink: #ffffff;
+  --accent-ring: color-mix(in srgb, var(--green) 22%, transparent);
+  --success: var(--green);
+  --success-soft: color-mix(in srgb, var(--green) 11%, transparent);
+  --warning: var(--amber);
+  --warning-soft: color-mix(in srgb, var(--amber) 11%, transparent);
+  --danger: var(--red);
+  --danger-soft: color-mix(in srgb, var(--red) 10%, transparent);
+  --info: var(--blue);
+  --info-soft: color-mix(in srgb, var(--blue) 11%, transparent);
+  --chart-1: var(--green);
+  --chart-2: var(--purple);
+  --chart-3: var(--blue);
+  --chart-4: var(--amber);
+  --chart-5: var(--red);
+  --chart-6: var(--green);
+  --toast-bg: #202228;
+  --toast-ink: #f4f5f6;
+  --toast-line: transparent;
+  --shadow-sm: 0 1px 2px rgba(16, 18, 20, 0.04);
+  --shadow-md: 0 6px 20px rgba(16, 18, 20, 0.08);
+  --shadow-lg: 0 16px 44px rgba(16, 18, 20, 0.16);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --sidebar-width: 218px;
+  --sidebar-collapsed: 64px;
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+:root[data-theme="dark"],
+.dark {
+  --bg: #141416;
+  --panel: #1c1c1f;
+  --tile: #212124;
+  --hover: #2c2c30;
+  --canvas: var(--panel);
+  --surface: var(--tile);
+  --surface-2: var(--hover);
+  --surface-3: #29292d;
+  --ink: #f2f2f4;
+  --ink-2: #cfcfd6;
+  --fg: var(--ink);
+  --muted: #a4a4ae;
+  --sub: #a4a4ae;
+  --faint: #85858f;
+  --line: #35353a;
+  --line-strong: #44444a;
+  --green: #47d5b2;
+  --purple: #ac9bff;
+  --amber: #edb865;
+  --blue: #79b3fc;
+  --red: #f08a80;
+  --accent: var(--green);
+  --accent-hover: #62dfc0;
+  --accent-soft: color-mix(in srgb, var(--green) 10%, transparent);
+  --accent-ink: var(--green);
+  --accent-contrast: #10221e;
+  --accent-solid: var(--ink);
+  --accent-solid-hover: #ffffff;
+  --accent-solid-ink: #141416;
+  --accent-ring: color-mix(in srgb, var(--green) 24%, transparent);
+  --success: var(--green);
+  --success-soft: color-mix(in srgb, var(--green) 10%, transparent);
+  --warning: var(--amber);
+  --warning-soft: color-mix(in srgb, var(--amber) 10%, transparent);
+  --danger: var(--red);
+  --danger-soft: color-mix(in srgb, var(--red) 11%, transparent);
+  --info: var(--blue);
+  --info-soft: color-mix(in srgb, var(--blue) 11%, transparent);
+  --chart-1: var(--green);
+  --chart-2: var(--purple);
+  --chart-3: var(--blue);
+  --chart-4: var(--amber);
+  --chart-5: var(--red);
+  --chart-6: var(--green);
+  --toast-bg: #2c2c30;
+  --toast-ink: #f2f2f4;
+  --toast-line: #3a3a40;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+
+
+@custom-variant dark (&:is(.dark *));
+
+@source "../";
+@source "../../../../../packages/ui/src";
+
+@layer base {
+  :root {
+    --nexus-public-cream: #f8f7f2;
+    --nexus-public-ink: #182522;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+  }
+}
+
+@layer components {
+  /* Root surfaces -------------------------------------------------------- */
+
+  .kt-design.nexus-console-root {
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .kt-design.nexus-public-surface {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+    background: var(--nexus-public-cream);
+    color: var(--nexus-public-ink);
+    color-scheme: light;
+  }
+
+  html[data-surface="public"],
+  html[data-surface="public"] body {
+    background: var(--nexus-public-cream);
+  }
+
+  /* App shell ------------------------------------------------------------ */
+
+  .nexus-app-shell.kt-app {
+    height: 100dvh;
+    width: 100%;
+    min-height: 0;
+  }
+
+  .nexus-app-shell.kt-app[data-kt-layout="narrow"] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nexus-app-shell.kt-app[data-kt-layout="narrow"] .kt-app-main {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* The shared Sidebar owns rail/drawer layout; keep legacy shell positioning
+     rules from moving the inner aside out of the shared frame. */
+  .nexus-app-shell .nexus-shell-sidebar {
+    position: static;
+    inset: auto;
+    transform: none;
+    box-shadow: none;
+    z-index: auto;
+  }
+
+  .nexus-app-shell.kt-app[data-kt-layout="narrow"] .kt-app-sidebar > .nexus-shell-sidebar {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    border-right: 0;
+    background: var(--kt-bg);
+  }
+
+  .nexus-shell-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nexus-shell-header .shell-toolbar-spacer {
+    flex: 1;
+  }
+
+  .nexus-shell-header .shell-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .nexus-shell-content > * {
+    max-width: 1340px;
+    margin-inline: auto;
+  }
+
+  /* Sidebar -------------------------------------------------------------- */
+
+  .nexus-sidebar-brand.shell-brand-row {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .nexus-sidebar-brand .shell-brand {
+    flex: none;
+  }
+
+  .nexus-sidebar-brand .brand-mark {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .shell-brand-row [data-slot="popover-anchor"] {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .shell-brand-row .nexus-workspace {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    color: var(--kt-ink);
+  }
+
+  .shell-brand-row .nexus-workspace:hover {
+    background: var(--kt-hover);
+  }
+
+  .nexus-sidebar-foot.shell-sidebar-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-top: 10px;
+    border-top: 1px solid var(--kt-line);
+  }
+
+  .nexus-sidebar-foot .shell-theme-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--kt-radius);
+    background: transparent;
+    color: var(--kt-muted);
+    font: inherit;
+    font-size: var(--kt-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .nexus-sidebar-foot .shell-theme-row:hover {
+    background: var(--kt-hover);
+    color: var(--kt-ink);
+  }
+
+  .nexus-sidebar-foot .shell-account {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--kt-line);
+  }
+
+  .nexus-sidebar-foot .shell-account [data-slot="popover-anchor"] {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nexus-sidebar-foot .shell-account-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    padding: 3px 6px;
+    border: 0;
+    border-radius: var(--kt-radius);
+    background: transparent;
+    color: var(--kt-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .nexus-sidebar-foot .shell-account-btn:hover:not(:disabled) {
+    background: var(--kt-hover);
+  }
+
+  .nexus-sidebar-foot .shell-account-btn .kt-avatar {
+    --kt-avatar-size: 28px;
+    background: var(--kt-soft);
+    color: var(--kt-accent);
+  }
+
+  .nexus-sidebar-foot .shell-account-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+  }
+
+  .nexus-sidebar-foot .shell-account-name {
+    overflow: hidden;
+    color: var(--kt-ink);
+    font-size: var(--kt-sm);
+    font-weight: 550;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nexus-sidebar-foot .shell-account-detail {
+    overflow: hidden;
+    color: var(--kt-muted);
+    font-size: var(--kt-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nexus-profile.kt-floating {
+    inset: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 205px;
+    margin: 0;
+    padding: 5px;
+    border: 1px solid var(--kt-strong);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    box-shadow: var(--kt-shadow-2);
+  }
+
+  .nexus-profile button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px;
+    border: 0;
+    border-radius: var(--kt-radius);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--kt-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .nexus-profile button:hover {
+    background: var(--kt-hover);
+  }
+
+  /* Collapsed sidebar compatibility for the shared Sidebar rail. */
+  .kt-sidebar[data-collapsed="true"] .nexus-sidebar-brand.shell-brand-row {
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    padding: 2px 0 8px;
+  }
+
+  .kt-sidebar[data-collapsed="true"] .nexus-workspace {
+    display: none;
+  }
+
+  .kt-sidebar[data-collapsed="true"] .nexus-sidebar-foot .shell-theme-row {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .kt-sidebar[data-collapsed="true"] .nexus-sidebar-foot .shell-theme-label,
+  .kt-sidebar[data-collapsed="true"] .nexus-sidebar-foot .shell-account-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .kt-sidebar[data-collapsed="true"] .nexus-sidebar-foot .shell-account {
+    flex-direction: column;
+    padding-top: 8px;
+  }
+
+  .kt-sidebar[data-collapsed="true"] .nexus-sidebar-foot .shell-account-btn {
+    justify-content: center;
+    padding: 4px;
+  }
+
+  /* Server / workspace / product popovers -------------------------------- */
+
+  .shell-server-anchor {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  .nexus-shell-header .shell-server-wrap {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  .shell-popover.kt-floating {
+    inset: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 328px;
+    max-width: calc(100vw - 28px);
+    padding: 6px;
+    border: 1px solid var(--kt-strong);
+    border-radius: 10px;
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    font: inherit;
+    box-shadow: var(--kt-shadow-2);
+  }
+
+  .cloud-product-panel.kt-floating {
+    inset: auto;
+  }
+
+  .nexus-workspace-panel.kt-floating {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(340px, calc(100vw - 24px));
+    max-width: min(340px, calc(100vw - 24px));
+    padding: 12px;
+    border: 1px solid var(--kt-strong);
+    border-radius: 10px;
+    background: var(--kt-surface);
+    color: var(--kt-ink);
+    box-shadow: var(--kt-shadow-2);
+  }
+
+  .nexus-workspace-panel-title {
+    padding: 2px 2px 0;
+    font-size: var(--kt-sm);
+    font-weight: 600;
+  }
+
+  .nexus-workspace-panel .text-input {
+    width: 100%;
+  }
+
+  /* Modal / drawer compatibility ----------------------------------------- */
+
+  .nexus-dialog .dialog-body {
+    min-width: 0;
+  }
+
+  .nexus-dialog .kt-overlay-header {
+    padding-right: 2rem;
+  }
+
+  .nexus-drawer .drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 16px 16px;
+  }
+
+  .nexus-drawer .kt-overlay-sheet-header {
+    padding: 16px 16px 0;
+  }
+
+  /* Shared toast markup (design tokens). */
+  .kt-toast-region {
+    position: fixed;
+    right: 20px;
+    bottom: 18px;
+    z-index: var(--z-toast, 80);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: min(420px, calc(100vw - 24px));
+  }
+
+  .kt-toast-close {
+    margin-inline-start: auto;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+}

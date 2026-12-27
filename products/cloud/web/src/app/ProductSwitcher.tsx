@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useState } from "react";
+import { Popover } from "@kasitek-labs/ui/popover";
 
 interface ProductLink {
   id: string;
@@ -67,83 +68,69 @@ export function productLinks(): ProductLink[] {
 
 export function ProductSwitcher() {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelId = useId();
   const products = productLinks();
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        buttonRef.current?.focus();
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
-
   return (
-    <div className="cloud-product-switcher" ref={wrapRef}>
-      <button
-        ref={buttonRef}
-        type="button"
-        className="icon-btn cloud-product-trigger"
-        aria-label="KasiTek products"
-        title="KasiTek products"
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((value) => !value)}
+    <div className="cloud-product-switcher">
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        placement="bottom-start"
+        role="dialog"
+        label="KasiTek products"
+        className="cloud-product-panel"
+        unstyled
+        trigger={
+          <button
+            type="button"
+            className="icon-btn cloud-product-trigger"
+            aria-label="KasiTek products"
+            title="KasiTek products"
+            aria-haspopup="true"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="16" height="16">
+              {Array.from({ length: 9 }, (_, index) => (
+                <circle key={index} cx={4 + (index % 3) * 8} cy={4 + Math.floor(index / 3) * 8} r="2" />
+              ))}
+            </svg>
+          </button>
+        }
       >
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="16" height="16">
-          {Array.from({ length: 9 }, (_, index) => (
-            <circle key={index} cx={4 + (index % 3) * 8} cy={4 + Math.floor(index / 3) * 8} r="2" />
-          ))}
-        </svg>
-      </button>
-      {open ? (
-        <div id={panelId} className="cloud-product-panel" role="dialog" aria-label="KasiTek products">
-          <div className="cloud-product-panel-title">KasiTek products</div>
-          <div className="cloud-product-grid">
-            {products.map((product) =>
-              product.current ? (
-                <div key={product.id} className="cloud-product-item is-current" aria-current="page">
-                  <img src={product.mark} alt="" aria-hidden="true" />
-                  <span>
-                    <strong>{product.name}</strong>
-                    <small>{product.tagline} · Current</small>
-                  </span>
-                </div>
-              ) : (
-                <a
-                  key={product.id}
-                  className="cloud-product-item"
-                  href={product.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  onClick={() => setOpen(false)}
-                >
-                  <img src={product.mark} alt="" aria-hidden="true" />
-                  <span>
-                    <strong>{product.name}</strong>
-                    <small>{product.tagline}</small>
-                  </span>
-                </a>
-              ),
-            )}
-          </div>
-          <p className="cloud-product-note">Each product checks its own permissions.</p>
-        </div>
-      ) : null}
+        {({ close }) => (
+          <>
+            <div className="cloud-product-panel-title">KasiTek products</div>
+            <div className="cloud-product-grid">
+              {products.map((product) =>
+                product.current ? (
+                  <div key={product.id} className="cloud-product-item is-current" aria-current="page">
+                    <img src={product.mark} alt="" aria-hidden="true" />
+                    <span>
+                      <strong>{product.name}</strong>
+                      <small>{product.tagline} · Current</small>
+                    </span>
+                  </div>
+                ) : (
+                  <a
+                    key={product.id}
+                    className="cloud-product-item"
+                    href={product.url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    onClick={() => close()}
+                  >
+                    <img src={product.mark} alt="" aria-hidden="true" />
+                    <span>
+                      <strong>{product.name}</strong>
+                      <small>{product.tagline}</small>
+                    </span>
+                  </a>
+                ),
+              )}
+            </div>
+            <p className="cloud-product-note">Each product checks its own permissions.</p>
+          </>
+        )}
+      </Popover>
     </div>
   );
 }

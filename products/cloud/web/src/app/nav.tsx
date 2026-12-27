@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Modal } from "@/nexus-ui/primitives";
-import { Check, ChevronsUpDown, HelpCircle, Plus, Server, Settings } from "lucide-react";
+import { BrandMark } from "@kasitek-labs/ui/brand";
+import { Check, ChevronsUpDown, CircleHelp, Plus, Server, Settings } from "@kasitek-labs/ui/icons";
+import { Input } from "@kasitek-labs/ui/input";
+import { Popover } from "@kasitek-labs/ui/popover";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import type { CloudHost, CloudWorkspace } from "@kasitek-labs/contracts";
 import type { ShellNavItem, ShellServerContext } from "@/nexus-ui";
@@ -15,19 +17,14 @@ export function nexusHelpNavItem(): ShellNavItem {
   return {
     id: "help",
     label: "Help",
-    icon: HelpCircle,
+    icon: CircleHelp,
     title: "Open Nexus documentation",
     onSelect: () => window.open(nexusHelpUrl(), "_blank", "noopener,noreferrer"),
   };
 }
 
 export function NexusMark({ size = 24 }: { size?: number }) {
-  return (
-    <span className="nexus-mark" style={{ width: size, height: size }}>
-      <img src="/nexus/svg/nexus-mark-on-light.svg" alt="" className="nexus-mark-light" />
-      <img src="/nexus/svg/nexus-mark-on-dark.svg" alt="" className="nexus-mark-dark" />
-    </span>
-  );
+  return <BrandMark product="nexus" size={size} decorative className="nexus-mark" />;
 }
 
 export interface CloudServerContextOptions {
@@ -130,47 +127,69 @@ function WorkspaceSwitcher({ current, options, onSelect }: {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const close = () => {
-    setOpen(false);
-    setQuery("");
-  };
   const matches = options.filter(item =>
     item.name.toLowerCase().includes(query.trim().toLowerCase())
   );
   return (
-    <>
-      <button type="button" className="nexus-workspace" title={current.name}
-        aria-label={`Switch workspace, ${current.name}`} aria-haspopup="dialog"
-        onClick={() => setOpen(true)}>
-        <span>{current.name}</span>
-        <ChevronsUpDown size={15} aria-hidden="true" />
-      </button>
-      <Modal open={open} title="Switch workspace" size="sm" onClose={close}>
-        {options.length > 5 && (
-          <input className="text-input" type="search" aria-label="Search workspaces"
-            placeholder="Search workspaces" value={query} onChange={e => setQuery(e.target.value)} />
-        )}
-        <div className="workspace-choices">
-          {matches.map(item => (
-            <button key={item.id} type="button" aria-current={current.id === item.id}
-              onClick={() => {
-                close();
-                if (current.id !== item.id) onSelect(item.id);
-              }}>
-              <span className="workspace-initial" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>
-              <span>{item.name}</span>
-              {current.id === item.id && <Check size={17} aria-label="Current workspace" />}
-            </button>
-          ))}
-          {!matches.length && <p role="status">No workspaces found</p>}
-        </div>
-        <button type="button" className="workspace-add" onClick={() => {
-          close();
-          navigate("/settings?newWorkspace=1");
-        }}>
-          <Plus size={17} /> New workspace
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+      placement="bottom-start"
+      role="dialog"
+      label="Switch workspace"
+      className="nexus-workspace-panel"
+      unstyled
+      trigger={
+        <button
+          type="button"
+          className="nexus-workspace"
+          title={current.name}
+          aria-label={`Switch workspace, ${current.name}`}
+          aria-haspopup="dialog"
+        >
+          <span>{current.name}</span>
+          <ChevronsUpDown size={15} aria-hidden="true" />
         </button>
-      </Modal>
-    </>
+      }
+    >
+      {({ close }) => (
+        <>
+          <div className="nexus-workspace-panel-title">Switch workspace</div>
+          {options.length > 5 && (
+            <Input
+              className="text-input"
+              type="search"
+              aria-label="Search workspaces"
+              placeholder="Search workspaces"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+          )}
+          <div className="workspace-choices">
+            {matches.map(item => (
+              <button key={item.id} type="button" aria-current={current.id === item.id}
+                onClick={() => {
+                  close();
+                  if (current.id !== item.id) onSelect(item.id);
+                }}>
+                <span className="workspace-initial" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>
+                <span>{item.name}</span>
+                {current.id === item.id && <Check size={17} aria-label="Current workspace" />}
+              </button>
+            ))}
+            {!matches.length && <p role="status">No workspaces found</p>}
+          </div>
+          <button type="button" className="workspace-add" onClick={() => {
+            close();
+            navigate("/settings?newWorkspace=1");
+          }}>
+            <Plus size={17} /> New workspace
+          </button>
+        </>
+      )}
+    </Popover>
   );
 }

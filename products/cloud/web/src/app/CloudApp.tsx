@@ -8,7 +8,7 @@ import {
   Rocket,
   Server,
   Settings,
-} from "lucide-react";
+} from "@kasitek-labs/ui/icons";
 import type { CloudHost } from "@kasitek-labs/contracts";
 import {
   AppShell,

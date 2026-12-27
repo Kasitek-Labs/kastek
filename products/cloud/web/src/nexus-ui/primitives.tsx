@@ -1,19 +1,45 @@
 import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
-import { Eye, EyeOff, X } from "lucide-react";
+import { Avatar as SharedAvatar, AvatarFallback } from "@kasitek-labs/ui/avatar";
+import { Button as SharedButton } from "@kasitek-labs/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
+import { EmptyState as SharedEmptyState } from "@kasitek-labs/ui/feedback";
+import { Field as SharedField, PasswordField as SharedPasswordField } from "@kasitek-labs/ui/fields";
+import { Eye, EyeOff, X } from "@kasitek-labs/ui/icons";
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@kasitek-labs/ui/sheet";
 
 export function cx(...values: Array<string | false | null | undefined>): string {
   return values.filter(Boolean).join(" ");
 }
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "quiet";
+
+const SHARED_BUTTON_VARIANT: Record<
+  ButtonVariant,
+  "default" | "secondary" | "ghost" | "destructive"
+> = {
+  primary: "default",
+  secondary: "secondary",
+  ghost: "ghost",
+  danger: "destructive",
+  quiet: "ghost",
+};
 
 export function Button({
   variant = "secondary",
@@ -27,17 +53,23 @@ export function Button({
   size?: "sm" | "md";
 }) {
   return (
-    <button
+    <SharedButton
       type={type}
+      variant={SHARED_BUTTON_VARIANT[variant]}
+      size={size === "sm" ? "sm" : "default"}
       className={cx("btn", `btn-${variant}`, size === "sm" && "btn-sm", className)}
       {...rest}
     >
       {children}
-    </button>
+    </SharedButton>
   );
 }
 
 export type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
+
+function designTone(tone: Tone): "neutral" | "success" | "warning" | "danger" | "info" {
+  return tone === "accent" ? "info" : tone;
+}
 
 export function Badge({
   tone = "neutral",
@@ -48,7 +80,20 @@ export function Badge({
   children: ReactNode;
   className?: string;
 }) {
-  return <span className={cx("badge", `badge-${tone}`, className)}>{children}</span>;
+  const kit = useDesignPilotKit();
+  const classes = cx("badge", `badge-${tone}`, className);
+  if (kit) {
+    return (
+      <kit.Badge tone={designTone(tone)} className={classes}>
+        {children}
+      </kit.Badge>
+    );
+  }
+  return (
+    <span className={classes} data-tone={designTone(tone)}>
+      {children}
+    </span>
+  );
 }
 
 export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
@@ -58,7 +103,14 @@ export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md"
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
-  return <span className={cx("avatar", size === "sm" && "avatar-sm")} aria-hidden="true">{initials}</span>;
+  return (
+    <SharedAvatar
+      className={cx("avatar", size === "sm" && "avatar-sm")}
+      aria-hidden="true"
+    >
+      <AvatarFallback>{initials}</AvatarFallback>
+    </SharedAvatar>
+  );
 }
 
 export function Modal({
@@ -78,61 +130,48 @@ export function Modal({
   footer?: ReactNode;
   size?: "sm" | "md" | "lg";
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      if (typeof dialog.showModal === "function") dialog.showModal();
-      else dialog.setAttribute("open", "");
-      const autofocusTarget = dialog.querySelector<HTMLElement>(
-        "[data-dialog-autofocus], [autofocus]",
-      );
-      if (autofocusTarget && autofocusTarget !== document.activeElement) autofocusTarget.focus();
-    }
-    if (!open && dialog.open) {
-      if (typeof dialog.close === "function") dialog.close();
-      else dialog.removeAttribute("open");
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const onCancel = (event: Event) => {
-      event.preventDefault();
-      onClose();
-    };
-    dialog.addEventListener("cancel", onCancel);
-    return () => dialog.removeEventListener("cancel", onCancel);
-  }, [onClose]);
-
   if (!open) return null;
   return (
-    <dialog
-      ref={dialogRef}
-      className={cx("dialog", `dialog-${size}`)}
-      aria-labelledby={titleId}
-      onClick={(event) => {
-        if (event.target === dialogRef.current) onClose();
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
     >
-      <div className="dialog-card" onClick={(event) => event.stopPropagation()}>
-        <header className="dialog-head">
+      <DialogContent
+        showCloseButton={false}
+        {...(description ? {} : { "aria-describedby": undefined })}
+        style={{
+          maxWidth:
+            size === "sm"
+              ? "min(440px, calc(100vw - 32px))"
+              : size === "lg"
+                ? "min(800px, calc(100vw - 32px))"
+                : "min(600px, calc(100vw - 32px))",
+        }}
+        className={cx("nexus-dialog dialog", `dialog-${size}`)}
+      >
+        <div className="dialog-head">
           <div>
-            <h2 id={titleId}>{title}</h2>
-            {description ? <p className="muted">{description}</p> : null}
+            <DialogTitle>{title}</DialogTitle>
+            {description ? (
+              <DialogDescription className="muted">{description}</DialogDescription>
+            ) : null}
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog">
-            <X size={18} />
-          </button>
-        </header>
+          <DialogClose asChild>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Close dialog"
+            >
+              <X size={18} />
+            </button>
+          </DialogClose>
+        </div>
         <div className="dialog-body">{children}</div>
-        {footer ? <footer className="dialog-foot">{footer}</footer> : null}
-      </div>
-    </dialog>
+        {footer ? <DialogFooter className="dialog-foot">{footer}</DialogFooter> : null}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -149,33 +188,29 @@ export function Drawer({
   children: ReactNode;
   width?: "normal" | "wide";
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="drawer-layer" role="presentation" onMouseDown={onClose}>
-      <aside
-        className={cx("drawer", width === "wide" && "drawer-wide")}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onMouseDown={(event) => event.stopPropagation()}
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <SheetContent
+        side="right"
+        aria-describedby={undefined}
+        style={{
+          width: width === "wide" ? "min(600px, 94vw)" : "min(460px, 94vw)",
+          maxWidth: "94vw",
+        }}
+        className={cx("nexus-drawer drawer", width === "wide" && "drawer-wide")}
       >
-        <header className="drawer-head">
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close panel">
-            <X size={18} />
-          </button>
-        </header>
+        <SheetHeader className="drawer-head">
+          <SheetTitle>{title}</SheetTitle>
+        </SheetHeader>
         <div className="drawer-body">{children}</div>
-      </aside>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -192,18 +227,21 @@ export function EmptyState({
   action?: ReactNode;
   secondaryAction?: ReactNode;
 }) {
+  const actions =
+    action || secondaryAction ? (
+      <>
+        {action}
+        {secondaryAction}
+      </>
+    ) : undefined;
   return (
-    <div className="empty-state">
-      {icon ? <div className="empty-icon">{icon}</div> : null}
-      <h3>{title}</h3>
-      <p>{description}</p>
-      {(action || secondaryAction) && (
-        <div className="empty-actions">
-          {action}
-          {secondaryAction}
-        </div>
-      )}
-    </div>
+    <SharedEmptyState
+      className="empty-state"
+      icon={icon}
+      title={title}
+      description={description}
+      actions={actions}
+    />
   );
 }
 
@@ -221,14 +259,20 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="field">
-      <span className="field-label">
-        {label}
-        {optional ? <span className="field-optional">Optional</span> : null}
-      </span>
+    <SharedField
+      className="field"
+      labelClassName="field-label"
+      label={
+        <>
+          {label}
+          {optional ? <span className="field-optional">Optional</span> : null}
+        </>
+      }
+      hint={hint}
+      error={error}
+    >
       {children}
-      {error ? <span className="field-error" role="alert">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null}
-    </label>
+    </SharedField>
   );
 }
 
@@ -253,9 +297,37 @@ export function PasswordField({
   hint?: string;
   optional?: boolean;
 }) {
+  const kit = useDesignPilotKit();
   const [visible, setVisible] = useState(false);
+  if (kit) {
+    return (
+      <SharedPasswordField
+        id={id}
+        label={optional ? `${label} (optional)` : label}
+        hint={hint}
+        error={error}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        className="field-input"
+      />
+    );
+  }
+  const visibilityLabel = visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`;
   return (
-    <Field label={label} error={error} hint={hint} optional={optional}>
+    <SharedField
+      className="field"
+      labelClassName="field-label"
+      label={
+        <>
+          {label}
+          {optional ? <span className="field-optional">Optional</span> : null}
+        </>
+      }
+      hint={hint}
+      error={error}
+    >
       <div className="password-input">
         <input
           id={id}
@@ -269,14 +341,14 @@ export function PasswordField({
           type="button"
           className="password-visibility"
           onClick={() => setVisible((current) => !current)}
-          aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          aria-label={visibilityLabel}
           aria-pressed={visible}
-          title={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          title={visibilityLabel}
         >
           {visible ? <EyeOff size={15} /> : <Eye size={15} />}
         </button>
       </div>
-    </Field>
+    </SharedField>
   );
 }
 

@@ -1,5 +1,3 @@
-import "./styles/app.css";
-
 export * from "./primitives";
 export * from "./shell";
 export * from "./workspaceNav";
