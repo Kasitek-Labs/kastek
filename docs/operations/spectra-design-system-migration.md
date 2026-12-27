@@ -693,9 +693,9 @@ Pages:
 
 CSS (5 files):
 
-- [ ] `src/styles.css` — 2,804 lines, unlayered global legacy console CSS; remove/replace with
+- [x] `src/styles.css` — 2,804 lines, unlayered global legacy console CSS; remove/replace with
       layered shared tokens and delete once no consumer remains (259 color-literal lines)
-      Status: partial cleanup in `42153df06` removed dead overlay/button/palette/nav selectors and mapped accent/status tokens to `--kt-*` with fallbacks; 2,571 lines of live domain layouts and 146 color-literal lines remain; deletion still open. Runtime/static proof is tracked in `V-STATIC` and `V-VISUAL-A11Y`.
+      Proof: deleted in `93adb0c45`; surviving live layout rules moved to `products/spectra/web/src/console-domain.css` under `@layer console-domain` (scoped to `.spectra-console-root:not(.spectra-public-surface)`, root-scoped `.boot-screen`), with all hardcoded colors converted to shared `--kt-*` tokens and `color-mix()` values; dead selectors removed and only live domain rules retained. `products/spectra/web/src/console.css` now declares layer order `theme, base, console-domain, components, utilities` and imports `./console-domain.css`; `landing.css`, `spectra-auth.css`, and `landing-fonts.css` remain unchanged. Source checks for the new stylesheet are clean (no `styles.css`/`legacy-console` refs, no `--sp-*`, no hex/rgb/hsl literals, no `!important`, balanced braces/parens, `git diff --check`); browser/build/static gate verification remains tracked in `V-STATIC`, `V-VISUAL-A11Y`, and `V-BROWSER`.
 - Consolidated (source file deleted in `42153df06`, no imports remain; font-loading verification
   tracked in `V-VISUAL-A11Y`/`V-BROWSER`, not a separate checkbox): `src/console-fonts.css` —
   embedded Geist replaced by design KTGeist/KTMono; verify font loading after cleanup.
@@ -989,14 +989,20 @@ Owner: integration owner (coordinate with all workers); no behavior additions.
       proven-dead `.btn*`, `.modal*` except live `.modal-actions`, `.palette-*`, `.nav-open`/
       `.nav-scrim` rules and media references; deleted unimported `console-fonts.css`; aligned
       console accent/status tokens to shared `--kt-*` with scoped fallbacks and removed
-      `@source "../tests/fixtures"` from `console.css`. `styles.css` live domain layouts, local
-      `Icon` alias adapter and `styles.css` import remain pending documented exceptions/removal.)
+      `@source "../tests/fixtures"` from `console.css`. In `93adb0c45`, deleted `styles.css` and
+      moved surviving live domain layouts to `products/spectra/web/src/console-domain.css` under
+      scoped `@layer console-domain` with shared `--kt-*` tokens; `products/spectra/web/src/console.css`
+      now imports `./console-domain.css` and `main.tsx` has no legacy stylesheet import. Local
+      `Icon` alias adapter remains pending documented exceptions/removal.)
 - Consolidated (tracked as `V-STATIC`, not a separate checkbox): static scan for forbidden
   patterns: direct `@kasitek/design` imports in Spectra, `@kasitek/product-lab`,
   `dangerouslySetInnerHTML` for icons, native `alert`/`confirm`/`prompt` or native `<dialog>`
   mixing, legacy class/selector remnants, unlayered console `:root`/`html`/`body`/`*` controls,
   color literals outside approved assets, duplicate providers, Tailwind missing CSS/classes.
-  (Source-only scans for removed selectors and `console-fonts` consumers are clean; full
+  (Source-only scans at `93adb0c45` are clean for removed selectors, `console-fonts` consumers,
+  `styles.css`/`legacy-console` references, `--sp-*` variables, and hex/rgb/hsl literals in
+  `console-domain.css`; `console.css` retains only the four classified boundary/canvas literals
+  recorded in `spectra-design-exceptions.md`, and public CSS is unchanged. Full
   forbidden-pattern/color-literal/Tailwind build scan remains open.)
 - [ ] Update internal/package docs and design-system docs/changelog in the same change.
       (Internal/package docs and design-system changelog remain for the integration owner.)
@@ -1241,8 +1247,8 @@ checkboxes were converted to references in this plan; no tracked box is claimed 
       `Icon`/`icons.ts`, no unlayered global console root rules, no duplicate providers, no
       product-local fallback branches, no hardcoded console colors outside approved assets/tokens,
       no raw `<details>`/`<summary>` or TSX `meta-grid` consumers (source scan clean at `26b138c9a`;
-      `.meta-grid` remains only in `styles.css` awaiting cleanup and stale test selectors),
-      `git diff --check` clean, and only intended files changed.
+      `.meta-grid` CSS removed with `styles.css` in `93adb0c45`; stale browser test selector
+      migration remains pending), `git diff --check` clean, and only intended files changed.
 - [ ] **V-RECORD** — Record Node/systemd/MemAvailable, start/end timestamps, exact commit SHA,
       commands/results and artifact paths in the section 9 evidence ledger. Root `test:release` or
       relevant root checks only if manifests/versioning changed. Reuse historical P1/P2/P3–P6
