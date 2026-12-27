@@ -163,18 +163,40 @@ Pending (not run in the source-only phase, per guardrails):
   still has no lockup export.
 - No upstream design source change or alpha publish was needed for P1 or the `7fd5d23ed` follow-up.
 
-## Follow-up source resolution (`7fd5d23ed`)
+## Follow-up resolution and affected verification (`7fd5d23ed`, `07412885c`)
 
 Commit `7fd5d23ed` resolves the two P1 deferred gaps above in shared UI and Spectra source:
 exact supplemental Lucide glyphs for the 24 missing icon names, generic `BrandMark`/`BrandLockup`
 composition over canonical brand primitives, removal of local `products/spectra/web/src/components/Icon.tsx`
 and local `SpectraMark`/`Brand`, and source tests in
-`packages/ui/test/shared-design-adapters.test.mjs`. Source-only static checks performed:
-`node --check packages/ui/test/shared-design-adapters.test.mjs`, `git diff --check`, and scans
-confirming no local `Icon`/`SpectraMark`/`Brand` wrappers or direct `@kasitek/design` imports remain
-in Spectra source. Build, typecheck, shared tests, Spectra build/unit tests, browser visual/accessibility
-checks and preview/static gates for `7fd5d23ed` remain pending; historical `V-*` evidence covers
-`9b23187eb` only.
+`packages/ui/test/shared-design-adapters.test.mjs`. The first affected verification run failed on
+the shared UI build (`TS2604`/`TS2786` because `SupplementalComponent` was not narrowed after the
+design-icon branch) and on a `BrandLockup` class-order assertion; commit `07412885c` adds the
+missing `if (!SupplementalComponent) return null;` guard and corrects/strengthens the test
+assertions for `kt-brand-mark kt-brand-lockup-mark spectra-mark`, labelled vs decorative icon
+`aria-hidden`, and icon `width`/`height` attributes.
+
+Affected verification passed at verified source HEAD
+`07412885c0da627c502c2e4b03662ce1166d0024` under Node `v24.22.3`, one sequential
+`systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0` process tree with `MemAvailable`
+>= 6 GiB and timeout bounds:
+
+- `pnpm --filter @kasitek-labs/ui build` and `pnpm --filter @kasitek-labs/ui test`: PASSED,
+  106/106 tests including supplemental exports/SSR markup, icon size/aria and `BrandMark`/
+  `BrandLockup` class/aria/name assertions — log `/tmp/opencode/affected-ui-gate.log`.
+- `pnpm --filter @kasitek/spectra-web build` (shared UI build + `tsc --noEmit` + Vite production
+  build): PASSED — log `/tmp/opencode/affected-spectra-build.log`.
+- Focused built-app Chromium smoke against production `dist` preview plus existing blocking
+  `typography.spec.ts`: PASSED 1/1 each (sidebar/topbar/Overview/Servers icon sizing/orientation,
+  exact supplemental `Play` glyph, brand lockups/accessible names, approved public typography, no
+  console/page errors or horizontal overflow) — log `/tmp/opencode/affected-browser-smoke.log`.
+- Static scans (`node --check`, `git diff --check`, no local `Icon`/`SpectraMark`/`Brand` wrappers
+  or direct `@kasitek/design` imports, no legacy CSS remnants) and `pnpm verify:boundaries`
+  (3,132 files): PASSED — log `/tmp/opencode/affected-static-boundary.log`.
+
+Unchanged domain suites (`V-SPECTRA-UNIT` 42/42, full 10-spec/17-test browser suite, 8/8
+design-proof) remain historical evidence for `9b23187eb` and were not rerun. See
+[`spectra-runtime-verification.md`](./spectra-runtime-verification.md).
 
 ## Execution verification and fixes (2026-12-27)
 

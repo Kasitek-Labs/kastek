@@ -9,9 +9,8 @@ migration completion gate.
 
 Last source audit: 2026-12-27. Initial retained-exception audit based on `HEAD` `345aaa164` plus
 the P7 source cleanup batch; Disclosure/DescriptionList gap resolution based on `26b138c9a`;
-icon compatibility and brand lockup resolution based on `7fd5d23ed`; source-only evidence updates.
-No build, browser, typecheck or test run was performed for these source-only batches, and affected
-verification for `7fd5d23ed` remains pending.
+icon compatibility and brand lockup resolution based on `7fd5d23ed` with affected verification
+at `07412885c`; documentation updates.
 
 ## 1. Native `<details>` disclosures — resolved in source
 
@@ -86,12 +85,15 @@ Spectra `App.tsx`/`Servers.tsx` use it with `.brand`, `.spectra-mark`, `.brand-n
 Approved public landing/auth brand assets were not changed.
 
 Shared UI source tests in `packages/ui/test/shared-design-adapters.test.mjs` assert supplemental
-icon names, no fallback for unknown names, decorative `aria-hidden`, and `BrandMark`/`BrandLockup`
-SSR markup. Affected verification remains pending (not run for `7fd5d23ed`): `V-SHARED`
-build/typecheck/tests, `V-SPECTRA-BUILD`/`V-SPECTRA-UNIT`, and
-`V-BROWSER`/`V-VISUAL-A11Y` icon sizing/orientation, brand lockup and accessible-name checks.
-Prior runtime evidence covers `9b23187eb` only. Disposition: resolved in source; not a retained
-exception.
+icon names, no fallback for unknown names, labelled vs decorative `aria-hidden`, icon size, and
+`BrandMark`/`BrandLockup` SSR markup. Affected verification passed at verified source
+`07412885c` (including `7fd5d23ed`): `V-SHARED` build + 106/106 tests, `V-SPECTRA-BUILD`
+(including `tsc --noEmit`), focused built-app smoke 1/1 for icon sizing/orientation, exact
+supplemental glyph, brand lockup/accessible names and no console/error/overflow, blocking
+`typography.spec.ts` 1/1, and `V-STATIC`/`V-BOUNDARY` scans. Unchanged `V-SPECTRA-UNIT` 42/42,
+full 10-spec/17-test browser suite and 8/8 design-proof remain historical `9b23187eb` evidence
+and were not rerun; see [`spectra-runtime-verification.md`](./spectra-runtime-verification.md).
+Disposition: resolved in source and affected-verified; not a retained exception.
 
 ## 4. Metrics, loading and transient feedback decisions
 

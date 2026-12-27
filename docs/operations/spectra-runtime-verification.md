@@ -11,17 +11,42 @@ Environment for every heavy command: Node `v24.22.3`; one sequential process tre
 >= 6 GiB before start; one Chromium worker; sequential stacks; reserved ports 3190/3191/4190
 used to preserve the existing user-owned preview service on 3180.
 
-> **Post-gate source change pending verification (2026-12-27):** commit `7fd5d23ed`
-> (`Share exact Spectra icons and brand lockup adapters`) changes `packages/ui/src/icons.tsx`,
-> `packages/ui/src/brand.tsx`, shared adapter test source, and Spectra `App.tsx`/`Overview.tsx`/
-> `Servers.tsx`/`ui.tsx`/`console-domain.css` (deletes local `Icon.tsx`). The results below are
-> historical evidence for verified source `9b23187eb` only and do not cover `7fd5d23ed`. No
-> build, typecheck, test, browser or preview run has been performed for the new commit. Minimal
-> affected verification remains pending: `V-SHARED` build/typecheck/test (including new icon and
-> brand lockup assertions), `V-SPECTRA-BUILD`/`V-SPECTRA-UNIT`, `V-BROWSER` (icon rendering/sizing,
-> brand lockup, accessibility/typography), `V-VISUAL-A11Y` (decorative `aria-hidden` and icon-only
-> button names), `V-PREVIEW`/`V-STATIC` (built CSS/JS and forbidden-pattern scan), and `V-RECORD`
-> update after those checks.
+> **Affected verification update (2026-12-27):** commits `7fd5d23ed`
+> (`Share exact Spectra icons and brand lockup adapters`) and `07412885c`
+> (`Fix shared icon adapter narrowing and test lockup markup`) are the verified source HEAD
+> `07412885c0da627c502c2e4b03662ce1166d0024`. The fix commit adds the missing
+> `SupplementalComponent` guard in `packages/ui/src/icons.tsx` (fixing TS2604/TS2786 during the
+> shared UI build) and corrects/strengthens the shared adapter test for `BrandLockup` class
+> composition plus labelled/decorative icon size and `aria-hidden` assertions. Affected checks
+> passed for that SHA under Node `v24.22.3`, one sequential `systemd-run --user --scope -p
+> MemoryMax=3G -p MemorySwapMax=0` process tree with `MemAvailable` 7.3–7.7 GiB and timeout
+> bounds: `V-SHARED` build + 106/106 tests; `V-SPECTRA-BUILD` (shared UI build + `tsc --noEmit` +
+> Vite production build); focused built-app Chromium smoke 1/1 against the production dist
+> preview (sidebar/topbar/Overview/Servers shared icon sizing/orientation, exact supplemental
+> `Play` glyph, brand lockups and accessible names, no console/page errors or horizontal
+> overflow at 1360 and 390) plus existing blocking `typography.spec.ts` 1/1; and `V-STATIC`
+> scans + `V-BOUNDARY` (3,132 files). Unchanged domain suites were not rerun after `7fd5d23ed`:
+> `V-SPECTRA-UNIT` (historical 42/42), the full 10-spec/17-test browser suite, and the 8/8
+> design-proof suite remain historical evidence for verified source `9b23187eb`. Logs:
+> `/tmp/opencode/affected-ui-gate.log`, `/tmp/opencode/affected-spectra-build.log`,
+> `/tmp/opencode/affected-browser-smoke.log`, `/tmp/opencode/affected-static-boundary.log`.
+> The table below remains the historical full focused gate for `9b23187eb`.
+
+## Affected verification for icon/brand commits (2026-12-27)
+
+Verified source HEAD: `07412885c0da627c502c2e4b03662ce1166d0024` (includes `7fd5d23ed`).
+
+| Check | Command | Result | Log / artifact |
+| --- | --- | --- | --- |
+| `V-SHARED` | `pnpm --filter @kasitek-labs/ui build`; `pnpm --filter @kasitek-labs/ui test` | PASSED after fix: build clean; 106/106 tests pass including supplemental exports, SSR size/type/aria, `BrandMark`/`BrandLockup` markup | `/tmp/opencode/affected-ui-gate.log` |
+| `V-SPECTRA-BUILD` | `pnpm --filter @kasitek/spectra-web build` (shared UI build + `tsc --noEmit` + Vite production build) | PASSED: `dist/index.html`, `assets/index-BwKv0SBT.css`, `assets/index-DDMAy6kT.js`, KTGeist/KTMono fonts | `/tmp/opencode/affected-spectra-build.log` |
+| `V-BROWSER` / `V-VISUAL-A11Y` / `V-PREVIEW` affected subset | Temporary focused Playwright config against `vite preview` of production `dist` on port 3190 with API 4190 (one Chromium worker); existing `tests/browser/typography.spec.ts` | PASSED: focused smoke 1/1 and typography 1/1; sidebar/topbar/Overview/Servers icons are square 13.5–17px SVGs (14px stat icons) with `transform: none`, `viewBox="0 0 24 24"` and decorative `aria-hidden="true"`; exact supplemental `Play` polygon renders; sidebar brand link accessible name `Spectra` and Servers lockup `Spectra by KasiTek` with 24px decorative mark; `Refresh workspace`/`Open navigation`/`New run` named; zero page/console errors; zero horizontal overflow/offenders at 1360x900 and 390x844; approved Geist Evals landing/login typography passed | `/tmp/opencode/affected-browser-smoke.log`; temp config/spec removed before commit |
+| `V-STATIC` / `V-BOUNDARY` | Source scans + `node --check` + `git diff --check`; `pnpm verify:boundaries` | PASSED: local `Icon.tsx` absent, no local `SpectraMark`/`Brand`/`components/Icon` refs, no direct `@kasitek/design` imports in Spectra, no unsafe HTML/native dialogs (only string literal `prompt(s)` in `Suites.tsx`), no legacy `styles.css`/`console-fonts.css`/`icons.ts`, no legacy built-CSS remnants; boundaries passed for 3,132 files | terminal scan; `/tmp/opencode/affected-static-boundary.log` |
+| `V-RECORD` | This document + checklist/evidence/status updates | PASSED for affected scope; docs-only commit follows verified source SHA | this file |
+
+Not rerun because domain/source was unchanged by `7fd5d23ed`: `V-SPECTRA-UNIT` 42/42, full
+`V-BROWSER` 10 specs/17 tests, `V-APPEARANCE` design-proof 8/8. Those remain historical evidence
+for `9b23187eb`; the focused affected checks above do not claim a new full-suite pass.
 
 ## Final stable-source gate results
 
@@ -61,9 +86,9 @@ These are recorded in `spectra-design-exceptions.md` and are not claimed as owne
 Overview metrics local markup, Loading-spinner vs Skeleton, inline feedback vs toast,
 empty-select sentinel collision hardening, unrouted `DirectBaselinesPage` export disposition,
 and the four classified `console.css` boundary/canvas literals. The former 24 icon aliases/fallback
-and local `Brand` lockup are resolved in source by `7fd5d23ed` through exact supplemental Lucide
-glyphs in `@kasitek-labs/ui/icons` and generic `BrandMark`/`BrandLockup` in `@kasitek-labs/ui/brand`;
-their affected verification is pending as noted above and they are no longer pending owner
+and local `Brand` lockup are resolved and affected-verified by `07412885c` (including
+`7fd5d23ed`) through exact supplemental Lucide glyphs in `@kasitek-labs/ui/icons` and generic
+`BrandMark`/`BrandLockup` in `@kasitek-labs/ui/brand`; they are no longer pending owner
 decisions. CI workflow Ory decision and full Docker image build remain out of scope for this
 focused gate (Dockerfile/frozen-lockfile source path was previously inspected and frozen install
 passed; no manifests/versioning changed).
