@@ -676,9 +676,7 @@ and tick inventory boxes with commit/evidence. No batch may touch unrelated work
       never repo.
 - [ ] Inspect every route/file/test listed in section 4; confirm no new TSX/route/test was added
       since this inventory and update checklists before changing code.
-- [ ] Obtain owner decision/signoff on the console accent visual checkpoint (teal → shared Spectra
-      lime), initial dark default vs system default, light theme introduction and
-      `DirectBaselinesPage` disposition. Record in evidence log; pause rollout if not approved.
+- [x] Record implementation direction under the owner’s full shared-design migration authorization. Use shared Spectra lime, preserve the current dark console default, add system/light options through shared appearance controls, and preserve DirectBaselinesPage until consumer review proves removal safe. Validate screenshots against the approved design; seek a new decision only for an additional redesign.
 
 ### Phase P1 — Shared design prerequisites (canonical design repo + `packages/ui`)
 
@@ -1059,3 +1057,5 @@ checks.
 | Direct/servers | | | | | |
 | Legacy removal | | | | | |
 | Final verification | | | | | |
+
+| Execution started | 2026-12-27 | Three source workers split across OpenDesign, OpenKodo and OpenCode Go DeepSeek Flash 1214. Dark console default retained; shared Spectra accent adopted. | Builds/browser verification queued sequentially after foundation commits. |
