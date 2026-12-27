@@ -1,5 +1,12 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useQuery } from "../../lib/useQuery";
 import { useWorkflow } from "../../state/workflow";
 import type { CapturePreview, WorkflowCapture } from "../../lib/types";
@@ -14,6 +21,8 @@ import {
   downloadTextFile,
   useAction,
 } from "../../components/workflow";
+
+const ANY_FILTER = "__spectra_any__";
 
 function CapturePreviewPanel({ preview }: { preview: CapturePreview }) {
   return (
@@ -38,21 +47,21 @@ function CapturePreviewPanel({ preview }: { preview: CapturePreview }) {
       <div className="actual-grid">
         <div>
           <small>Input</small>
-          <pre className="code-block">{preview.input || "—"}</pre>
+          <CodeBlock code={preview.input || "—"} copyable={false} />
         </div>
         <div>
           <small>Expected</small>
-          <pre className="code-block">{preview.expected || "—"}</pre>
+          <CodeBlock code={preview.expected || "—"} copyable={false} />
         </div>
         <div>
           <small>Actual</small>
-          <pre className="code-block">{preview.actual ?? "—"}</pre>
+          <CodeBlock code={preview.actual ?? "—"} copyable={false} />
         </div>
       </div>
       {preview.error ? (
         <div>
           <small className="muted">Error</small>
-          <pre className="code-block">{preview.error}</pre>
+          <CodeBlock code={preview.error} copyable={false} />
         </div>
       ) : null}
       <details className="events-panel">
@@ -192,35 +201,35 @@ function ManagedCaptures() {
             <span className="muted small">Preview redactions, capture provenance, then draft a case</span>
           </div>
           <form className="field-row" onSubmit={doPreview}>
-            <label className="field field-grow">
+            <Label className="field field-grow">
               <span>Run ID</span>
-              <input value={runId} onChange={(event) => { setRunId(event.target.value); setPreview(null); }} placeholder="run id" />
-            </label>
-            <label className="field field-grow">
+              <Input value={runId} onChange={(event) => { setRunId(event.target.value); setPreview(null); }} placeholder="run id" />
+            </Label>
+            <Label className="field field-grow">
               <span>Case ID</span>
-              <input value={caseId} onChange={(event) => { setCaseId(event.target.value); setPreview(null); }} placeholder="case id" />
-            </label>
-            <button type="submit" className="btn" style={{ alignSelf: "end" }} disabled={action.busy || !runId.trim() || !caseId.trim()}>
+              <Input value={caseId} onChange={(event) => { setCaseId(event.target.value); setPreview(null); }} placeholder="case id" />
+            </Label>
+            <Button variant="outline" type="submit" style={{ alignSelf: "end" }} disabled={action.busy || !runId.trim() || !caseId.trim()}>
               Preview capture
-            </button>
+            </Button>
           </form>
           {preview ? (
             <>
               <CapturePreviewPanel preview={preview} />
               <div className="field-row">
-                <label className="field field-grow">
+                <Label className="field field-grow">
                   <span>Capture title (optional)</span>
-                  <input value={title} onChange={(event) => setTitle(event.target.value)} />
-                </label>
-                <label className="field field-grow">
+                  <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+                </Label>
+                <Label className="field field-grow">
                   <span>Destination suite ID (optional)</span>
-                  <input value={destinationSuiteId} onChange={(event) => setDestinationSuiteId(event.target.value)} placeholder="support-smoke" />
-                </label>
+                  <Input value={destinationSuiteId} onChange={(event) => setDestinationSuiteId(event.target.value)} placeholder="support-smoke" />
+                </Label>
               </div>
               <div>
-                <button type="button" className="btn btn-primary" onClick={doCreateCapture} disabled={action.busy}>
+                <Button variant="default" type="button" onClick={doCreateCapture} disabled={action.busy}>
                   Create capture record
-                </button>
+                </Button>
               </div>
             </>
           ) : null}
@@ -232,18 +241,26 @@ function ManagedCaptures() {
       <section className="panel stack">
         <div className="toolbar">
           <h2 style={{ margin: 0 }}>Captured cases</h2>
-          <label className="field" style={{ minWidth: 180 }}>
-            <span>Status</span>
-            <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Capture status filter">
-              <option value="">Any</option>
-              <option value="captured">captured</option>
-              <option value="draft_ready">draft ready</option>
-              <option value="published">published</option>
-            </select>
-          </label>
-          <button type="button" className="btn btn-small" onClick={query.reload}>
+          <div className="field" style={{ minWidth: 180 }}>
+            <Label htmlFor="capture-status-filter">Status</Label>
+            <Select
+              value={status || ANY_FILTER}
+              onValueChange={(value) => setStatus(value === ANY_FILTER ? "" : value)}
+            >
+              <SelectTrigger id="capture-status-filter" aria-label="Capture status filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>Any</SelectItem>
+                <SelectItem value="captured">captured</SelectItem>
+                <SelectItem value="draft_ready">draft ready</SelectItem>
+                <SelectItem value="published">published</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button variant="outline" size="sm" type="button" onClick={query.reload}>
             Refresh
-          </button>
+          </Button>
         </div>
         <ErrorBanner error={query.error} onRetry={query.reload} />
         {query.loading && captures.length === 0 ? <Loading label="Loading captures…" /> : null}
@@ -251,51 +268,49 @@ function ManagedCaptures() {
           <EmptyState title="No captures yet">Preview a failing trial above to produce a redacted capture with provenance.</EmptyState>
         ) : null}
         {captures.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Capture</th>
-                  <th>Status</th>
-                  <th>Run / case</th>
-                  <th>Redactions</th>
-                  <th>Destination</th>
-                  <th>Updated</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Capture</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Run / case</TableHead>
+                  <TableHead>Redactions</TableHead>
+                  <TableHead>Destination</TableHead>
+                  <TableHead>Updated</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {captures.map((capture) => (
-                  <tr key={capture.id}>
-                    <td>
+                  <TableRow key={capture.id}>
+                    <TableCell>
                       <strong>{capture.title || capture.caseId}</strong>
                       <div className="muted small"><code>{capture.id}</code></div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <StatusPill status={capture.status} />
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <code className="small">{capture.runId.slice(0, 10)}</code>
                       <div className="muted small">{capture.caseId}</div>
-                    </td>
-                    <td>{capture.redactions.length}</td>
-                    <td>{capture.destinationSuiteId ?? <span className="muted">—</span>}</td>
-                    <td>{formatDate(capture.updatedAt)}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{capture.redactions.length}</TableCell>
+                    <TableCell>{capture.destinationSuiteId ?? <span className="muted">—</span>}</TableCell>
+                    <TableCell>{formatDate(capture.updatedAt)}</TableCell>
+                    <TableCell>
                       <div className="chip-row" style={{ margin: 0 }}>
-                        <button type="button" className="btn btn-small btn-ghost" onClick={() => void openCapture(capture)}>
+                        <Button variant="ghost" size="sm" type="button" onClick={() => void openCapture(capture)}>
                           View
-                        </button>
-                        <button type="button" className="btn btn-small btn-ghost" onClick={() => exportCapture(capture)}>
+                        </Button>
+                        <Button variant="ghost" size="sm" type="button" onClick={() => exportCapture(capture)}>
                           Export
-                        </button>
+                        </Button>
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
       </section>
 
@@ -320,15 +335,15 @@ function ManagedCaptures() {
             <div className="actual-grid">
               <div>
                 <small>Input</small>
-                <pre className="code-block">{detailQuery.input || "—"}</pre>
+                <CodeBlock code={detailQuery.input || "—"} copyable={false} />
               </div>
               <div>
                 <small>Expected</small>
-                <pre className="code-block">{detailQuery.expected || "—"}</pre>
+                <CodeBlock code={detailQuery.expected || "—"} copyable={false} />
               </div>
               <div>
                 <small>Actual</small>
-                <pre className="code-block">{detailQuery.actual ?? "—"}</pre>
+                <CodeBlock code={detailQuery.actual ?? "—"} copyable={false} />
               </div>
             </div>
             <details className="events-panel">
@@ -343,9 +358,9 @@ function ManagedCaptures() {
                   <JsonPreview value={detailQuery.draftCase} />
                   {canEdit && detailQuery.status !== "published" ? (
                     <div>
-                      <button type="button" className="btn btn-primary" onClick={() => setPublishConfirm(true)} disabled={action.busy}>
+                      <Button variant="default" type="button" onClick={() => setPublishConfirm(true)} disabled={action.busy}>
                         Publish to suite…
-                      </button>
+                      </Button>
                     </div>
                   ) : null}
                 </>
@@ -356,23 +371,23 @@ function ManagedCaptures() {
                   ) : (
                     <>
                       <div className="field-row">
-                        <label className="field field-grow">
+                        <Label className="field field-grow">
                           <span>Destination suite ID</span>
-                          <input value={draftSuiteId} onChange={(event) => setDraftSuiteId(event.target.value)} placeholder="support-smoke" />
-                        </label>
-                        <label className="field field-grow">
+                          <Input value={draftSuiteId} onChange={(event) => setDraftSuiteId(event.target.value)} placeholder="support-smoke" />
+                        </Label>
+                        <Label className="field field-grow">
                           <span>New case ID (optional)</span>
-                          <input value={draftCaseId} onChange={(event) => setDraftCaseId(event.target.value)} placeholder="capture-xxxx" />
-                        </label>
+                          <Input value={draftCaseId} onChange={(event) => setDraftCaseId(event.target.value)} placeholder="capture-xxxx" />
+                        </Label>
                       </div>
-                      <label className="field">
+                      <Label className="field">
                         <span>Expected output</span>
-                        <textarea rows={3} value={draftExpected} onChange={(event) => setDraftExpected(event.target.value)} />
-                      </label>
+                        <Textarea rows={3} value={draftExpected} onChange={(event) => setDraftExpected(event.target.value)} />
+                      </Label>
                       <div>
-                        <button type="button" className="btn" onClick={doDraftCase} disabled={action.busy || !draftSuiteId.trim()}>
+                        <Button variant="outline" type="button" onClick={doDraftCase} disabled={action.busy || !draftSuiteId.trim()}>
                           Create draft case
-                        </button>
+                        </Button>
                       </div>
                     </>
                   )}
@@ -389,13 +404,13 @@ function ManagedCaptures() {
                 {canRun ? (
                   <div className="stack">
                     <div className="field-row">
-                      <label className="field field-grow">
+                      <Label className="field field-grow">
                         <span>Rerun target ID (optional; defaults to original run target)</span>
-                        <input value={rerunTargetId} onChange={(event) => setRerunTargetId(event.target.value)} />
-                      </label>
-                      <button type="button" className="btn" style={{ alignSelf: "end" }} onClick={doRerun} disabled={action.busy}>
+                        <Input value={rerunTargetId} onChange={(event) => setRerunTargetId(event.target.value)} />
+                      </Label>
+                      <Button variant="outline" type="button" style={{ alignSelf: "end" }} onClick={doRerun} disabled={action.busy}>
                         Rerun captured case
-                      </button>
+                      </Button>
                     </div>
                     {rerunResult ? (
                       <Notice tone="success">
@@ -409,9 +424,9 @@ function ManagedCaptures() {
             ) : null}
 
             <div>
-              <button type="button" className="btn btn-small" onClick={() => exportCapture(detailQuery)}>
+              <Button variant="outline" size="sm" type="button" onClick={() => exportCapture(detailQuery)}>
                 Export capture JSON
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -486,21 +501,21 @@ function DirectCaptures() {
           <h2>Review a trial capture</h2>
         </div>
         <form className="field-row" onSubmit={doPreview}>
-          <label className="field field-grow">
+          <Label className="field field-grow">
             <span>Run ID</span>
-            <input value={runId} onChange={(event) => { setRunId(event.target.value); setPreview(null); }} placeholder="run id" />
-          </label>
-          <label className="field field-grow">
+            <Input value={runId} onChange={(event) => { setRunId(event.target.value); setPreview(null); }} placeholder="run id" />
+          </Label>
+          <Label className="field field-grow">
             <span>Task / case ID</span>
-            <input value={taskId} onChange={(event) => { setTaskId(event.target.value); setPreview(null); }} placeholder="task id" />
-          </label>
-          <label className="field" style={{ width: 100 }}>
+            <Input value={taskId} onChange={(event) => { setTaskId(event.target.value); setPreview(null); }} placeholder="task id" />
+          </Label>
+          <Label className="field" style={{ width: 100 }}>
             <span>Trial</span>
-            <input value={trial} onChange={(event) => setTrial(event.target.value)} inputMode="numeric" />
-          </label>
-          <button type="submit" className="btn" style={{ alignSelf: "end" }} disabled={action.busy || !runId.trim() || !taskId.trim()}>
+            <Input value={trial} onChange={(event) => setTrial(event.target.value)} inputMode="numeric" />
+          </Label>
+          <Button variant="outline" type="submit" style={{ alignSelf: "end" }} disabled={action.busy || !runId.trim() || !taskId.trim()}>
             Review capture
-          </button>
+          </Button>
         </form>
         {preview ? <CapturePreviewPanel preview={preview} /> : null}
       </section>
@@ -511,33 +526,32 @@ function DirectCaptures() {
         </div>
         <form className="stack" onSubmit={doCreate}>
           <div className="field-row">
-            <label className="field field-grow">
+            <Label className="field field-grow">
               <span>Suite path (relative to server workspace)</span>
-              <input value={suitePath} onChange={(event) => setSuitePath(event.target.value)} placeholder="suites/support.yaml" />
-            </label>
-            <label className="field field-grow">
+              <Input value={suitePath} onChange={(event) => setSuitePath(event.target.value)} placeholder="suites/support.yaml" />
+            </Label>
+            <Label className="field field-grow">
               <span>New task ID</span>
-              <input value={newTaskId} onChange={(event) => setNewTaskId(event.target.value)} placeholder="captured-order-status" />
-            </label>
+              <Input value={newTaskId} onChange={(event) => setNewTaskId(event.target.value)} placeholder="captured-order-status" />
+            </Label>
           </div>
           <div className="field-row">
-            <label className="field field-grow">
+            <Label className="field field-grow">
               <span>Title (optional)</span>
-              <input value={title} onChange={(event) => setTitle(event.target.value)} />
-            </label>
-            <label className="field field-grow">
+              <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+            </Label>
+            <Label className="field field-grow">
               <span>Expected output (optional)</span>
-              <input value={expected} onChange={(event) => setExpected(event.target.value)} />
-            </label>
+              <Input value={expected} onChange={(event) => setExpected(event.target.value)} />
+            </Label>
           </div>
           <div>
-            <button
+            <Button variant="default"
               type="submit"
-              className="btn btn-primary"
               disabled={action.busy || !runId.trim() || !taskId.trim() || !suitePath.trim() || !newTaskId.trim()}
             >
               Capture into suite
-            </button>
+            </Button>
           </div>
         </form>
         {captureResult ? (

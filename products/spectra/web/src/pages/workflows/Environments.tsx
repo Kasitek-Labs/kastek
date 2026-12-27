@@ -1,4 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { useQuery } from "../../lib/useQuery";
 import { useWorkflow } from "../../state/workflow";
 import type {
@@ -105,112 +111,146 @@ function EnvironmentEditor({
         <ActionFeedback error={action.error} notice={action.notice} />
         <div className="field-row">
           {!existing ? (
-            <label className="field field-grow">
+            <Label className="field field-grow">
               <span>ID (optional)</span>
-              <input value={id} onChange={(event) => setId(event.target.value)} placeholder="env-nexus-dispatch" autoComplete="off" />
+              <Input value={id} onChange={(event) => setId(event.target.value)} placeholder="env-nexus-dispatch" autoComplete="off" />
               <small className="muted">Lowercase letters, digits, dot, underscore or dash. Generated when omitted.</small>
-            </label>
+            </Label>
           ) : null}
-          <label className="field field-grow">
+          <Label className="field field-grow">
             <span>Name</span>
-            <input value={draft.name} onChange={(event) => set("name", event.target.value)} placeholder="Nexus dispatch runtime" required />
-          </label>
+            <Input value={draft.name} onChange={(event) => set("name", event.target.value)} placeholder="Nexus dispatch runtime" required />
+          </Label>
         </div>
-        <label className="field">
+        <Label className="field">
           <span>Description (optional)</span>
-          <input value={draft.description ?? ""} onChange={(event) => set("description", event.target.value)} />
-        </label>
+          <Input value={draft.description ?? ""} onChange={(event) => set("description", event.target.value)} />
+        </Label>
         <div className="field-row">
-          <label className="field field-grow">
-            <span>Lifecycle</span>
-            <select value={draft.lifecycle} onChange={(event) => setLifecycle(event.target.value as EvaluationEnvironmentLifecycle)}>
-              <option value="connected">connected · existing authorised server</option>
-              <option value="ephemeral">ephemeral · fresh runtime per allocation</option>
-              <option value="persistent">persistent · verified-reset evaluation server</option>
-            </select>
-          </label>
-          <label className="field field-grow">
-            <span>Runtime adapter</span>
-            <select value={draft.adapterId} onChange={(event) => set("adapterId", event.target.value)}>
-              {ADAPTERS.map((adapter) => (
-                <option key={adapter} value={adapter}>
-                  {adapter}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="field field-grow">
+            <Label htmlFor="environment-lifecycle">Lifecycle</Label>
+            <Select
+              value={draft.lifecycle}
+              onValueChange={(value) => setLifecycle(value as EvaluationEnvironmentLifecycle)}
+            >
+              <SelectTrigger id="environment-lifecycle" aria-label="Lifecycle">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="connected">connected · existing authorised server</SelectItem>
+                <SelectItem value="ephemeral">ephemeral · fresh runtime per allocation</SelectItem>
+                <SelectItem value="persistent">persistent · verified-reset evaluation server</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="field field-grow">
+            <Label htmlFor="environment-adapter">Runtime adapter</Label>
+            <Select value={draft.adapterId} onValueChange={(value) => set("adapterId", value)}>
+              <SelectTrigger id="environment-adapter" aria-label="Runtime adapter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ADAPTERS.map((adapter) => (
+                  <SelectItem key={adapter} value={adapter}>
+                    {adapter}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         {draft.lifecycle === "connected" ? (
-          <label className="field">
+          <Label className="field">
             <span>Workspace connection reference</span>
-            <input value={draft.connectionRef ?? ""} onChange={(event) => set("connectionRef", event.target.value)} placeholder="agent-server connection id" />
+            <Input value={draft.connectionRef ?? ""} onChange={(event) => set("connectionRef", event.target.value)} placeholder="agent-server connection id" />
             <small className="muted">Reference only. Credentials stay in the workspace vault and are never sent in this definition.</small>
-          </label>
+          </Label>
         ) : (
           <>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Runtime reference</span>
-                <input value={draft.runtimeRef ?? ""} onChange={(event) => set("runtimeRef", event.target.value)} placeholder="ghcr.io/kasitek/evals-runtime:agent" />
-              </label>
-              <label className="field field-grow">
+                <Input value={draft.runtimeRef ?? ""} onChange={(event) => set("runtimeRef", event.target.value)} placeholder="ghcr.io/kasitek/evals-runtime:agent" />
+              </Label>
+              <Label className="field field-grow">
                 <span>Runtime digest (immutable)</span>
-                <input value={draft.runtimeDigest ?? ""} onChange={(event) => set("runtimeDigest", event.target.value)} placeholder="sha256:…" className="mono" />
-              </label>
+                <Input value={draft.runtimeDigest ?? ""} onChange={(event) => set("runtimeDigest", event.target.value)} placeholder="sha256:…" className="mono" />
+              </Label>
             </div>
             <div className="field-row">
-              <label className="field field-grow">
-                <span>Reset mode</span>
-                <select value={draft.resetMode ?? "fresh"} onChange={(event) => set("resetMode", event.target.value as EnvironmentDraftFields["resetMode"])} disabled={draft.lifecycle === "ephemeral"}>
-                  <option value="fresh">fresh</option>
-                  <option value="verified-reset">verified-reset</option>
-                </select>
-              </label>
-              <label className="field field-grow">
-                <span>Retention</span>
-                <select value={draft.retentionMode ?? "destroy-on-completion"} onChange={(event) => set("retentionMode", event.target.value as EnvironmentDraftFields["retentionMode"])}>
-                  <option value="destroy-on-completion">destroy-on-completion</option>
-                  <option value="destroy-after-ttl">destroy-after-ttl</option>
-                  <option value="retain-on-failure">retain-on-failure</option>
-                </select>
-              </label>
+              <div className="field field-grow">
+                <Label htmlFor="environment-reset-mode">Reset mode</Label>
+                <Select
+                  value={draft.resetMode ?? "fresh"}
+                  onValueChange={(value) => set("resetMode", value as EnvironmentDraftFields["resetMode"])}
+                  disabled={draft.lifecycle === "ephemeral"}
+                >
+                  <SelectTrigger id="environment-reset-mode" aria-label="Reset mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="fresh">fresh</SelectItem>
+                    <SelectItem value="verified-reset">verified-reset</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="field field-grow">
+                <Label htmlFor="environment-retention-mode">Retention</Label>
+                <Select
+                  value={draft.retentionMode ?? "destroy-on-completion"}
+                  onValueChange={(value) => set("retentionMode", value as EnvironmentDraftFields["retentionMode"])}
+                >
+                  <SelectTrigger id="environment-retention-mode" aria-label="Retention">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="destroy-on-completion">destroy-on-completion</SelectItem>
+                    <SelectItem value="destroy-after-ttl">destroy-after-ttl</SelectItem>
+                    <SelectItem value="retain-on-failure">retain-on-failure</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
               {draft.lifecycle === "persistent" ? (
-                <label className="field-check" style={{ alignSelf: "end", minHeight: 36 }}>
-                  <input type="checkbox" checked={Boolean(draft.testOnly)} onChange={(event) => set("testOnly", event.target.checked)} />
-                  <span>testOnly evaluation server</span>
-                </label>
+                <div className="field-check" style={{ alignSelf: "end", minHeight: 36 }}>
+                  <Checkbox
+                    id="environment-test-only"
+                    checked={Boolean(draft.testOnly)}
+                    onCheckedChange={(checked) => set("testOnly", checked === true)}
+                  />
+                  <Label htmlFor="environment-test-only">testOnly evaluation server</Label>
+                </div>
               ) : null}
             </div>
             {draft.connectionRef || draft.lifecycle === "persistent" ? (
-              <label className="field">
+              <Label className="field">
                 <span>Connection reference (optional)</span>
-                <input value={draft.connectionRef ?? ""} onChange={(event) => set("connectionRef", event.target.value)} placeholder="agent-server connection id for persistent server" />
-              </label>
+                <Input value={draft.connectionRef ?? ""} onChange={(event) => set("connectionRef", event.target.value)} placeholder="agent-server connection id for persistent server" />
+              </Label>
             ) : null}
             <div className="field-row">
-              <label className="field">
+              <Label className="field">
                 <span>CPU</span>
-                <input type="number" min={0.1} step={0.1} value={draft.cpu ?? ""} onChange={(event) => set("cpu", optionalNumber(event.target.value))} />
-              </label>
-              <label className="field">
+                <Input type="number" min={0.1} step={0.1} value={draft.cpu ?? ""} onChange={(event) => set("cpu", optionalNumber(event.target.value))} />
+              </Label>
+              <Label className="field">
                 <span>Memory (MB)</span>
-                <input type="number" min={1} step={1} value={draft.memoryMb ?? ""} onChange={(event) => set("memoryMb", optionalNumber(event.target.value))} />
-              </label>
-              <label className="field">
+                <Input type="number" min={1} step={1} value={draft.memoryMb ?? ""} onChange={(event) => set("memoryMb", optionalNumber(event.target.value))} />
+              </Label>
+              <Label className="field">
                 <span>Timeout (s)</span>
-                <input type="number" min={1} step={1} value={draft.timeoutSeconds ?? ""} onChange={(event) => set("timeoutSeconds", optionalNumber(event.target.value))} />
-              </label>
-              <label className="field">
+                <Input type="number" min={1} step={1} value={draft.timeoutSeconds ?? ""} onChange={(event) => set("timeoutSeconds", optionalNumber(event.target.value))} />
+              </Label>
+              <Label className="field">
                 <span>Max cost (USD)</span>
-                <input type="number" min={0} step={0.01} value={draft.maxCostUsd ?? ""} onChange={(event) => set("maxCostUsd", optionalNumber(event.target.value))} />
-              </label>
+                <Input type="number" min={0} step={0.01} value={draft.maxCostUsd ?? ""} onChange={(event) => set("maxCostUsd", optionalNumber(event.target.value))} />
+              </Label>
             </div>
           </>
         )}
-        <label className="field">
+        <Label className="field">
           <span>Tags (comma-separated)</span>
-          <input value={tagsText} onChange={(event) => setTagsText(event.target.value)} placeholder="nightly, dispatch" />
-        </label>
+          <Input value={tagsText} onChange={(event) => setTagsText(event.target.value)} placeholder="nightly, dispatch" />
+        </Label>
         {issues.length > 0 ? (
           <Notice tone="warning">
             <ul className="simple-list" style={{ margin: 0 }}>
@@ -221,12 +261,12 @@ function EnvironmentEditor({
           </Notice>
         ) : null}
         <div className="modal-actions">
-          <button type="button" className="btn" onClick={onClose}>
+          <Button variant="outline" type="button" onClick={onClose}>
             Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={action.busy || issues.length > 0}>
+          </Button>
+          <Button variant="default" type="submit" disabled={action.busy || issues.length > 0}>
             {action.busy ? "Saving…" : existing ? "Save revision" : "Create environment"}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -241,9 +281,9 @@ function PreviewPanel({ preview, onClose }: { preview: EvaluationEnvironmentPrev
         <div className="chip-row" style={{ margin: 0 }}>
           <StatusPill status={preview.ok ? "passed" : "blocked"} />
           <span className="chip">no provisioning</span>
-          <button type="button" className="btn btn-small" onClick={onClose}>
+          <Button variant="outline" size="sm" type="button" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
       </div>
       <MetaGrid
@@ -277,75 +317,71 @@ function PreviewPanel({ preview, onClose }: { preview: EvaluationEnvironmentPrev
 function LeaseTable({ leases, empty }: { leases: EnvironmentLeaseRecord[]; empty: string }) {
   if (leases.length === 0) return <EmptyState title={empty} />;
   return (
-    <div className="table-wrap">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Lease</th>
-            <th>Environment</th>
-            <th>Phase</th>
-            <th>Provider</th>
-            <th>Cleanup</th>
-            <th>Reset</th>
-            <th>Expires</th>
-          </tr>
-        </thead>
-        <tbody>
+    <Table className="data-table">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Lease</TableHead>
+            <TableHead>Environment</TableHead>
+            <TableHead>Phase</TableHead>
+            <TableHead>Provider</TableHead>
+            <TableHead>Cleanup</TableHead>
+            <TableHead>Reset</TableHead>
+            <TableHead>Expires</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {leases.map((lease) => (
-            <tr key={lease.id}>
-              <td>
+            <TableRow key={lease.id}>
+              <TableCell>
                 <span className="mono small">{lease.id.slice(0, 8)}</span>
                 {lease.endpoint?.baseUrl ? <div className="muted small mono">{lease.endpoint.baseUrl}</div> : null}
-              </td>
-              <td>
+              </TableCell>
+              <TableCell>
                 {lease.environmentId} <span className="muted small">r{lease.environmentRevision}</span>
-              </td>
-              <td>
+              </TableCell>
+              <TableCell>
                 <StatusPill status={lease.phase} />
-              </td>
-              <td>{lease.provider}</td>
-              <td>
+              </TableCell>
+              <TableCell>{lease.provider}</TableCell>
+              <TableCell>
                 <StatusPill status={lease.cleanupStatus} />
-              </td>
-              <td>{lease.resetStatus ?? "—"}</td>
-              <td className="small">{lease.expiresAt ? formatDate(lease.expiresAt) : "—"}</td>
-            </tr>
+              </TableCell>
+              <TableCell>{lease.resetStatus ?? "—"}</TableCell>
+              <TableCell className="small">{lease.expiresAt ? formatDate(lease.expiresAt) : "—"}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
   );
 }
 
 function QuarantineTable({ quarantines }: { quarantines: EnvironmentQuarantineRecord[] }) {
   if (quarantines.length === 0) return <EmptyState title="No environment quarantines" />;
   return (
-    <div className="table-wrap">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Resource</th>
-            <th>Provider</th>
-            <th>Status</th>
-            <th>Cleanup verified</th>
-            <th>Reason</th>
-          </tr>
-        </thead>
-        <tbody>
+    <Table className="data-table">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Resource</TableHead>
+            <TableHead>Provider</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead>Cleanup verified</TableHead>
+            <TableHead>Reason</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {quarantines.map((record) => (
-            <tr key={record.id}>
-              <td className="mono small">{record.resourceId}</td>
-              <td>{record.provider}</td>
-              <td>
+            <TableRow key={record.id}>
+              <TableCell className="mono small">{record.resourceId}</TableCell>
+              <TableCell>{record.provider}</TableCell>
+              <TableCell>
                 <StatusPill status={record.status} />
-              </td>
-              <td>{record.cleanupVerified ? "verified" : "not verified"}</td>
-              <td className="small">{record.reason}</td>
-            </tr>
+              </TableCell>
+              <TableCell>{record.cleanupVerified ? "verified" : "not verified"}</TableCell>
+              <TableCell className="small">{record.reason}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
   );
 }
 
@@ -407,14 +443,18 @@ export function EnvironmentsPage() {
         title="Evaluation environments"
         actions={
           <div className="chip-row" style={{ margin: 0 }}>
-            <label className="field-check" style={{ minHeight: 32 }}>
-              <input type="checkbox" checked={includeArchived} onChange={(event) => setIncludeArchived(event.target.checked)} />
-              <span>Show archived</span>
-            </label>
+            <div className="field-check" style={{ minHeight: 32 }}>
+              <Checkbox
+                id="environments-include-archived"
+                checked={includeArchived}
+                onCheckedChange={(checked) => setIncludeArchived(checked === true)}
+              />
+              <Label htmlFor="environments-include-archived">Show archived</Label>
+            </div>
             {canEdit ? (
-              <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
+              <Button variant="default" type="button" onClick={() => setEditing("new")}>
                 New environment
-              </button>
+              </Button>
             ) : null}
           </div>
         }
@@ -438,26 +478,24 @@ export function EnvironmentsPage() {
             Create a connected, ephemeral or persistent environment to choose where regression plans execute.
           </EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Lifecycle</th>
-                  <th>Adapter</th>
-                  <th>Status</th>
-                  <th>Revision</th>
-                  <th>Updated</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Lifecycle</TableHead>
+                  <TableHead>Adapter</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Revision</TableHead>
+                  <TableHead>Updated</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {environments.map((environment) => (
-                  <tr key={environment.id}>
-                    <td>
-                      <button
+                  <TableRow key={environment.id}>
+                    <TableCell>
+                      <Button variant="ghost" size="sm"
                         type="button"
-                        className="btn btn-small btn-ghost"
                         style={{ paddingInline: 0 }}
                         onClick={() => {
                           setSelectedId(environment.id);
@@ -466,45 +504,43 @@ export function EnvironmentsPage() {
                         }}
                       >
                         {environment.name}
-                      </button>
+                      </Button>
                       <div className="muted small mono">{environment.id}</div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <span className="chip">{environment.lifecycle}</span>
-                    </td>
-                    <td className="mono small">{environment.adapterId}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell className="mono small">{environment.adapterId}</TableCell>
+                    <TableCell>
                       <StatusPill status={environment.status} />
-                    </td>
-                    <td>r{environment.revision}</td>
-                    <td className="small">{environment.updatedAt ? formatDate(environment.updatedAt) : "—"}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>r{environment.revision}</TableCell>
+                    <TableCell className="small">{environment.updatedAt ? formatDate(environment.updatedAt) : "—"}</TableCell>
+                    <TableCell>
                       <div className="chip-row" style={{ margin: 0, justifyContent: "flex-end" }}>
-                        <button
+                        <Button variant="ghost" size="sm"
                           type="button"
-                          className="btn btn-small btn-ghost"
                           onClick={() => void doPreview(environment)}
                           disabled={action.busy && previewId === environment.id}
                         >
                           {action.busy && previewId === environment.id ? "Checking…" : "Preflight"}
-                        </button>
+                        </Button>
                         {canEdit && environment.status !== "archived" ? (
                           <>
-                            <button type="button" className="btn btn-small" onClick={() => setEditing(environment)}>
+                            <Button variant="outline" size="sm" type="button" onClick={() => setEditing(environment)}>
                               Edit
-                            </button>
-                            <button type="button" className="btn btn-small btn-danger" onClick={() => setArchiveRecord(environment)}>
+                            </Button>
+                            <Button variant="destructive" size="sm" type="button" onClick={() => setArchiveRecord(environment)}>
                               Archive
-                            </button>
+                            </Button>
                           </>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         )}
       </section>
 
@@ -537,32 +573,30 @@ export function EnvironmentsPage() {
             ) : revisions.length === 0 ? (
               <p className="muted small">No revision history loaded.</p>
             ) : (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Revision</th>
-                      <th>Status</th>
-                      <th>Content hash</th>
-                      <th>Created</th>
-                      <th>Note</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              <Table className="data-table">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Revision</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Content hash</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead>Note</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {revisions.map((revision) => (
-                      <tr key={`${revision.id}:${revision.revision}`}>
-                        <td>r{revision.revision}</td>
-                        <td>
+                      <TableRow key={`${revision.id}:${revision.revision}`}>
+                        <TableCell>r{revision.revision}</TableCell>
+                        <TableCell>
                           <StatusPill status={revision.status} />
-                        </td>
-                        <td className="mono small">{revision.contentHash.slice(0, 16)}…</td>
-                        <td className="small">{revision.createdAt ? formatDate(revision.createdAt) : "—"}</td>
-                        <td className="small">{revision.note ?? "—"}</td>
-                      </tr>
+                        </TableCell>
+                        <TableCell className="mono small">{revision.contentHash.slice(0, 16)}…</TableCell>
+                        <TableCell className="small">{revision.createdAt ? formatDate(revision.createdAt) : "—"}</TableCell>
+                        <TableCell className="small">{revision.note ?? "—"}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                  </TableBody>
+                </Table>
             )}
           </div>
           <div>

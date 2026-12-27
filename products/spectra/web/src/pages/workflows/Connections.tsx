@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useQuery } from "../../lib/useQuery";
 import { useWorkflow } from "../../state/workflow";
 import { IntegrationsPanel } from "./Integrations";
@@ -16,6 +23,8 @@ import {
 } from "../../components/workflow";
 
 /* ---------------------------------------------------------------- managed */
+
+const ANY_FILTER = "__spectra_any__";
 
 interface ProviderFormState {
   id: string;
@@ -265,9 +274,9 @@ function ManagedConnections() {
         <section className="panel stack">
           <div className="panel-head">
             <h2>Agent targets</h2>
-            <Link className="btn btn-small" to="/targets">
-              Manage targets
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/targets">Manage targets</Link>
+            </Button>
           </div>
           <p className="muted small">
             Targets are the agents under test (fixtures or HTTP JSON endpoints). They are distinct from model provider connections and
@@ -295,9 +304,9 @@ function ManagedConnections() {
                   ) : null}
                 </div>
                 {canEdit ? (
-                  <button type="button" className="btn btn-small" onClick={() => testConnection(id)} disabled={action.busy}>
+                  <Button variant="outline" size="sm" type="button" onClick={() => testConnection(id)} disabled={action.busy}>
                     Test
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             );
@@ -312,48 +321,47 @@ function ManagedConnections() {
           <h2>Model providers</h2>
           <div className="chip-row" style={{ margin: 0 }}>
             {canEdit ? (
-              <button type="button" className="btn btn-primary btn-small" onClick={openCreateProvider}>
+              <Button variant="default" size="sm" type="button" onClick={openCreateProvider}>
                 Add provider
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className="btn btn-small" onClick={overviewQuery.reload}>
+            <Button variant="outline" size="sm" type="button" onClick={overviewQuery.reload}>
               Refresh
-            </button>
+            </Button>
           </div>
         </div>
         {providers.length === 0 ? <EmptyState title="No provider connections yet">Add a provider preset and reference a workspace secret.</EmptyState> : null}
         {providers.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Provider</th>
-                  <th>Preset / endpoint</th>
-                  <th>Model</th>
-                  <th>Auth</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Provider</TableHead>
+                  <TableHead>Preset / endpoint</TableHead>
+                  <TableHead>Model</TableHead>
+                  <TableHead>Auth</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {providers.map((provider) => {
                   const lastTest = provider.lastTest ?? (testResults[provider.id]?.test as Record<string, unknown> | undefined) ?? null;
                   return (
-                    <tr key={provider.id}>
-                      <td>
+                    <TableRow key={provider.id}>
+                      <TableCell>
                         <strong>{provider.name}</strong>
                         <div className="muted small"><code>{provider.id}</code></div>
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <span className="chip">{provider.preset}</span>
                         <div className="muted small"><code>{provider.baseUrl || "—"}</code></div>
-                      </td>
-                      <td>{provider.model || <span className="muted">—</span>}</td>
-                      <td>
+                      </TableCell>
+                      <TableCell>{provider.model || <span className="muted">—</span>}</TableCell>
+                      <TableCell>
                         {provider.authMode ?? "—"}
                         {provider.secretRef ? <div className="muted small">secretRef <code>{provider.secretRef}</code></div> : null}
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <StatusPill status={provider.status ?? "configured"} />
                         {lastTest ? (
                           <div className="muted small">
@@ -369,33 +377,32 @@ function ManagedConnections() {
                             {providerModels[provider.id]!.models.slice(0, 6).map((item) => item.id).join(", ") || "none"}
                           </div>
                         ) : null}
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         <div className="chip-row" style={{ margin: 0 }}>
                           {canEdit ? (
                             <>
-                              <button type="button" className="btn btn-small" onClick={() => testConnection(provider.id)} disabled={action.busy}>
+                              <Button variant="outline" size="sm" type="button" onClick={() => testConnection(provider.id)} disabled={action.busy}>
                                 Test
-                              </button>
-                              <button type="button" className="btn btn-small btn-ghost" onClick={() => void loadModels(provider.id)} disabled={action.busy}>
+                              </Button>
+                              <Button variant="ghost" size="sm" type="button" onClick={() => void loadModels(provider.id)} disabled={action.busy}>
                                 Models
-                              </button>
-                              <button type="button" className="btn btn-small btn-ghost" onClick={() => openEditProvider(provider)}>
+                              </Button>
+                              <Button variant="ghost" size="sm" type="button" onClick={() => openEditProvider(provider)}>
                                 Edit
-                              </button>
-                              <button type="button" className="btn btn-small btn-danger" onClick={() => setDeleteProvider(provider)}>
+                              </Button>
+                              <Button variant="destructive" size="sm" type="button" onClick={() => setDeleteProvider(provider)}>
                                 Delete
-                              </button>
+                              </Button>
                             </>
                           ) : null}
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
       </section>
 
@@ -404,13 +411,13 @@ function ManagedConnections() {
           <h2>Private runners</h2>
           <div className="chip-row" style={{ margin: 0 }}>
             {canEdit ? (
-              <button type="button" className="btn btn-primary btn-small" onClick={() => setRunnerModalOpen(true)}>
+              <Button variant="default" size="sm" type="button" onClick={() => setRunnerModalOpen(true)}>
                 New private runner
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className="btn btn-small" onClick={() => { runnersQuery.reload(); overviewQuery.reload(); }}>
+            <Button variant="outline" size="sm" type="button" onClick={() => { runnersQuery.reload(); overviewQuery.reload(); }}>
               Refresh
-            </button>
+            </Button>
           </div>
         </div>
         <p className="muted small">
@@ -426,72 +433,69 @@ function ManagedConnections() {
         <ErrorBanner error={runnersQuery.error} onRetry={runnersQuery.reload} />
         {runners.length === 0 ? <EmptyState title="No private runners yet">Create a runner to pair an outbound worker.</EmptyState> : null}
         {runners.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Runner</th>
-                  <th>Status</th>
-                  <th>Pairing</th>
-                  <th>Last seen</th>
-                  <th>Grant TTL</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Runner</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Pairing</TableHead>
+                  <TableHead>Last seen</TableHead>
+                  <TableHead>Grant TTL</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {runners.map((runner) => (
-                  <tr key={runner.id}>
-                    <td>
+                  <TableRow key={runner.id}>
+                    <TableCell>
                       <strong>{runner.name}</strong>
                       <div className="muted small"><code>{runner.id}</code></div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <StatusPill status={runner.status} />
                       {runner.revokedAt ? <div className="muted small">revoked {formatDate(runner.revokedAt)}</div> : null}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {runner.pairingExpiresAt ? <span className="small">expires {formatDate(runner.pairingExpiresAt)}</span> : <span className="muted">—</span>}
-                    </td>
-                    <td>{formatDate(runner.lastSeenAt)}</td>
-                    <td>{runner.grantTtlSeconds ?? "—"}s</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{formatDate(runner.lastSeenAt)}</TableCell>
+                    <TableCell>{runner.grantTtlSeconds ?? "—"}s</TableCell>
+                    <TableCell>
                       <div className="chip-row" style={{ margin: 0 }}>
-                        <button
+                        <Button variant="ghost" size="sm"
                           type="button"
-                          className="btn btn-small btn-ghost"
                           onClick={() => void loadRunnerJobs(runner.id)}
                           disabled={action.busy}
                         >
                           Inputs &amp; results
-                        </button>
+                        </Button>
                         {canEdit && runner.status !== "revoked" ? (
                           <>
-                            <button type="button" className="btn btn-small" onClick={() => issuePairing(runner)} disabled={action.busy}>
+                            <Button variant="outline" size="sm" type="button" onClick={() => issuePairing(runner)} disabled={action.busy}>
                               Pairing token
-                            </button>
-                            <button type="button" className="btn btn-small btn-danger" onClick={() => { setRevokeRunner(runner); setRevokeReason(""); }}>
+                            </Button>
+                            <Button variant="destructive" size="sm" type="button" onClick={() => { setRevokeRunner(runner); setRevokeReason(""); }}>
                               Revoke
-                            </button>
+                            </Button>
                           </>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
 
         {Object.entries(runnerJobs).map(([runnerId, jobs]) => {
           const runner = runners.find((item) => item.id === runnerId);
           return (
-            <div className="panel stack" key={runnerId} data-testid={`runner-boundary-${runnerId}`} style={{ background: "var(--bg-elevated)" }}>
+            <div className="panel stack" key={runnerId} data-testid={`runner-boundary-${runnerId}`} style={{ background: "var(--surface-2)" }}>
               <div className="panel-head">
                 <h3>Execution boundary — {runner?.name ?? runnerId}</h3>
-                <button type="button" className="btn btn-small btn-ghost" onClick={() => void loadRunnerJobs(runnerId)}>
+                <Button variant="ghost" size="sm" type="button" onClick={() => void loadRunnerJobs(runnerId)}>
                   Refresh jobs
-                </button>
+                </Button>
               </div>
               <p className="muted small">
                 <strong>Leaves the workspace:</strong> case prompts/inputs, expected outputs, grader definitions, plan IDs, target name/kind/config and
@@ -535,31 +539,39 @@ function ManagedConnections() {
         })}
 
         {canRun ? (
-          <div className="panel stack" style={{ background: "var(--bg-elevated)" }}>
+          <div className="panel stack" style={{ background: "var(--surface-2)" }}>
             <h3>Assign a queued/running run to a runner</h3>
             <p className="muted small">Switching placement keeps in-flight trials on their original runner; remaining trials use the new runner.</p>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Run ID</span>
-                <input value={assignRunId} onChange={(event) => setAssignRunId(event.target.value)} placeholder="run id" />
-              </label>
-              <label className="field field-grow">
-                <span>Private runner</span>
-                <select value={assignRunnerId} onChange={(event) => setAssignRunnerId(event.target.value)}>
-                  <option value="">Choose runner…</option>
-                  {runners.filter((runner) => runner.status !== "revoked").map((runner) => (
-                    <option key={runner.id} value={runner.id}>
-                      {runner.name} · {runner.status}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" className="btn btn-primary" style={{ alignSelf: "end" }} onClick={() => assignRun(false)} disabled={action.busy || !assignRunId.trim() || !assignRunnerId}>
+                <Input value={assignRunId} onChange={(event) => setAssignRunId(event.target.value)} placeholder="run id" />
+              </Label>
+              <div className="field field-grow">
+                <Label htmlFor="runner-assign-id">Private runner</Label>
+                <Select
+                  value={assignRunnerId || ANY_FILTER}
+                  onValueChange={(value) => setAssignRunnerId(value === ANY_FILTER ? "" : value)}
+                >
+                  <SelectTrigger id="runner-assign-id" aria-label="Private runner">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY_FILTER}>Choose runner…</SelectItem>
+                    {runners.filter((runner) => runner.status !== "revoked").map((runner) => (
+                      <SelectItem key={runner.id} value={runner.id}>
+                        {runner.name} · {runner.status}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button variant="default" type="button" style={{ alignSelf: "end" }} onClick={() => assignRun(false)} disabled={action.busy || !assignRunId.trim() || !assignRunnerId}>
                 Assign
-              </button>
-              <button type="button" className="btn" style={{ alignSelf: "end" }} onClick={() => assignRun(true)} disabled={action.busy || !assignRunId.trim()}>
+              </Button>
+              <Button variant="outline" type="button" style={{ alignSelf: "end" }} onClick={() => assignRun(true)} disabled={action.busy || !assignRunId.trim()}>
                 Clear to managed
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -569,59 +581,76 @@ function ManagedConnections() {
         <Modal title={editingProviderId ? "Edit provider connection" : "Add provider connection"} onClose={() => setProviderModalOpen(false)} wide>
           <form className="stack" onSubmit={saveProvider}>
             <div className="field-row">
-              <label className="field field-grow">
-                <span>Preset</span>
-                <select value={providerForm.preset} onChange={(event) => applyPreset(event.target.value)} disabled={Boolean(editingProviderId)}>
-                  {(presets.length > 0 ? presets : [{ id: "openai", name: "OpenAI" }]).map((preset) => (
-                    <option key={String(preset.id)} value={String(preset.id)}>
-                      {String(preset.name ?? preset.id)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field field-grow">
+              <div className="field field-grow">
+                <Label htmlFor="provider-preset">Preset</Label>
+                <Select
+                  value={providerForm.preset}
+                  onValueChange={applyPreset}
+                  disabled={Boolean(editingProviderId)}
+                >
+                  <SelectTrigger id="provider-preset" aria-label="Preset">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(presets.length > 0 ? presets : [{ id: "openai", name: "OpenAI" }]).map((preset) => (
+                      <SelectItem key={String(preset.id)} value={String(preset.id)}>
+                        {String(preset.name ?? preset.id)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Label className="field field-grow">
                 <span>Connection ID (optional)</span>
-                <input value={providerForm.id} onChange={(event) => setProviderForm({ ...providerForm, id: event.target.value })} disabled={Boolean(editingProviderId)} placeholder="openai-prod" />
-              </label>
+                <Input value={providerForm.id} onChange={(event) => setProviderForm({ ...providerForm, id: event.target.value })} disabled={Boolean(editingProviderId)} placeholder="openai-prod" />
+              </Label>
             </div>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Name</span>
-                <input value={providerForm.name} onChange={(event) => setProviderForm({ ...providerForm, name: event.target.value })} required />
-              </label>
-              <label className="field field-grow">
+                <Input value={providerForm.name} onChange={(event) => setProviderForm({ ...providerForm, name: event.target.value })} required />
+              </Label>
+              <Label className="field field-grow">
                 <span>Model</span>
-                <input value={providerForm.model} onChange={(event) => setProviderForm({ ...providerForm, model: event.target.value })} />
-              </label>
+                <Input value={providerForm.model} onChange={(event) => setProviderForm({ ...providerForm, model: event.target.value })} />
+              </Label>
             </div>
-            <label className="field">
+            <Label className="field">
               <span>Base URL</span>
-              <input value={providerForm.baseUrl} onChange={(event) => setProviderForm({ ...providerForm, baseUrl: event.target.value })} required />
-            </label>
+              <Input value={providerForm.baseUrl} onChange={(event) => setProviderForm({ ...providerForm, baseUrl: event.target.value })} required />
+            </Label>
             <div className="field-row">
-              <label className="field field-grow">
-                <span>Auth mode</span>
-                <select value={providerForm.authMode} onChange={(event) => setProviderForm({ ...providerForm, authMode: event.target.value })}>
-                  <option value="secret-ref">Workspace secret reference</option>
-                  <option value="none">None (local/development endpoint)</option>
-                </select>
-              </label>
+              <div className="field field-grow">
+                <Label htmlFor="provider-auth-mode">Auth mode</Label>
+                <Select
+                  value={providerForm.authMode}
+                  onValueChange={(value) => setProviderForm({ ...providerForm, authMode: value })}
+                >
+                  <SelectTrigger id="provider-auth-mode" aria-label="Auth mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="secret-ref">Workspace secret reference</SelectItem>
+                    <SelectItem value="none">None (local/development endpoint)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
               {providerForm.authMode === "secret-ref" ? (
-                <label className="field field-grow">
+                <Label className="field field-grow">
                   <span>Secret reference name</span>
-                  <input value={providerForm.secretRef} onChange={(event) => setProviderForm({ ...providerForm, secretRef: event.target.value })} placeholder="OPENAI_API_KEY" required />
-                </label>
+                  <Input value={providerForm.secretRef} onChange={(event) => setProviderForm({ ...providerForm, secretRef: event.target.value })} placeholder="OPENAI_API_KEY" required />
+                </Label>
               ) : null}
             </div>
             <p className="muted small">API keys are never shown. The secret reference must exist as a workspace secret; provider tests resolve it server-side.</p>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setProviderModalOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setProviderModalOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !providerForm.name.trim() || !providerForm.baseUrl.trim()}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !providerForm.name.trim() || !providerForm.baseUrl.trim()}>
                 {editingProviderId ? "Save changes" : "Save provider"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -643,33 +672,33 @@ function ManagedConnections() {
       {runnerModalOpen ? (
         <Modal title="New private runner" onClose={() => setRunnerModalOpen(false)}>
           <form className="stack" onSubmit={createRunner}>
-            <label className="field">
+            <Label className="field">
               <span>Runner ID (optional)</span>
-              <input value={runnerId} onChange={(event) => setRunnerId(event.target.value)} placeholder="runner-ci-1" />
-            </label>
-            <label className="field">
+              <Input value={runnerId} onChange={(event) => setRunnerId(event.target.value)} placeholder="runner-ci-1" />
+            </Label>
+            <Label className="field">
               <span>Name (optional)</span>
-              <input value={runnerName} onChange={(event) => setRunnerName(event.target.value)} placeholder="CI runner" />
-            </label>
+              <Input value={runnerName} onChange={(event) => setRunnerName(event.target.value)} placeholder="CI runner" />
+            </Label>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Grant TTL (seconds, max 900)</span>
-                <input value={runnerGrantTtl} onChange={(event) => setRunnerGrantTtl(event.target.value)} inputMode="numeric" />
-              </label>
-              <label className="field field-grow">
+                <Input value={runnerGrantTtl} onChange={(event) => setRunnerGrantTtl(event.target.value)} inputMode="numeric" />
+              </Label>
+              <Label className="field field-grow">
                 <span>Pairing token TTL (seconds, max 600)</span>
-                <input value={runnerPairingTtl} onChange={(event) => setRunnerPairingTtl(event.target.value)} inputMode="numeric" />
-              </label>
+                <Input value={runnerPairingTtl} onChange={(event) => setRunnerPairingTtl(event.target.value)} inputMode="numeric" />
+              </Label>
             </div>
             <p className="muted small">Creation issues a single-use pairing token bound to this server ID. The runner exchanges it for short-lived, revocable runtime grants.</p>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setRunnerModalOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setRunnerModalOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy}>
                 Create runner & pairing token
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -692,16 +721,16 @@ function ManagedConnections() {
             <CopyField label="pairing token" value={String(pairingInfo.pairingToken)} />
             <div>
               <span className="muted small">Run the outbound worker from the Spectra API package:</span>
-              <pre className="code-block">{pairingCommand}</pre>
+              <CodeBlock code={pairingCommand} copyable={false} />
             </div>
             <p className="muted small">
               Provide target credentials with environment variables like <code>SPECTRA_RUNNER_SECRET_API_KEY</code>. Runner state is
               saved under the data directory so offline results flush on reconnect without managed fallback.
             </p>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button type="button" className="btn btn-primary" onClick={() => setPairingInfo(null)}>
+              <Button variant="default" type="button" onClick={() => setPairingInfo(null)}>
                 Done
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -711,18 +740,18 @@ function ManagedConnections() {
         <Modal title={`Revoke ${revokeRunner.name}`} onClose={() => setRevokeRunner(null)}>
           <div className="stack">
             <p className="muted small">Revocation invalidates runtime grants immediately and prevents re-pairing. The runner record stays for audit.</p>
-            <label className="field">
+            <Label className="field">
               <span>Reason (optional)</span>
-              <textarea rows={3} value={revokeReason} onChange={(event) => setRevokeReason(event.target.value)} />
-            </label>
+              <Textarea rows={3} value={revokeReason} onChange={(event) => setRevokeReason(event.target.value)} />
+            </Label>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setRevokeRunner(null)}>
+              <Button variant="outline" type="button" onClick={() => setRevokeRunner(null)}>
                 Cancel
-              </button>
-              <button type="button" className="btn btn-danger" onClick={doRevokeRunner} disabled={action.busy}>
+              </Button>
+              <Button variant="destructive" type="button" onClick={doRevokeRunner} disabled={action.busy}>
                 Revoke runner
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -831,13 +860,13 @@ function AgentServersPanel() {
           <h2>Agent servers &amp; OAuth</h2>
           <div className="chip-row" style={{ margin: 0 }}>
             {canEdit ? (
-              <button type="button" className="btn btn-primary btn-small" onClick={() => setConnectOpen(true)}>
+              <Button variant="default" size="sm" type="button" onClick={() => setConnectOpen(true)}>
                 Add agent server
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className="btn btn-small" onClick={overviewQuery.reload}>
+            <Button variant="outline" size="sm" type="button" onClick={overviewQuery.reload}>
               Refresh
-            </button>
+            </Button>
           </div>
         </div>
         <p className="muted small">
@@ -874,16 +903,16 @@ function AgentServersPanel() {
                 ) : null}
               </div>
               <div className="chip-row" style={{ margin: 0 }}>
-                <button type="button" className="btn btn-small btn-ghost" onClick={() => checkHealth(id)} disabled={action.busy}>
+                <Button variant="ghost" size="sm" type="button" onClick={() => checkHealth(id)} disabled={action.busy}>
                   Health
-                </button>
-                <button type="button" className="btn btn-small btn-ghost" onClick={() => viewAgents(id)} disabled={action.busy}>
+                </Button>
+                <Button variant="ghost" size="sm" type="button" onClick={() => viewAgents(id)} disabled={action.busy}>
                   Agents
-                </button>
+                </Button>
                 {canEdit ? (
-                  <button type="button" className="btn btn-small btn-danger" onClick={() => setRemoveTarget(connection)}>
+                  <Button variant="destructive" size="sm" type="button" onClick={() => setRemoveTarget(connection)}>
                     Remove
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             </div>
@@ -907,18 +936,18 @@ function AgentServersPanel() {
         </p>
         {canEdit ? (
           <form className="stack" onSubmit={startOauth}>
-            <label className="field">
+            <Label className="field">
               <span>Agent server base URL</span>
-              <input value={oauthBaseUrl} onChange={(event) => setOauthBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
-            </label>
-            <label className="field">
+              <Input value={oauthBaseUrl} onChange={(event) => setOauthBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
+            </Label>
+            <Label className="field">
               <span>Label (optional)</span>
-              <input value={oauthLabel} onChange={(event) => setOauthLabel(event.target.value)} />
-            </label>
+              <Input value={oauthLabel} onChange={(event) => setOauthLabel(event.target.value)} />
+            </Label>
             <div>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !oauthBaseUrl.trim() || Boolean(oauthSessionId)}>
+              <Button variant="default" type="submit" disabled={action.busy || !oauthBaseUrl.trim() || Boolean(oauthSessionId)}>
                 {oauthSessionId ? "Waiting for authorization…" : "Start OAuth"}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -944,16 +973,15 @@ function AgentServersPanel() {
               </div>
             ) : null}
             <div>
-              <button
+              <Button variant="outline" size="sm"
                 type="button"
-                className="btn btn-small"
                 onClick={() => {
                   setOauthSessionId(null);
                   setOauthState(null);
                 }}
               >
                 Dismiss
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -962,26 +990,26 @@ function AgentServersPanel() {
       {connectOpen ? (
         <Modal title="Add agent server" onClose={() => setConnectOpen(false)}>
           <form className="stack" onSubmit={connectAgent}>
-            <label className="field">
+            <Label className="field">
               <span>Base URL</span>
-              <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
-            </label>
-            <label className="field">
+              <Input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
+            </Label>
+            <Label className="field">
               <span>API key</span>
-              <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" />
+              <Input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" />
               <small>The key is encrypted at rest and never returned by the API.</small>
-            </label>
-            <label className="field">
+            </Label>
+            <Label className="field">
               <span>Label (optional)</span>
-              <input value={label} onChange={(event) => setLabel(event.target.value)} />
-            </label>
+              <Input value={label} onChange={(event) => setLabel(event.target.value)} />
+            </Label>
             <div className="page-actions">
-              <button type="button" className="btn" onClick={() => setConnectOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setConnectOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !baseUrl.trim() || !apiKey}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !baseUrl.trim() || !apiKey}>
                 Connect agent server
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -1135,12 +1163,12 @@ function DirectConnections() {
           <div className="panel-head">
             <h2>Agent server connections</h2>
             <div className="chip-row" style={{ margin: 0 }}>
-              <button type="button" className="btn btn-primary btn-small" onClick={() => setConnectOpen(true)}>
+              <Button variant="default" size="sm" type="button" onClick={() => setConnectOpen(true)}>
                 Add connection
-              </button>
-              <button type="button" className="btn btn-small" onClick={overviewQuery.reload}>
+              </Button>
+              <Button variant="outline" size="sm" type="button" onClick={overviewQuery.reload}>
                 Refresh
-              </button>
+              </Button>
             </div>
           </div>
           <p className="muted small">Agent servers are remote agent/provider endpoints connected with an API key. Kept separate from targets and from the Spectra server itself.</p>
@@ -1169,15 +1197,15 @@ function DirectConnections() {
                   ) : null}
                 </div>
                 <div className="chip-row" style={{ margin: 0 }}>
-                  <button type="button" className="btn btn-small btn-ghost" onClick={() => checkHealth(id)} disabled={action.busy}>
+                  <Button variant="ghost" size="sm" type="button" onClick={() => checkHealth(id)} disabled={action.busy}>
                     Health
-                  </button>
-                  <button type="button" className="btn btn-small btn-ghost" onClick={() => viewAgents(id)} disabled={action.busy}>
+                  </Button>
+                  <Button variant="ghost" size="sm" type="button" onClick={() => viewAgents(id)} disabled={action.busy}>
                     Agents
-                  </button>
-                  <button type="button" className="btn btn-small btn-danger" onClick={() => setRemoveTarget(connection)}>
+                  </Button>
+                  <Button variant="destructive" size="sm" type="button" onClick={() => setRemoveTarget(connection)}>
                     Remove
-                  </button>
+                  </Button>
                 </div>
               </div>
             );
@@ -1199,18 +1227,18 @@ function DirectConnections() {
             connection is ready.
           </p>
           <form className="stack" onSubmit={startOauth}>
-            <label className="field">
+            <Label className="field">
               <span>Agent server base URL</span>
-              <input value={oauthBaseUrl} onChange={(event) => setOauthBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
-            </label>
-            <label className="field">
+              <Input value={oauthBaseUrl} onChange={(event) => setOauthBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
+            </Label>
+            <Label className="field">
               <span>Label (optional)</span>
-              <input value={oauthLabel} onChange={(event) => setOauthLabel(event.target.value)} />
-            </label>
+              <Input value={oauthLabel} onChange={(event) => setOauthLabel(event.target.value)} />
+            </Label>
             <div>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !oauthBaseUrl.trim() || Boolean(oauthSessionId)}>
+              <Button variant="default" type="submit" disabled={action.busy || !oauthBaseUrl.trim() || Boolean(oauthSessionId)}>
                 {oauthSessionId ? "Waiting for authorization…" : "Start OAuth"}
-              </button>
+              </Button>
             </div>
           </form>
           {oauthState ? (
@@ -1235,9 +1263,9 @@ function DirectConnections() {
                 </div>
               ) : null}
               <div>
-                <button type="button" className="btn btn-small" onClick={dismissOauth}>
+                <Button variant="outline" size="sm" type="button" onClick={dismissOauth}>
                   Dismiss
-                </button>
+                </Button>
               </div>
             </div>
           ) : null}
@@ -1278,27 +1306,27 @@ function DirectConnections() {
       {connectOpen ? (
         <Modal title="Add agent-server connection" onClose={() => setConnectOpen(false)}>
           <form className="stack" onSubmit={connectAgent}>
-            <label className="field">
+            <Label className="field">
               <span>Base URL</span>
-              <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
-            </label>
-            <label className="field">
+              <Input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
+            </Label>
+            <Label className="field">
               <span>API key</span>
-              <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" />
+              <Input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" />
               <small>Stored by the direct server for this connection; the browser sends it only to your self-hosted server.</small>
-            </label>
-            <label className="field">
+            </Label>
+            <Label className="field">
               <span>Label (optional)</span>
-              <input value={label} onChange={(event) => setLabel(event.target.value)} />
-            </label>
+              <Input value={label} onChange={(event) => setLabel(event.target.value)} />
+            </Label>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setConnectOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setConnectOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !baseUrl.trim() || !apiKey}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !baseUrl.trim() || !apiKey}>
                 Connect agent server
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>

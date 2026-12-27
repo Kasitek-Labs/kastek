@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { useQuery } from "../../lib/useQuery";
 import { PlanBuilder } from "./PlanBuilder";
 import { useDirtyFlag, useWorkflow } from "../../state/workflow";
@@ -17,6 +24,8 @@ import {
   parseJsonObject,
   useAction,
 } from "../../components/workflow";
+
+const ANY_FILTER = "__spectra_any__";
 
 function pretty(value: unknown): string {
   return JSON.stringify(value ?? {}, null, 2);
@@ -69,28 +78,26 @@ function PlanPreviewPanel({ preview }: { preview: PlanPreviewResult }) {
         </div>
       ) : null}
       {preview.matrix && preview.matrix.length > 0 ? (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Profile</th>
-                <th>Suite</th>
-                <th>Target</th>
-                <th>Cases</th>
-              </tr>
-            </thead>
-            <tbody>
+        <Table className="data-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Profile</TableHead>
+                <TableHead>Suite</TableHead>
+                <TableHead>Target</TableHead>
+                <TableHead>Cases</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {preview.matrix.map((row, index) => (
-                <tr key={index}>
-                  <td>{String(row.profileId ?? row.profile ?? "—")}</td>
-                  <td>{String(row.suiteId ?? row.suite ?? "—")}</td>
-                  <td>{String(row.targetId ?? row.target ?? "—")}</td>
-                  <td>{String(row.cases ?? row.caseCount ?? "—")}</td>
-                </tr>
+                <TableRow key={index}>
+                  <TableCell>{String(row.profileId ?? row.profile ?? "—")}</TableCell>
+                  <TableCell>{String(row.suiteId ?? row.suite ?? "—")}</TableCell>
+                  <TableCell>{String(row.targetId ?? row.target ?? "—")}</TableCell>
+                  <TableCell>{String(row.cases ?? row.caseCount ?? "—")}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
       ) : null}
     </div>
   );
@@ -223,12 +230,12 @@ export function PlansPage() {
         actions={
           canEdit ? (
             <>
-              <button type="button" className="btn" onClick={() => setImportOpen(true)}>
+              <Button variant="outline" type="button" onClick={() => setImportOpen(true)}>
                 Import plan
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
+              </Button>
+              <Button variant="default" type="button" onClick={() => setCreateOpen(true)}>
                 New plan
-              </button>
+              </Button>
             </>
           ) : null
         }
@@ -248,10 +255,9 @@ export function PlansPage() {
         {presets.length > 0 ? (
           <div className="card-grid">
             {presets.map((preset) => (
-              <button
+              <Button variant="outline" className="item-card"
                 key={preset.id}
                 type="button"
-                className="item-card"
                 style={{ textAlign: "left", color: "inherit", font: "inherit", cursor: canEdit ? "pointer" : "default" }}
                 onClick={() => {
                   if (!canEdit) return;
@@ -270,7 +276,7 @@ export function PlansPage() {
                   <span className="chip">{preset.comparisonMode ?? preset.kind ?? "plan"}</span>
                   {preset.schedule ? <span className="chip">{preset.schedule}</span> : null}
                 </div>
-              </button>
+              </Button>
             ))}
           </div>
         ) : null}
@@ -279,20 +285,23 @@ export function PlansPage() {
       <div className="panel stack">
         <div className="toolbar">
           <h2 style={{ margin: 0 }}>Saved plans</h2>
-          <label className="field-check">
-            <input type="checkbox" checked={includeArchived} onChange={(event) => setIncludeArchived(event.target.checked)} />
-            Include archived
-          </label>
-          <button
+          <div className="field-check">
+            <Checkbox
+              id="plans-include-archived"
+              checked={includeArchived}
+              onCheckedChange={(checked) => setIncludeArchived(checked === true)}
+            />
+            <Label htmlFor="plans-include-archived">Include archived</Label>
+          </div>
+          <Button variant="outline" size="sm"
             type="button"
-            className="btn btn-small"
             onClick={() => {
               plansQuery.reload();
               executionsQuery.reload();
             }}
           >
             Refresh
-          </button>
+          </Button>
         </div>
         {plansQuery.loading ? <Loading label="Loading regression plans…" /> : null}
         <ErrorBanner error={plansQuery.error} onRetry={plansQuery.reload} />
@@ -300,45 +309,44 @@ export function PlansPage() {
           <EmptyState title="No regression plans yet">Create one from a preset or import a plan export.</EmptyState>
         ) : null}
         {plans.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Plan</th>
-                  <th>Comparison</th>
-                  <th>Status</th>
-                  <th>Revision</th>
-                  <th>Freshness</th>
-                  <th>Last execution</th>
-                  <th>Updated</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Plan</TableHead>
+                  <TableHead>Comparison</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Revision</TableHead>
+                  <TableHead>Freshness</TableHead>
+                  <TableHead>Last execution</TableHead>
+                  <TableHead>Updated</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {plans.map((plan) => (
-                  <tr key={plan.id}>
-                    <td>
+                  <TableRow key={plan.id}>
+                    <TableCell>
                       <Link to={`${base}/plans/${encodeURIComponent(plan.id)}`}>
                         <strong>{plan.name}</strong>
                       </Link>
                       <div className="muted small">
                         <code>{plan.id}</code> {plan.description ? `· ${plan.description}` : ""}
                       </div>
-                    </td>
-                    <td>{plan.comparisonMode}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{plan.comparisonMode}</TableCell>
+                    <TableCell>
                       <StatusPill status={plan.status} />
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <span className="version-badge">r{plan.revision}</span>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {plan.freshness.stale ? (
                         <span className="chip chip-regressed">stale</span>
                       ) : (
                         <span className="chip chip-improved">fresh</span>
                       )}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {latestExecutionByPlan.get(plan.id) ? (
                         <div className="chip-row" style={{ margin: 0 }}>
                           <StatusPill status={latestExecutionByPlan.get(plan.id)!.status} />
@@ -348,67 +356,68 @@ export function PlansPage() {
                       ) : (
                         <span className="muted small">never run</span>
                       )}
-                    </td>
-                    <td>{formatDate(plan.updatedAt)}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>{formatDate(plan.updatedAt)}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
       </div>
 
       {createOpen ? (
         <Modal title="New regression plan" onClose={() => setCreateOpen(false)} wide>
           <div className="stack">
-            <div className="tabs">
-              <button type="button" className={`tab ${createMode === "preset" ? "active" : ""}`} onClick={() => setCreateMode("preset")}>
-                From preset
-              </button>
-              <button type="button" className={`tab ${createMode === "json" ? "active" : ""}`} onClick={() => setCreateMode("json")}>
-                From JSON
-              </button>
-            </div>
-            {createMode === "preset" ? (
+            <Tabs value={createMode} onValueChange={(value) => setCreateMode(value as CreateMode)}>
+              <TabsList>
+                <TabsTrigger value="preset">From preset</TabsTrigger>
+                <TabsTrigger value="json">From JSON</TabsTrigger>
+              </TabsList>
+              <TabsContent value="preset">
               <form className="stack" onSubmit={createFromPreset}>
-                <label className="field">
-                  <span>Preset</span>
-                  <select value={presetId} onChange={(event) => setPresetId(event.target.value)} required>
-                    {presets.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.name} · {preset.comparisonMode ?? preset.kind}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="field">
+                  <Label htmlFor="plan-create-preset">Preset</Label>
+                  <Select value={presetId} onValueChange={setPresetId}>
+                    <SelectTrigger id="plan-create-preset" aria-label="Preset">
+                      <SelectValue placeholder="Select preset…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {presets.map((preset) => (
+                        <SelectItem key={preset.id} value={preset.id}>
+                          {preset.name} · {preset.comparisonMode ?? preset.kind}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <div className="field-row">
-                  <label className="field field-grow">
+                  <Label className="field field-grow">
                     <span>Plan ID (optional)</span>
-                    <input value={newId} onChange={(event) => setNewId(event.target.value)} placeholder="nightly-support" />
-                  </label>
-                  <label className="field field-grow">
+                    <Input value={newId} onChange={(event) => setNewId(event.target.value)} placeholder="nightly-support" />
+                  </Label>
+                  <Label className="field field-grow">
                     <span>Name</span>
-                    <input value={newName} onChange={(event) => setNewName(event.target.value)} />
-                  </label>
+                    <Input value={newName} onChange={(event) => setNewName(event.target.value)} />
+                  </Label>
                 </div>
-                <label className="field">
+                <Label className="field">
                   <span>Description</span>
-                  <input value={newDescription} onChange={(event) => setNewDescription(event.target.value)} />
-                </label>
+                  <Input value={newDescription} onChange={(event) => setNewDescription(event.target.value)} />
+                </Label>
                 <div className="field-row">
-                  <label className="field field-grow">
+                  <Label className="field field-grow">
                     <span>Profile ID (optional)</span>
-                    <input value={profileId} onChange={(event) => setProfileId(event.target.value)} placeholder="support-agent" />
-                  </label>
-                  <label className="field field-grow">
+                    <Input value={profileId} onChange={(event) => setProfileId(event.target.value)} placeholder="support-agent" />
+                  </Label>
+                  <Label className="field field-grow">
                     <span>Suite IDs (comma-separated)</span>
-                    <input value={suiteIds} onChange={(event) => setSuiteIds(event.target.value)} placeholder="support-smoke, billing" />
-                  </label>
+                    <Input value={suiteIds} onChange={(event) => setSuiteIds(event.target.value)} placeholder="support-smoke, billing" />
+                  </Label>
                 </div>
                 <div className="field-row">
-                  <label className="field field-grow">
+                  <Label className="field field-grow">
                     <span>Profile revision (agent-change plans)</span>
-                    <input
+                    <Input
                       type="number"
                       min={1}
                       step={1}
@@ -417,50 +426,52 @@ export function PlansPage() {
                       placeholder="1"
                     />
                     <small className="muted">Agent-change plans pin an explicit candidate revision; platform-release plans hold the latest published revision fixed.</small>
-                  </label>
-                  <label className="field field-grow">
+                  </Label>
+                  <Label className="field field-grow">
                     <span>Target ID (optional)</span>
-                    <input value={targetId} onChange={(event) => setTargetId(event.target.value)} />
-                  </label>
-                  <label className="field field-grow">
+                    <Input value={targetId} onChange={(event) => setTargetId(event.target.value)} />
+                  </Label>
+                  <Label className="field field-grow">
                     <span>Kind / comparison mode</span>
-                    <input value={kind} onChange={(event) => setKind(event.target.value)} placeholder="agent-change" />
-                  </label>
+                    <Input value={kind} onChange={(event) => setKind(event.target.value)} placeholder="agent-change" />
+                  </Label>
                 </div>
                 <div className="field-row">
-                  <label className="field field-grow">
+                  <Label className="field field-grow">
                     <span>Evaluation environment ID (optional)</span>
-                    <input value={environmentId} onChange={(event) => setEnvironmentId(event.target.value)} placeholder="env-nexus-ephemeral" />
-                  </label>
-                  <label className="field" style={{ minWidth: 170 }}>
+                    <Input value={environmentId} onChange={(event) => setEnvironmentId(event.target.value)} placeholder="env-nexus-ephemeral" />
+                  </Label>
+                  <Label className="field" style={{ minWidth: 170 }}>
                     <span>Environment revision (optional)</span>
-                    <input type="number" min={1} step={1} value={environmentRevision} onChange={(event) => setEnvironmentRevision(event.target.value)} placeholder="latest" />
-                  </label>
+                    <Input type="number" min={1} step={1} value={environmentRevision} onChange={(event) => setEnvironmentRevision(event.target.value)} placeholder="latest" />
+                  </Label>
                 </div>
                 <ActionFeedback error={action.error} />
                 <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                  <button type="button" className="btn" onClick={() => setCreateOpen(false)}>
+                  <Button variant="outline" type="button" onClick={() => setCreateOpen(false)}>
                     Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary" disabled={action.busy || !presetId}>
+                  </Button>
+                  <Button variant="default" type="submit" disabled={action.busy || !presetId}>
                     {action.busy ? "Creating…" : "Create plan"}
-                  </button>
+                  </Button>
                 </div>
               </form>
-            ) : (
+              </TabsContent>
+              <TabsContent value="json">
               <form className="stack" onSubmit={createFromJson}>
                 <JsonEditor label="Regression plan JSON" value={jsonText} onChange={setJsonText} rows={16} />
                 <ActionFeedback error={action.error} />
                 <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                  <button type="button" className="btn" onClick={() => setCreateOpen(false)}>
+                  <Button variant="outline" type="button" onClick={() => setCreateOpen(false)}>
                     Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary" disabled={action.busy || !parseJsonObject(jsonText).ok}>
+                  </Button>
+                  <Button variant="default" type="submit" disabled={action.busy || !parseJsonObject(jsonText).ok}>
                     Save plan
-                  </button>
+                  </Button>
                 </div>
               </form>
-            )}
+              </TabsContent>
+            </Tabs>
           </div>
         </Modal>
       ) : null}
@@ -471,12 +482,12 @@ export function PlansPage() {
             <JsonEditor label="Plan export JSON" value={importText} onChange={setImportText} rows={16} />
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setImportOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setImportOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !parseJsonObject(importText).ok}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !parseJsonObject(importText).ok}>
                 Import plan
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -730,14 +741,13 @@ export function PlanDetailPage() {
         title={plan.name}
         actions={
           <>
-            <button type="button" className="btn btn-small" onClick={exportPlan} disabled={action.busy}>
+            <Button variant="outline" size="sm" type="button" onClick={exportPlan} disabled={action.busy}>
               Export
-            </button>
+            </Button>
             {canEdit ? (
               <>
-                <button
+                <Button variant="outline" size="sm"
                   type="button"
-                  className="btn btn-small"
                   onClick={() => {
                     setDuplicateId(`${plan.id}-copy`);
                     setDuplicateName(`${plan.name} copy`);
@@ -745,11 +755,11 @@ export function PlanDetailPage() {
                   }}
                 >
                   Duplicate
-                </button>
+                </Button>
                 {plan.status !== "archived" ? (
-                  <button type="button" className="btn btn-small btn-danger" onClick={() => setConfirmArchive(true)}>
+                  <Button variant="destructive" size="sm" type="button" onClick={() => setConfirmArchive(true)}>
                     Archive
-                  </button>
+                  </Button>
                 ) : null}
               </>
             ) : null}
@@ -813,26 +823,25 @@ export function PlanDetailPage() {
           />
           {canEdit && plan.status !== "archived" ? (
             <div className="toolbar">
-              <button type="button" className="btn" onClick={validate} disabled={action.busy || !parsedEditor.ok}>
+              <Button variant="outline" type="button" onClick={validate} disabled={action.busy || !parsedEditor.ok}>
                 Validate input
-              </button>
-              <button type="button" className="btn" onClick={previewInput} disabled={action.busy || !parsedEditor.ok}>
+              </Button>
+              <Button variant="outline" type="button" onClick={previewInput} disabled={action.busy || !parsedEditor.ok}>
                 Preview input
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => setConfirmSaveRevision(true)} disabled={action.busy || !parsedEditor.ok || !dirty}>
+              </Button>
+              <Button variant="default" type="button" onClick={() => setConfirmSaveRevision(true)} disabled={action.busy || !parsedEditor.ok || !dirty}>
                 {mode === "managed" ? "Save plan revision" : "Save as new revision"}
-              </button>
+              </Button>
               {dirty ? (
-                <button
+                <Button variant="ghost"
                   type="button"
-                  className="btn btn-ghost"
                   onClick={() => {
                     setEditorText(savedText);
                     setPreview(null);
                   }}
                 >
                   Reset local edits
-                </button>
+                </Button>
               ) : null}
             </div>
           ) : null}
@@ -867,32 +876,39 @@ export function PlanDetailPage() {
               <h2>Launch execution</h2>
             </div>
             <p className="muted small">Preflight the saved revision, then launch with optional runner placement.</p>
-            <button type="button" className="btn" onClick={previewSavedPlan} disabled={action.busy}>
+            <Button variant="outline" type="button" onClick={previewSavedPlan} disabled={action.busy}>
               Preview saved revision
-            </button>
+            </Button>
             {previewSaved ? <PlanPreviewPanel preview={previewSaved} /> : null}
             {mode === "managed" && client.capabilities.privateRunners ? (
-              <label className="field">
-                <span>Private runner (optional)</span>
-                <select value={runnerId} onChange={(event) => setRunnerId(event.target.value)}>
-                  <option value="">Managed workers</option>
-                  {runners.map((runner) => (
-                    <option key={runner.id} value={runner.id}>
-                      {runner.name} · {runner.status}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="field">
+                <Label htmlFor="plan-private-runner">Private runner (optional)</Label>
+                <Select
+                  value={runnerId || ANY_FILTER}
+                  onValueChange={(value) => setRunnerId(value === ANY_FILTER ? "" : value)}
+                >
+                  <SelectTrigger id="plan-private-runner" aria-label="Private runner (optional)">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY_FILTER}>Managed workers</SelectItem>
+                    {runners.map((runner) => (
+                      <SelectItem key={runner.id} value={runner.id}>
+                        {runner.name} · {runner.status}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             ) : null}
             {canRun ? (
-              <button
+              <Button variant="default"
                 type="button"
-                className="btn btn-primary"
                 onClick={launch}
                 disabled={action.busy || plan.status === "archived" || (previewSaved ? !previewSaved.valid : false)}
               >
                 {action.busy ? "Working…" : "Launch execution"}
-              </button>
+              </Button>
             ) : (
               <p className="muted small">Your role cannot launch plan executions.</p>
             )}
@@ -903,9 +919,9 @@ export function PlanDetailPage() {
       <section className="panel stack">
         <div className="panel-head">
           <h2>Executions</h2>
-          <button type="button" className="btn btn-small" onClick={execQuery.reload}>
+          <Button variant="outline" size="sm" type="button" onClick={execQuery.reload}>
             Refresh
-          </button>
+          </Button>
         </div>
         <ErrorBanner error={execQuery.error} onRetry={execQuery.reload} />
         {execQuery.loading && executions.length === 0 ? <Loading label="Loading executions…" /> : null}
@@ -913,64 +929,62 @@ export function PlanDetailPage() {
           <EmptyState title="No executions for this plan yet">Launch the saved revision to run its matrix.</EmptyState>
         ) : null}
         {executions.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Execution</th>
-                  <th>Status / verdict</th>
-                  <th>Progress</th>
-                  <th>Blockers</th>
-                  <th>Created</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Execution</TableHead>
+                  <TableHead>Status / verdict</TableHead>
+                  <TableHead>Progress</TableHead>
+                  <TableHead>Blockers</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {executions.map((execution) => (
-                  <tr key={execution.id}>
-                    <td>
-                      <button type="button" className="link-button" onClick={() => setSelectedExecutionId(execution.id)}>
+                  <TableRow key={execution.id}>
+                    <TableCell>
+                      <Button variant="link" className="link-button" type="button" onClick={() => setSelectedExecutionId(execution.id)}>
                         <code>{execution.id.slice(0, 10)}</code>
-                      </button>
+                      </Button>
                       {execution.parentExecutionId ? <div className="muted small">rerun of {execution.parentExecutionId.slice(0, 8)}</div> : null}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <ExecutionStatus execution={execution} />
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {execution.progress?.completedRuns ?? 0}/{execution.progress?.totalRuns ?? execution.runIds.length} runs
                       {(execution.progress?.regressed ?? 0) > 0 ? <span className="chip chip-regressed" style={{ marginLeft: 6 }}>{execution.progress?.regressed} regressed</span> : null}
                       {execution.progress?.minPassRate !== null && execution.progress?.minPassRate !== undefined ? <div className="muted small">min pass {formatPercent(execution.progress.minPassRate)}</div> : null}
-                    </td>
-                    <td>{execution.blockers.length > 0 ? execution.blockers.join("; ") : <span className="muted">—</span>}</td>
-                    <td>{formatDate(execution.createdAt)}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{execution.blockers.length > 0 ? execution.blockers.join("; ") : <span className="muted">—</span>}</TableCell>
+                    <TableCell>{formatDate(execution.createdAt)}</TableCell>
+                    <TableCell>
                       <div className="chip-row" style={{ margin: 0 }}>
-                        <button type="button" className="btn btn-small btn-ghost" onClick={() => setSelectedExecutionId(execution.id)}>
+                        <Button variant="ghost" size="sm" type="button" onClick={() => setSelectedExecutionId(execution.id)}>
                           View
-                        </button>
+                        </Button>
                         {canRun && (execution.status === "queued" || execution.status === "running") ? (
-                          <button type="button" className="btn btn-small btn-danger" onClick={() => cancelExecution(execution.id)} disabled={action.busy}>
+                          <Button variant="destructive" size="sm" type="button" onClick={() => cancelExecution(execution.id)} disabled={action.busy}>
                             Cancel
-                          </button>
+                          </Button>
                         ) : null}
                         {canRun && (execution.status === "failed" || execution.status === "cancelled") ? (
-                          <button type="button" className="btn btn-small" onClick={() => resumeExecution(execution.id)} disabled={action.busy}>
+                          <Button variant="outline" size="sm" type="button" onClick={() => resumeExecution(execution.id)} disabled={action.busy}>
                             Resume
-                          </button>
+                          </Button>
                         ) : null}
                         {canRun && execution.status !== "queued" && execution.status !== "running" ? (
-                          <button type="button" className="btn btn-small" onClick={() => rerunExecution(execution.id)} disabled={action.busy}>
+                          <Button variant="outline" size="sm" type="button" onClick={() => rerunExecution(execution.id)} disabled={action.busy}>
                             Rerun
-                          </button>
+                          </Button>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
       </section>
 
@@ -1001,40 +1015,38 @@ export function PlanDetailPage() {
                 </Notice>
               ) : null}
               {selectedExecution.runs.length > 0 ? (
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Run</th>
-                        <th>Suite</th>
-                        <th>Status</th>
-                        <th>Cases</th>
-                        <th>Pass rate</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                <Table className="data-table">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Run</TableHead>
+                        <TableHead>Suite</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Cases</TableHead>
+                        <TableHead>Pass rate</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {selectedExecution.runs.map((run) => (
-                        <tr key={run.id}>
-                          <td>
+                        <TableRow key={run.id}>
+                          <TableCell>
                             {mode === "managed" ? (
                               <Link to={`/runs/${encodeURIComponent(run.id)}`}>{run.id.slice(0, 10)}</Link>
                             ) : (
                               <code>{run.id.slice(0, 10)}</code>
                             )}
-                          </td>
-                          <td>{run.suiteId || "—"}</td>
-                          <td>
+                          </TableCell>
+                          <TableCell>{run.suiteId || "—"}</TableCell>
+                          <TableCell>
                             <StatusPill status={run.status} />
-                          </td>
-                          <td>
+                          </TableCell>
+                          <TableCell>
                             {run.passedCases ?? "—"}/{run.totalCases ?? "—"}
-                          </td>
-                          <td>{formatPercent(run.passRate)}</td>
-                        </tr>
+                          </TableCell>
+                          <TableCell>{formatPercent(run.passRate)}</TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </TableBody>
+                  </Table>
               ) : (
                 <p className="muted small">No runs recorded yet.</p>
               )}
@@ -1051,22 +1063,22 @@ export function PlanDetailPage() {
       {duplicateOpen ? (
         <Modal title="Duplicate plan" onClose={() => setDuplicateOpen(false)}>
           <div className="stack">
-            <label className="field">
+            <Label className="field">
               <span>New plan ID</span>
-              <input value={duplicateId} onChange={(event) => setDuplicateId(event.target.value)} />
-            </label>
-            <label className="field">
+              <Input value={duplicateId} onChange={(event) => setDuplicateId(event.target.value)} />
+            </Label>
+            <Label className="field">
               <span>New name (optional)</span>
-              <input value={duplicateName} onChange={(event) => setDuplicateName(event.target.value)} />
-            </label>
+              <Input value={duplicateName} onChange={(event) => setDuplicateName(event.target.value)} />
+            </Label>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setDuplicateOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setDuplicateOpen(false)}>
                 Cancel
-              </button>
-              <button type="button" className="btn btn-primary" onClick={duplicate} disabled={action.busy || !duplicateId.trim()}>
+              </Button>
+              <Button variant="default" type="button" onClick={duplicate} disabled={action.busy || !duplicateId.trim()}>
                 Duplicate
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>

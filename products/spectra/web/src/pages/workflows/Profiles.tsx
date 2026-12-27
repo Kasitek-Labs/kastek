@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { CodeDiff } from "@kasitek-labs/ui/code";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { useQuery } from "../../lib/useQuery";
 import { useDirtyFlag, useWorkflow } from "../../state/workflow";
 import type { JsonObject, ProfilePreflight } from "../../lib/types";
@@ -18,38 +25,10 @@ import {
 } from "../../components/workflow";
 import { isUnsupportedError } from "../../lib/workflow";
 
+const ANY_FILTER = "__spectra_any__";
+
 function pretty(value: unknown): string {
   return JSON.stringify(value ?? {}, null, 2);
-}
-
-function lineDiff(before: string, after: string): Array<{ kind: "same" | "add" | "remove"; text: string }> {
-  const a = before.split("\n");
-  const b = after.split("\n");
-  const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i -= 1) {
-    for (let j = b.length - 1; j >= 0; j -= 1) {
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const out: Array<{ kind: "same" | "add" | "remove"; text: string }> = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      out.push({ kind: "same", text: a[i] });
-      i += 1;
-      j += 1;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      out.push({ kind: "remove", text: a[i] });
-      i += 1;
-    } else {
-      out.push({ kind: "add", text: b[j] });
-      j += 1;
-    }
-  }
-  while (i < a.length) out.push({ kind: "remove", text: a[i++] });
-  while (j < b.length) out.push({ kind: "add", text: b[j++] });
-  return out;
 }
 
 /* -------------------------------------------------------------------- list */
@@ -155,12 +134,12 @@ export function ProfilesPage() {
         actions={
           canEdit ? (
             <>
-              <button type="button" className="btn" onClick={() => setImportOpen(true)}>
+              <Button variant="outline" type="button" onClick={() => setImportOpen(true)}>
                 Import
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
+              </Button>
+              <Button variant="default" type="button" onClick={() => setCreateOpen(true)}>
                 New profile
-              </button>
+              </Button>
             </>
           ) : null
         }
@@ -172,7 +151,7 @@ export function ProfilesPage() {
       <div className="panel">
         <div className="toolbar">
           <div className="inline-filter">
-            <input
+            <Input
               type="search"
               aria-label="Search profiles"
               placeholder="Search profiles, suites…"
@@ -180,59 +159,95 @@ export function ProfilesPage() {
               onChange={(event) => setQ(event.target.value)}
             />
           </div>
-          <label className="field-check">
-            <input
-              type="checkbox"
+          <div className="field-check">
+            <Checkbox
+              id="profiles-include-archived"
               checked={includeArchived}
-              onChange={(event) => setIncludeArchived(event.target.checked)}
+              onCheckedChange={(checked) => setIncludeArchived(checked === true)}
             />
-            Include archived
-          </label>
-          <label className="field" style={{ minWidth: 160 }}>
-            <span>Lifecycle</span>
-            <select value={lifecycle} onChange={(event) => setLifecycle(event.target.value)} aria-label="Lifecycle filter">
-              <option value="">Any</option>
-              <option value="draft">Draft</option>
-              <option value="published">Published</option>
-              <option value="archived">Archived</option>
-            </select>
-          </label>
-          <label className="field" style={{ minWidth: 180 }}>
-            <span>Suite</span>
-            <select value={suiteFilter} onChange={(event) => setSuiteFilter(event.target.value)} aria-label="Suite filter">
-              <option value="">Any suite</option>
-              {suites.map((suite) => (
-                <option key={suite.id} value={suite.id}>
-                  {suite.name} ({suite.id})
-                </option>
-              ))}
-              {suiteFilter && !suites.some((suite) => suite.id === suiteFilter) ? <option value={suiteFilter}>{suiteFilter}</option> : null}
-            </select>
-          </label>
-          <label className="field" style={{ minWidth: 180 }}>
-            <span>Plan</span>
-            <select value={planFilter} onChange={(event) => setPlanFilter(event.target.value)} aria-label="Plan filter">
-              <option value="">Any plan</option>
-              {plans.map((plan) => (
-                <option key={plan.id} value={plan.id}>
-                  {plan.name} ({plan.id})
-                </option>
-              ))}
-              {planFilter && !plans.some((plan) => plan.id === planFilter) ? <option value={planFilter}>{planFilter}</option> : null}
-            </select>
-          </label>
-          <label className="field" style={{ minWidth: 160 }}>
-            <span>Baseline</span>
-            <select value={baselineFilter} onChange={(event) => setBaselineFilter(event.target.value)} aria-label="Baseline filter">
-              <option value="">Any baseline</option>
-              <option value="active">Active</option>
-              <option value="stale">Stale</option>
-              <option value="none">Missing</option>
-            </select>
-          </label>
-          <button type="button" className="btn btn-small" onClick={query.reload}>
+            <Label htmlFor="profiles-include-archived">Include archived</Label>
+          </div>
+          <div className="field" style={{ minWidth: 160 }}>
+            <Label htmlFor="profiles-lifecycle-filter">Lifecycle</Label>
+            <Select
+              value={lifecycle || ANY_FILTER}
+              onValueChange={(value) => setLifecycle(value === ANY_FILTER ? "" : value)}
+            >
+              <SelectTrigger id="profiles-lifecycle-filter" aria-label="Lifecycle filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>Any</SelectItem>
+                <SelectItem value="draft">Draft</SelectItem>
+                <SelectItem value="published">Published</SelectItem>
+                <SelectItem value="archived">Archived</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="field" style={{ minWidth: 180 }}>
+            <Label htmlFor="profiles-suite-filter">Suite</Label>
+            <Select
+              value={suiteFilter || ANY_FILTER}
+              onValueChange={(value) => setSuiteFilter(value === ANY_FILTER ? "" : value)}
+            >
+              <SelectTrigger id="profiles-suite-filter" aria-label="Suite filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>Any suite</SelectItem>
+                {suites.map((suite) => (
+                  <SelectItem key={suite.id} value={suite.id}>
+                    {suite.name} ({suite.id})
+                  </SelectItem>
+                ))}
+                {suiteFilter && !suites.some((suite) => suite.id === suiteFilter) ? (
+                  <SelectItem value={suiteFilter}>{suiteFilter}</SelectItem>
+                ) : null}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="field" style={{ minWidth: 180 }}>
+            <Label htmlFor="profiles-plan-filter">Plan</Label>
+            <Select
+              value={planFilter || ANY_FILTER}
+              onValueChange={(value) => setPlanFilter(value === ANY_FILTER ? "" : value)}
+            >
+              <SelectTrigger id="profiles-plan-filter" aria-label="Plan filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>Any plan</SelectItem>
+                {plans.map((plan) => (
+                  <SelectItem key={plan.id} value={plan.id}>
+                    {plan.name} ({plan.id})
+                  </SelectItem>
+                ))}
+                {planFilter && !plans.some((plan) => plan.id === planFilter) ? (
+                  <SelectItem value={planFilter}>{planFilter}</SelectItem>
+                ) : null}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="field" style={{ minWidth: 160 }}>
+            <Label htmlFor="profiles-baseline-filter">Baseline</Label>
+            <Select
+              value={baselineFilter || ANY_FILTER}
+              onValueChange={(value) => setBaselineFilter(value === ANY_FILTER ? "" : value)}
+            >
+              <SelectTrigger id="profiles-baseline-filter" aria-label="Baseline filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>Any baseline</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="stale">Stale</SelectItem>
+                <SelectItem value="none">Missing</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button variant="outline" size="sm" type="button" onClick={query.reload}>
             Refresh
-          </button>
+          </Button>
         </div>
         {query.loading ? <Loading label="Loading agent profiles…" /> : null}
         <ErrorBanner error={query.error} onRetry={query.reload} />
@@ -244,56 +259,54 @@ export function ProfilesPage() {
           </EmptyState>
         ) : null}
         {profiles.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Profile</th>
-                  <th>Lifecycle</th>
-                  <th>Revision</th>
-                  <th>Suites</th>
-                  <th>Plans</th>
-                  <th>Baseline</th>
-                  <th>Updated</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Profile</TableHead>
+                  <TableHead>Lifecycle</TableHead>
+                  <TableHead>Revision</TableHead>
+                  <TableHead>Suites</TableHead>
+                  <TableHead>Plans</TableHead>
+                  <TableHead>Baseline</TableHead>
+                  <TableHead>Updated</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {profiles.map((profile) => (
-                  <tr key={profile.id}>
-                    <td>
+                  <TableRow key={profile.id}>
+                    <TableCell>
                       <Link to={`${base}/profiles/${encodeURIComponent(profile.id)}`}>
                         <strong>{profile.name}</strong>
                       </Link>
                       <div className="muted small">
                         <code>{profile.id}</code> {profile.description ? `· ${profile.description}` : ""}
                       </div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <StatusPill status={profile.lifecycle} />
                       {profile.hasUnpublishedChanges ? <span className="chip" style={{ marginLeft: 6 }}>draft changes</span> : null}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {profile.currentRevision > 0 ? <span className="version-badge">r{profile.currentRevision}</span> : <span className="muted">—</span>}
-                    </td>
-                    <td>{profile.linkedSuiteIds.length > 0 ? profile.linkedSuiteIds.join(", ") : <span className="muted">—</span>}</td>
-                    <td>{profile.affectedPlans && profile.affectedPlans.length > 0 ? profile.affectedPlans.join(", ") : <span className="muted">—</span>}</td>
-                    <td>{profile.baselineStatus ? <StatusPill status={profile.baselineStatus} /> : <span className="muted">—</span>}</td>
-                    <td>{formatDate(profile.updatedAt)}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>{profile.linkedSuiteIds.length > 0 ? profile.linkedSuiteIds.join(", ") : <span className="muted">—</span>}</TableCell>
+                    <TableCell>{profile.affectedPlans && profile.affectedPlans.length > 0 ? profile.affectedPlans.join(", ") : <span className="muted">—</span>}</TableCell>
+                    <TableCell>{profile.baselineStatus ? <StatusPill status={profile.baselineStatus} /> : <span className="muted">—</span>}</TableCell>
+                    <TableCell>{formatDate(profile.updatedAt)}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
       </div>
 
       {createOpen ? (
         <Modal title="New agent profile" onClose={() => setCreateOpen(false)} wide>
           <form className="stack" onSubmit={createProfile}>
-            <label className="field">
+            <Label className="field">
               <span>Profile ID (optional)</span>
-              <input value={createId} onChange={(event) => setCreateId(event.target.value)} placeholder="support-agent" disabled={!canEdit} />
-            </label>
+              <Input value={createId} onChange={(event) => setCreateId(event.target.value)} placeholder="support-agent" disabled={!canEdit} />
+            </Label>
             <JsonEditor
               label={mode === "managed" ? "Profile draft (managed schema)" : "Profile bundle (direct server schema)"}
               value={createText}
@@ -303,19 +316,23 @@ export function ProfilesPage() {
               hint={mode === "managed" ? "Requires name, instructions, and model; optional runtimeKind (nexus or agno) and credentialSlots declarations (never secret values). Publishing creates revision 1." : "Direct profile bundles use id, title, version, source, and agent."}
             />
             {mode === "managed" ? (
-              <label className="field-check">
-                <input type="checkbox" checked={createPublish} onChange={(event) => setCreatePublish(event.target.checked)} />
-                Publish immediately
-              </label>
+              <div className="field-check">
+                <Checkbox
+                  id="profile-create-publish"
+                  checked={createPublish}
+                  onCheckedChange={(checked) => setCreatePublish(checked === true)}
+                />
+                <Label htmlFor="profile-create-publish">Publish immediately</Label>
+              </div>
             ) : null}
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setCreateOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setCreateOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !parseJsonObject(createText).ok}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !parseJsonObject(createText).ok}>
                 {action.busy ? "Creating…" : "Create profile"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -337,20 +354,19 @@ export function ProfilesPage() {
             <ActionFeedback error={action.error} notice={action.notice} />
             {importPreview ? <JsonPreview value={importPreview} /> : null}
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setImportOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setImportOpen(false)}>
                 Cancel
-              </button>
-              <button type="button" className="btn" onClick={previewImport} disabled={action.busy || !parseJsonObject(importText).ok}>
+              </Button>
+              <Button variant="outline" type="button" onClick={previewImport} disabled={action.busy || !parseJsonObject(importText).ok}>
                 Preview / validate
-              </button>
-              <button
+              </Button>
+              <Button variant="default"
                 type="button"
-                className="btn btn-primary"
                 onClick={commitImport}
                 disabled={action.busy || !importPreview || !parseJsonObject(importText).ok}
               >
                 Import profile
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -541,9 +557,6 @@ export function ProfileDetailPage() {
   }
 
   const revisionForDiff = detail.revisions.find((entry) => entry.revision === diffRevision) ?? null;
-  const diffLines = revisionForDiff
-    ? lineDiff(pretty(revisionForDiff.draft), editorText)
-    : [];
 
   return (
     <div className="page">
@@ -564,14 +577,13 @@ export function ProfileDetailPage() {
         title={detail.name}
         actions={
           <>
-            <button type="button" className="btn btn-small" onClick={exportProfile} disabled={action.busy}>
+            <Button variant="outline" size="sm" type="button" onClick={exportProfile} disabled={action.busy}>
               Export
-            </button>
+            </Button>
             {canEdit ? (
               <>
-                <button
+                <Button variant="default" size="sm"
                   type="button"
-                  className="btn btn-small btn-primary"
                   disabled={action.busy || detail.lifecycle === "archived" || detail.currentRevision < 1}
                   title={detail.currentRevision < 1 ? "Publish a revision before planning a launch" : "Create a regression plan pinned to this profile revision"}
                   onClick={() => {
@@ -583,18 +595,18 @@ export function ProfileDetailPage() {
                   }}
                 >
                   Create plan
-                </button>
-                <button type="button" className="btn btn-small" onClick={() => { setDuplicateId(`${detail.id}-copy`); setDuplicateName(`${detail.name} copy`); setDuplicateOpen(true); }}>
+                </Button>
+                <Button variant="outline" size="sm" type="button" onClick={() => { setDuplicateId(`${detail.id}-copy`); setDuplicateName(`${detail.name} copy`); setDuplicateOpen(true); }}>
                   Duplicate
-                </button>
+                </Button>
                 {detail.lifecycle === "archived" ? (
-                  <button type="button" className="btn btn-small" onClick={() => doArchive(true)} disabled={action.busy}>
+                  <Button variant="outline" size="sm" type="button" onClick={() => doArchive(true)} disabled={action.busy}>
                     Unarchive
-                  </button>
+                  </Button>
                 ) : (
-                  <button type="button" className="btn btn-small btn-danger" onClick={() => setConfirmArchive(true)} disabled={action.busy}>
+                  <Button variant="destructive" size="sm" type="button" onClick={() => setConfirmArchive(true)} disabled={action.busy}>
                     Archive
-                  </button>
+                  </Button>
                 )}
               </>
             ) : null}
@@ -652,40 +664,38 @@ export function ProfileDetailPage() {
           {canEdit && detail.lifecycle !== "archived" ? (
             <>
               <div className="field-row">
-                <label className="field field-grow">
+                <Label className="field field-grow">
                   <span>Publish note (optional)</span>
-                  <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Describe what changed" />
-                </label>
+                  <Input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Describe what changed" />
+                </Label>
               </div>
               <div className="toolbar">
-                <button type="button" className="btn" onClick={validate} disabled={action.busy || !parsedEditor.ok}>
+                <Button variant="outline" type="button" onClick={validate} disabled={action.busy || !parsedEditor.ok}>
                   Validate
-                </button>
-                <button type="button" className="btn" onClick={saveDraft} disabled={action.busy || !parsedEditor.ok || !dirty}>
+                </Button>
+                <Button variant="outline" type="button" onClick={saveDraft} disabled={action.busy || !parsedEditor.ok || !dirty}>
                   Save draft
-                </button>
-                <button type="button" className="btn btn-primary" onClick={publish} disabled={action.busy || !parsedEditor.ok}>
+                </Button>
+                <Button variant="default" type="button" onClick={publish} disabled={action.busy || !parsedEditor.ok}>
                   Publish revision
-                </button>
-                <button
+                </Button>
+                <Button variant="destructive"
                   type="button"
-                  className="btn btn-danger"
                   onClick={() => setConfirmDiscardDraft(true)}
                   disabled={action.busy || (!dirty && !detail.hasUnpublishedChanges)}
                 >
                   Discard draft
-                </button>
+                </Button>
                 {dirty ? (
-                  <button
+                  <Button variant="ghost"
                     type="button"
-                    className="btn btn-ghost"
                     onClick={() => {
                       setEditorText(savedText);
                       setValidation(null);
                     }}
                   >
                     Reset local edits
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             </>
@@ -745,16 +755,16 @@ export function ProfileDetailPage() {
             </div>
             {canEdit ? (
               <div className="field-row">
-                <label className="field field-grow">
+                <Label className="field field-grow">
                   <span>Suite ID</span>
-                  <input value={suiteId} onChange={(event) => setSuiteId(event.target.value)} placeholder="support-smoke" />
-                </label>
-                <button type="button" className="btn btn-small" onClick={() => attachSuite("attach")} disabled={action.busy || !suiteId.trim()}>
+                  <Input value={suiteId} onChange={(event) => setSuiteId(event.target.value)} placeholder="support-smoke" />
+                </Label>
+                <Button variant="outline" size="sm" type="button" onClick={() => attachSuite("attach")} disabled={action.busy || !suiteId.trim()}>
                   Link
-                </button>
-                <button type="button" className="btn btn-small" onClick={() => attachSuite("detach")} disabled={action.busy || !suiteId.trim()}>
+                </Button>
+                <Button variant="outline" size="sm" type="button" onClick={() => attachSuite("detach")} disabled={action.busy || !suiteId.trim()}>
                   Unlink
-                </button>
+                </Button>
               </div>
             ) : null}
           </section>
@@ -768,14 +778,14 @@ export function ProfileDetailPage() {
               {mode === "direct" ? " (direct mode requires a connection ID)." : "."}
             </p>
             {mode === "direct" ? (
-              <label className="field">
+              <Label className="field">
                 <span>Connection ID</span>
-                <input value={directConnectionId} onChange={(event) => setDirectConnectionId(event.target.value)} placeholder="agent-server connection id" />
-              </label>
+                <Input value={directConnectionId} onChange={(event) => setDirectConnectionId(event.target.value)} placeholder="agent-server connection id" />
+              </Label>
             ) : null}
-            <button type="button" className="btn btn-small" onClick={runPreflight} disabled={action.busy || (mode === "direct" && !directConnectionId.trim())}>
+            <Button variant="outline" size="sm" type="button" onClick={runPreflight} disabled={action.busy || (mode === "direct" && !directConnectionId.trim())}>
               Run preflight
-            </button>
+            </Button>
             {preflight ? (
               <div className="stack">
                 <Notice tone={preflight.ok ? "success" : "warning"}>
@@ -827,20 +837,19 @@ export function ProfileDetailPage() {
                     </div>
                   </div>
                   <div className="chip-row" style={{ margin: 0 }}>
-                    <button
+                    <Button variant="ghost" size="sm"
                       type="button"
-                      className="btn btn-small btn-ghost"
                       onClick={() => {
                         setDiffRevision(revision.revision);
                         setDiffOpen(true);
                       }}
                     >
                       Diff
-                    </button>
+                    </Button>
                     {canEdit ? (
-                      <button type="button" className="btn btn-small" onClick={() => restoreRevision(revision.revision)} disabled={action.busy}>
+                      <Button variant="outline" size="sm" type="button" onClick={() => restoreRevision(revision.revision)} disabled={action.busy}>
                         {mode === "managed" ? "Restore to draft" : "Restore as new revision"}
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 </div>
@@ -853,22 +862,22 @@ export function ProfileDetailPage() {
       {duplicateOpen ? (
         <Modal title="Duplicate profile" onClose={() => setDuplicateOpen(false)}>
           <div className="stack">
-            <label className="field">
+            <Label className="field">
               <span>New profile ID</span>
-              <input value={duplicateId} onChange={(event) => setDuplicateId(event.target.value)} />
-            </label>
-            <label className="field">
+              <Input value={duplicateId} onChange={(event) => setDuplicateId(event.target.value)} />
+            </Label>
+            <Label className="field">
               <span>New name (optional)</span>
-              <input value={duplicateName} onChange={(event) => setDuplicateName(event.target.value)} />
-            </label>
+              <Input value={duplicateName} onChange={(event) => setDuplicateName(event.target.value)} />
+            </Label>
             <ActionFeedback error={action.error} />
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setDuplicateOpen(false)}>
+              <Button variant="outline" type="button" onClick={() => setDuplicateOpen(false)}>
                 Cancel
-              </button>
-              <button type="button" className="btn btn-primary" onClick={doDuplicate} disabled={action.busy || !duplicateId.trim()}>
+              </Button>
+              <Button variant="default" type="button" onClick={doDuplicate} disabled={action.busy || !duplicateId.trim()}>
                 Duplicate
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -876,14 +885,15 @@ export function ProfileDetailPage() {
 
       {diffOpen && revisionForDiff ? (
         <Modal title={`Diff r${revisionForDiff.revision} → current editor`} onClose={() => setDiffOpen(false)} wide>
-          <div className="diff-view">
-            {diffLines.map((line, index) => (
-              <div key={index} className={`diff-line diff-${line.kind}`}>
-                <span className="diff-mark">{line.kind === "add" ? "+" : line.kind === "remove" ? "-" : " "}</span>
-                <code>{line.text || " "}</code>
-              </div>
-            ))}
-          </div>
+          <CodeDiff
+            before={pretty(revisionForDiff.draft)}
+            after={editorText}
+            language="json"
+            title="Profile draft diff"
+            beforeLabel={`r${revisionForDiff.revision}`}
+            afterLabel="Current editor"
+            copyable={false}
+          />
         </Modal>
       ) : null}
 

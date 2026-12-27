@@ -1,10 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useWorkflow } from "../../state/workflow";
 import { useQuery } from "../../lib/useQuery";
 import type { JsonObject, WorkflowMcpConnection, WorkflowTool, WorkflowWebSearchProvider } from "../../lib/types";
 import { EmptyState, ErrorBanner, formatDate, Loading, Modal, Notice, StatusPill } from "../../components/ui";
-import { ActionFeedback, ConfirmDialog, PageIntro, useAction } from "../../components/workflow";
+import { ActionFeedback, ConfirmDialog, JsonPreview, PageIntro, useAction } from "../../components/workflow";
+
+const ANY_FILTER = "__spectra_any__";
 
 function parseObject(value: string, label: string): JsonObject {
   if (!value.trim()) return {};
@@ -140,9 +149,8 @@ function ToolsPanel({ canEdit }: { canEdit: boolean }) {
         <h2>Tools</h2>
         <div className="chip-row" style={{ margin: 0 }}>
           {canEdit ? (
-            <button
+            <Button variant="default" size="sm"
               type="button"
-              className="btn btn-primary btn-small"
               onClick={() => {
                 setLocalError(null);
                 action.clear();
@@ -150,11 +158,11 @@ function ToolsPanel({ canEdit }: { canEdit: boolean }) {
               }}
             >
               New tool
-            </button>
+            </Button>
           ) : null}
-          <button type="button" className="btn btn-small" onClick={query.reload}>
+          <Button variant="outline" size="sm" type="button" onClick={query.reload}>
             Refresh
-          </button>
+          </Button>
         </div>
       </div>
       <p className="muted small">
@@ -168,39 +176,38 @@ function ToolsPanel({ canEdit }: { canEdit: boolean }) {
         <EmptyState title="No tool configs yet">Create a tool definition with an optional encrypted credential vault.</EmptyState>
       ) : null}
       {tools.length > 0 ? (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Tool</th>
-                <th>Kind</th>
-                <th>Config / URL</th>
-                <th>Credentials</th>
-                <th>Updated</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
+        <Table className="data-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Tool</TableHead>
+                <TableHead>Kind</TableHead>
+                <TableHead>Config / URL</TableHead>
+                <TableHead>Credentials</TableHead>
+                <TableHead>Updated</TableHead>
+                <TableHead>Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {tools.map((tool) => (
-                <tr key={tool.id}>
-                  <td>
+                <TableRow key={tool.id}>
+                  <TableCell>
                     <strong>{tool.name}</strong>
                     <div className="muted small">
                       <code>{tool.id}</code> {tool.description ? `· ${tool.description}` : ""}
                     </div>
-                  </td>
-                  <td>
+                  </TableCell>
+                  <TableCell>
                     <span className="chip">{tool.kind}</span>
                     {tool.requiresApproval ? <div className="muted small">approval required</div> : null}
-                  </td>
-                  <td>
+                  </TableCell>
+                  <TableCell>
                     {tool.url ? <code className="small">{tool.url}</code> : <span className="muted">—</span>}
                     <details className="run-log">
                       <summary className="muted small">Schema &amp; config</summary>
-                      <pre className="code-block">{JSON.stringify({ inputSchema: tool.inputSchema, config: tool.config }, null, 2)}</pre>
+                      <JsonPreview value={{ inputSchema: tool.inputSchema, config: tool.config }} />
                     </details>
-                  </td>
-                  <td>
+                  </TableCell>
+                  <TableCell>
                     {tool.credentialNames.length === 0 ? (
                       <span className="muted">none</span>
                     ) : (
@@ -210,14 +217,13 @@ function ToolsPanel({ canEdit }: { canEdit: boolean }) {
                         </div>
                       ))
                     )}
-                  </td>
-                  <td>{formatDate(tool.updatedAt)}</td>
-                  <td>
+                  </TableCell>
+                  <TableCell>{formatDate(tool.updatedAt)}</TableCell>
+                  <TableCell>
                     {canEdit ? (
                       <div className="chip-row" style={{ margin: 0 }}>
-                        <button
+                        <Button variant="ghost" size="sm"
                           type="button"
-                          className="btn btn-small btn-ghost"
                           onClick={() => {
                             action.clear();
                             setLocalError(null);
@@ -225,18 +231,17 @@ function ToolsPanel({ canEdit }: { canEdit: boolean }) {
                           }}
                         >
                           Edit
-                        </button>
-                        <button type="button" className="btn btn-small btn-danger" onClick={() => setDeleteTarget(tool)}>
+                        </Button>
+                        <Button variant="destructive" size="sm" type="button" onClick={() => setDeleteTarget(tool)}>
                           Delete
-                        </button>
+                        </Button>
                       </div>
                     ) : null}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
       ) : null}
 
       {form ? (
@@ -244,81 +249,86 @@ function ToolsPanel({ canEdit }: { canEdit: boolean }) {
           <form className="stack" onSubmit={save}>
             {localError ? <Notice tone="error">{localError}</Notice> : null}
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Tool name</span>
-                <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required maxLength={80} />
-              </label>
-              <label className="field">
-                <span>Kind</span>
-                <select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })}>
-                  <option value="custom">custom</option>
-                  <option value="http">http</option>
-                  <option value="mcp">mcp</option>
-                  <option value="echo">echo</option>
-                </select>
-              </label>
-              <label className="field">
+                <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required maxLength={80} />
+              </Label>
+              <div className="field">
+                <Label htmlFor="tool-kind">Kind</Label>
+                <Select value={form.kind} onValueChange={(value) => setForm({ ...form, kind: value })}>
+                  <SelectTrigger id="tool-kind" aria-label="Kind">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="custom">custom</SelectItem>
+                    <SelectItem value="http">http</SelectItem>
+                    <SelectItem value="mcp">mcp</SelectItem>
+                    <SelectItem value="echo">echo</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Label className="field">
                 <span>Timeout (ms, optional)</span>
-                <input type="number" min={1} value={form.timeoutMs} onChange={(event) => setForm({ ...form, timeoutMs: event.target.value })} />
-              </label>
+                <Input type="number" min={1} value={form.timeoutMs} onChange={(event) => setForm({ ...form, timeoutMs: event.target.value })} />
+              </Label>
             </div>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Description</span>
-                <input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
-              </label>
-              <label className="field field-grow">
+                <Input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
+              </Label>
+              <Label className="field field-grow">
                 <span>URL</span>
-                <input value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} placeholder="https://tools.example.com/search" />
-              </label>
+                <Input value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} placeholder="https://tools.example.com/search" />
+              </Label>
             </div>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Required grants (comma-separated)</span>
-                <input value={form.requiredGrants} onChange={(event) => setForm({ ...form, requiredGrants: event.target.value })} />
-              </label>
-              <label className="field-check">
-                <input
-                  type="checkbox"
+                <Input value={form.requiredGrants} onChange={(event) => setForm({ ...form, requiredGrants: event.target.value })} />
+              </Label>
+              <div className="field-check">
+                <Checkbox
+                  id="tool-requires-approval"
                   checked={form.requiresApproval}
-                  onChange={(event) => setForm({ ...form, requiresApproval: event.target.checked })}
+                  onCheckedChange={(checked) => setForm({ ...form, requiresApproval: checked === true })}
                 />
-                <span>Requires approval</span>
-              </label>
+                <Label htmlFor="tool-requires-approval">Requires approval</Label>
+              </div>
             </div>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Input schema JSON</span>
-                <textarea rows={5} className="mono" value={form.inputSchema} onChange={(event) => setForm({ ...form, inputSchema: event.target.value })} />
-              </label>
-              <label className="field field-grow">
+                <Textarea rows={5} className="mono" value={form.inputSchema} onChange={(event) => setForm({ ...form, inputSchema: event.target.value })} />
+              </Label>
+              <Label className="field field-grow">
                 <span>Config template JSON</span>
-                <textarea rows={5} className="mono" value={form.config} onChange={(event) => setForm({ ...form, config: event.target.value })} />
-              </label>
+                <Textarea rows={5} className="mono" value={form.config} onChange={(event) => setForm({ ...form, config: event.target.value })} />
+              </Label>
             </div>
-            <label className="field">
+            <Label className="field">
               <span>Credentials JSON {form.id ? "(blank values preserve stored credentials)" : ""}</span>
-              <textarea
+              <Textarea
                 rows={3}
                 className="mono"
                 value={form.credentials}
                 onChange={(event) => setForm({ ...form, credentials: event.target.value })}
                 placeholder='{"apiKey":"secret-value"}'
               />
-            </label>
+            </Label>
             {form.id ? (
-              <label className="field">
+              <Label className="field">
                 <span>Remove credential names (comma-separated)</span>
-                <input value={form.removedCredentials} onChange={(event) => setForm({ ...form, removedCredentials: event.target.value })} />
-              </label>
+                <Input value={form.removedCredentials} onChange={(event) => setForm({ ...form, removedCredentials: event.target.value })} />
+              </Label>
             ) : null}
             <div className="page-actions">
-              <button type="button" className="btn" onClick={() => setForm(null)}>
+              <Button variant="outline" type="button" onClick={() => setForm(null)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !form.name.trim()}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !form.name.trim()}>
                 {action.busy ? "Saving…" : form.id ? "Save tool" : "Create tool"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -390,9 +400,9 @@ function WebSearchPanel({ canEdit }: { canEdit: boolean }) {
     <section className="panel stack">
       <div className="panel-head">
         <h2>Web search</h2>
-        <button type="button" className="btn btn-small" onClick={query.reload}>
+        <Button variant="outline" size="sm" type="button" onClick={query.reload}>
           Refresh
-        </button>
+        </Button>
       </div>
       <p className="muted small">
         Provider search keys are encrypted at rest and write-only. Test requests execute from the server against the configured provider endpoint.
@@ -404,35 +414,34 @@ function WebSearchPanel({ canEdit }: { canEdit: boolean }) {
         <Notice tone="warning">The secrets vault is not configured on this deployment. Configure server secret storage before saving search keys.</Notice>
       ) : null}
       {providers.length > 0 ? (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Provider</th>
-                <th>API key</th>
-                <th>Base URL</th>
-                <th>Test</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
+        <Table className="data-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Provider</TableHead>
+                <TableHead>API key</TableHead>
+                <TableHead>Base URL</TableHead>
+                <TableHead>Test</TableHead>
+                <TableHead>Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {providers.map((provider) => {
                 const testResult = testResults[provider.id];
                 return (
-                  <tr key={provider.id}>
-                    <td>
+                  <TableRow key={provider.id}>
+                    <TableCell>
                       <strong>{provider.name}</strong> <span className="chip">{provider.id}</span>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {provider.hasApiKey ? (
                         <StatusPill status="configured" />
                       ) : (
                         <StatusPill status="missing" />
                       )}
                       {provider.maskedKey ? <div className="muted small"><code>{provider.maskedKey}</code></div> : null}
-                    </td>
-                    <td>{provider.baseUrl ? <code className="small">{provider.baseUrl}</code> : <span className="muted">default</span>}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{provider.baseUrl ? <code className="small">{provider.baseUrl}</code> : <span className="muted">default</span>}</TableCell>
+                    <TableCell>
                       {testResult ? (
                         <span className="muted small">
                           {testResult.ok === true
@@ -442,21 +451,19 @@ function WebSearchPanel({ canEdit }: { canEdit: boolean }) {
                       ) : (
                         <span className="muted">—</span>
                       )}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {canEdit ? (
                         <div className="chip-row" style={{ margin: 0 }}>
-                          <button
+                          <Button variant="outline" size="sm"
                             type="button"
-                            className="btn btn-small"
                             onClick={() => void test(provider)}
                             disabled={action.busy || !provider.hasApiKey}
                           >
                             Test
-                          </button>
-                          <button
+                          </Button>
+                          <Button variant="ghost" size="sm"
                             type="button"
-                            className="btn btn-small btn-ghost"
                             onClick={() => {
                               action.clear();
                               setEditing(provider);
@@ -465,42 +472,41 @@ function WebSearchPanel({ canEdit }: { canEdit: boolean }) {
                             }}
                           >
                             Configure
-                          </button>
+                          </Button>
                           {provider.hasApiKey ? (
-                            <button type="button" className="btn btn-small btn-danger" onClick={() => setDeleteTarget(provider)}>
+                            <Button variant="destructive" size="sm" type="button" onClick={() => setDeleteTarget(provider)}>
                               Delete
-                            </button>
+                            </Button>
                           ) : null}
                         </div>
                       ) : null}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
       ) : null}
 
       {editing ? (
         <Modal title={`Configure ${editing.name}`} onClose={() => setEditing(null)}>
           <form className="stack" onSubmit={save}>
-            <label className="field">
+            <Label className="field">
               <span>API key {editing.hasApiKey ? "(leave blank to preserve stored key)" : ""}</span>
-              <input type="password" autoComplete="new-password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
-            </label>
-            <label className="field">
+              <Input type="password" autoComplete="new-password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
+            </Label>
+            <Label className="field">
               <span>Base URL (optional)</span>
-              <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder={editing.defaultBaseUrl} />
-            </label>
+              <Input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder={editing.defaultBaseUrl} />
+            </Label>
             <ActionFeedback error={action.error} />
             <div className="page-actions">
-              <button type="button" className="btn" onClick={() => setEditing(null)}>
+              <Button variant="outline" type="button" onClick={() => setEditing(null)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || (!editing.hasApiKey && !apiKey.trim())}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || (!editing.hasApiKey && !apiKey.trim())}>
                 {action.busy ? "Saving…" : "Save web search"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -617,31 +623,29 @@ function McpPanel({ canEdit }: { canEdit: boolean }) {
         <div className="chip-row" style={{ margin: 0 }}>
           {canEdit ? (
             <>
-              <button
+              <Button variant="outline" size="sm"
                 type="button"
-                className="btn btn-small"
                 onClick={() => {
                   action.clear();
                   setOauthForm({ name: "", serverUrl: "" });
                 }}
               >
                 Connect with OAuth
-              </button>
-              <button
+              </Button>
+              <Button variant="default" size="sm"
                 type="button"
-                className="btn btn-primary btn-small"
                 onClick={() => {
                   action.clear();
                   setForm(emptyMcpForm());
                 }}
               >
                 New MCP connection
-              </button>
+              </Button>
             </>
           ) : null}
-          <button type="button" className="btn btn-small" onClick={query.reload}>
+          <Button variant="outline" size="sm" type="button" onClick={query.reload}>
             Refresh
-          </button>
+          </Button>
         </div>
       </div>
       <p className="muted small">
@@ -664,40 +668,39 @@ function McpPanel({ canEdit }: { canEdit: boolean }) {
         <EmptyState title="No MCP connections yet">Add an MCP server with an API key/bearer token, or connect with OAuth.</EmptyState>
       ) : null}
       {connections.length > 0 ? (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>MCP connection</th>
-                <th>Transport</th>
-                <th>Auth</th>
-                <th>Probe</th>
-                <th>Updated</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
+        <Table className="data-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>MCP connection</TableHead>
+                <TableHead>Transport</TableHead>
+                <TableHead>Auth</TableHead>
+                <TableHead>Probe</TableHead>
+                <TableHead>Updated</TableHead>
+                <TableHead>Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {connections.map((connection) => {
                 const testResult = testResults[connection.id];
                 return (
-                  <tr key={connection.id}>
-                    <td>
+                  <TableRow key={connection.id}>
+                    <TableCell>
                       <strong>{connection.name}</strong>
                       <div className="muted small"><code>{connection.serverUrl}</code></div>
                       {connection.includeTools?.length ? (
                         <div className="muted small">tools: {connection.includeTools.join(", ")}</div>
                       ) : null}
-                    </td>
-                    <td>{connection.transport}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{connection.transport}</TableCell>
+                    <TableCell>
                       <span className="chip">{connection.authType}</span>
                       {connection.hasToken ? (
                         <div className="muted small">token <code>{connection.maskedToken ?? "••••"}</code></div>
                       ) : connection.authType === "oauth" ? (
                         <div className="muted small">sign-in required</div>
                       ) : null}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {testResult ? (
                         <span className="muted small">
                           {testResult.ok === true
@@ -707,17 +710,16 @@ function McpPanel({ canEdit }: { canEdit: boolean }) {
                       ) : (
                         <span className="muted">—</span>
                       )}
-                    </td>
-                    <td>{formatDate(connection.updatedAt)}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{formatDate(connection.updatedAt)}</TableCell>
+                    <TableCell>
                       {canEdit ? (
                         <div className="chip-row" style={{ margin: 0 }}>
-                          <button type="button" className="btn btn-small" onClick={() => void test(connection)} disabled={action.busy}>
+                          <Button variant="outline" size="sm" type="button" onClick={() => void test(connection)} disabled={action.busy}>
                             Test
-                          </button>
-                          <button
+                          </Button>
+                          <Button variant="ghost" size="sm"
                             type="button"
-                            className="btn btn-small btn-ghost"
                             onClick={() => {
                               action.clear();
                               setForm({
@@ -733,92 +735,108 @@ function McpPanel({ canEdit }: { canEdit: boolean }) {
                             }}
                           >
                             Edit
-                          </button>
+                          </Button>
                           {connection.authType === "oauth" ? (
-                            <button
+                            <Button variant="ghost" size="sm"
                               type="button"
-                              className="btn btn-small btn-ghost"
                               onClick={() => {
                                 action.clear();
                                 setOauthForm({ name: connection.name, serverUrl: connection.serverUrl, configId: connection.id });
                               }}
                             >
                               Reconnect OAuth
-                            </button>
+                            </Button>
                           ) : null}
-                          <button type="button" className="btn btn-small btn-danger" onClick={() => setDeleteTarget(connection)}>
+                          <Button variant="destructive" size="sm" type="button" onClick={() => setDeleteTarget(connection)}>
                             Delete
-                          </button>
+                          </Button>
                         </div>
                       ) : null}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
       ) : null}
 
       {form ? (
         <Modal title={form.id ? `Edit MCP connection ${form.name || form.id}` : "New MCP connection"} onClose={() => setForm(null)} wide>
           <form className="stack" onSubmit={save}>
             <div className="field-row">
-              <label className="field field-grow">
+              <Label className="field field-grow">
                 <span>Name</span>
-                <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
-              </label>
-              <label className="field field-grow">
+                <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+              </Label>
+              <Label className="field field-grow">
                 <span>Server URL</span>
-                <input
+                <Input
                   value={form.serverUrl}
                   onChange={(event) => setForm({ ...form, serverUrl: event.target.value })}
                   placeholder="https://mcp.example.com/mcp"
                   required
                 />
-              </label>
+              </Label>
             </div>
             <div className="field-row">
-              <label className="field">
-                <span>Transport</span>
-                <select value={form.transport} onChange={(event) => setForm({ ...form, transport: event.target.value })}>
-                  <option value="streamable_http">streamable_http</option>
-                  <option value="sse">sse</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Auth type</span>
-                <select value={form.authType} onChange={(event) => setForm({ ...form, authType: event.target.value })}>
-                  <option value="none">none</option>
-                  <option value="bearer">bearer token</option>
-                  <option value="oauth">OAuth (use OAuth flow for new sign-in)</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Risk</span>
-                <select value={form.risk} onChange={(event) => setForm({ ...form, risk: event.target.value })}>
-                  <option value="">unspecified</option>
-                  <option value="low">low</option>
-                  <option value="medium">medium</option>
-                  <option value="high">high</option>
-                </select>
-              </label>
+              <div className="field">
+                <Label htmlFor="mcp-transport">Transport</Label>
+                <Select value={form.transport} onValueChange={(value) => setForm({ ...form, transport: value })}>
+                  <SelectTrigger id="mcp-transport" aria-label="Transport">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="streamable_http">streamable_http</SelectItem>
+                    <SelectItem value="sse">sse</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="field">
+                <Label htmlFor="mcp-auth-type">Auth type</Label>
+                <Select value={form.authType} onValueChange={(value) => setForm({ ...form, authType: value })}>
+                  <SelectTrigger id="mcp-auth-type" aria-label="Auth type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">none</SelectItem>
+                    <SelectItem value="bearer">bearer token</SelectItem>
+                    <SelectItem value="oauth">OAuth (use OAuth flow for new sign-in)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="field">
+                <Label htmlFor="mcp-risk">Risk</Label>
+                <Select
+                  value={form.risk || ANY_FILTER}
+                  onValueChange={(value) => setForm({ ...form, risk: value === ANY_FILTER ? "" : value })}
+                >
+                  <SelectTrigger id="mcp-risk" aria-label="Risk">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY_FILTER}>unspecified</SelectItem>
+                    <SelectItem value="low">low</SelectItem>
+                    <SelectItem value="medium">medium</SelectItem>
+                    <SelectItem value="high">high</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-            <label className="field">
+            <Label className="field">
               <span>Token / API key {form.id ? "(leave blank to preserve stored token)" : ""}</span>
-              <input type="password" autoComplete="new-password" value={form.token} onChange={(event) => setForm({ ...form, token: event.target.value })} />
-            </label>
-            <label className="field">
+              <Input type="password" autoComplete="new-password" value={form.token} onChange={(event) => setForm({ ...form, token: event.target.value })} />
+            </Label>
+            <Label className="field">
               <span>Include tools (comma-separated, optional)</span>
-              <input value={form.includeTools} onChange={(event) => setForm({ ...form, includeTools: event.target.value })} />
-            </label>
+              <Input value={form.includeTools} onChange={(event) => setForm({ ...form, includeTools: event.target.value })} />
+            </Label>
             <div className="page-actions">
-              <button type="button" className="btn" onClick={() => setForm(null)}>
+              <Button variant="outline" type="button" onClick={() => setForm(null)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !form.name.trim() || !form.serverUrl.trim()}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !form.name.trim() || !form.serverUrl.trim()}>
                 {action.busy ? "Saving…" : form.id ? "Save MCP connection" : "Create MCP connection"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -831,26 +849,26 @@ function McpPanel({ canEdit }: { canEdit: boolean }) {
               The server discovers OAuth protected-resource metadata, dynamically registers a client when supported, and returns an authorization URL
               with PKCE state.
             </Notice>
-            <label className="field">
+            <Label className="field">
               <span>Connection name</span>
-              <input value={oauthForm.name} onChange={(event) => setOauthForm({ ...oauthForm, name: event.target.value })} required />
-            </label>
-            <label className="field">
+              <Input value={oauthForm.name} onChange={(event) => setOauthForm({ ...oauthForm, name: event.target.value })} required />
+            </Label>
+            <Label className="field">
               <span>MCP server URL</span>
-              <input
+              <Input
                 value={oauthForm.serverUrl}
                 onChange={(event) => setOauthForm({ ...oauthForm, serverUrl: event.target.value })}
                 placeholder="https://mcp.example.com/mcp"
                 required
               />
-            </label>
+            </Label>
             <div className="page-actions">
-              <button type="button" className="btn" onClick={() => setOauthForm(null)}>
+              <Button variant="outline" type="button" onClick={() => setOauthForm(null)}>
                 Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={action.busy || !oauthForm.name.trim() || !oauthForm.serverUrl.trim()}>
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !oauthForm.name.trim() || !oauthForm.serverUrl.trim()}>
                 {action.busy ? "Discovering…" : "Start OAuth"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -888,9 +906,9 @@ export function IntegrationsPanel() {
         <span className="muted small">
           Provider connections and agent-server OAuth live in Connections above. These settings feed profile preflight and execution hosts.
         </span>
-        <Link to={mode === "direct" ? "/direct/connections" : "/connections"} className="btn btn-small btn-ghost">
-          Back to connections
-        </Link>
+        <Button asChild variant="ghost" size="sm">
+          <Link to={mode === "direct" ? "/direct/connections" : "/connections"}>Back to connections</Link>
+        </Button>
       </div>
       <ToolsPanel canEdit={canEdit} />
       <WebSearchPanel canEdit={canEdit} />

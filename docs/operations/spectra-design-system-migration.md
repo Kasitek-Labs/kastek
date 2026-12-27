@@ -779,23 +779,30 @@ Owner: managed-core worker (one writer per file), sequential after P3 compatible
 
 Owner: workflow worker; separate commits per logical group.
 
-- [ ] `pages/workflows/Profiles.tsx` — list/detail/revisions, JSON editor/import, validate, publish,
-      diff, duplicate, archive/unarchive, restore, export/diff downloads, dirty confirms.
-- [ ] `pages/workflows/Plans.tsx` + `PlanBuilder.tsx` — list/detail, preset/JSON create/import,
+- [x] `pages/workflows/Profiles.tsx` — list/detail/revisions, JSON editor/import, validate, publish,
+      diff, duplicate, archive/unarchive, restore, export/diff downloads, dirty confirms. (P5
+      batch; shared controls/Table/CodeDiff; local JSON wrappers delegate shared adapters.)
+- [x] `pages/workflows/Plans.tsx` + `PlanBuilder.tsx` — list/detail, preset/JSON create/import,
       link/unlink/reset, builder controls, preview/save, launch, executions polling, duplicate/archive,
-      modals and nested confirmation; preserve unsupported direct states.
-- [ ] `pages/workflows/Library.tsx` — datasets import/download/delete, graders create/edit/qualify/
-      invalidate, target trust invalidation, tabs query sync, confirmations.
-- [ ] `pages/workflows/Triage.tsx` — list filters/sync, detail transitions with reason/required
-      fields, history, JSON preview, role gating.
-- [ ] `pages/workflows/Captures.tsx` — preview/redactions, create/export, draft case/publish to
-      suite/rerun, nested dialogs, role limits.
-- [ ] `pages/workflows/Connections.tsx` + `Integrations.tsx` (`IntegrationsPanel`) — managed/direct
+      modals and nested confirmation; preserve unsupported direct states. (P5 batch; shared
+      Tabs/Select/Checkbox/Table/Button and shared `MultiSelect` for plan selections.)
+- [x] `pages/workflows/Library.tsx` — datasets import/download/delete, graders create/edit/qualify/
+      invalidate, target trust invalidation, tabs query sync, confirmations. (P5 batch; shared
+      Tabs/Select/Checkbox/Table/Button/Textarea.)
+- [x] `pages/workflows/Triage.tsx` — list filters/sync, detail transitions with reason/required
+      fields, history, JSON preview, role gating. (P5 batch; shared controls + shared CodeBlock/
+      JsonPreview.)
+- [x] `pages/workflows/Captures.tsx` — preview/redactions, create/export, draft case/publish to
+      suite/rerun, nested dialogs, role limits. (P5 batch; shared controls/CodeBlock/JsonPreview.)
+- [x] `pages/workflows/Connections.tsx` + `Integrations.tsx` (`IntegrationsPanel`) — managed/direct
       connections, providers, runners, agent servers, OAuth polling, secrets refs, tools/web
-      search/MCP modals; embedded panel migrated with its host; remove legacy tables/modals.
-- [ ] `pages/workflows/Environments.tsx` — environment editor modal, lifecycle validation,
-      preflight, archive/restore, leases/quarantines tables and confirmations.
-- [ ] Commit each group after focused checks and evidence rows.
+      search/MCP modals; embedded panel migrated with its host; remove legacy tables/modals. (P5
+      batch; shared controls/Table/CodeBlock/JsonPreview; `Textarea` import fixed.)
+- [x] `pages/workflows/Environments.tsx` — environment editor modal, lifecycle validation,
+      preflight, archive/restore, leases/quarantines tables and confirmations. (P5 batch; shared
+      controls/Table/Modal wrapper.)
+- [ ] Commit each group after focused checks and evidence rows. (Source committed after bounded
+      typecheck; browser selector migration/checks remain pending.)
 
 ### Phase P6 — Direct workspace, servers and unrouted audit
 
@@ -1086,7 +1093,7 @@ checks.
 | CSS proof gate | `09ccff691` + foundation batch | Foundation + verification | Spectra provider integration, appearance storage namespace, proof harness | Fresh build + preview; 7/7 proof tests; screenshots/logs under `/tmp/opencode`; public landing/auth light + Geist Evals exact | P0 baseline screenshots not captured; full browser suite pending |
 | Shell/primitives | P3 shell batch (this commit) | Shell + adapters | App shells/sidebar/sheet/search, ui/workflow wrappers over shared adapters, Icon via public icons, NewRunModal shared controls | `pnpm --filter @kasitek-labs/ui test` 102/102 + `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser accessibility/typography/selector updates pending | Missing upstream icon names mapped via alias table (no local SVG copy); `<details>` domain disclosures retained; browser verification not yet run |
 | Managed core | P4 core batch (this commit) | Managed core pages | Overview, Runs, Baselines, Suites, Targets, Settings (incl. shared AppearanceSettings), trial-trajectory buttons | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser journey/selector updates pending | Run-inspection/trial-verification unchanged (domain components, no native controls); `<details>` and JSON/preview hooks retained; browser checks pending |
-| Workflow pages | | | | | |
+| Workflow pages | P5 workflow batch (this commit) | Workflow pages | Profiles, Plans + PlanBuilder, Library, Triage, Captures, Connections + IntegrationsPanel, Environments | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; shared MultiSelect/CodeDiff/CodeBlock adopted; browser workflow checks pending | `<details>` disclosures retained (no shared disclosure adapter); browser selector migration pending |
 | Direct/servers | | | | | |
 | Legacy removal | | | | | |
 | Final verification | | | | | |

@@ -1,5 +1,12 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
+import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Input } from "@kasitek-labs/ui/input";
+import { Label } from "@kasitek-labs/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
+import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useQuery } from "../../lib/useQuery";
 import { useWorkflow } from "../../state/workflow";
 import type { WorkflowRegression } from "../../lib/types";
@@ -16,6 +23,8 @@ const TRANSITIONS = [
 ] as const;
 
 type TransitionAction = (typeof TRANSITIONS)[number]["action"];
+
+const ANY_FILTER = "__spectra_any__";
 
 function listTitle(item: WorkflowRegression): string {
   return item.title || item.caseId || item.id;
@@ -63,13 +72,13 @@ export function TriagePage() {
             <h2>Sync from a run</h2>
           </div>
           <form className="field-row" onSubmit={sync}>
-            <label className="field field-grow">
+            <Label className="field field-grow">
               <span>Run ID</span>
-              <input value={runId} onChange={(event) => setRunId(event.target.value)} placeholder="run id" />
-            </label>
-            <button type="submit" className="btn btn-primary" style={{ alignSelf: "end" }} disabled={action.busy || !runId.trim() || !canEdit}>
+              <Input value={runId} onChange={(event) => setRunId(event.target.value)} placeholder="run id" />
+            </Label>
+            <Button variant="default" type="submit" style={{ alignSelf: "end" }} disabled={action.busy || !runId.trim() || !canEdit}>
               Sync regressions
-            </button>
+            </Button>
           </form>
           <p className="muted small">Sync creates or updates regression records for the run's comparison without modifying the run verdict or trial results.</p>
         </section>
@@ -83,22 +92,30 @@ export function TriagePage() {
       <section className="panel stack">
         <div className="toolbar">
           <div className="inline-filter">
-            <input type="search" aria-label="Search regressions" placeholder="Search case, run, title…" value={q} onChange={(event) => setQ(event.target.value)} />
+            <Input type="search" aria-label="Search regressions" placeholder="Search case, run, title…" value={q} onChange={(event) => setQ(event.target.value)} />
           </div>
-          <label className="field" style={{ minWidth: 170 }}>
-            <span>Status</span>
-            <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Regression status filter">
-              <option value="">Any</option>
-              <option value="open">open</option>
-              <option value="confirmed">confirmed</option>
-              <option value="resolved">resolved</option>
-              <option value="waived">waived</option>
-              <option value="reopened">reopened</option>
-            </select>
-          </label>
-          <button type="button" className="btn btn-small" onClick={query.reload}>
+          <div className="field" style={{ minWidth: 170 }}>
+            <Label htmlFor="triage-status-filter">Status</Label>
+            <Select
+              value={status || ANY_FILTER}
+              onValueChange={(value) => setStatus(value === ANY_FILTER ? "" : value)}
+            >
+              <SelectTrigger id="triage-status-filter" aria-label="Regression status filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_FILTER}>Any</SelectItem>
+                <SelectItem value="open">open</SelectItem>
+                <SelectItem value="confirmed">confirmed</SelectItem>
+                <SelectItem value="resolved">resolved</SelectItem>
+                <SelectItem value="waived">waived</SelectItem>
+                <SelectItem value="reopened">reopened</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button variant="outline" size="sm" type="button" onClick={query.reload}>
             Refresh
-          </button>
+          </Button>
           <span className="muted small">
             {items.length} item(s)
             {Object.entries(counts).length > 0 ? ` · ${Object.entries(counts).map(([key, value]) => `${key} ${value}`).join(", ")}` : ""}
@@ -110,47 +127,45 @@ export function TriagePage() {
           <EmptyState title="No regressions in this view">Try clearing filters, or sync regressions from a failing compare/plan run in managed mode.</EmptyState>
         ) : null}
         {items.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Regression</th>
-                  <th>Status</th>
-                  <th>Owner</th>
-                  <th>Run</th>
-                  <th>Waiver / resolution</th>
-                  <th>Updated</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Table className="data-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Regression</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Owner</TableHead>
+                  <TableHead>Run</TableHead>
+                  <TableHead>Waiver / resolution</TableHead>
+                  <TableHead>Updated</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
+                  <TableRow key={item.id}>
+                    <TableCell>
                       <Link to={`${base}/triage/${encodeURIComponent(item.id)}`}>
                         <strong>{listTitle(item)}</strong>
                       </Link>
                       <div className="muted small">
                         <code>{item.id}</code> · {item.explanation || item.caseId || ""}
                       </div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       <StatusPill status={item.status} />
-                    </td>
-                    <td>{item.ownerId || <span className="muted">unassigned</span>}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{item.ownerId || <span className="muted">unassigned</span>}</TableCell>
+                    <TableCell>
                       {item.runId ? <code className="small">{item.runId.slice(0, 10)}</code> : <span className="muted">—</span>}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {item.waiver ? <span className="chip">waived separately</span> : null}
                       {item.resolution ? <span className="chip chip-improved">resolved</span> : null}
                       {!item.waiver && !item.resolution ? <span className="muted">—</span> : null}
-                    </td>
-                    <td>{formatDate(item.updatedAt)}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>{formatDate(item.updatedAt)}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
         ) : null}
       </section>
     </div>
@@ -230,9 +245,9 @@ export function RegressionDetailPage() {
         eyebrow="Regression triage"
         title={listTitle(regression)}
         actions={
-          <button type="button" className="btn btn-small" onClick={() => navigate(`${base}/triage`)}>
+          <Button variant="outline" size="sm" type="button" onClick={() => navigate(`${base}/triage`)}>
             Back to queue
-          </button>
+          </Button>
         }
       >
         <code>{regression.id}</code>
@@ -275,15 +290,15 @@ export function RegressionDetailPage() {
             <div className="actual-grid">
               <div>
                 <small>Expected</small>
-                <pre className="code-block">{regression.expected || "—"}</pre>
+                <CodeBlock code={regression.expected || "—"} copyable={false} />
               </div>
               <div>
                 <small>Baseline actual</small>
-                <pre className="code-block">{regression.baselineActual ?? "—"}</pre>
+                <CodeBlock code={regression.baselineActual ?? "—"} copyable={false} />
               </div>
               <div>
                 <small>Candidate actual</small>
-                <pre className="code-block">{regression.candidateActual ?? "—"}</pre>
+                <CodeBlock code={regression.candidateActual ?? "—"} copyable={false} />
               </div>
             </div>
           </section>
@@ -337,23 +352,22 @@ export function RegressionDetailPage() {
               <h2>History</h2>
             </div>
             {regression.history && regression.history.length > 0 ? (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>When</th>
-                      <th>Action</th>
-                      <th>Actor</th>
-                      <th>Reason / note</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              <Table className="data-table">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>When</TableHead>
+                      <TableHead>Action</TableHead>
+                      <TableHead>Actor</TableHead>
+                      <TableHead>Reason / note</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {[...(regression.history ?? [])].reverse().map((entry, index) => (
-                      <tr key={index}>
-                        <td>{formatDate(String(entry.at ?? entry.createdAt ?? ""))}</td>
-                        <td>{String(entry.action ?? "—")}</td>
-                        <td>{String(entry.actorId ?? entry.actor ?? "—")}</td>
-                        <td>
+                      <TableRow key={index}>
+                        <TableCell>{formatDate(String(entry.at ?? entry.createdAt ?? ""))}</TableCell>
+                        <TableCell>{String(entry.action ?? "—")}</TableCell>
+                        <TableCell>{String(entry.actorId ?? entry.actor ?? "—")}</TableCell>
+                        <TableCell>
                           {String(entry.reason ?? entry.note ?? "")}
                           {entry.from || entry.to ? (
                             <span className="muted small">
@@ -361,12 +375,11 @@ export function RegressionDetailPage() {
                               ({String(entry.from ?? "?")} → {String(entry.to ?? "?")})
                             </span>
                           ) : null}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                  </TableBody>
+                </Table>
             ) : (
               <p className="muted small">No triage history recorded yet.</p>
             )}
@@ -380,25 +393,33 @@ export function RegressionDetailPage() {
             </div>
             {canEdit ? (
               <form className="stack" onSubmit={submit}>
-                <label className="field">
-                  <span>Action</span>
-                  <select value={actionName} onChange={(event) => setActionName(event.target.value as TransitionAction)}>
-                    {TRANSITIONS.map((item) => (
-                      <option key={item.action} value={item.action}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="field">
+                  <Label htmlFor="regression-transition-action">Action</Label>
+                  <Select
+                    value={actionName}
+                    onValueChange={(value) => setActionName(value as TransitionAction)}
+                  >
+                    <SelectTrigger id="regression-transition-action" aria-label="Action">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TRANSITIONS.map((item) => (
+                        <SelectItem key={item.action} value={item.action}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 {actionName === "assign" ? (
-                  <label className="field">
+                  <Label className="field">
                     <span>Assignee / owner ID</span>
-                    <input value={assignee} onChange={(event) => setAssignee(event.target.value)} placeholder="account id or email" />
-                  </label>
+                    <Input value={assignee} onChange={(event) => setAssignee(event.target.value)} placeholder="account id or email" />
+                  </Label>
                 ) : null}
-                <label className="field">
+                <Label className="field">
                   <span>{reasonRequired ? "Reason (required)" : "Reason (optional)"}</span>
-                  <textarea
+                  <Textarea
                     rows={3}
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
@@ -406,20 +427,20 @@ export function RegressionDetailPage() {
                     placeholder={actionName === "waive" ? "Why is this regression accepted?" : actionName === "resolve" ? "What fixed it?" : ""}
                   />
                   {reasonRequired ? <small>Resolve and waive always require a recorded reason.</small> : null}
-                </label>
-                <label className="field">
+                </Label>
+                <Label className="field">
                   <span>Note (optional)</span>
-                  <textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} />
-                </label>
+                  <Textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} />
+                </Label>
                 {mode === "direct" ? (
                   <Notice tone="info">
                     Direct triage maps transitions to the self-hosted server's triage actions: assign is stored as an owner note, and resolve
                     requires a note on the direct server.
                   </Notice>
                 ) : null}
-                <button type="submit" className="btn btn-primary" disabled={action.busy || !canSubmit}>
+                <Button variant="default" type="submit" disabled={action.busy || !canSubmit}>
                   {action.busy ? "Recording…" : "Apply transition"}
-                </button>
+                </Button>
               </form>
             ) : (
               <p className="muted small">Your role can read triage history but cannot change regression state.</p>
