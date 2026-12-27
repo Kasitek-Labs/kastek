@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Skeleton } from '@kasitek-labs/ui'
+import { Skeleton } from '@kasitek-labs/ui/skeleton'
 import type { ConsoleConfig } from '../lib/config'
 import {
   createLiveBillingClient,

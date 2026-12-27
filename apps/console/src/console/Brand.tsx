@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Avatar, AvatarFallback } from '@kasitek-labs/ui'
+import { Avatar, AvatarFallback } from '@kasitek-labs/ui/avatar'
 import { PRODUCT_DEFAULTS, type ProductId } from '../lib/config'
 import type { DemoPerson } from '../lib/model'
 import kasitekLogo from '../marks/kasitek.png'
