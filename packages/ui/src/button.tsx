@@ -83,7 +83,12 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <Comp
         aria-busy={loading || undefined}
-        className={cn(buttonVariants({ variant, size, className }))}
+        className={kit && variant !== 'link'
+          ? cn('kt-btn', variant === 'destructive' ? 'kt-danger' : variant === 'ghost' ? 'kt-ghost' : variant === 'outline' || variant === 'secondary' ? 'kt-secondary' : 'kt-primary',
+              (size === 'sm' || size === 'icon-sm') && 'kt-sm',
+              (size === 'lg' || size === 'icon-lg') && 'kt-lg',
+              size?.startsWith('icon') && 'kt-icon', className)
+          : cn(buttonVariants({ variant, size, className }))}
         ref={ref}
         data-slot="button"
         data-size={size ?? 'default'}

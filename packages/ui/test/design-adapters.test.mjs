@@ -28,6 +28,10 @@ test("shared buttons retain composition, explicit type and loading behaviour", (
   const link = pilot(h(Button, {asChild:true}, h("a", {href:"/help"}, "Help")));
   assert.match(link, /<a href="\/help"/);
   assert.doesNotMatch(link, /<button/);
+  assert.match(link, /kt-btn kt-primary/);
+  assert.doesNotMatch(link, /bg-primary|text-primary-foreground/);
+  assert.match(pilot(h(Button, { asChild: true, variant: "outline", size: "sm" }, h("a", { href: "/help" }, "Help"))), /kt-btn kt-secondary kt-sm/);
+  assert.match(pilot(h(Button, { "aria-busy": true }, "Wait")), /kt-btn kt-primary/);
   const button = pilot(h(Button, {type:"button", loading:true, loadingLabel:"Saving", variant:"destructive"}, "Delete"));
   for (const part of ['type="button"', 'disabled=""', 'aria-busy="true"', 'kt-danger', 'Saving'])
     assert.ok(button.includes(part), part);
