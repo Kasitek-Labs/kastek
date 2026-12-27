@@ -130,6 +130,16 @@ export function resolveSharedTheme(
   return theme;
 }
 
+export function resolveSharedDesignMotion(
+  motion: SharedDesignMotion,
+  systemPrefersReducedMotion: boolean,
+): SharedDesignMotion {
+  return motion === "reduce" ||
+    (motion === "system" && systemPrefersReducedMotion)
+    ? "reduce"
+    : "system";
+}
+
 export function getSystemPrefersDark(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return false;

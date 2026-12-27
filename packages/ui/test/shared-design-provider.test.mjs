@@ -10,13 +10,17 @@ import {
   getSystemPrefersReducedMotion,
   normalizeSharedAppearance,
   readSharedDesignStorage,
+  resolveSharedDesignMotion,
   resolveSharedDesignStoragePrefix,
   resolveSharedTheme,
   sharedDesignStorageKeys,
   sharedSizeToRem,
+  useDesignKit,
+  useOptionalDesignKit,
   useSharedDesignContext,
   writeSharedDesignStorage,
 } from "@kasitek-labs/ui/design-provider";
+import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 import {
   SHARED_DESIGN_PORTAL_ROOT_ATTR,
   acquireSharedDesignPortal,
@@ -119,6 +123,9 @@ test("shared appearance defaults preserve existing provider defaults and validat
   assert.equal(resolveSharedTheme("system", false), "light");
   assert.equal(resolveSharedTheme("light", true), "light");
   assert.equal(resolveSharedTheme("dark", false), "dark");
+  assert.equal(resolveSharedDesignMotion("system", false), "system");
+  assert.equal(resolveSharedDesignMotion("system", true), "reduce");
+  assert.equal(resolveSharedDesignMotion("reduce", false), "reduce");
   assert.equal(getSystemPrefersReducedMotion(), false);
   assert.equal(sharedSizeToRem(14), "0.875rem");
 });
@@ -253,6 +260,7 @@ function ContextProbe() {
     "data-density": shared?.appearance.density,
     "data-contrast": shared?.appearance.contrast,
     "data-motion": shared?.appearance.motion,
+    "data-effective-motion": shared?.effectiveAppearance.motion,
     "data-ui-size": shared?.appearance.uiSize,
     "data-default-accent": shared?.defaults.accent,
     "data-portal": String(Boolean(shared?.portalContainer)),
@@ -270,6 +278,7 @@ test("SharedDesignProvider maps full appearance props and context additively", (
   assert.doesNotMatch(defaultsRoot, /data-motion=/);
   assert.match(defaults, /--kt-ui:0.875rem/);
   assert.match(defaults, /data-default-accent="teal"/);
+  assert.match(defaults, /data-effective-motion="system"/);
 
   const html = render(
     h(
@@ -298,6 +307,7 @@ test("SharedDesignProvider maps full appearance props and context additively", (
   assert.match(html, /data-theme="dark"/);
   assert.match(html, /data-resolved="dark"/);
   assert.match(html, /data-motion="reduce"/);
+  assert.match(html, /data-effective-motion="reduce"/);
   assert.match(html, /data-ui-size="18"/);
   assert.match(html, /data-portal="false"/);
 
@@ -322,6 +332,129 @@ test("SharedDesignProvider maps full appearance props and context additively", (
   assert.match(controlled, /data-mode="dark"/);
 });
 
+test("SharedDesignProvider keeps SSR initial state deterministic before effects sync preferences", () => {
+  const originalWindow = globalThis.window;
+  let matchMediaCalls = 0;
+  let storageReads = 0;
+  const stored = {
+    "kasitek-ssr-theme": "dark",
+    "kasitek-ssr-accent": "spectra",
+    "kasitek-ssr-ui-size": "20",
+  };
+  const storage = {
+    getItem(key) {
+      storageReads += 1;
+      return stored[key] ?? null;
+    },
+    setItem() {},
+    removeItem() {},
+  };
+  globalThis.window = {
+    matchMedia(query) {
+      matchMediaCalls += 1;
+      return {
+        matches: query.includes("dark") || query.includes("reduce"),
+        addEventListener() {},
+        removeEventListener() {},
+      };
+    },
+  };
+
+  try {
+    const html = render(
+      h(
+        SharedDesignProvider,
+        {
+          persist: true,
+          storage,
+          storageNamespace: "ssr",
+          theme: "system",
+          motion: "system",
+        },
+        h(ContextProbe),
+      ),
+    );
+    assert.equal(matchMediaCalls, 0);
+    assert.equal(storageReads, 0);
+    assert.match(html, /data-mode="light"/);
+    assert.match(html, /data-resolved="light"/);
+    assert.match(html, /data-theme="system"/);
+    assert.match(html, /data-accent="teal"/);
+    assert.match(html, /data-ui-size="14"/);
+    assert.match(html, /data-motion="system"/);
+    assert.match(html, /data-effective-motion="system"/);
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
+});
+
+test("SharedDesignProvider forwards tenantBrand to the design root and preserves accent precedence", () => {
+  const vessel = render(
+    h(
+      SharedDesignProvider,
+      {
+        accent: "vessel",
+        tenantBrand: {
+          id: "tenant-a",
+          accent: { light: "#176b4b", dark: "#bce8c9" },
+        },
+        "data-product": "agency",
+      },
+      h(ContextProbe),
+    ),
+  );
+  assert.match(vessel, /data-accent="vessel"/);
+  assert.match(vessel, /data-tenant-accent="custom"/);
+  assert.match(vessel, /--kt-accent:light-dark\(#176b4b, #bce8c9\)/);
+  assert.match(vessel, /data-product="agency"/);
+
+  const teal = render(
+    h(
+      SharedDesignProvider,
+      {
+        accent: "teal",
+        tenantBrand: { accent: "#176b4b" },
+      },
+      h(ContextProbe),
+    ),
+  );
+  assert.match(teal, /data-accent="teal"/);
+  assert.doesNotMatch(teal, /data-tenant-accent=/);
+  assert.doesNotMatch(teal, /--kt-accent:/);
+});
+
+function KitProbe() {
+  const kit = useDesignKit();
+  const legacy = useDesignPilotKit();
+  const optional = useOptionalDesignKit();
+  return h("div", {
+    "data-kit-button": String(Boolean(kit.Button)),
+    "data-legacy-button": String(Boolean(legacy?.Button)),
+    "data-optional-button": String(Boolean(optional?.Button)),
+    "data-same-kit": String(legacy === kit && optional === kit),
+  });
+}
+
+function LegacyKitProbe() {
+  const kit = useDesignPilotKit();
+  return h("div", { "data-has-kit": String(Boolean(kit)) });
+}
+
+test("canonical design kit hook is non-nullable while legacy hook stays optional", () => {
+  const inside = render(h(SharedDesignProvider, null, h(KitProbe)));
+  assert.match(inside, /data-kit-button="true"/);
+  assert.match(inside, /data-legacy-button="true"/);
+  assert.match(inside, /data-optional-button="true"/);
+  assert.match(inside, /data-same-kit="true"/);
+
+  assert.match(render(h(LegacyKitProbe)), /data-has-kit="false"/);
+  assert.throws(
+    () => render(h(KitProbe)),
+    /useDesignKit must be used within SharedDesignProvider or DesignKitContext\.Provider/,
+  );
+});
+
 test("shared portal helper mirrors appearance on one ref-counted root", () => {
   const originalDocument = globalThis.document;
   const created = [];
@@ -343,9 +476,18 @@ test("shared portal helper mirrors appearance on one ref-counted root", () => {
       setProperty(name, value) {
         this.values[name] = value;
       },
+      removeProperty(name) {
+        delete this.values[name];
+      },
+      getPropertyValue(name) {
+        return this.values[name] ?? "";
+      },
     },
     setAttribute(name, value) {
       this.attrs[name] = value;
+    },
+    removeAttribute(name) {
+      delete this.attrs[name];
     },
     remove() {
       this.isConnected = false;
@@ -377,30 +519,78 @@ test("shared portal helper mirrors appearance on one ref-counted root", () => {
       density: "comfortable",
     });
 
-    const root = acquireSharedDesignPortal(ownerA, dark, "dark");
+    const scopeA = {
+      className: "product-a public-surface",
+      style: {
+        "--kt-accent": "light-dark(#176b4b, #bce8c9)",
+        "--kt-ui": "1.2rem",
+        "--custom-gap": "2rem",
+        marginTop: "4px",
+      },
+      attributes: {
+        "data-product": "agency",
+        dir: "ltr",
+        "data-shared-design-portal": "false",
+        "data-mode": "dark",
+      },
+    };
+    const scopeB = {
+      className: "product-b",
+      style: {
+        "--kt-accent": "light-dark(#654321, #fedcba)",
+        "--other": "1px",
+      },
+      attributes: {
+        "data-product": "spectra",
+        "data-tenant-accent": "partial",
+      },
+    };
+
+    const root = acquireSharedDesignPortal(ownerA, dark, "dark", scopeA);
     assert.ok(root);
-    assert.equal(root.className, "kt-design");
+    assert.equal(root.className, "kt-design product-a public-surface");
     assert.equal(root.attrs[SHARED_DESIGN_PORTAL_ROOT_ATTR], "");
     assert.equal(root.attrs["data-shared-design-portal"], "true");
+    assert.equal(root.attrs["data-product"], "agency");
+    assert.equal(root.attrs.dir, "ltr");
+    assert.equal(root.attrs["data-mode"], undefined);
     assert.equal(root.dataset.mode, "dark");
     assert.equal(root.dataset.accent, "spectra");
     assert.equal(root.dataset.density, "compact");
     assert.equal(root.dataset.contrast, "high");
     assert.equal(root.dataset.motion, "reduce");
-    assert.equal(root.style.values["--kt-ui"], "1.125rem");
+    assert.equal(root.style.values["--kt-ui"], "1.2rem");
     assert.equal(root.style.values["--kt-content"], "1.25rem");
     assert.equal(root.style.values["--kt-code"], "1rem");
+    assert.equal(
+      root.style.values["--kt-accent"],
+      "light-dark(#176b4b, #bce8c9)",
+    );
+    assert.equal(root.style.values["--custom-gap"], "2rem");
+    assert.equal(root.style.values["margin-top"], "4px");
     assert.equal(root.style.colorScheme, "dark");
     assert.equal(sharedDesignPortalState().ownerCount, 1);
 
-    const second = acquireSharedDesignPortal(ownerB, light, "light");
+    const second = acquireSharedDesignPortal(ownerB, light, "light", scopeB);
     assert.equal(second, root);
     assert.equal(sharedDesignPortalState().ownerCount, 2);
+    assert.equal(root.className, "kt-design product-b");
+    assert.equal(root.attrs["data-product"], "spectra");
+    assert.equal(root.attrs["data-tenant-accent"], "partial");
+    assert.equal(root.attrs.dir, undefined);
     assert.equal(root.dataset.mode, "light");
     assert.equal(root.dataset.accent, "vessel");
     assert.equal(root.dataset.density, "comfortable");
     assert.equal(root.dataset.contrast, undefined);
     assert.equal(root.dataset.motion, undefined);
+    assert.equal(
+      root.style.values["--kt-accent"],
+      "light-dark(#654321, #fedcba)",
+    );
+    assert.equal(root.style.values["--kt-ui"], "0.875rem");
+    assert.equal(root.style.values["--other"], "1px");
+    assert.equal(root.style.values["--custom-gap"], undefined);
+    assert.equal(root.style.values["margin-top"], undefined);
     assert.equal(root.style.colorScheme, "light");
 
     acquireSharedDesignPortal(
@@ -409,11 +599,23 @@ test("shared portal helper mirrors appearance on one ref-counted root", () => {
       "dark",
     );
     assert.equal(root.dataset.accent, "vessel");
+    assert.equal(root.className, "kt-design product-b");
 
     releaseSharedDesignPortal(ownerB);
     assert.equal(sharedDesignPortalState().ownerCount, 1);
     assert.equal(root.dataset.accent, "ripple");
     assert.equal(root.dataset.mode, "dark");
+    assert.equal(root.className, "kt-design product-a public-surface");
+    assert.equal(root.attrs["data-product"], "agency");
+    assert.equal(root.attrs.dir, "ltr");
+    assert.equal(root.attrs["data-tenant-accent"], undefined);
+    assert.equal(
+      root.style.values["--kt-accent"],
+      "light-dark(#176b4b, #bce8c9)",
+    );
+    assert.equal(root.style.values["--kt-ui"], "1.2rem");
+    assert.equal(root.style.values["--custom-gap"], "2rem");
+    assert.equal(root.style.values["--other"], undefined);
 
     releaseSharedDesignPortal(ownerA);
     assert.equal(sharedDesignPortalState().root, null);

@@ -11,15 +11,54 @@ export type DesignPilotKit = typeof import("@kasitek/design") &
   typeof import("@kasitek/design/table") &
   typeof import("@kasitek/design/brand");
 
-export const DesignPilotKitContext = createContext<DesignPilotKit | null>(null);
+/** Canonical name for the non-nullable design kit contract. */
+export type DesignKit = DesignPilotKit;
 
-/** Returns the design component kit inside the pilot scope, or null otherwise. */
+/**
+ * Canonical design kit context. Components migrating to the single canonical
+ * renderer should read it through `useDesignKit()`.
+ */
+export const DesignKitContext = createContext<DesignKit | null>(null);
+
+/**
+ * Legacy nullable context export kept until dashboard direct consumers and
+ * adapter fallback branches are migrated. It aliases `DesignKitContext`.
+ */
+export const DesignPilotKitContext = DesignKitContext;
+
+/**
+ * Returns the design kit for canonical single-renderer adapters. Throws when
+ * called outside a provider so missing root ownership fails loudly instead of
+ * silently rendering a legacy fallback.
+ */
+export function useDesignKit(): DesignKit {
+  const kit = useContext(DesignKitContext);
+  if (!kit) {
+    throw new Error(
+      "useDesignKit must be used within SharedDesignProvider or DesignKitContext.Provider",
+    );
+  }
+  return kit;
+}
+
+/** Non-throwing optional access for transitional components. */
+export function useOptionalDesignKit(): DesignKit | null {
+  return useContext(DesignKitContext);
+}
+
+/**
+ * Legacy nullable hook. Kept for existing adapters and consumers while they
+ * migrate; new canonical adapters should use `useDesignKit()`.
+ */
 export function useDesignPilotKit(): DesignPilotKit | null {
-  return useContext(DesignPilotKitContext);
+  return useContext(DesignKitContext);
 }
 
 export interface SharedDesignContextValue {
+  /** Requested appearance preference (motion may still be "system"). */
   appearance: SharedDesignAppearance;
+  /** Appearance with system reduced motion resolved to "reduce" when active. */
+  effectiveAppearance: SharedDesignAppearance;
   resolvedTheme: SharedResolvedTheme;
   portalContainer: HTMLElement | null;
   defaults: SharedDesignAppearance;
