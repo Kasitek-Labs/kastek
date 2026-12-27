@@ -1,7 +1,7 @@
 ---
 owner: platform-engineering
 status: current
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-27
 ---
 
 # Secure Agent Server pairing
@@ -40,7 +40,74 @@ Server identity and Cloud issuer are verified independently:
   Server keeps pinned Cloud keys for offline token verification for the short token
   lifetime.
 
-## Pairing lifecycle
+## Cloud-initiated enrollment
+
+Nexus Cloud supports smooth cloud-initiated server enrollment at
+`/settings/connections/new` (and `/settings/connections/connect`) with three modes:
+**Setup command** (default), **Existing server** (URL discovery), and **Pairing code**
+(compatibility path for `nxp_...` codes).
+
+### Discovery and endpoints
+
+- `GET /.well-known/nexus/configuration` advertises `enrollment_protocol_version: "1.0"`,
+  `enrollment_inspect_url` (`${issuer}/v1/enrollments/inspect`),
+  `enrollment_claim_url` (`${issuer}/v1/enrollments/claim`), and
+  `enrollment_token_ttl_seconds: 300`.
+- Server-to-server routes are mounted outside `/api/v1/` so browser CSRF `Origin`
+  checks remain strict on `/api/v1/*`:
+  - `POST /v1/enrollments/inspect` — validates `nxe_...` token hash, expiry, and
+    `product: "nexus"`; returns workspace, requested permissions, routing mode, and
+    non-secret `approvalUrl` (`?enrollment=<id>`).
+  - `POST /v1/enrollments/claim` — verifies ES256 `nexus-enrollment-claim+jwt` and
+    atomically transitions `pending -> awaiting_confirmation` (idempotent for identical
+    server ID, key thumbprint, and origin; `409 ENROLLMENT_ALREADY_CLAIMED` for
+    competing claims).
+- Browser-facing admin routes (`owner`/`admin` role + `/api/v1/` Origin check):
+  - `POST /api/v1/workspaces/:workspaceId/hosts/discover` — probes remote HTTPS server
+    `GET /v1/pairing/capabilities` (with `/health` fallback); rejects loopback and
+    private SSRF targets cleanly (the browser probes localhost directly).
+  - `POST /api/v1/workspaces/:workspaceId/hosts/enrollments` — creates a 5-minute
+    single-use `nxe_...` token (SHA-256 hash stored in `cloud_control.host_enrollments`)
+    and returns protected `NEXUS_ENROLL_TOKEN` + `--token-stdin` CLI and Docker
+    commands (`pnpm pairing enroll` / `docker exec ... node /app/dist/apps/api/src/pairing-cli.js enroll`).
+  - `GET /api/v1/workspaces/:workspaceId/hosts/enrollments/:enrollmentId` — status
+    polling endpoint (lazy expiry; never returns token). UI stops polling immediately
+    on `connected`, `cancelled`, `expired`, `failed`, or unmount.
+  - `POST /api/v1/workspaces/:workspaceId/hosts/enrollments/:enrollmentId/confirm` —
+    for remote HTTPS servers (`proxy`), Cloud signs a `nexus-pairing-grant`, calls
+    `POST ${origin}/v1/pairing/enroll/activate` with gateway DPoP, verifies the receipt,
+    and upserts the paired host. For loopback/private servers (`direct`), Cloud never
+    contacts the server; it verifies the browser DPoP proof and returns `{ mode: "direct",
+    grantToken, activateUrl }` so the browser activates directly and calls `.../finalize`.
+    The confirming browser's `x-cloud-device-id` takes precedence over a missing or
+    different creating device ID.
+  - `POST /api/v1/workspaces/:workspaceId/hosts/enrollments/:enrollmentId/finalize` and
+    `.../cancel`.
+- Migration `006_host_enrollments.sql` adds `cloud_control.host_enrollments` with
+  `CHECK (product = 'nexus')` and unique `token_hash`.
+
+### Managed server auto-attachment status
+
+Automatic managed server attachment is **not enabled** in `/deployments` because no
+multi-tenant managed-hosting provisioner exists yet. The shared permanent server
+(`https://nexus-agents.kasitek.co.za`) is intentionally not auto-attached to unrelated
+workspaces. A verified helper `attachProvisionedManagedHost(store, tokens, assignment)`
+in `api/src/pairing/enrollment.ts` enforces explicit `assignmentVerified`,
+`product === "nexus"`, issuer match, public HTTPS origin, permission ceiling, and
+revocation checks for future provisioner integration.
+
+### Rollout and rollback
+
+1. Apply database migrations (`006_host_enrollments.sql` in Cloud, `0075_nexus_enrollment.sql`
+   in Agent Server) and deploy compatible Cloud API first.
+2. Deploy updated Agent Server support (legacy `nxp_...` pairing codes and existing
+   connections remain active throughout).
+3. Enable the updated web UI flow.
+4. Rollback: disable new enrollment routes/UI if needed while keeping additive tables
+   and completed active pairings intact; revoke individual pairings with
+   `pnpm pairing revoke <pairingId>` for immediate cutoff.
+
+## Pairing lifecycle (legacy pairing codes)
 
 ### Administrator approval
 
