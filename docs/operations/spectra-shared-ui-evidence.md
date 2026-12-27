@@ -77,10 +77,12 @@ Runtime-free helpers are exported from `@kasitek-labs/ui/design-appearance` and 
 Package `exports` entries and source modules:
 
 - `./design-appearance` — appearance model, validation, storage helpers.
-- `./brand` — `ProductMark`, `productBrands`, `productMarkSvg`, brand types.
+- `./brand` — `ProductMark`, `productBrands`, `productMarkSvg`, brand types; `7fd5d23ed` adds
+  generic `BrandMark`/`BrandLockup` adapters over the canonical design mark/name metadata.
 - `./icons` — all `@kasitek/design/icons` exports plus `Icon`, `IconName`, `IconComponent`,
-  `IconProps`, `iconNames`. Missing upstream names (for example `Play`, `Library`, `Crosshair`,
-  `Plug`, `GitCompare` used by Spectra shell) remain a design-package gap to report upstream; no
+  `IconProps`, `iconNames`; `7fd5d23ed` adds exact Lucide glyphs from the existing
+  `react-icons/lu` dependency for the 24 canonical names missing upstream (`Braces`…`Wrench`),
+  exported as `supplementalIcons`/`supplementalIconNames` and individual components. No
   product-local SVG map was copied into `packages/ui`.
 - `./shell` — `AppShell`, `WorkspaceSwitcher`, `ProductSwitcher`, `AccountMenu`, `ServerSwitcher`,
   `SettingsLayout`, `ContextMenu`, `NotificationCentre`, `NotificationCenter`, `ApiKeyField`,
@@ -149,14 +151,30 @@ Pending (not run in the source-only phase, per guardrails):
 
 ## Known gaps / deferred items
 
-- `@kasitek/design/icons` lacks several Spectra shell icon names (`Play`, `Library`, `Crosshair`,
-  `Plug`, `GitCompare` and other names from the local 62-icon map). The shared icon adapter exposes
-  all upstream icons and an `Icon` component, but those names need an upstream design addition
-  before the local Spectra map can be fully removed.
-- The shared brand adapter exposes `ProductMark`/`productBrands`/`productMarkSvg`; a generic
-  product-name/“by KasiTek” lockup component is not part of upstream `@kasitek/design/brand` and
-  was not copied into `packages/ui`.
-- No upstream design source change or alpha publish was needed for this P1 slice.
+- `@kasitek/design/icons` still lacks the 24 canonical names resolved by `7fd5d23ed`; the shared
+  `@kasitek-labs/ui/icons` adapter now provides exact supplemental Lucide glyphs from the existing
+  `react-icons/lu` dependency with no semantic approximations or `FileText` fallback. Spectra no
+  longer keeps a local icon alias map (`components/Icon.tsx` deleted) and imports shared `Icon`
+  directly. A future upstream design addition may replace the supplemental map, but no publish or
+  design-repo change was required for this migration.
+- The shared brand adapter exposes `ProductMark`/`productBrands`/`productMarkSvg` plus generic
+  `BrandMark`/`BrandLockup` adapters (`7fd5d23ed`); Spectra uses them with scoped `.brand*`/
+  `.spectra-mark` hooks and no local `SpectraMark`/`Brand` wrapper. Upstream `@kasitek/design/brand`
+  still has no lockup export.
+- No upstream design source change or alpha publish was needed for P1 or the `7fd5d23ed` follow-up.
+
+## Follow-up source resolution (`7fd5d23ed`)
+
+Commit `7fd5d23ed` resolves the two P1 deferred gaps above in shared UI and Spectra source:
+exact supplemental Lucide glyphs for the 24 missing icon names, generic `BrandMark`/`BrandLockup`
+composition over canonical brand primitives, removal of local `products/spectra/web/src/components/Icon.tsx`
+and local `SpectraMark`/`Brand`, and source tests in
+`packages/ui/test/shared-design-adapters.test.mjs`. Source-only static checks performed:
+`node --check packages/ui/test/shared-design-adapters.test.mjs`, `git diff --check`, and scans
+confirming no local `Icon`/`SpectraMark`/`Brand` wrappers or direct `@kasitek/design` imports remain
+in Spectra source. Build, typecheck, shared tests, Spectra build/unit tests, browser visual/accessibility
+checks and preview/static gates for `7fd5d23ed` remain pending; historical `V-*` evidence covers
+`9b23187eb` only.
 
 ## Execution verification and fixes (2026-12-27)
 

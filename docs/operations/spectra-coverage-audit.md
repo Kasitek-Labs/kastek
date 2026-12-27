@@ -8,6 +8,13 @@ follow-up where relevant. Current live `HEAD` is `345aaa164`. No builds, typeche
 process jobs, commits, pushes, subagents, or source edits were performed by this audit. This document does not tick the
 migration checklist.
 
+Post-audit source note (2026-12-27): the findings below are preserved as the historical baseline audit. Later commits
+`93adb0c45`/`15279e850` (legacy CSS/token cleanup), `26b138c9a`/`4f9a05321` (Disclosure/DescriptionList), and
+`7fd5d23ed` (exact shared supplemental icon glyphs + generic `BrandMark`/`BrandLockup`; local `Icon.tsx`/`SpectraMark`/
+`Brand` removed) resolve the source gaps in rows below. Affected verification for `7fd5d23ed` remains pending and is not
+claimed by the historical `9b23187eb` gate; see `spectra-design-exceptions.md` §3, `spectra-checklist-status.md` and
+`spectra-runtime-verification.md`.
+
 Inputs reviewed:
 
 - [`AGENTS.md`](../../AGENTS.md), the migration plan, and the evidence/preparation docs:

@@ -11,6 +11,18 @@ Environment for every heavy command: Node `v24.22.3`; one sequential process tre
 >= 6 GiB before start; one Chromium worker; sequential stacks; reserved ports 3190/3191/4190
 used to preserve the existing user-owned preview service on 3180.
 
+> **Post-gate source change pending verification (2026-12-27):** commit `7fd5d23ed`
+> (`Share exact Spectra icons and brand lockup adapters`) changes `packages/ui/src/icons.tsx`,
+> `packages/ui/src/brand.tsx`, shared adapter test source, and Spectra `App.tsx`/`Overview.tsx`/
+> `Servers.tsx`/`ui.tsx`/`console-domain.css` (deletes local `Icon.tsx`). The results below are
+> historical evidence for verified source `9b23187eb` only and do not cover `7fd5d23ed`. No
+> build, typecheck, test, browser or preview run has been performed for the new commit. Minimal
+> affected verification remains pending: `V-SHARED` build/typecheck/test (including new icon and
+> brand lockup assertions), `V-SPECTRA-BUILD`/`V-SPECTRA-UNIT`, `V-BROWSER` (icon rendering/sizing,
+> brand lockup, accessibility/typography), `V-VISUAL-A11Y` (decorative `aria-hidden` and icon-only
+> button names), `V-PREVIEW`/`V-STATIC` (built CSS/JS and forbidden-pattern scan), and `V-RECORD`
+> update after those checks.
+
 ## Final stable-source gate results
 
 | Gate | Command | Result | Log / artifact |
@@ -46,9 +58,12 @@ used to preserve the existing user-owned preview service on 3180.
 ## Remaining documented gaps / pending owner decisions
 
 These are recorded in `spectra-design-exceptions.md` and are not claimed as owner-approved:
-missing upstream icon names (24 alias mappings + `FileText` fallback), local `Brand` wordmark
-lockup, Overview metrics local markup, Loading-spinner vs Skeleton, inline feedback vs toast,
+Overview metrics local markup, Loading-spinner vs Skeleton, inline feedback vs toast,
 empty-select sentinel collision hardening, unrouted `DirectBaselinesPage` export disposition,
-and the four classified `console.css` boundary/canvas literals. CI workflow Ory decision and
-full Docker image build remain out of scope for this focused gate (Dockerfile/frozen-lockfile
-source path was previously inspected and frozen install passed; no manifests/versioning changed).
+and the four classified `console.css` boundary/canvas literals. The former 24 icon aliases/fallback
+and local `Brand` lockup are resolved in source by `7fd5d23ed` through exact supplemental Lucide
+glyphs in `@kasitek-labs/ui/icons` and generic `BrandMark`/`BrandLockup` in `@kasitek-labs/ui/brand`;
+their affected verification is pending as noted above and they are no longer pending owner
+decisions. CI workflow Ory decision and full Docker image build remain out of scope for this
+focused gate (Dockerfile/frozen-lockfile source path was previously inspected and frozen install
+passed; no manifests/versioning changed).

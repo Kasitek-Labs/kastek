@@ -8,9 +8,10 @@ Items marked pending require integration-owner sign-off and browser verification
 migration completion gate.
 
 Last source audit: 2026-12-27. Initial retained-exception audit based on `HEAD` `345aaa164` plus
-the P7 source cleanup batch; Disclosure/DescriptionList gap resolution based on `26b138c9a` plus
-source-only evidence updates. No build, browser, typecheck or test run was performed for these
-source-only batches.
+the P7 source cleanup batch; Disclosure/DescriptionList gap resolution based on `26b138c9a`;
+icon compatibility and brand lockup resolution based on `7fd5d23ed`; source-only evidence updates.
+No build, browser, typecheck or test run was performed for these source-only batches, and affected
+verification for `7fd5d23ed` remains pending.
 
 ## 1. Native `<details>` disclosures — resolved in source
 
@@ -58,49 +59,39 @@ Approval: no exception is requested; source disposition is resolved.
 | Run inspection / trajectory / verification wrappers | `products/spectra/web/src/components/run-inspection.tsx`, `trial-trajectory.tsx`, `trial-verification.tsx`; code/JSON rendered through shared `CodeBlock`/`JsonPreview`, disclosures through shared `Disclosure` | Domain evidence layout with nested shared disclosures and structured result rows; no shared equivalent for the full inspection composition | Shared disclosure/code block semantics in §1; browser checks pending | Retained; owner sign-off pending |
 | Legacy domain layout CSS | `products/spectra/web/src/styles.css` was deleted in `93adb0c45`; surviving live domain layouts live in `products/spectra/web/src/console-domain.css` under scoped `:where(.spectra-console-root:not(.spectra-public-surface))` selectors in `@layer console-domain` using shared `--kt-*` tokens. `console.css` imports it below components/utilities and keeps only the four classified boundary/canvas literals. | Shared component layer remains above domain layout rules; no legacy `--sp-*`, teal, `!important`, or dead overlay/button/palette/nav selectors remain. | Final `V-STATIC` scan clean; `V-BROWSER`/`V-VISUAL-A11Y` representative layouts and public isolation passed (`spectra-runtime-verification.md`). | Source cleanup verified; only the documented pending owner-sign-off exceptions in this log remain |
 
-## 3. Upstream icon missing mappings and brand lockup
+## 3. Upstream icon missing mappings and brand lockup — resolved in source
 
-Evidence: `products/spectra/web/src/components/Icon.tsx:8-33` defines 24 alias entries for names
-missing from `@kasitek/design/icons`, and `resolveIconName` falls back to `FileText` at line 41
-when a name is absent from both the shared icon set and the alias table.
+Status: resolved in source by `7fd5d23ed`. The local `products/spectra/web/src/components/Icon.tsx`
+alias table (24 entries) and its silent `FileText` fallback were removed, and local
+`SpectraMark`/`Brand` wrappers were removed from `components/ui.tsx`. No local SVG map or
+`dangerouslySetInnerHTML` remains (`icons.ts` was already deleted).
 
-| Local name | Shared icon used | Note |
-| --- | --- | --- |
-| `Braces` | `CodeXml` | Missing canonical name |
-| `ChevronUp` | `ChevronDown` | Direction reversal for collapsed/expanded indicator; verify orientation in browser |
-| `CircleDashed` | `CircleDot` | Semantic approximation |
-| `CircleX` | `CircleAlert` | Semantic approximation |
-| `Clock` | `Clock3` | Canonical alias |
-| `Cpu` | `Settings2` | Semantic approximation |
-| `Crosshair` | `CircleDot` | Semantic approximation |
-| `EllipsisVertical` | `Ellipsis` | Orientation approximation |
-| `File` | `FileText` | Canonical alias |
-| `Filter` | `SlidersHorizontal` | Semantic approximation |
-| `GitCompare` | `ArrowUpDown` | Semantic approximation |
-| `Headphones` | `MessageSquareText` | Semantic approximation |
-| `History` | `Clock3` | Canonical alias |
-| `Import` | `FileUp` | Semantic approximation |
-| `Info` | `CircleHelp` | Semantic approximation |
-| `Library` | `BookOpen` | Semantic approximation |
-| `Link` | `Link2` | Canonical alias |
-| `Play` | `Activity` | Semantic approximation |
-| `Plug` | `Server` | Semantic approximation |
-| `Target` | `CircleDot` | Semantic approximation |
-| `TrendingUp` | `ChartNoAxesColumn` | Semantic approximation |
-| `Upload` | `FileUp` | Canonical alias |
-| `User` | `UserRound` | Canonical alias |
-| `Wrench` | `Settings2` | Semantic approximation |
+Icon evidence: `packages/ui/src/icons.tsx` exports exact Lucide glyphs from the existing
+`react-icons` dependency (`react-icons/lu`) for the 24 canonical names missing from
+`@kasitek/design/icons`: `Braces`, `ChevronUp`, `CircleDashed`, `CircleX`, `Clock`, `Cpu`,
+`Crosshair`, `EllipsisVertical`, `File`, `Filter`, `GitCompare`, `Headphones`, `History`,
+`Import`, `Info`, `Library`, `Link`, `Play`, `Plug`, `Target`, `TrendingUp`, `Upload`, `User`,
+`Wrench`. Each name now maps to its own glyph (no semantic approximations, orientation reversals
+or `FileText` fallback); `Icon` renders nothing for an unknown name. Spectra `App.tsx` and
+`Overview.tsx` import shared `Icon` directly, pass `className="icon"`, `size={17}`,
+`strokeWidth={1.7}` and `aria-hidden="true"` for decorative glyphs, and keep icon-only button
+labels (`Open navigation`, `Refresh workspace`). Shared `Icon` also defaults decorative glyphs to
+`aria-hidden="true"` unless `aria-label`/`aria-labelledby` is supplied.
 
-Accessibility: `Icon` renders an `aria-hidden="true"` span (`Icon.tsx:55-63`); accessible names
-come from surrounding labels/buttons. Risk: the silent `FileText` fallback can mask a missing
-mapping. Disposition: retained as an alias adapter pending owner approval; upstream additions
-to `@kasitek/design/icons` (or explicit approved mapping table) are the follow-up. No local SVG
-copy and no `dangerouslySetInnerHTML` icon map remain (`icons.ts` already deleted).
+Brand evidence: `packages/ui/src/brand.tsx` adds generic `BrandMark` and `BrandLockup` adapters
+over canonical `ProductMark`/`productBrands`/`productMarkSvg` from `@kasitek/design/brand`.
+`BrandLockup` composes the mark, product-name metadata and optional byline with class hooks;
+Spectra `App.tsx`/`Servers.tsx` use it with `.brand`, `.spectra-mark`, `.brand-name` and
+`.brand-by` hooks, and boot/NotFound use `BrandMark` with `decorative` + `.spectra-mark`.
+Approved public landing/auth brand assets were not changed.
 
-Brand lockup: `SpectraMark` uses shared `ProductMark` (`ui.tsx:21-27`); `Brand` at
-`ui.tsx:29-37` keeps a local “Spectra / by KasiTek” text lockup around the shared mark. Reason:
-shared package has no matching canonical lockup for this wordmark. Retained pending owner
-approval/upstream lockup; browser visual check pending.
+Shared UI source tests in `packages/ui/test/shared-design-adapters.test.mjs` assert supplemental
+icon names, no fallback for unknown names, decorative `aria-hidden`, and `BrandMark`/`BrandLockup`
+SSR markup. Affected verification remains pending (not run for `7fd5d23ed`): `V-SHARED`
+build/typecheck/tests, `V-SPECTRA-BUILD`/`V-SPECTRA-UNIT`, and
+`V-BROWSER`/`V-VISUAL-A11Y` icon sizing/orientation, brand lockup and accessible-name checks.
+Prior runtime evidence covers `9b23187eb` only. Disposition: resolved in source; not a retained
+exception.
 
 ## 4. Metrics, loading and transient feedback decisions
 

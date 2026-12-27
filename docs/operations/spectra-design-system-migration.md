@@ -37,8 +37,8 @@ Non-negotiable guardrails:
       `products/agency/api/tests/foundation.test.ts`, and
       `scripts/hosting/vercel-output.{mjs,test.mjs}`. Do not edit `vercel.json` or other Vercel
       hosting configuration; Spectra's existing `vercel.json` build already runs `pnpm build:shared`.
-- [ ] No long-lived product-level legacy/fallback design branches. Migration batches replace the
-      Status: shared wrappers/adapters adopted; remaining Icon alias map and Brand wordmark lockup are documented exceptions pending owner sign-off (`spectra-design-exceptions.md` §3).
+- [x] No long-lived product-level legacy/fallback design branches. Migration batches replace the
+      Status: resolved in source `7fd5d23ed` — shared wrappers/adapters adopted; local Icon alias map, `SpectraMark` and `Brand` lockup removed in favor of shared `Icon`/`BrandMark`/`BrandLockup` adapters (`spectra-design-exceptions.md` §3). Affected verification pending.
       old implementation in place; any temporary guard must be removed before the completion gate.
 - [x] Keep the approved landing and sign-in visual treatment: cream `#f3f2c8`, Geist Evals
       typography and the existing Scoped `.evals-landing` / `.spectra-auth` styles. The typography
@@ -160,7 +160,7 @@ system) and consume public exports.
       Proof: P3 `123afd33b` uses shared Dialog/AlertDialog/CommandPalette/ConfirmDialog; 42153df06 removes dead `.modal*`/`.palette-*` selectors from `styles.css`; read-only grep at HEAD finds only live `.modal-actions`.
 - [x] Document any native element retained only for semantic/domain reasons (for example
       `<details>` disclosure where a shared disclosure is not appropriate) in the exceptions log.
-      Proof: `docs/operations/spectra-design-exceptions.md` was committed `42153df06` and updated by `4f9a05321`; the 27 native `<details>` callsites and `MetaGrid`/`dl.meta-grid` are now migrated to shared `Disclosure`/`DescriptionList` in `26b138c9a` (0 TSX callsites remain; source-only evidence `spectra-disclosure-description-list-evidence.md`). Domain wrappers, icon aliases/lockup, metrics/feedback decisions, `DirectBaselinesPage`, and boundary literals remain recorded; only public landing/auth boundary is plan-approved (plan §0/§2.2), other entries record pending owner sign-off. Shared tests and runtime keyboard/layout verification remain unrun (tracked `V-SHARED`/`V-VISUAL-A11Y`/`V-BROWSER`).
+      Proof: `docs/operations/spectra-design-exceptions.md` was committed `42153df06` and updated by `4f9a05321`; the 27 native `<details>` callsites and `MetaGrid`/`dl.meta-grid` are now migrated to shared `Disclosure`/`DescriptionList` in `26b138c9a` (0 TSX callsites remain; source-only evidence `spectra-disclosure-description-list-evidence.md`). The former 24 icon aliases/fallback and local `Brand` lockup are resolved in source in `7fd5d23ed` (exceptions §3); domain wrappers, metrics/feedback decisions, `DirectBaselinesPage`, and boundary literals remain recorded; only public landing/auth boundary is plan-approved (plan §0/§2.2), other entries record pending owner sign-off. Shared tests and runtime keyboard/layout verification for `7fd5d23ed` remain unrun (tracked `V-SHARED`/`V-VISUAL-A11Y`/`V-BROWSER`).
 
 ### 1.4 Blocker C — provider tokens do not reach body portals
 
@@ -248,8 +248,8 @@ will beat `@layer components` design/adapter rules regardless of specificity if 
   separate checkbox): no unlayered console rule overrides shared tokens/components, no console CSS
   leaks into landing/auth, and no hardcoded color remains outside approved brand/public assets or
   semantic data palettes (classify and record any exception).
-- [ ] Remove local `Icon` / `icons.ts` (`dangerouslySetInnerHTML` with 62 embedded SVGs), local
-      Status: `icons.ts` deleted and `SpectraMark` uses shared `ProductMark`; `Icon.tsx` is a shared-icon alias wrapper and `Brand` keeps a documented wordmark lockup pending owner sign-off (§3).
+- [x] Remove local `Icon` / `icons.ts` (`dangerouslySetInnerHTML` with 62 embedded SVGs), local
+      Status: `icons.ts` and local `Icon.tsx` deleted; local `SpectraMark`/`Brand` removed from `ui.tsx`; console imports shared `Icon` (with exact supplemental Lucide glyphs for missing upstream names) and `BrandMark`/`BrandLockup` from `@kasitek-labs/ui` (`7fd5d23ed`, §3 resolved in source). Approved landing/auth assets unchanged; affected verification pending.
       `SpectraMark` / `Brand` in `ui.tsx`, and replace console icons/brand with shared icon and
       product-mark adapters. Keep approved landing/auth raster/SVG assets and integration/provider
       brand marks separate from line icons.
@@ -336,8 +336,8 @@ BrowserRouter
 - [x] Boot screen, NotFound, Login, Landing and AuthShell all render inside the single provider and
       retain correct accessible roles/labels (`role=status`, headings).
       Proof: `main.tsx` renders `App` inside `SpectraDesignFoundation`; `App.tsx:162-169,646-647` BootScreen renders shared `Loading` (`role=status`), `App.tsx:626-642` NotFound has `h1`, `Login.tsx:37` has `h1`, `Landing.tsx:80-112` has header/nav/main/h1/footer, `AuthShell.tsx:19-35` has header/main/footer/nav; P2 `540a5f117`/P3 `123afd33b`; runtime accessibility sweep remains §4.4/§6.2/§7.1.
-- [ ] Keep `SpectraMark`/`Brand` only in approved public assets; console uses shared product mark
-      Status: console `SpectraMark` uses shared `ProductMark`; local `Brand` lockup and icon alias table remain documented pending owner sign-off; V-BROWSER/V-VISUAL-A11Y passed accessible names.
+- [x] Keep `SpectraMark`/`Brand` only in approved public assets; console uses shared product mark
+      Status: local `SpectraMark`/`Brand` components removed (`7fd5d23ed`); console uses shared `BrandMark`/`BrandLockup` and `Icon` adapters; decorative icons pass `aria-hidden="true"` and icon-only buttons keep accessible names (e.g. `Open navigation`, `Refresh workspace`). Prior V-BROWSER/V-VISUAL-A11Y evidence covers `9b23187eb`; affected verification pending.
       and icon adapters. Confirm icons have `aria-hidden` when decorative and accessible names on
       icon-only buttons.
 
@@ -356,7 +356,7 @@ mobile widths; no shared console chrome/sidebar may mount on them.
 
 | Current | Uses | Target shared implementation | Required preservation |
 | --- | --- | --- | --- |
-| `SpectraMark`, `Brand` (`ui.tsx:3`, `:24`) | console brand/sidebar/boot/not found | Shared product mark/brand from `@kasitek-labs/ui` design adapter; approved public assets unchanged | Correct wordmark, light/dark mark, accessible label |
+| `SpectraMark`, `Brand` — removed in `7fd5d23ed` | console brand/sidebar/boot/not found | Shared `BrandMark`/`BrandLockup` from `@kasitek-labs/ui/brand`; approved public assets unchanged | Correct wordmark, light/dark mark, accessible label |
 | `StatusPill` (`ui.tsx:34`) | 45 callsites | Shared Badge/status pill mapped to semantic status tones | Status text formatting (`_` → space), status-specific tone, non-color-only cues |
 | `RolePill` (`ui.tsx:38`) | 4 callsites + shell | Shared Badge with role tone; permissions unchanged | Role label text and casing |
 | `ErrorBanner` (`ui.tsx:42`) | 65 callsites | Shared Callout/Alert (error) + shared Button for Retry | `role=alert`, error message source, optional retry, no swallowed errors |
@@ -405,7 +405,7 @@ mobile widths; no shared console chrome/sidebar may mount on them.
 | Empty/Loading | 43 / 48 callsites | Shared `Empty`, `Skeleton`, loading status | Concise copy, primary action slot, skeleton for initial content, no frozen UI |
 | Charts/metrics | Overview stat grid, usage/compare summary visuals; no chart library in Spectra | Shared Card/Metric/Progress/charts adapter where rendered; accessible accompanying table/text | No color-only data encoding, text alternatives, responsive label wrapping; do not add a new chart dependency in Spectra outside shared UI |
 | Editor/code | `JsonEditor`, `JsonPreview`, diffs (`Profiles` diff modal), JSON evidence/capture export | Shared CodeEditor/CodeBlock/CodeDiff wrappers | Read-only vs editable, line wrapping/scroll, no HTML injection, validation/error association, copy/download safety |
-| Icons/brand | `components/Icon.tsx`, `icons.ts` (62 entries), `SpectraMark`/`Brand` | Shared icon adapter + design product mark | Replace `dangerouslySetInnerHTML`; preserve size/class hooks needed by tests or update them; decorative icons `aria-hidden`, buttons keep accessible names |
+| Icons/brand | `components/Icon.tsx`/`icons.ts` and local `SpectraMark`/`Brand` removed in `7fd5d23ed` | Shared `Icon` (with exact supplemental Lucide glyphs) + `BrandMark`/`BrandLockup` | No `dangerouslySetInnerHTML`; `.icon`/`.spectra-mark`/`.brand*` hooks preserved; decorative icons `aria-hidden="true"`, buttons keep accessible names; affected verification pending |
 | `details` disclosures | 27 baseline occurrences; source migrated in `26b138c9a` to shared `Disclosure` (0 raw `<details>`/`<summary>` in Spectra TSX) | Shared `Disclosure` adapter styled with tokens (exceptions log updated `4f9a05321`) | Native Enter/Space toggle, summary name, open state/test IDs preserved; runtime keyboard/layout verification in `V-VISUAL-A11Y`/`V-BROWSER`; shared tests unrun in `V-SHARED` |
 
 ### 3.4 Overlay and nested-modal rules
@@ -607,7 +607,7 @@ Components:
 - [x] `src/components/AuthShell.tsx` — 38 lines; public auth shell (approved surface)
       Proof: preserved approved public shell; P3 `123afd33b` adds boundary comment only; `git diff 5298d01e6..HEAD` otherwise unchanged.
 - [x] `src/components/Icon.tsx` — 24 lines; `dangerouslySetInnerHTML` icon renderer
-      Proof: P3 `123afd33b`; wraps public `@kasitek-labs/ui/icons`; alias table retained and recorded in `spectra-design-exceptions.md` §3 (owner approval pending).
+      Proof: P3 `123afd33b`; local alias wrapper removed in `7fd5d23ed`; App/Overview import shared `Icon` directly from `@kasitek-labs/ui/icons`; exceptions §3 resolved in source (affected verification pending).
 - [x] `src/components/NewRunModal.tsx` — 627 lines; 8 button, 1 input, 7 select, 1 modal, 8 notice,
       5 error, 1 empty, 3 loading, 1 details; managed-only run modal
       Proof: P3 `123afd33b`; shared Modal/fields/Tabs/Select/Input/Button/Notice; `<details>` migrated to shared `Disclosure` in `26b138c9a` (exceptions resolved `4f9a05321`; runtime unrun).
@@ -621,7 +621,7 @@ Components:
       Proof: `345aaa164` CodeBlock; `<details>` migrated to shared `Disclosure` in `26b138c9a` (runtime unrun).
 - [x] `src/components/ui.tsx` — 164 lines; local primitives (`SpectraMark`, `Brand`, `StatusPill`,
       `RolePill`, `ErrorBanner`, `Notice`, `EmptyState`, `Loading`, `Modal`, `CopyField`, formatters)
-      Proof: P3 `123afd33b`; primitives delegate to public `@kasitek-labs/ui` feedback/copy-field/dialog/brand; local `Brand` lockup retained per exceptions §3 (approval pending).
+      Proof: P3 `123afd33b`; primitives delegate to public `@kasitek-labs/ui` feedback/copy-field/dialog/brand; local `SpectraMark`/`Brand` removed in `7fd5d23ed` in favor of shared `BrandMark`/`BrandLockup`; exceptions §3 resolved in source (affected verification pending).
 - [x] `src/components/workflow.tsx` — 476 lines; 4 button, 1 input, 1 textarea, 1 modal, 1 palette,
       1 pill, 2 notice; workflow primitives and SearchPalette
       Proof: P3 `123afd33b`; PageIntro/ConfirmDialog/JsonEditor/JsonPreview/SearchPalette/UnsupportedPanel delegate shared adapters; `MetaGrid` delegates to shared `DescriptionList` in `26b138c9a` (exceptions resolved `4f9a05321`; runtime unrun).
@@ -715,7 +715,7 @@ CSS (5 files):
 TypeScript foundation (13 files; audit for visual coupling/storage/security, update only as needed):
 
 - [x] `src/icons.ts` — 68 lines / 62 embedded Lucide SVGs; replace via shared icon adapter and remove
-      Proof: deleted in P3 `123afd33b`; icons resolve through public `@kasitek-labs/ui/icons` via `Icon.tsx`; retained aliases recorded in exceptions §3 (approval pending).
+      Proof: deleted in P3 `123afd33b`; local `Icon.tsx` alias wrapper removed in `7fd5d23ed`; icons resolve through public `@kasitek-labs/ui/icons` including exact supplemental Lucide glyphs; exceptions §3 resolved in source (affected verification pending).
 - [x] `src/lib/direct.ts` — 1,457 lines; direct protocol/storage/DPoP clients; no visual changes,
       keep security tests
       Proof: unchanged from `5298d01e6`; `tests/direct.test.ts` unchanged/present; no runtime claim.
@@ -895,8 +895,9 @@ Owner: foundation/shell worker; verification is consolidated in section 7.1 (no 
       `components/NewRunModal.tsx`, `components/run-inspection.tsx`,
       `components/trial-trajectory.tsx`, `components/trial-verification.tsx`. (P3 shell batch
       migrates App/ui/workflow/Icon/NewRunModal; `icons.ts` removed in favour of public
-      `@kasitek-labs/ui/icons` aliases; trial-trajectory buttons follow in P4. Typecheck +
-      shared UI tests passed; browser selector migration pending.)
+      `@kasitek-labs/ui/icons`; local `Icon.tsx` alias wrapper and `SpectraMark`/`Brand` removed
+      in `7fd5d23ed`; trial-trajectory buttons follow in P4. Typecheck + shared UI tests passed
+      for prior source; affected verification for `7fd5d23ed` pending; browser selector migration pending.)
 - Consolidated (tracked as `V-VISUAL-A11Y` and `V-BROWSER`, not a separate checkbox): shared
   Radix Modal/SearchPalette/ConfirmDialog stack with local overlay CSS removed; verify nested
   overlays, Escape/focus restore, busy close guards and portal tokens. (Source uses shared
@@ -986,8 +987,8 @@ Owner: direct worker; preserve protocol and storage invariants.
 
 Owner: integration owner (coordinate with all workers); no behavior additions.
 
-- [ ] Delete `styles.css`, `console-fonts.css`, local `Icon`/`icons.ts`, dead local primitives/CSS
-      Status: `styles.css`, `console-fonts.css`, and `icons.ts` deleted (`93adb0c45`/`15279e850`); `console-domain.css` scoped; local `Icon` alias wrapper and `Brand` lockup remain pending documented owner sign-off.
+- [x] Delete `styles.css`, `console-fonts.css`, local `Icon`/`icons.ts`, dead local primitives/CSS
+      Status: `styles.css`, `console-fonts.css`, and `icons.ts` deleted (`93adb0c45`/`15279e850`); `console-domain.css` scoped; local `Icon.tsx`, `SpectraMark` and `Brand` removed in `7fd5d23ed` with shared `Icon`/`BrandMark`/`BrandLockup` adapters. Affected verification pending.
       and unused legacy classes/dependencies; remove `styles.css` import from `main.tsx`. Keep
       `landing.css`, `spectra-auth.css`, `landing-fonts.css`. (Partial source cleanup: removed
       proven-dead `.btn*`, `.modal*` except live `.modal-actions`, `.palette-*`, `.nav-open`/
@@ -997,7 +998,7 @@ Owner: integration owner (coordinate with all workers); no behavior additions.
       moved surviving live domain layouts to `products/spectra/web/src/console-domain.css` under
       scoped `@layer console-domain` with shared `--kt-*` tokens; `products/spectra/web/src/console.css`
       now imports `./console-domain.css` and `main.tsx` has no legacy stylesheet import. Local
-      `Icon` alias adapter remains pending documented exceptions/removal.)
+      `Icon` alias wrapper, `SpectraMark` and `Brand` removed in `7fd5d23ed`; shared adapters adopted; affected verification pending.)
 - Consolidated (tracked as `V-STATIC`, not a separate checkbox): static scan for forbidden
   patterns: direct `@kasitek/design` imports in Spectra, `@kasitek/product-lab`,
   `dangerouslySetInnerHTML` for icons, native `alert`/`confirm`/`prompt` or native `<dialog>`
@@ -1013,10 +1014,11 @@ Owner: integration owner (coordinate with all workers); no behavior additions.
 - [x] Record accepted native/domain exceptions with file, control and reason. (Exceptions log at
       `docs/operations/spectra-design-exceptions.md`: updated `4f9a05321`; the 27 native `<details>`
       and `MetaGrid`/`dl.meta-grid` source gaps are resolved by shared adapters in `26b138c9a` and
-      retained only for traceability. Domain wrappers, 24 icon aliases/fallback plus local `Brand`
-      lockup, metrics/loading/feedback decisions, `DirectBaselinesPage` unrouted export, and public
-      boundary/token classification remain recorded. Owner sign-off and browser verification remain
-      open.)
+      retained only for traceability. The 24 icon aliases/fallback and local `Brand` lockup are
+      resolved in source in `7fd5d23ed` (exact shared supplemental glyphs + generic `BrandMark`/
+      `BrandLockup`); domain wrappers, metrics/loading/feedback decisions, `DirectBaselinesPage`
+      unrouted export, and public boundary/token classification remain recorded. Owner sign-off
+      and browser verification for the resolved icon/brand change remain pending.)
       Proof: log committed in `42153df06`, updated `4f9a05321`; source evidence
       `spectra-disclosure-description-list-evidence.md`. Approval status: public landing/auth
       boundary is approved by plan §0/§2.2; other retained entries remain pending owner sign-off
@@ -1378,8 +1380,9 @@ checks.
 | Legacy removal (partial source cleanup) | this commit (source cleanup batch) | Foundation/shell source cleanup | Dead legacy modal/palette/nav/button CSS removal, `console-fonts.css` deletion, `console.css` fixture-source fix, console accent/status token alignment with public isolation fallback, exceptions log | Static source checks: removed-selector scan clean (only live `.modal-actions` remains), `console-fonts` consumer scan clean, `git diff --check` clean; no build/typecheck/browser run in this source-only batch; typography/CSS proof/browser/Docker verification remain open | `styles.css` live domain layouts and local `Icon` alias adapter retained; `DirectBaselinesPage` export retained unrouted pending owner decision; fixture-only Tailwind utilities `max-w-5xl`/`md:grid-cols-2` may need fixture-local source scanning; full P7 verification/release/rollback open |
 | Disclosure/DescriptionList source migration | `26b138c9a`, `4f9a05321` | Shared UI + migration source worker | Shared `Disclosure`/`DescriptionList` adapters, 27 disclosure and all MetaGrid/dl.meta-grid callsites, source tests, exceptions/evidence docs | Source-only: `rg` finds 0 raw `<details>`/`<summary>` and 0 TSX `meta-grid`; `git diff --cached --check` clean; shared tests/typecheck/build/browser unrun | Shared tests required in `V-SHARED`; stale `.meta-grid` browser selectors and runtime keyboard/layout checks pending (`V-BROWSER`/`V-VISUAL-A11Y`); no runtime pass claimed |
 | Verification plan consolidation | this commit (docs-only) | Verification/docs | Reviewed plan; tracked reusable `V-*` gate; removed per-file/phase full-suite reruns, Cartesian route x preference sweep, unavailable baseline recreation, rollback rehearsal; preserved historical evidence and all functional/source scope | Docs-only: no builds/tests/typechecks/installs/browser/server/process jobs run; counts and rationale recorded in `spectra-checklist-status.md`/`spectra-verification-rationale.md`; dirty worker edits untouched | Historical failures/not-run rows preserved; implementation gaps, selector/helper migration and all tracked `V-*` checks remain open |
-| Browser selector + behavior fixes | `a98f5d44e`, `9b23187eb` | Verification + integration | Radix select/alertdialog/palette/codeblock selectors, Ory direct sign-in helper, NewRunModal close ordering, Settings `?tab` deep links, fixture-only Tailwind wrapper | Focused reruns passed; final `V-BROWSER` 16+1 tests passed; `V-APPEARANCE` 8/8 passed | `DirectBaselinesPage` unrouted export and icon/brand/metrics/feedback dispositions remain documented exceptions pending owner sign-off |
-| Final verification | `9b23187eb` (verified source) | Integration + verification | Final stable-source focused gate | `docs/operations/spectra-runtime-verification.md`: V-SHARED 106/106; V-SPECTRA-BUILD passed; V-SPECTRA-UNIT 42/42; V-BOUNDARY passed; V-BROWSER 16/16 + 1/1 Ory; V-APPEARANCE design-proof 8/8; V-VISUAL-A11Y representative pass; V-PREVIEW deep links/assets/no console errors; V-STATIC clean; logs `/tmp/opencode/final-*.log`, `/tmp/opencode/spectra-design-proof/run-20261227-122302.log` | No deploy/push; remaining exceptions/pending owner sign-off (icons aliases/Brand lockup/metrics/loading/feedback/sentinels/DirectBaselinesPage/boundary literals); full Docker image build and CI Ory workflow decision not run |
+| Browser selector + behavior fixes | `a98f5d44e`, `9b23187eb` | Verification + integration | Radix select/alertdialog/palette/codeblock selectors, Ory direct sign-in helper, NewRunModal close ordering, Settings `?tab` deep links, fixture-only Tailwind wrapper | Focused reruns passed; final `V-BROWSER` 16+1 tests passed; `V-APPEARANCE` 8/8 passed | `DirectBaselinesPage` unrouted export and metrics/feedback dispositions remain documented exceptions pending owner sign-off; icon aliases/Brand lockup later resolved in source `7fd5d23ed` (affected verification pending) |
+| Final verification | `9b23187eb` (verified source) | Integration + verification | Final stable-source focused gate | `docs/operations/spectra-runtime-verification.md`: V-SHARED 106/106; V-SPECTRA-BUILD passed; V-SPECTRA-UNIT 42/42; V-BOUNDARY passed; V-BROWSER 16/16 + 1/1 Ory; V-APPEARANCE design-proof 8/8; V-VISUAL-A11Y representative pass; V-PREVIEW deep links/assets/no console errors; V-STATIC clean; logs `/tmp/opencode/final-*.log`, `/tmp/opencode/spectra-design-proof/run-20261227-122302.log` | Historical evidence covers `9b23187eb`; icon aliases/Brand lockup later resolved in source `7fd5d23ed` (affected verification pending); remaining exceptions/pending owner sign-off (metrics/loading/feedback/sentinels/DirectBaselinesPage/boundary literals); full Docker image build and CI Ory workflow decision not run |
+| Icon compatibility + brand lockup | `7fd5d23ed` | Shared UI + Spectra source | Exact supplemental Lucide glyphs in `@kasitek-labs/ui/icons` (`react-icons/lu`), generic `BrandMark`/`BrandLockup` in `@kasitek-labs/ui/brand`, removed local `Icon.tsx`/`SpectraMark`/`Brand`, source tests and docs | Source-only: `node --check` on `shared-design-adapters.test.mjs`, `git diff --check`, static scans for removed local wrappers/no direct design imports; no build/typecheck/test/browser run | `V-SHARED` (shared UI changed), `V-SPECTRA-BUILD`/`V-SPECTRA-UNIT`, `V-BROWSER`/`V-VISUAL-A11Y` (icon sizing/orientation, brand lockup, aria), `V-PREVIEW`/`V-STATIC` for `7fd5d23ed` pending; prior gate does not cover this commit |
 
 | Execution started | 2026-12-27 | Three source workers split across OpenDesign, OpenKodo and OpenCode Go DeepSeek Flash 1214. Dark console default retained; shared Spectra accent adopted. | Builds/browser verification queued sequentially after foundation commits. |
 
