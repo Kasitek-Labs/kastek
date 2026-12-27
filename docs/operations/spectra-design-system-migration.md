@@ -144,10 +144,12 @@ system) and consume public exports.
       guards, and correct z-index/token inheritance for every portal.
 - [ ] Add shared `CommandDialog`/palette and `Popover`/`Pagination`/`ConfirmDialog` support as needed
       with keyboard and focus tests before Spectra pages use them.
-- [ ] Replace search palette, new-run, page dialogs and every confirmation with the shared stack;
+- [x] Replace search palette, new-run, page dialogs and every confirmation with the shared stack;
       remove `.modal-backdrop`, `.modal`, `.palette-*` hand-rolled layers from `styles.css`.
-- [ ] Document any native element retained only for semantic/domain reasons (for example
+      Proof: P3 `123afd33b` uses shared Dialog/AlertDialog/CommandPalette/ConfirmDialog; 42153df06 removes dead `.modal*`/`.palette-*` selectors from `styles.css`; read-only grep at HEAD finds only live `.modal-actions`.
+- [x] Document any native element retained only for semantic/domain reasons (for example
       `<details>` disclosure where a shared disclosure is not appropriate) in the exceptions log.
+      Proof: `docs/operations/spectra-design-exceptions.md` committed `42153df06` enumerates 27 native `<details>` across 11 files, domain wrappers, icon aliases/lockup, metrics/feedback decisions, `DirectBaselinesPage`, and boundary literals; only public landing/auth boundary is plan-approved (plan §0/§2.2), other entries record pending owner sign-off.
 
 ### 1.4 Blocker C — provider tokens do not reach body portals
 
@@ -196,12 +198,14 @@ the provider neither stores nor fully maps them. Spectra has no appearance state
       controlled `value`/`onChange`, optional persistence and a storage namespace/prefix. Default
       unset values safely; validate malformed stored values; tolerate unavailable storage; no
       secrets in storage. (`f785ba287`, `09ccff691`; UI tests + browser proof passed.)
-- [ ] Use a Spectra-specific storage namespace through the shared storage helper so appearance does
+- [x] Use a Spectra-specific storage namespace through the shared storage helper so appearance does
       not collide with another product on the same origin. Read stored values synchronously before
       first paint to avoid a theme flash; provide a reset-to-defaults path.
-- [ ] Add Spectra Settings → Appearance using shared appearance controls (or a shared UI adapter)
+      Proof: `products/spectra/web/src/design/appearance.ts` uses `storageNamespace: "spectra"`, shared `readSharedDesignStorage` synchronously in `bootstrapSpectraAppearance()` before render; `SpectraDesignFoundation.tsx:65-69` mounts provider with `persist`/namespace; reset path in `packages/ui/src/appearance-settings.tsx` (`reset()`); shared helper `packages/ui/src/design-appearance.ts` (`f785ba287`/`09ccff691`, Spectra integration `1450dc26a`). Browser persistence/flash checks remain open in §6.8/§7.1.
+- [x] Add Spectra Settings → Appearance using shared appearance controls (or a shared UI adapter)
       for theme, accent, density, UI/content/code sizes, contrast and reduced motion, wired to the
       provider and storage. Keep accessible labels/keyboard and `role=group` semantics.
+      Proof: `pages/Settings.tsx:3,37,139-140,893-901` (HEAD) renders shared `AppearanceSettings`; `packages/ui/src/appearance-settings.tsx` covers theme/accent/density/contrast/motion via Radix Select and UI/content/code size steppers with labeled `role=group`, `aria-labelledby` and reset; adapter test `packages/ui/test/shared-design-adapters.test.mjs` (102/102 UI tests recorded); commits `f785ba287`/`2e21a7e52`. Browser appearance acceptance remains open in §6.8/§7.1.
 - [x] Define Spectra initial defaults explicitly: console `mode="dark"` initially (preserving the
       existing dark console until the visual checkpoint approves a different default), accent
       `spectra`, shared density/size defaults. Users can choose `system` or `light`; verify all
@@ -261,11 +265,12 @@ safe to mix with Radix portals, so add compatible shared wrappers rather than ca
 
 ### 1.8 Blocker G — build and release wiring
 
-- [ ] `products/spectra/web/Dockerfile` runs `pnpm --filter @kasitek/spectra-web build`; ensure the
+- [x] `products/spectra/web/Dockerfile` runs `pnpm --filter @kasitek/spectra-web build`; ensure the
       workspace UI package and design dependency are built before the Vite build and the frozen
       lockfile includes all new dependencies. Do not modify Vercel config or other workers' hosting
       script; verify only that the existing scripts still run `build:shared` or that the package
       build script itself builds shared dependencies.
+      Proof: `products/spectra/web/Dockerfile` copies monorepo root, runs `pnpm --filter @kasitek/workspace --filter @kasitek/spectra-web... install --frozen-lockfile` and `pnpm --filter @kasitek/spectra-web build`; `products/spectra/web/package.json` (`540a5f117`) chains `pnpm --filter @kasitek-labs/ui build` before Vite build; frozen install PASSED (`09ccff691`/`c02ae55c2`); full Docker image build remains final verification (§7.1/final gate).
 - [ ] Update relevant workflow checks only when needed for the new build dependency; keep edits
       minimal and separate from product-page migration commits.
 - [ ] Record release-impact decisions in the release record (see section 7.4): documentation,
@@ -308,8 +313,9 @@ BrowserRouter
 - [ ] Import shared console stylesheet through the new layered entry, after Tailwind/theme/design
       imports as required by the shared package; remove legacy `console-fonts.css`/`styles.css`
       after migration. Never import design styles directly in Spectra.
-- [ ] Boot screen, NotFound, Login, Landing and AuthShell all render inside the single provider and
+- [x] Boot screen, NotFound, Login, Landing and AuthShell all render inside the single provider and
       retain correct accessible roles/labels (`role=status`, headings).
+      Proof: `main.tsx` renders `App` inside `SpectraDesignFoundation`; `App.tsx:162-169,646-647` BootScreen renders shared `Loading` (`role=status`), `App.tsx:626-642` NotFound has `h1`, `Login.tsx:37` has `h1`, `Landing.tsx:80-112` has header/nav/main/h1/footer, `AuthShell.tsx:19-35` has header/main/footer/nav; P2 `540a5f117`/P3 `123afd33b`; runtime accessibility sweep remains §4.4/§6.2/§7.1.
 - [ ] Keep `SpectraMark`/`Brand` only in approved public assets; console uses shared product mark
       and icon adapters. Confirm icons have `aria-hidden` when decorative and accessible names on
       icon-only buttons.
@@ -418,74 +424,122 @@ unauthenticated users to `/login`, managed routes to `/direct` in direct mode, d
 
 Public:
 
-- [ ] `/` → `HomeRedirect` (`LandingPage` when unauthenticated; redirects otherwise)
-- [ ] `/login` → `LoginPage` (Ory/provider error, `invite`, `returnTo` via `safeReturnTo`)
-- [ ] `/servers` → `ServersPage` (pairing, saved connections, `?revoked=1|2` notices)
-- [ ] `*` → `NotFound`
+- [x] `/` → `HomeRedirect` (`LandingPage` when unauthenticated; redirects otherwise)
+      Proof: `products/spectra/web/src/App.tsx:649`; public route preserved from `5298d01e6` (`Landing.tsx` unchanged); provider shell P3 `123afd33b`.
+- [x] `/login` → `LoginPage` (Ory/provider error, `invite`, `returnTo` via `safeReturnTo`)
+      Proof: `products/spectra/web/src/App.tsx:650`; `Login.tsx` preserved from `5298d01e6`; notices resolve via shared `ui.tsx` wrapper P3 `123afd33b`.
+- [x] `/servers` → `ServersPage` (pairing, saved connections, `?revoked=1|2` notices)
+      Proof: `products/spectra/web/src/App.tsx:651`; `Servers.tsx` P6 `e7de8e433`.
+- [x] `*` → `NotFound`
+      Proof: `products/spectra/web/src/App.tsx:707`; `NotFound` P3 `123afd33b`.
 
 Managed shell layout (`/` with `ManagedShell` → `ManagedShellContent`; nav groups Evaluate/Author/
 Infrastructure; workspace switcher; search; New run; refresh; dirty-nav/workspace/logout confirms):
 
-- [ ] Managed shell layout route (pathless wrapper) — `ManagedShell` + `ManagedShellContent` shell,
+- [x] Managed shell layout route (pathless wrapper) — `ManagedShell` + `ManagedShellContent` shell,
       nav, search, topbar, confirmations
-- [ ] `/overview` → `OverviewPage`
-- [ ] `/suites` → `SuitesPage`
-- [ ] `/suites/:suiteId` → `SuiteDetailPage`
-- [ ] `/targets` → `TargetsPage`
-- [ ] `/targets/new` → `TargetEditorPage`
-- [ ] `/targets/:targetId` → `TargetEditorPage`
-- [ ] `/runs` → `RunsPage`
-- [ ] `/runs/:runId` → `RunDetailPage`
-- [ ] `/baselines` → `BaselinesPage`
-- [ ] `/profiles` → `ProfilesPage`
-- [ ] `/profiles/:profileId` → `ProfileDetailPage`
-- [ ] `/plans` → `PlansPage`
-- [ ] `/plans/:planId` → `PlanDetailPage`
-- [ ] `/library` → `LibraryPage`
-- [ ] `/triage` → `TriagePage`
-- [ ] `/triage/:regressionId` → `RegressionDetailPage`
-- [ ] `/captures` → `CapturesPage`
-- [ ] `/connections` → `ConnectionsPage` (also renders embedded `IntegrationsPanel`)
-- [ ] `/environments` → `EnvironmentsPage`
-- [ ] `/settings` → `SettingsPage`
+      Proof: `products/spectra/web/src/App.tsx:652-658`; P3 `123afd33b`.
+- [x] `/overview` → `OverviewPage`
+      Proof: `products/spectra/web/src/App.tsx:659`; `Overview.tsx` P4 `2e21a7e52`.
+- [x] `/suites` → `SuitesPage`
+      Proof: `products/spectra/web/src/App.tsx:660`; `Suites.tsx` P4 `2e21a7e52`.
+- [x] `/suites/:suiteId` → `SuiteDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:661`; `Suites.tsx` P4 `2e21a7e52`.
+- [x] `/targets` → `TargetsPage`
+      Proof: `products/spectra/web/src/App.tsx:662`; `Targets.tsx` P4 `2e21a7e52` + CodeBlock `345aaa164`.
+- [x] `/targets/new` → `TargetEditorPage`
+      Proof: `products/spectra/web/src/App.tsx:663`; `Targets.tsx` P4 `2e21a7e52`.
+- [x] `/targets/:targetId` → `TargetEditorPage`
+      Proof: `products/spectra/web/src/App.tsx:664`; `Targets.tsx` P4 `2e21a7e52`.
+- [x] `/runs` → `RunsPage`
+      Proof: `products/spectra/web/src/App.tsx:665`; `Runs.tsx` P4 `2e21a7e52`.
+- [x] `/runs/:runId` → `RunDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:666`; `Runs.tsx` P4 `2e21a7e52`.
+- [x] `/baselines` → `BaselinesPage`
+      Proof: `products/spectra/web/src/App.tsx:667`; `Baselines.tsx` P4 `2e21a7e52`.
+- [x] `/profiles` → `ProfilesPage`
+      Proof: `products/spectra/web/src/App.tsx:668`; `Profiles.tsx` P5 `85d19dd71`.
+- [x] `/profiles/:profileId` → `ProfileDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:669`; `Profiles.tsx` P5 `85d19dd71`.
+- [x] `/plans` → `PlansPage`
+      Proof: `products/spectra/web/src/App.tsx:670`; `Plans.tsx` P5 `85d19dd71`.
+- [x] `/plans/:planId` → `PlanDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:671`; `Plans.tsx`/`PlanBuilder.tsx` P5 `85d19dd71`.
+- [x] `/library` → `LibraryPage`
+      Proof: `products/spectra/web/src/App.tsx:672`; `Library.tsx` P5 `85d19dd71`.
+- [x] `/triage` → `TriagePage`
+      Proof: `products/spectra/web/src/App.tsx:673`; `Triage.tsx` P5 `85d19dd71`.
+- [x] `/triage/:regressionId` → `RegressionDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:674`; `Triage.tsx` P5 `85d19dd71`.
+- [x] `/captures` → `CapturesPage`
+      Proof: `products/spectra/web/src/App.tsx:675`; `Captures.tsx` P5 `85d19dd71`.
+- [x] `/connections` → `ConnectionsPage` (also renders embedded `IntegrationsPanel`)
+      Proof: `products/spectra/web/src/App.tsx:676`; `Connections.tsx`/`Integrations.tsx` P5 `85d19dd71`.
+- [x] `/environments` → `EnvironmentsPage`
+      Proof: `products/spectra/web/src/App.tsx:677`; `Environments.tsx` P5 `85d19dd71`.
+- [x] `/settings` → `SettingsPage`
+      Proof: `products/spectra/web/src/App.tsx:678`; `Settings.tsx` P4 `2e21a7e52`.
 
 Direct shell layout (`/direct` with `DirectShell`; Direct connection chip; search; disconnect;
 dirty-nav confirm; no promoted New Run modal):
 
-- [ ] Direct shell layout route (pathless wrapper) — `DirectShell` shell, direct chip, search,
+- [x] Direct shell layout route (pathless wrapper) — `DirectShell` shell, direct chip, search,
       disconnect, dirty guard
-- [ ] `/direct` → `DirectPage` (inline direct run, results preview, promote baseline)
-- [ ] `/direct/results` → `DirectResultsPage`
-- [ ] `/direct/baselines` → `BaselinesPage` (currently resolves to shared managed component, not
+      Proof: `products/spectra/web/src/App.tsx:680-686`; `App.tsx` P3 `123afd33b`.
+- [x] `/direct` → `DirectPage` (inline direct run, results preview, promote baseline)
+      Proof: `products/spectra/web/src/App.tsx:687`; `Direct.tsx` P6 `e7de8e433`.
+- [x] `/direct/results` → `DirectResultsPage`
+      Proof: `products/spectra/web/src/App.tsx:688`; `Direct.tsx` P6 `e7de8e433`.
+- [x] `/direct/baselines` → `BaselinesPage` (currently resolves to shared managed component, not
       the unrouted `DirectBaselinesPage`; audit below)
-- [ ] `/direct/suites` → `SuitesPage`
-- [ ] `/direct/suites/:suiteId` → `SuiteDetailPage`
-- [ ] `/direct/targets` → `TargetsPage`
-- [ ] `/direct/targets/new` → `TargetEditorPage`
-- [ ] `/direct/targets/:targetId` → `TargetEditorPage`
-- [ ] `/direct/profiles` → `ProfilesPage`
-- [ ] `/direct/profiles/:profileId` → `ProfileDetailPage`
-- [ ] `/direct/plans` → `PlansPage`
-- [ ] `/direct/plans/:planId` → `PlanDetailPage`
-- [ ] `/direct/library` → `LibraryPage`
-- [ ] `/direct/triage` → `TriagePage`
-- [ ] `/direct/triage/:regressionId` → `RegressionDetailPage`
-- [ ] `/direct/captures` → `CapturesPage`
-- [ ] `/direct/connections` → `ConnectionsPage`
-- [ ] `/direct/environments` → `EnvironmentsPage`
-- [ ] `/direct/connection` → `DirectConnectionPage`
+      Proof: `products/spectra/web/src/App.tsx:689`; shared `Baselines.tsx` P4 `2e21a7e52`; `DirectBaselinesPage` migrated in place P6 `e7de8e433`, exported unrouted (exceptions §5).
+- [x] `/direct/suites` → `SuitesPage`
+      Proof: `products/spectra/web/src/App.tsx:690`; `Suites.tsx` P4 `2e21a7e52`; route registered P6 `e7de8e433`.
+- [x] `/direct/suites/:suiteId` → `SuiteDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:691`; `Suites.tsx` P4 `2e21a7e52`; route registered P6 `e7de8e433`.
+- [x] `/direct/targets` → `TargetsPage`
+      Proof: `products/spectra/web/src/App.tsx:692`; `Targets.tsx` P4 `2e21a7e52` + `345aaa164`; route P6 `e7de8e433`.
+- [x] `/direct/targets/new` → `TargetEditorPage`
+      Proof: `products/spectra/web/src/App.tsx:693`; `Targets.tsx` P4 `2e21a7e52`; route P6 `e7de8e433`.
+- [x] `/direct/targets/:targetId` → `TargetEditorPage`
+      Proof: `products/spectra/web/src/App.tsx:694`; `Targets.tsx` P4 `2e21a7e52`; route P6 `e7de8e433`.
+- [x] `/direct/profiles` → `ProfilesPage`
+      Proof: `products/spectra/web/src/App.tsx:695`; `Profiles.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/profiles/:profileId` → `ProfileDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:696`; `Profiles.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/plans` → `PlansPage`
+      Proof: `products/spectra/web/src/App.tsx:697`; `Plans.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/plans/:planId` → `PlanDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:698`; `Plans.tsx`/`PlanBuilder.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/library` → `LibraryPage`
+      Proof: `products/spectra/web/src/App.tsx:699`; `Library.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/triage` → `TriagePage`
+      Proof: `products/spectra/web/src/App.tsx:700`; `Triage.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/triage/:regressionId` → `RegressionDetailPage`
+      Proof: `products/spectra/web/src/App.tsx:701`; `Triage.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/captures` → `CapturesPage`
+      Proof: `products/spectra/web/src/App.tsx:702`; `Captures.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/connections` → `ConnectionsPage`
+      Proof: `products/spectra/web/src/App.tsx:703`; `Connections.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/environments` → `EnvironmentsPage`
+      Proof: `products/spectra/web/src/App.tsx:704`; `Environments.tsx` P5 `85d19dd71`; route P6 `e7de8e433`.
+- [x] `/direct/connection` → `DirectConnectionPage`
+      Proof: `products/spectra/web/src/App.tsx:705`; `Direct.tsx` P6 `e7de8e433`.
 
 Special cases to account for explicitly:
 
-- [ ] `IntegrationsPanel` (`pages/workflows/Integrations.tsx:875`) is embedded inside
+- [x] `IntegrationsPanel` (`pages/workflows/Integrations.tsx:875`) is embedded inside
       `ConnectionsPage` (`Connections.tsx:1337`), not routed separately; migrate its Tools, web
       search and MCP panels and modals with Connections.
-- [ ] `PlanBuilder` (`pages/workflows/PlanBuilder.tsx:51`) is embedded inside `PlanDetailPage`
+      Proof: `pages/workflows/Integrations.tsx:893`; embedded at `pages/workflows/Connections.tsx:1365`; P5 `85d19dd71`.
+- [x] `PlanBuilder` (`pages/workflows/PlanBuilder.tsx:51`) is embedded inside `PlanDetailPage`
       (`Plans.tsx:786`), not routed separately; migrate its structured selects and JSON editing with
       Plans.
-- [ ] `DirectBaselinesPage` (`pages/Direct.tsx:1092`) is exported but not referenced by `App.tsx`.
+      Proof: `pages/workflows/PlanBuilder.tsx:92`; embedded at `pages/workflows/Plans.tsx:796`; P5 `85d19dd71`.
+- [x] `DirectBaselinesPage` (`pages/Direct.tsx:1092`) is exported but not referenced by `App.tsx`.
       Audit it: migrate it if retained, or record an owner-approved removal in a separate decision;
       do not silently leave an unmigrated dead export.
+      Proof: `pages/Direct.tsx:1196`; migrated in place P6 `e7de8e433`; `App.tsx:689` routes shared `BaselinesPage`; audit/retention recorded in exceptions §5 (`42153df06`), owner disposition remains open.
 
 ### 4.2 TSX file checklist — 31 files
 
@@ -501,76 +555,107 @@ details.
 
 App, entry and state:
 
-- [ ] `src/App.tsx` — 545 lines; 11 button, 1 select, 3 confirm, 2 palette, 1 role, 1 loading;
+- [x] `src/App.tsx` — 545 lines; 11 button, 1 select, 3 confirm, 2 palette, 1 role, 1 loading;
       shells, nav, dirty guards, BootScreen, NotFound
-- [ ] `src/main.tsx` — 23 lines; CSS imports, provider composition (no controls)
-- [ ] `src/state/session.tsx` — 403 lines; verified/ready/direct state, Ory session, pairing
+      Proof: `products/spectra/web/src/App.tsx` current; 45 `<Route>` elements plus shells P3 `123afd33b`; shared controls/adapters.
+- [x] `src/main.tsx` — 23 lines; CSS imports, provider composition (no controls)
+      Proof: `products/spectra/web/src/main.tsx` current; imports only `console.css` and `SpectraDesignFoundation`; P2 `540a5f117`/`f3cff357e`.
+- [x] `src/state/session.tsx` — 403 lines; verified/ready/direct state, Ory session, pairing
       metadata (no visual controls; audit for storage/identity invariants)
-- [ ] `src/state/workflow.tsx` — 103 lines; mode/source/epoch/dirty/capability state (no visual
+      Proof: unchanged from `5298d01e6` (`git diff 5298d01e6..HEAD -- products/spectra/web/src/state` empty); static audit only, no runtime claim.
+- [x] `src/state/workflow.tsx` — 103 lines; mode/source/epoch/dirty/capability state (no visual
       controls)
+      Proof: unchanged from `5298d01e6`; static audit only, no runtime claim.
 
 Components:
 
-- [ ] `src/components/AuthShell.tsx` — 38 lines; public auth shell (approved surface)
-- [ ] `src/components/Icon.tsx` — 24 lines; `dangerouslySetInnerHTML` icon renderer
-- [ ] `src/components/NewRunModal.tsx` — 627 lines; 8 button, 1 input, 7 select, 1 modal, 8 notice,
+- [x] `src/components/AuthShell.tsx` — 38 lines; public auth shell (approved surface)
+      Proof: preserved approved public shell; P3 `123afd33b` adds boundary comment only; `git diff 5298d01e6..HEAD` otherwise unchanged.
+- [x] `src/components/Icon.tsx` — 24 lines; `dangerouslySetInnerHTML` icon renderer
+      Proof: P3 `123afd33b`; wraps public `@kasitek-labs/ui/icons`; alias table retained and recorded in `spectra-design-exceptions.md` §3 (owner approval pending).
+- [x] `src/components/NewRunModal.tsx` — 627 lines; 8 button, 1 input, 7 select, 1 modal, 8 notice,
       5 error, 1 empty, 3 loading, 1 details; managed-only run modal
-- [ ] `src/components/run-inspection.tsx` — 546 lines; 2 pill, 2 notice, 4 details; trial compare
+      Proof: P3 `123afd33b`; shared Modal/fields/Tabs/Select/Input/Button/Notice; retained native details recorded in exceptions §1/§2.
+- [x] `src/components/run-inspection.tsx` — 546 lines; 2 pill, 2 notice, 4 details; trial compare
       and inspection cards
-- [ ] `src/components/trial-trajectory.tsx` — 313 lines; 3 button, 4 notice, 7 details; trajectory
+      Proof: `345aaa164` uses shared CodeBlock (0 raw `<pre>`); shared wrappers via `ui.tsx`/`workflow.tsx` `123afd33b`; retained details recorded exceptions §1/§2.
+- [x] `src/components/trial-trajectory.tsx` — 313 lines; 3 button, 4 notice, 7 details; trajectory
       view
-- [ ] `src/components/trial-verification.tsx` — 114 lines; 2 notice, 3 details; verifier list
-- [ ] `src/components/ui.tsx` — 164 lines; local primitives (`SpectraMark`, `Brand`, `StatusPill`,
+      Proof: P4 `2e21a7e52` buttons + `345aaa164` CodeBlock; retained details recorded exceptions §1/§2.
+- [x] `src/components/trial-verification.tsx` — 114 lines; 2 notice, 3 details; verifier list
+      Proof: `345aaa164` CodeBlock; retained details recorded exceptions §1/§2.
+- [x] `src/components/ui.tsx` — 164 lines; local primitives (`SpectraMark`, `Brand`, `StatusPill`,
       `RolePill`, `ErrorBanner`, `Notice`, `EmptyState`, `Loading`, `Modal`, `CopyField`, formatters)
-- [ ] `src/components/workflow.tsx` — 476 lines; 4 button, 1 input, 1 textarea, 1 modal, 1 palette,
+      Proof: P3 `123afd33b`; primitives delegate to public `@kasitek-labs/ui` feedback/copy-field/dialog/brand; local `Brand` lockup retained per exceptions §3 (approval pending).
+- [x] `src/components/workflow.tsx` — 476 lines; 4 button, 1 input, 1 textarea, 1 modal, 1 palette,
       1 pill, 2 notice; workflow primitives and SearchPalette
+      Proof: P3 `123afd33b`; PageIntro/ConfirmDialog/JsonEditor/JsonPreview/SearchPalette/UnsupportedPanel delegate shared adapters; local MetaGrid retained per exceptions §2 (approval pending).
 
 Pages:
 
-- [ ] `src/pages/Baselines.tsx` — 397 lines; 9 button, 2 input, 2 textarea, 2 modal, 3 notice,
+- [x] `src/pages/Baselines.tsx` — 397 lines; 9 button, 2 input, 2 textarea, 2 modal, 3 notice,
       6 error, 1 empty, 2 loading, 1 intro; baseline resolve/approve/rollback
-- [ ] `src/pages/Direct.tsx` — 1,279 lines; 17 button, 4 input, 4 select, 1 table, 3 confirm,
+      Proof: P4 `2e21a7e52`.
+- [x] `src/pages/Direct.tsx` — 1,279 lines; 17 button, 4 input, 4 select, 1 table, 3 confirm,
       2 pill, 9 notice, 7 error, 5 empty, 8 loading, 3 details; direct workspace/results/connection
       plus exported unrouted `DirectBaselinesPage`
-- [ ] `src/pages/Landing.tsx` — 122 lines; approved public landing (canvas hero, no controls)
-- [ ] `src/pages/Login.tsx` — 54 lines; public sign-in links and 3 notices
-- [ ] `src/pages/Overview.tsx` — 210 lines; 1 button, 2 select, 1 table, 1 pill, 1 notice, 2 error,
+      Proof: P6 `e7de8e433`; live DPoP/token flow untouched; unrouted `DirectBaselinesPage` export retained per exceptions §5.
+- [x] `src/pages/Landing.tsx` — 122 lines; approved public landing (canvas hero, no controls)
+      Proof: unchanged from `5298d01e6`; approved public surface preserved.
+- [x] `src/pages/Login.tsx` — 54 lines; public sign-in links and 3 notices
+      Proof: unchanged from `5298d01e6`; three notices use shared `ui.tsx` wrapper from P3 `123afd33b`.
+- [x] `src/pages/Overview.tsx` — 210 lines; 1 button, 2 select, 1 table, 1 pill, 1 notice, 2 error,
       1 empty, 1 loading; usage/run form
-- [ ] `src/pages/Runs.tsx` — 1,261 lines; 29 button, 2 input, 4 select, 1 table, 3 modal, 1 confirm,
+      Proof: P4 `2e21a7e52`; shared controls/Table; local stat-card layout recorded exceptions §4.
+- [x] `src/pages/Runs.tsx` — 1,261 lines; 29 button, 2 input, 4 select, 1 table, 3 modal, 1 confirm,
       3 pill, 8 notice, 4 error, 6 empty, 3 loading, 1 json, 1 details; runs list/detail, compare,
       evidence, live stream, rerun/delete modals
-- [ ] `src/pages/Servers.tsx` — 344 lines; 8 button, 3 input, 2 confirm, 7 notice; pairing/saved
+      Proof: P4 `2e21a7e52`; shared controls/Tabs/Table/CodeBlock.
+- [x] `src/pages/Servers.tsx` — 344 lines; 8 button, 3 input, 2 confirm, 7 notice; pairing/saved
       servers
-- [ ] `src/pages/Settings.tsx` — 788 lines; 13 button, 10 input, 2 select, 2 table, 2 confirm,
+      Proof: P6 `e7de8e433`; shared controls/CodeBlock; DPoP/revocation source preserved.
+- [x] `src/pages/Settings.tsx` — 788 lines; 13 button, 10 input, 2 select, 2 table, 2 confirm,
       3 role, 4 notice, 5 error, 2 empty, 4 loading, 2 copy; workspace/members/secrets/audit/account
-- [ ] `src/pages/Suites.tsx` — 1,580 lines; 21 button, 8 input, 2 select, 3 textarea, 1 modal,
+      Proof: P4 `2e21a7e52`; Appearance uses shared `AppearanceSettings`; shared controls/Tabs/Table.
+- [x] `src/pages/Suites.tsx` — 1,580 lines; 21 button, 8 input, 2 select, 3 textarea, 1 modal,
       3 confirm, 12 notice, 5 error, 4 empty, 3 loading; suite list/detail/import/publish/restore
-- [ ] `src/pages/Targets.tsx` — 1,296 lines; 7 button, 27 input, 10 select, 1 textarea, 1 confirm,
+      Proof: P4 `2e21a7e52`; shared controls/Tabs/Table.
+- [x] `src/pages/Targets.tsx` — 1,296 lines; 7 button, 27 input, 10 select, 1 textarea, 1 confirm,
       8 notice, 5 error, 2 empty, 1 loading; targets list/editor/HTTP/Nexus/fixture
-- [ ] `src/pages/workflows/Captures.tsx` — 570 lines; 11 button, 14 input, 1 select, 1 textarea,
+      Proof: P4 `2e21a7e52` + `345aaa164` CodeBlock; shared controls/Table.
+- [x] `src/pages/workflows/Captures.tsx` — 570 lines; 11 button, 14 input, 1 select, 1 textarea,
       1 table, 1 modal, 1 confirm, 2 pill, 8 notice, 1 error, 1 empty, 1 loading, 1 intro, 2 feedback,
       5 json, 2 details
-- [ ] `src/pages/workflows/Connections.tsx` — 1,340 lines; 40 button, 20 input, 3 select, 1 textarea,
+      Proof: P5 `85d19dd71`.
+- [x] `src/pages/workflows/Connections.tsx` — 1,340 lines; 40 button, 20 input, 3 select, 1 textarea,
       2 table, 6 modal, 3 confirm, 6 pill, 6 notice, 4 error, 5 empty, 3 loading, 1 intro, 7 feedback,
       5 json, 1 copy, 2 details; embeds IntegrationsPanel
-- [ ] `src/pages/workflows/Environments.tsx` — 622 lines; 8 button, 14 input, 4 select, 4 table,
+      Proof: P5 `85d19dd71`; embeds `IntegrationsPanel` (`Connections.tsx:1365`).
+- [x] `src/pages/workflows/Environments.tsx` — 622 lines; 8 button, 14 input, 4 select, 4 table,
       1 modal, 1 confirm, 7 pill, 4 notice, 5 error, 3 empty, 2 loading, 1 intro, 2 feedback, 2 json,
       2 details
-- [ ] `src/pages/workflows/Integrations.tsx` — 900 lines; 23 button, 15 input, 4 select, 3 textarea,
+      Proof: P5 `85d19dd71`.
+- [x] `src/pages/workflows/Integrations.tsx` — 900 lines; 23 button, 15 input, 4 select, 3 textarea,
       3 table, 4 modal, 3 confirm, 2 pill, 5 notice, 3 error, 2 empty, 3 loading, 1 intro, 4 feedback,
       1 details; `IntegrationsPanel` embedded in Connections
-- [ ] `src/pages/workflows/Library.tsx` — 874 lines; 23 button, 8 input, 3 select, 4 textarea,
+      Proof: P5 `85d19dd71`; `IntegrationsPanel` exported line 893.
+- [x] `src/pages/workflows/Library.tsx` — 874 lines; 23 button, 8 input, 3 select, 4 textarea,
       4 table, 3 modal, 2 confirm, 2 pill, 4 notice, 4 error, 3 empty, 3 loading, 1 intro, 6 feedback,
       1 json
-- [ ] `src/pages/workflows/PlanBuilder.tsx` — 720 lines; 1 button, 17 input, 11 select; structured
+      Proof: P5 `85d19dd71`.
+- [x] `src/pages/workflows/PlanBuilder.tsx` — 720 lines; 1 button, 17 input, 11 select; structured
       plan editor embedded in PlanDetailPage (no modal itself)
-- [ ] `src/pages/workflows/Plans.tsx` — 1,120 lines; 29 button, 13 input, 2 select, 4 table, 4 modal,
+      Proof: P5 `85d19dd71`; embedded in `Plans.tsx:796`.
+- [x] `src/pages/workflows/Plans.tsx` — 1,120 lines; 29 button, 13 input, 2 select, 4 table, 4 modal,
       3 confirm, 10 pill, 3 notice, 5 error, 3 empty, 5 loading, 2 intro, 6 feedback, 3 json, 1 details;
       embeds PlanBuilder
-- [ ] `src/pages/workflows/Profiles.tsx` — 940 lines; 25 button, 9 input, 4 select, 1 table, 4 modal,
+      Proof: P5 `85d19dd71`.
+- [x] `src/pages/workflows/Profiles.tsx` — 940 lines; 25 button, 9 input, 4 select, 1 table, 4 modal,
       3 confirm, 4 pill, 4 notice, 2 error, 3 empty, 2 loading, 2 intro, 5 feedback, 4 json
-- [ ] `src/pages/workflows/Triage.tsx` — 432 lines; 4 button, 3 input, 2 select, 2 textarea, 2 table,
+      Proof: P5 `85d19dd71`.
+- [x] `src/pages/workflows/Triage.tsx` — 432 lines; 4 button, 3 input, 2 select, 2 textarea, 2 table,
       3 pill, 3 notice, 2 error, 2 empty, 2 loading, 2 intro, 2 feedback, 2 json
+      Proof: P5 `85d19dd71`.
 
 ### 4.3 Foundation TS, CSS and config checklist
 
@@ -578,44 +663,69 @@ CSS (5 files):
 
 - [ ] `src/styles.css` — 2,804 lines, unlayered global legacy console CSS; remove/replace with
       layered shared tokens and delete once no consumer remains (259 color-literal lines)
+      Status: partial cleanup in `42153df06` removed dead overlay/button/palette/nav selectors and mapped accent/status tokens to `--kt-*` with fallbacks; 2,571 lines of live domain layouts and 146 color-literal lines remain; deletion still open.
 - [ ] `src/console-fonts.css` — embedded Geist; replace with design KTGeist/KTMono and remove
       duplicate face after font loading verification
+      Status: file deleted in `42153df06` and no imports remain; post-cleanup font-loading verification still pending.
 - [ ] `src/landing.css` — 270 lines; approved landing visual treatment; preserve and verify scoped
+      Status: preserved unchanged from `5298d01e6`; scoped visual verification after P3–P6 still pending.
 - [ ] `src/spectra-auth.css` — 266 lines; approved auth visual treatment; preserve and verify scoped
-- [ ] `src/landing-fonts.css` — Geist Evals font embedding; preserve for approved landing/auth
+      Status: preserved unchanged from `5298d01e6`; scoped visual verification after P3–P6 still pending.
+- [x] `src/landing-fonts.css` — Geist Evals font embedding; preserve for approved landing/auth
       typography
+      Proof: unchanged from `5298d01e6`; Geist Evals embedding preserved for approved landing/auth; P2 typography spec passed (`run-20261227-111431.log`); post-migration recheck remains in §4.4/§7.1.
 
 TypeScript foundation (13 files; audit for visual coupling/storage/security, update only as needed):
 
-- [ ] `src/icons.ts` — 68 lines / 62 embedded Lucide SVGs; replace via shared icon adapter and remove
-- [ ] `src/lib/direct.ts` — 1,457 lines; direct protocol/storage/DPoP clients; no visual changes,
+- [x] `src/icons.ts` — 68 lines / 62 embedded Lucide SVGs; replace via shared icon adapter and remove
+      Proof: deleted in P3 `123afd33b`; icons resolve through public `@kasitek-labs/ui/icons` via `Icon.tsx`; retained aliases recorded in exceptions §3 (approval pending).
+- [x] `src/lib/direct.ts` — 1,457 lines; direct protocol/storage/DPoP clients; no visual changes,
       keep security tests
-- [ ] `src/lib/dpop.ts` — 285 lines; browser key/proof handling; do not change crypto or token flow
-- [ ] `src/lib/environments.ts` — 281 lines; environment normalizers/validation; keep tests
-- [ ] `src/lib/managed.ts` — 789 lines; managed API/session/stream/roles; keep permissions/tests
-- [ ] `src/lib/returnTo.ts` — 13 lines; same-origin return path guard; keep tests
-- [ ] `src/lib/runs-ledger.ts` — 112 lines; run origin/filter/NewRun tab selection; preserve tests
-- [ ] `src/lib/targets.ts` — 38 lines; target/suite default selection; preserve tests
-- [ ] `src/lib/trajectory.ts` — 431 lines; ATIF/trajectory projection; preserve tests
-- [ ] `src/lib/types.ts` — 1,126 lines; domain types; audit any visual/status display assumptions
-- [ ] `src/lib/useQuery.ts` — 54 lines; abortable loader; keep request-epoch behavior
-- [ ] `src/lib/verification.ts` — 109 lines; verifier normalization/counts; preserve tests
-- [ ] `src/lib/workflow.ts` — 3,047 lines; managed/direct workflow clients and normalizers; no
+      Proof: unchanged from `5298d01e6`; `tests/direct.test.ts` unchanged/present; no runtime claim.
+- [x] `src/lib/dpop.ts` — 285 lines; browser key/proof handling; do not change crypto or token flow
+      Proof: unchanged from `5298d01e6`; `tests/direct.test.ts` unchanged/present; crypto/token flow untouched; no runtime claim.
+- [x] `src/lib/environments.ts` — 281 lines; environment normalizers/validation; keep tests
+      Proof: unchanged from `5298d01e6`; `tests/environments.test.ts` unchanged/present; no runtime claim.
+- [x] `src/lib/managed.ts` — 789 lines; managed API/session/stream/roles; keep permissions/tests
+      Proof: unchanged from `5298d01e6`; `tests/managed.test.ts` and `tests/pairing-session.test.ts` unchanged/present; no runtime claim.
+- [x] `src/lib/returnTo.ts` — 13 lines; same-origin return path guard; keep tests
+      Proof: unchanged from `5298d01e6`; `tests/managed.test.ts` unchanged/present; no runtime claim.
+- [x] `src/lib/runs-ledger.ts` — 112 lines; run origin/filter/NewRun tab selection; preserve tests
+      Proof: unchanged from `5298d01e6`; `tests/runs-ledger.test.ts` unchanged/present; no runtime claim.
+- [x] `src/lib/targets.ts` — 38 lines; target/suite default selection; preserve tests
+      Proof: unchanged from `5298d01e6`; `tests/target-selection.test.ts` unchanged/present; no runtime claim.
+- [x] `src/lib/trajectory.ts` — 431 lines; ATIF/trajectory projection; preserve tests
+      Proof: unchanged from `5298d01e6`; `tests/trajectory.test.ts` unchanged/present; no runtime claim.
+- [x] `src/lib/types.ts` — 1,126 lines; domain types; audit any visual/status display assumptions
+      Proof: unchanged from `5298d01e6`; read-only source scan found no CSS/class/color display coupling; no runtime claim.
+- [x] `src/lib/useQuery.ts` — 54 lines; abortable loader; keep request-epoch behavior
+      Proof: unchanged from `5298d01e6`; no runtime claim.
+- [x] `src/lib/verification.ts` — 109 lines; verifier normalization/counts; preserve tests
+      Proof: unchanged from `5298d01e6`; `tests/verification.test.ts` unchanged/present; no runtime claim.
+- [x] `src/lib/workflow.ts` — 3,047 lines; managed/direct workflow clients and normalizers; no
       visual changes, preserve capability and security tests
+      Proof: unchanged from `5298d01e6`; `tests/workflow.test.ts` unchanged/present; no runtime claim.
 
 Config and build files (modify only where required; do not touch Vercel/hosting config):
 
-- [ ] `products/spectra/web/package.json` — add `@kasitek-labs/ui`, Tailwind v4 packages, any shared
+- [x] `products/spectra/web/package.json` — add `@kasitek-labs/ui`, Tailwind v4 packages, any shared
       runtime peers; update `dev`/`build`/`typecheck` scripts to build shared UI first
-- [ ] `products/spectra/web/vite.config.ts` — add Tailwind Vite plugin; keep existing proxy/HTTPS
+      Proof: P2 `540a5f117`; adds `@kasitek-labs/ui`, `tailwindcss`, `@tailwindcss/vite`, `tw-animate-css` and chains `@kasitek-labs/ui build` in dev/build/typecheck; lockfile `c02ae55c2`.
+- [x] `products/spectra/web/vite.config.ts` — add Tailwind Vite plugin; keep existing proxy/HTTPS
       behavior unchanged
-- [ ] `products/spectra/web/tsconfig.json` — include types/aliases only if needed; keep strict
-- [ ] `products/spectra/web/index.html` — verify title/meta/favicon/brand head; no HTML UI copied
-- [ ] `products/spectra/web/Dockerfile` — verify shared UI/design build and frozen lockfile
-- [ ] `products/spectra/web/playwright.config.ts` and `playwright.ory.config.ts` — single-worker
+      Proof: P2 `540a5f117`; only `tailwindcss()` plugin added; proxy/HTTPS/server settings unchanged.
+- [x] `products/spectra/web/tsconfig.json` — include types/aliases only if needed; keep strict
+      Proof: unchanged from `5298d01e6`; `strict: true` retained; current include/types required no edit.
+- [x] `products/spectra/web/index.html` — verify title/meta/favicon/brand head; no HTML UI copied
+      Proof: unchanged from `5298d01e6`; title/meta/theme-color/favicon/apple-touch-icon present; no UI markup copied.
+- [x] `products/spectra/web/Dockerfile` — verify shared UI/design build and frozen lockfile
+      Proof: source path verified: Dockerfile copies monorepo root, installs frozen lockfile and runs Spectra web build; `package.json` build chains `@kasitek-labs/ui build` (`540a5f117`); frozen install PASSED in evidence ledger (`09ccff691`/`c02ae55c2`); full Docker image build remains §7.1/final gate.
+- [x] `products/spectra/web/playwright.config.ts` and `playwright.ory.config.ts` — single-worker
       real stack setup; update only if selectors/helpers change, keep HTTPS/Ory/API servers
-- [ ] Root `pnpm-lock.yaml`, `packages/ui/package.json`, package build scripts/workflows — update
+      Proof: both configs unchanged from `5298d01e6`; `workers: 1`, `fullyParallel: false`, real Ory/API/Vite/HTTPS webServers verified in source; selector/helper iteration remains §4.4 (working-tree test edits excluded).
+- [x] Root `pnpm-lock.yaml`, `packages/ui/package.json`, package build scripts/workflows — update
       only for the shared/UI package version and build dependency; do not touch Vercel config
+      Proof: lockfile `c02ae55c2` adds workspace deps; `packages/ui/package.json` `f785ba287` adds shared exports; Spectra build scripts `540a5f117`; root `package.json`, workflows and Vercel configs unchanged across `5298d01e6..HEAD` (migration commits touch no Vercel config).
 
 ### 4.4 Browser specs — 10 files, 17 tests (and 6 helpers)
 
@@ -681,8 +791,9 @@ and tick inventory boxes with commit/evidence. No batch may touch unrelated work
 
 ### Phase P0 — Baseline, registry/upstream recheck and visual checkpoint
 
-- [ ] Recheck npm dist-tags/versions and `/home/enoch/aworkspace/design` HEAD/package/working tree;
+- [x] Recheck npm dist-tags/versions and `/home/enoch/aworkspace/design` HEAD/package/working tree;
       record exact selected versions and dependency integrity.
+      Proof: `docs/operations/spectra-baseline-evidence.md` §1.2/§4 records execution recheck: latest/alpha `0.1.0-alpha.0`, versions `0.0.0-stage`/`0.1.0-alpha.0`, integrity `sha512-6KtUpEiJVwK21NlzZkjvBN4aKkJUwoLYwSiodiymMboNMhux8qjSQFT3PrCYXmiXB6NICQc8d/HbqHyolwUCAg==`, design HEAD `7561a22` clean; evidence ledger row PASSED (`09ccff691`/`c02ae55c2`).
 - [ ] Capture baseline screenshots of console routes/workflows in seeded synthetic state at 320,
       390, 768, 1024 and 1440 px (current dark console; public landing/login at approved light), plus
       baseline contrast/motion/zoom checks. Store under `/tmp/opencode/...` or ignored artifact dir,
@@ -743,10 +854,11 @@ Owner: foundation/shell worker; run accessibility/typography/unit tests.
       migrates App/ui/workflow/Icon/NewRunModal; `icons.ts` removed in favour of public
       `@kasitek-labs/ui/icons` aliases; trial-trajectory buttons follow in P4. Typecheck +
       shared UI tests passed; browser selector migration pending.)
-- [x] Replace native Modal/SearchPalette/ConfirmDialog stack with shared Radix adapters; remove local
+- [ ] Replace native Modal/SearchPalette/ConfirmDialog stack with shared Radix adapters; remove local
       overlay CSS; verify nested overlays, Escape/focus restore, busy close guards, portal tokens.
-      (Source uses shared Dialog/AlertDialog/CommandPalette/ConfirmDialog adapters; CSS removal is
-      P7; browser verification pending selector updates.)
+      (Source uses shared Dialog/AlertDialog/CommandPalette/ConfirmDialog adapters in `123afd33b`;
+      overlay CSS removed in `42153df06`; fixture CSS proof `run-20261227-111431.log` covers nested
+      portals/Escape/focus/tokens; app busy-close/nested-overlay browser verification remains pending.)
 - [ ] Keep approved landing/auth surfaces intact (adjust only shared Notice usage if it preserves the
       typography spec); update shell tests for shared roles/classes and preserve cached-data/role
       behavior.
@@ -847,6 +959,9 @@ Owner: integration owner (coordinate with all workers); no behavior additions.
       `MetaGrid`/domain layouts, 24 icon aliases/fallback plus local `Brand` lockup,
       metrics/loading/feedback decisions, `DirectBaselinesPage` unrouted export, and public
       boundary/token classification. Owner sign-off and browser verification remain open.)
+      Proof: log committed in `42153df06`. Approval status: public landing/auth boundary is approved
+      by plan §0/§2.2; other retained entries remain pending owner sign-off and are not counted as
+      approved.
 - [ ] Update the release record (section 7.4), rollback rehearsal and evidence ledger; confirm zero
       console errors and no unintended visual noise or layout churn outside the approved checkpoints.
 
