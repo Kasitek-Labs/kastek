@@ -91,4 +91,21 @@ Application analytics events and database schema changes are not applicable to t
 
 https://vessel.kasitek.co.za serves the current Vessel landing with HTTP 200. Legacy portal document URLs redirect with 308 and preserve paths/queries. Legacy API routes and existing tenant wildcard hosts remain routed without redirect. Ory accepts both canonical and legacy callbacks and logout origins. Image kasi-agency-api:47a9c03 adds the origin transition.
 
-Verification found a pre-existing logout error: Hydra requires an ID token hint when returning to the app. The local session clears but the provider can display invalid_request. Backend repair is assigned and the release remains incomplete for this flow. No claim of complete interactive sign-in/logout has been made without that fix.
+Verification found a pre-existing logout error: Hydra requires an ID token hint when returning to the app. The local session cleared but the provider displayed `invalid_request` because `post_logout_redirect_uri` was sent without `id_token_hint`.
+
+## Vessel partner logout repair
+
+Backend repair source commit is `2baed99deb955e1f878e710d461bfab15e1f21d7`. Agency sources match that commit exactly; the image build restored only the unrelated `products/spectra/web/package.json` manifest to its lockfile-matching `47a9c0398` version. Image `kasi-agency-api:2baed99` (`sha256:09e72235899394c9ccfea2270ad8d1895f2bcf444d6b4d3a3af10519ca3a76a8`) was built remotely on `kasitek-prod` and deployed to existing Coolify service `kasitek-agency` (`4mt27qzcqsb2mw01wqfc7dat`) at `2026-12-27T08:32:47Z` for both `agency-api` and `agency-analytics-worker`. Only the two image tag lines changed from the previous `kasi-agency-api:47a9c03` compose; environment files, data, canonical routing and wildcard routing were preserved.
+
+Additive migration `20261227120000_agency_partner_session_id_token.sql` adds nullable `agency_partner_sessions.id_token TEXT`. Production schema verification confirmed both the `id_token` column and migration row `20261227120000`. Partner OIDC callback stores the verified ID token server-side with the session, never returns it from session APIs, and clears it on single-session logout, all-device logout and backchannel logout. Single-session logout now sends `id_token_hint` with `client_id` and the canonical `post_logout_redirect_uri` to Hydra. Sessions without a stored ID token (including pre-migration sessions) fall back to the local Vessel partner login URL instead of sending an invalid Hydra logout request.
+
+Credential-free production checks after deployment:
+
+- `https://api-tenants.kasitek.co.za/health` returned `200` and `https://vessel.kasitek.co.za/` returned `200`.
+- `https://portal.kasitek.co.za/app/businesses` returned `308` to `https://vessel.kasitek.co.za/app/businesses`.
+- Partner logout without `Origin` returned `401`; `Origin: https://evil.example` returned `401`.
+- Partner logout with canonical `Origin: https://vessel.kasitek.co.za` and no session returned `200` with `Cache-Control: no-store`, a cleared partner cookie and `logoutUrl` at `https://vessel.kasitek.co.za/login?audience=partner` instead of an invalid Hydra URL.
+- Partner logout with legacy allowlisted `Origin: https://portal.kasitek.co.za` returned `200` with the same canonical Vessel fallback URL.
+- Hydra still returns `invalid_request` when it receives `post_logout_redirect_uri` without `id_token_hint`; the pre-fix response was captured before deploying.
+
+Focused integration tests cover valid logout URL construction with `id_token_hint`, token confidentiality, revocation cleanup, legacy sessions without an ID token, origin errors, legacy-origin allowlisting, token-exchange errors and backchannel logout. Interactive signed-in logout was not exercised because no production test credentials were supplied; full provider-round-trip acceptance remains unverified until a real partner session runs through Hydra. Rollback restores the prior `kasi-agency-api:47a9c03` service compose; the additive nullable column is safe to retain.
