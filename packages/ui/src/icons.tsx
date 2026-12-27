@@ -5,7 +5,10 @@ import * as DesignIcons from "@kasitek/design/icons";
 import type { LucideIcon } from "@kasitek/design/icons";
 import type { IconType } from "react-icons";
 import {
+  LuBlocks,
+  LuBrain,
   LuBraces,
+  LuChartColumn,
   LuChevronUp,
   LuCircleDashed,
   LuCircleX,
@@ -22,12 +25,19 @@ import {
   LuInfo,
   LuLibrary,
   LuLink,
+  LuListChecks,
+  LuMegaphone,
+  LuPause,
+  LuPenLine,
   LuPlay,
   LuPlug,
   LuTarget,
+  LuTelescope,
   LuTrendingUp,
   LuUpload,
   LuUser,
+  LuWallet,
+  LuWorkflow,
   LuWrench,
 } from "react-icons/lu";
 
@@ -40,6 +50,9 @@ export * from "@kasitek/design/icons";
  * semantic approximation.
  */
 export const supplementalIcons = {
+  BarChart3: LuChartColumn,
+  Blocks: LuBlocks,
+  Brain: LuBrain,
   Braces: LuBraces,
   ChevronUp: LuChevronUp,
   CircleDashed: LuCircleDashed,
@@ -57,16 +70,26 @@ export const supplementalIcons = {
   Info: LuInfo,
   Library: LuLibrary,
   Link: LuLink,
+  ListChecks: LuListChecks,
+  Megaphone: LuMegaphone,
+  Pause: LuPause,
+  PenLine: LuPenLine,
   Play: LuPlay,
   Plug: LuPlug,
   Target: LuTarget,
+  Telescope: LuTelescope,
   TrendingUp: LuTrendingUp,
   Upload: LuUpload,
   User: LuUser,
+  Wallet: LuWallet,
+  Workflow: LuWorkflow,
   Wrench: LuWrench,
 } as const satisfies Record<string, IconType>;
 
 export const {
+  BarChart3,
+  Blocks,
+  Brain,
   Braces,
   ChevronUp,
   CircleDashed,
@@ -84,12 +107,19 @@ export const {
   Info,
   Library,
   Link,
+  ListChecks,
+  Megaphone,
+  Pause,
+  PenLine,
   Play,
   Plug,
   Target,
+  Telescope,
   TrendingUp,
   Upload,
   User,
+  Wallet,
+  Workflow,
   Wrench,
 } = supplementalIcons;
 

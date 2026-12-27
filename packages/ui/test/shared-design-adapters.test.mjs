@@ -535,6 +535,9 @@ test("brand, icon and toast adapters use shared design exports", () => {
   assert.doesNotMatch(minimalLockup, /kt-brand-lockup-by/);
 
   const supplementalNames = [
+    "BarChart3",
+    "Blocks",
+    "Brain",
     "Braces",
     "ChevronUp",
     "CircleDashed",
@@ -552,12 +555,19 @@ test("brand, icon and toast adapters use shared design exports", () => {
     "Info",
     "Library",
     "Link",
+    "ListChecks",
+    "Megaphone",
+    "Pause",
+    "PenLine",
     "Play",
     "Plug",
     "Target",
+    "Telescope",
     "TrendingUp",
     "Upload",
     "User",
+    "Wallet",
+    "Workflow",
     "Wrench",
   ];
   for (const name of supplementalNames) {
