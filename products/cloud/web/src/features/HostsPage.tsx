@@ -1,8 +1,17 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowUpRight, Plus, RefreshCw, Server } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Badge } from "@kasitek-labs/ui/badge";
+import { Button } from "@kasitek-labs/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@kasitek-labs/ui/card";
+import { EmptyState, ErrorBanner, Loading, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Icon } from "@kasitek-labs/ui/icons";
+import {
+  PageHeader,
+  PageHeaderActions,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
 import type { CloudHostView } from "@/app/pairingTypes";
-import { Badge, Button, EmptyState } from "@/nexus-ui";
 import { cloudApi, errorMessage } from "@/app/api";
 import { routingLabel } from "@/app/nav";
 import { useCloud } from "@/app/session";
@@ -10,7 +19,6 @@ import { formatDate, hostStatusLabel, hostStatusTone } from "./common";
 
 export function HostsPage() {
   const { activeWorkspace, refreshVersion } = useCloud();
-  const navigate = useNavigate();
   const [hosts, setHosts] = useState<CloudHostView[] | null>(null);
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,9 +44,8 @@ export function HostsPage() {
 
   if (error) {
     return (
-      <div className="callout callout-danger">
-        <AlertTriangle size={16} />
-        <div>{error}</div>
+      <div className="cloud-stack">
+        <ErrorBanner error={error} onRetry={load} />
       </div>
     );
   }
@@ -47,92 +54,124 @@ export function HostsPage() {
 
   return (
     <div className="cloud-stack">
-      <div className="page-head">
-        <div className="page-title-block">
-          <h1 className="page-title">Servers</h1>
-        </div>
-        <div className="page-actions">
-          <Button variant="secondary" onClick={load}>
-            <RefreshCw size={14} />
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>Servers</PageHeaderTitle>
+        </PageHeaderContent>
+        <PageHeaderActions>
+          <Button type="button" variant="outline" onClick={load}>
+            <Icon name="RefreshCw" size={14} />
             Refresh
           </Button>
-          <Link to="/settings/connections/connect" className="btn btn-primary">
-            <Plus size={15} />
-            Connect Agent Server
-          </Link>
-        </div>
-      </div>
-
-
+          <Button asChild>
+            <Link to="/settings/connections/connect">
+              <Icon name="Plus" size={15} />
+              Connect Agent Server
+            </Link>
+          </Button>
+        </PageHeaderActions>
+      </PageHeader>
 
       {hosts === null ? (
-        <div className="cloud-empty-loading">Loading connections…</div>
+        <div className="cloud-loading">
+          <Loading label="Loading connections…" />
+        </div>
       ) : hosts.length === 0 ? (
-        <div className="card">
+        <Card>
           <EmptyState
-            icon={<Server size={22} />}
+            icon={<Icon name="Server" size={22} />}
             title="No connections yet"
             description="Connect an Agent Server."
-            action={
-              <Link to="/settings/connections/connect" className="btn btn-primary">
-                <Plus size={15} />
-                Connect Agent Server
-              </Link>
+            actions={
+              <Button asChild>
+                <Link to="/settings/connections/connect">
+                  <Icon name="Plus" size={15} />
+                  Connect Agent Server
+                </Link>
+              </Button>
             }
           />
-        </div>
+        </Card>
       ) : (
-        <div className="list-panel">
-          <div className="list-panel-head row-between">
-            <span>Servers</span>
-            <span className="cloud-panel-meta">
+        <Card>
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>
+              Servers
+            </CardTitle>
+            <CardDescription>
               {connected} connected · {hosts.length} total
-            </span>
-          </div>
-          {hosts.map((host) => (
-            <div key={host.id} className="list-row cloud-host-row">
-              <button
-                type="button"
-                className="cloud-row-main"
-                onClick={() => navigate(`/settings/connections/${host.id}`)}
-              >
-                <span className="list-row-title">
-                  <span className="cloud-row-name">{host.name}</span>
-                  {selectedHostId === host.id ? <Badge tone="info">Last used on this device</Badge> : null}
-                </span>
-                <span className="list-row-meta">
-                  {host.endpointUrl ?? "No endpoint assigned"}
-                  {host.version ? ` · v${host.version}` : ""}
-                </span>
-                <span className="list-row-desc">
-                  Last checked {formatDate(host.lastCheckedAt)}
-                  {host.lastCheck ? ` · ${host.lastCheck.ok ? "OK" : host.lastCheck.category}` : ""}
-                </span>
-              </button>
-              <div className="cloud-row-side">
-                <Badge tone="neutral">{host.kind === "external" ? "External" : "Managed"}</Badge>
-                <Badge tone="neutral">{routingLabel(host.routingMode)}</Badge>
-                <Badge tone={hostStatusTone(host.status)}>{hostStatusLabel(host.status)}</Badge>
-                {host.kind === "external" && host.pairingStatus !== "active" ? (
-                  <Badge tone="warning">Re-pair required</Badge>
-                ) : null}
-                {host.endpointUrl ? (
-                  <Link
-                    to={
-                      host.kind === "external" && host.pairingStatus !== "active"
-                        ? `/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl)}&name=${encodeURIComponent(host.name)}`
-                        : `/settings/connections/${host.id}/workspace`
-                    }
-                    className="btn btn-secondary btn-sm"
-                  >
-                    {host.kind === "external" && host.pairingStatus !== "active" ? "Re-pair" : "Open workspace"}
-                    <ArrowUpRight size={13} />
-                  </Link>
-                ) : null}
-              </div>
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="cloud-list">
+              {hosts.map((host) => {
+                const rePair =
+                  host.kind === "external" && host.pairingStatus !== "active";
+                return (
+                  <div key={host.id} className="cloud-list-row">
+                    <Link
+                      to={`/settings/connections/${host.id}`}
+                      className="cloud-list-main"
+                    >
+                      <span className="cloud-row-title">
+                        <span className="cloud-row-name">{host.name}</span>
+                        {selectedHostId === host.id ? (
+                          <StatusPill
+                            status="info"
+                            tone="info"
+                            label="Last used on this device"
+                          />
+                        ) : null}
+                      </span>
+                      <span className="cloud-row-meta">
+                        {host.endpointUrl ?? "No endpoint assigned"}
+                        {host.version ? ` · v${host.version}` : ""}
+                      </span>
+                      <span className="cloud-row-meta">
+                        Last checked {formatDate(host.lastCheckedAt)}
+                        {host.lastCheck
+                          ? ` · ${host.lastCheck.ok ? "OK" : host.lastCheck.category}`
+                          : ""}
+                      </span>
+                    </Link>
+                    <div className="cloud-row-side">
+                      <Badge variant="secondary">
+                        {host.kind === "external" ? "External" : "Managed"}
+                      </Badge>
+                      <Badge variant="secondary">{routingLabel(host.routingMode)}</Badge>
+                      <StatusPill
+                        status={host.status}
+                        tone={hostStatusTone(host.status)}
+                        label={hostStatusLabel(host.status)}
+                      />
+                      {rePair ? (
+                        <StatusPill
+                          status="warning"
+                          tone="warning"
+                          label="Re-pair required"
+                        />
+                      ) : null}
+                      {host.endpointUrl ? (
+                        <Button variant="outline" size="sm" asChild>
+                          <Link
+                            to={
+                              rePair
+                                ? `/settings/connections/connect?endpoint=${encodeURIComponent(host.endpointUrl)}&name=${encodeURIComponent(host.name)}`
+                                : `/settings/connections/${host.id}/workspace`
+                            }
+                          >
+                            {rePair ? "Re-pair" : "Open workspace"}
+                            <Icon name="ArrowUpRight" size={13} />
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

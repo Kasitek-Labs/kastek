@@ -1,15 +1,36 @@
-import { NavLink } from "react-router-dom";
-import { cx } from "@/nexus-ui";
+import { Link, useLocation } from "react-router-dom";
+import { Tabs, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 
 export function SettingsTabs({ serverId }: { serverId?: string }) {
+  const location = useLocation();
+  const pathname = location.pathname;
+  const serverSettingsPath = serverId
+    ? `/settings/connections/${serverId}/workspace/settings`
+    : null;
+  const active =
+    pathname === "/settings"
+      ? "/settings"
+      : pathname === "/usage" || pathname.startsWith("/usage/")
+        ? "/usage"
+        : serverSettingsPath && pathname.startsWith(serverSettingsPath)
+          ? serverSettingsPath
+          : "/settings";
+
   return (
-    <div className="cloud-settings-tabs" role="navigation" aria-label="Settings sections">
-      <NavLink to="/settings" end className={({ isActive }) => cx("cloud-settings-tab", isActive && "active")}>
-        Workspace
-      </NavLink>
-      <NavLink to="/usage" className={({ isActive }) => cx("cloud-settings-tab", isActive && "active")}>Billing &amp; usage</NavLink>
-      {serverId && <NavLink to={`/settings/connections/${serverId}/workspace/settings`}
-        className={({ isActive }) => cx("cloud-settings-tab", isActive && "active")}>Server settings</NavLink>}
-    </div>
+    <Tabs value={active}>
+      <TabsList aria-label="Settings sections">
+        <TabsTrigger value="/settings" asChild>
+          <Link to="/settings">Workspace</Link>
+        </TabsTrigger>
+        <TabsTrigger value="/usage" asChild>
+          <Link to="/usage">Billing &amp; usage</Link>
+        </TabsTrigger>
+        {serverSettingsPath ? (
+          <TabsTrigger value={serverSettingsPath} asChild>
+            <Link to={serverSettingsPath}>Server settings</Link>
+          </TabsTrigger>
+        ) : null}
+      </TabsList>
+    </Tabs>
   );
 }

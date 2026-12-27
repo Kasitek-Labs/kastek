@@ -1,7 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Check, CircleHelp, Copy, RefreshCw, X } from "lucide-react";
-import { Badge, Button, Field } from "@/nexus-ui";
+import { Button } from "@kasitek-labs/ui/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+} from "@kasitek-labs/ui/card";
+import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { CodeBlock } from "@kasitek-labs/ui/code";
+import {
+  DescriptionList,
+  DescriptionListItem,
+} from "@kasitek-labs/ui/description-list";
+import { Field, FieldGroup, PasswordField, TextField } from "@kasitek-labs/ui/fields";
+import { Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Icon } from "@kasitek-labs/ui/icons";
+import { Label } from "@kasitek-labs/ui/label";
+import {
+  PageHeader,
+  PageHeaderActions,
+  PageHeaderContent,
+  PageHeaderTitle,
+} from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { docsHelpUrl } from "@kasitek-labs/docs-help";
 import { CloudApiError, cloudApi, errorMessage } from "@/app/api";
 import { getDeviceId } from "@/app/nexusTransport";
@@ -51,6 +79,10 @@ function formatRemaining(expiresAt: string, nowMs: number): string {
 function defaultSelectedPermissions(enrollment: HostEnrollmentView): string[] {
   const approved = new Set(enrollment.approvedPermissions);
   return enrollment.requestedPermissions.filter((entry) => approved.has(entry));
+}
+
+function permissionInputId(permission: string): string {
+  return `connect-permission-${permission.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 }
 
 function friendlyEnrollmentError(cause: unknown): string {
@@ -470,12 +502,17 @@ export function ConnectHostPage() {
     <div className="connect-code-box">
       <div className="connect-code-head">
         <span>{label}</span>
-        <Button variant="ghost" type="button" onClick={() => void copyText(key, value)}>
-          {copiedKey === key ? <Check size={13} /> : <Copy size={13} />}
+        <Button
+          variant="ghost"
+          type="button"
+          size="sm"
+          onClick={() => void copyText(key, value)}
+        >
+          <Icon name={copiedKey === key ? "Check" : "Copy"} size={13} />
           {copiedKey === key ? "Copied" : "Copy"}
         </Button>
       </div>
-      <pre className="connect-code-pre">{value}</pre>
+      <CodeBlock code={value} language="bash" />
     </div>
   );
 
@@ -484,9 +521,7 @@ export function ConnectHostPage() {
       return (
         <div className="cloud-form">
           <div className="connect-status-row">
-            <span>
-              <Badge tone="info">Waiting for server</Badge>
-            </span>
+            <StatusPill status="pending" tone="info" label="Waiting for server" />
             <span>Expires in {formatRemaining(current.expiresAt, nowMs)}</span>
           </div>
           {commands ? (
@@ -494,29 +529,40 @@ export function ConnectHostPage() {
               {renderCommandBox("env", "1. Set token (shown once)", commands.env)}
               {renderCommandBox("docker", "2a. Docker", commands.docker)}
               {renderCommandBox("cli", "2b. CLI", commands.cli)}
-              <div className="cloud-panel-meta">
-                The token is passed through <code>NEXUS_ENROLL_TOKEN</code> and stdin — it is never placed in URLs or command arguments.
-              </div>
+              <p className="cloud-muted">
+                The token is passed through{" "}
+                <code className="font-mono">NEXUS_ENROLL_TOKEN</code> and stdin — it is never
+                placed in URLs or command arguments.
+              </p>
             </>
           ) : (
-            <div className="callout">
-              <div>
-                Enrollment <code>{current.id}</code> is waiting for your Nexus server to claim it. For security, the one-time token is shown only when first generated.
-              </div>
-            </div>
+            <Notice tone="info">
+              Enrollment <code className="font-mono">{current.id}</code> is waiting for your
+              Nexus server to claim it. For security, the one-time token is shown only when first
+              generated.
+            </Notice>
           )}
           {error ? (
-            <div className="callout callout-danger" role="alert">
-              <AlertTriangle size={16} />
-              <div>{error}</div>
-            </div>
+            <Notice tone="error" role="alert">
+              {error}
+            </Notice>
           ) : null}
           <div className="connect-actions">
-            <Button variant="secondary" type="button" onClick={() => void handleCancelEnrollment()} disabled={submitting}>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => void handleCancelEnrollment()}
+              disabled={submitting}
+            >
               Cancel
             </Button>
-            <Button variant="primary" type="button" onClick={() => void handleRegenerate()} disabled={submitting}>
-              <RefreshCw size={14} />
+            <Button
+              variant="default"
+              type="button"
+              onClick={() => void handleRegenerate()}
+              disabled={submitting}
+            >
+              <Icon name="RefreshCw" size={14} />
               Regenerate
             </Button>
           </div>
@@ -531,77 +577,79 @@ export function ConnectHostPage() {
       return (
         <div className="cloud-form">
           <div className="connect-status-row">
-            <Badge tone="warning">Confirm server</Badge>
+            <StatusPill status="warning" tone="warning" label="Confirm server" />
             <span>Expires in {formatRemaining(current.expiresAt, nowMs)}</span>
           </div>
-          <Field label="Connection name">
-            <input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder={current.name}
-              maxLength={80}
-            />
-          </Field>
-          <dl className="connect-meta-grid">
-            <div>
-              <dt>Server URL</dt>
-              <dd>{current.claimedServerOrigin ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>Server ID</dt>
-              <dd>{current.claimedServerId ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>Key thumbprint</dt>
-              <dd>{current.claimedServerKeyThumbprint ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>Product</dt>
-              <dd>Nexus</dd>
-            </div>
-            <div>
-              <dt>Workspace</dt>
-              <dd>{current.workspaceName}</dd>
-            </div>
-            <div>
-              <dt>Routing mode</dt>
-              <dd>{current.routingMode === "direct" ? "Direct (browser DPoP)" : "Proxy (Cloud gateway)"}</dd>
-            </div>
-          </dl>
-          <Field
+          <TextField
+            id="enrollment-connection-name"
+            label="Connection name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={current.name}
+            maxLength={80}
+          />
+          <DescriptionList>
+            <DescriptionListItem term="Server URL">
+              {current.claimedServerOrigin ?? "—"}
+            </DescriptionListItem>
+            <DescriptionListItem term="Server ID">
+              {current.claimedServerId ?? "—"}
+            </DescriptionListItem>
+            <DescriptionListItem term="Key thumbprint">
+              {current.claimedServerKeyThumbprint ?? "—"}
+            </DescriptionListItem>
+            <DescriptionListItem term="Product">Nexus</DescriptionListItem>
+            <DescriptionListItem term="Workspace">
+              {current.workspaceName}
+            </DescriptionListItem>
+            <DescriptionListItem term="Routing mode">
+              {current.routingMode === "direct"
+                ? "Direct (browser DPoP)"
+                : "Proxy (Cloud gateway)"}
+            </DescriptionListItem>
+          </DescriptionList>
+          <FieldGroup
             label="Granted permissions"
             hint="Only permissions approved by both this workspace and the server can be enabled."
+            columns={2}
           >
-            <div className="connect-permission-list">
-              {selectablePermissions.map((permission) => (
-                <label key={permission} className="connect-permission-item">
-                  <input
-                    type="checkbox"
+            {selectablePermissions.map((permission) => {
+              const inputId = permissionInputId(permission);
+              return (
+                <div key={permission} className="connect-permission-item">
+                  <Checkbox
+                    id={inputId}
                     checked={selectedPermissions.includes(permission)}
-                    onChange={() => togglePermission(permission)}
+                    onCheckedChange={() => togglePermission(permission)}
                   />
-                  <span>{permission}</span>
-                </label>
-              ))}
-            </div>
-          </Field>
+                  <Label htmlFor={inputId}>{permission}</Label>
+                </div>
+              );
+            })}
+          </FieldGroup>
           {error ? (
-            <div className="callout callout-danger" role="alert">
-              <AlertTriangle size={16} />
-              <div>{error}</div>
-            </div>
+            <Notice tone="error" role="alert">
+              {error}
+            </Notice>
           ) : null}
           <div className="connect-actions">
-            <Button variant="secondary" type="button" onClick={() => void handleCancelEnrollment()} disabled={submitting}>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => void handleCancelEnrollment()}
+              disabled={submitting}
+            >
               Cancel
             </Button>
             <Button
-              variant="primary"
+              variant="default"
               type="button"
               onClick={() => void handleConfirmEnrollment()}
               disabled={submitting || selectedPermissions.length === 0}
+              loading={submitting}
+              loadingLabel="Connecting…"
             >
-              {submitting ? "Connecting…" : "Confirm & connect"}
+              Confirm &amp; connect
             </Button>
           </div>
         </div>
@@ -611,20 +659,21 @@ export function ConnectHostPage() {
     if (current.status === "connected") {
       return (
         <div className="cloud-form">
-          <div className="callout">
-            <Check size={16} />
-            <div>{current.name} is connected to {current.workspaceName}.</div>
-          </div>
+          <Notice tone="success">
+            {current.name} is connected to {current.workspaceName}.
+          </Notice>
           <div className="connect-actions">
-            <Link className="btn btn-secondary" to="/settings/connections">
-              Back to connections
-            </Link>
+            <Button variant="outline" asChild>
+              <Link to="/settings/connections">Back to connections</Link>
+            </Button>
             {current.hostId ? (
-              <Link className="btn btn-primary" to={`/settings/connections/${current.hostId}/workspace/overview`}>
-                Open workspace
-              </Link>
+              <Button asChild>
+                <Link to={`/settings/connections/${current.hostId}/workspace/overview`}>
+                  Open workspace
+                </Link>
+              </Button>
             ) : (
-              <Button variant="primary" type="button" onClick={resetEnrollmentView}>
+              <Button variant="default" type="button" onClick={resetEnrollmentView}>
                 Connect another
               </Button>
             )}
@@ -641,15 +690,19 @@ export function ConnectHostPage() {
           : current.errorMessage || "This enrollment could not be completed.";
     return (
       <div className="cloud-form">
-        <div className="callout callout-warning" role="alert">
-          <AlertTriangle size={16} />
-          <div>{message}</div>
-        </div>
+        <Notice tone="warning" role="alert">
+          {message}
+        </Notice>
         <div className="connect-actions">
-          <Link className="btn btn-secondary" to="/settings/connections">
-            Back to connections
-          </Link>
-          <Button variant="primary" type="button" onClick={() => void startEnrollment({ serverUrl: current.expectedServerUrl ?? "" })} disabled={submitting}>
+          <Button variant="outline" asChild>
+            <Link to="/settings/connections">Back to connections</Link>
+          </Button>
+          <Button
+            variant="default"
+            type="button"
+            onClick={() => void startEnrollment({ serverUrl: current.expectedServerUrl ?? "" })}
+            disabled={submitting}
+          >
             Generate new command
           </Button>
         </div>
@@ -659,280 +712,304 @@ export function ConnectHostPage() {
 
   return (
     <div className="connect-page">
-      <div className="card connect-panel">
-        <header className="row-between">
-          <h1 className="page-title">Connect Nexus server</h1>
-          <div className="row">
-            <a
-              className="btn btn-ghost"
-              href={docsHelpUrl("nexus", "connect-server")}
-              target="_blank"
-              rel="noreferrer noopener"
-              aria-label="Connection guide"
-              title="Connection guide"
-            >
-              <CircleHelp size={17} />
-            </a>
-            <Link
-              className="btn btn-ghost"
-              to="/settings/connections"
-              aria-label="Back to connections"
-              title="Back to connections"
-            >
-              <X size={17} />
-            </Link>
-          </div>
-        </header>
-
-        <div className="connect-mode-tabs" role="tablist" aria-label="Connection method">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "setup"}
-            className={`connect-mode-tab${mode === "setup" ? " active" : ""}`}
-            onClick={() => setMode("setup")}
-          >
-            Setup command
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "existing"}
-            className={`connect-mode-tab${mode === "existing" ? " active" : ""}`}
-            onClick={() => {
-              setMode("existing");
-              setDiscovery(null);
+      <Card className="connect-panel">
+        <CardHeader>
+          <PageHeader>
+            <PageHeaderContent>
+              <PageHeaderTitle>Connect Nexus server</PageHeaderTitle>
+            </PageHeaderContent>
+            <PageHeaderActions>
+              <Button variant="ghost" size="icon" asChild>
+                <a
+                  href={docsHelpUrl("nexus", "connect-server")}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  aria-label="Connection guide"
+                  title="Connection guide"
+                >
+                  <Icon name="CircleHelp" size={17} />
+                </a>
+              </Button>
+              <Button variant="ghost" size="icon" asChild>
+                <Link
+                  to="/settings/connections"
+                  aria-label="Back to connections"
+                  title="Back to connections"
+                >
+                  <Icon name="X" size={17} />
+                </Link>
+              </Button>
+            </PageHeaderActions>
+          </PageHeader>
+        </CardHeader>
+        <CardContent>
+          <Tabs
+            value={mode}
+            onValueChange={(value) => {
+              const next = value as ConnectMode;
+              setMode(next);
+              if (next === "existing") setDiscovery(null);
             }}
           >
-            Existing server
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "code"}
-            className={`connect-mode-tab${mode === "code" ? " active" : ""}`}
-            onClick={() => setMode("code")}
-          >
-            Pairing code
-          </button>
-        </div>
+            <TabsList aria-label="Connection method" className="connect-mode-tabs">
+              <TabsTrigger value="setup">Setup command</TabsTrigger>
+              <TabsTrigger value="existing">Existing server</TabsTrigger>
+              <TabsTrigger value="code">Pairing code</TabsTrigger>
+            </TabsList>
 
-        {mode === "setup" ? (
-          loadingEnrollment ? (
-            <div className="cloud-empty-loading">Loading enrollment…</div>
-          ) : enrollment ? (
-            renderEnrollmentState(enrollment)
-          ) : (
-            <form
-              className="cloud-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void startEnrollment();
-              }}
-            >
-              <Field label="Name">
-                <input
+            <TabsContent value="setup">
+            {mode === "setup" ? (
+              loadingEnrollment ? (
+                <div className="cloud-loading">
+                  <Loading label="Loading enrollment…" />
+                </div>
+              ) : enrollment ? (
+                renderEnrollmentState(enrollment)
+              ) : (
+                <form
+                  className="cloud-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void startEnrollment();
+                  }}
+                >
+                  <TextField
+                    id="connect-name"
+                    label="Name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="My Nexus server"
+                    maxLength={80}
+                    autoFocus
+                  />
+                  <TextField
+                    id="connect-expected-server-url"
+                    label="Server URL (optional)"
+                    hint="Lock this command to a specific server origin, or leave blank to detect automatically."
+                    value={expectedServerUrl}
+                    onChange={(event) => setExpectedServerUrl(event.target.value)}
+                    placeholder="https://agents.example.com"
+                    inputMode="url"
+                  />
+                  <Field label="Permissions" hint={activePresetHint} htmlFor="connect-preset">
+                    <Select
+                      value={preset}
+                      onValueChange={(value) => setPreset(value as HostEnrollmentPreset)}
+                    >
+                      <SelectTrigger id="connect-preset" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PRESET_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <DescriptionList>
+                    <DescriptionListItem term="Workspace">
+                      {activeWorkspace?.name ?? "—"}
+                    </DescriptionListItem>
+                    <DescriptionListItem term="Issuer">
+                      {issuerLabel || "—"}
+                    </DescriptionListItem>
+                  </DescriptionList>
+                  {error ? (
+                    <Notice tone="error" role="alert">
+                      {error}
+                    </Notice>
+                  ) : null}
+                  <div className="connect-actions">
+                    <Button variant="outline" asChild>
+                      <Link to="/settings/connections">Cancel</Link>
+                    </Button>
+                    <Button
+                      variant="default"
+                      type="submit"
+                      disabled={submitting || !activeWorkspace}
+                      loading={submitting}
+                      loadingLabel="Generating…"
+                    >
+                      Generate command
+                    </Button>
+                  </div>
+                </form>
+              )
+            ) : null}
+            </TabsContent>
+
+            <TabsContent value="existing">
+            {mode === "existing" ? (
+              <form className="cloud-form" onSubmit={handleDiscover}>
+                <TextField
+                  id="existing-name"
+                  label="Name"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="My Nexus server"
+                  placeholder="Production Nexus"
                   maxLength={80}
                   autoFocus
                 />
-              </Field>
-              <Field
-                label="Server URL (optional)"
-                hint="Lock this command to a specific server origin, or leave blank to detect automatically."
-              >
-                <input
-                  value={expectedServerUrl}
-                  onChange={(event) => setExpectedServerUrl(event.target.value)}
+                <TextField
+                  id="existing-server-url"
+                  label="Server URL"
+                  hint="Remote HTTPS servers are checked by Nexus Cloud; localhost servers are checked directly from this browser."
+                  value={endpointUrl}
+                  onChange={(event) => {
+                    setEndpointUrl(event.target.value);
+                    setDiscovery(null);
+                  }}
                   placeholder="https://agents.example.com"
                   inputMode="url"
                 />
-              </Field>
-              <Field label="Permissions" hint={activePresetHint}>
-                <select value={preset} onChange={(event) => setPreset(event.target.value as HostEnrollmentPreset)}>
-                  {PRESET_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <dl className="connect-meta-grid">
-                <div>
-                  <dt>Workspace</dt>
-                  <dd>{activeWorkspace?.name ?? "—"}</dd>
+                <Field label="Permissions" hint={activePresetHint} htmlFor="existing-preset">
+                  <Select
+                    value={preset}
+                    onValueChange={(value) => setPreset(value as HostEnrollmentPreset)}
+                  >
+                    <SelectTrigger id="existing-preset" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PRESET_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {discovery?.reachable ? (
+                  discovery.enrollmentSupported ? (
+                    <Notice tone="success" title="Enrollment supported">
+                      <DescriptionList>
+                        <DescriptionListItem term="Origin">
+                          {discovery.serverOrigin}
+                        </DescriptionListItem>
+                        <DescriptionListItem term="Server ID">
+                          {discovery.serverId ?? "Reported on claim"}
+                        </DescriptionListItem>
+                        {discovery.keyThumbprint ? (
+                          <DescriptionListItem term="Key thumbprint">
+                            {discovery.keyThumbprint}
+                          </DescriptionListItem>
+                        ) : null}
+                      </DescriptionList>
+                    </Notice>
+                  ) : (
+                    <Notice tone="warning">
+                      This server is reachable but does not support enrollment yet. Use a
+                      single-use pairing code to connect it.
+                    </Notice>
+                  )
+                ) : null}
+                {error ? (
+                  <Notice tone="error" role="alert">
+                    {error}
+                  </Notice>
+                ) : null}
+                <div className="connect-actions">
+                  <Button
+                    variant="outline"
+                    type="submit"
+                    disabled={discovering || !endpointUrl.trim()}
+                    loading={discovering}
+                    loadingLabel="Checking…"
+                  >
+                    Check server
+                  </Button>
+                  {discovery?.reachable && discovery.enrollmentSupported ? (
+                    <Button
+                      variant="default"
+                      type="button"
+                      disabled={submitting}
+                      loading={submitting}
+                      loadingLabel="Starting…"
+                      onClick={() => void startEnrollment({ serverUrl: discovery.serverOrigin })}
+                    >
+                      Start enrollment
+                    </Button>
+                  ) : discovery?.reachable ? (
+                    <Button
+                      variant="default"
+                      type="button"
+                      onClick={() => setMode("code")}
+                    >
+                      Use pairing code
+                    </Button>
+                  ) : (
+                    <Button variant="outline" asChild>
+                      <Link to="/settings/connections">Cancel</Link>
+                    </Button>
+                  )}
                 </div>
-                <div>
-                  <dt>Issuer</dt>
-                  <dd>{issuerLabel || "—"}</dd>
-                </div>
-              </dl>
-              {error ? (
-                <div className="callout callout-danger" role="alert">
-                  <AlertTriangle size={16} />
-                  <div>{error}</div>
-                </div>
-              ) : null}
-              <div className="connect-actions">
-                <Link className="btn btn-secondary" to="/settings/connections">
-                  Cancel
-                </Link>
-                <Button variant="primary" type="submit" disabled={submitting || !activeWorkspace}>
-                  {submitting ? "Generating…" : "Generate command"}
-                </Button>
-              </div>
-            </form>
-          )
-        ) : mode === "existing" ? (
-          <form className="cloud-form" onSubmit={handleDiscover}>
-            <Field label="Name">
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Production Nexus"
-                maxLength={80}
-                autoFocus
-              />
-            </Field>
-            <Field
-              label="Server URL"
-              hint="Remote HTTPS servers are checked by Nexus Cloud; localhost servers are checked directly from this browser."
-            >
-              <input
-                value={endpointUrl}
-                onChange={(event) => {
-                  setEndpointUrl(event.target.value);
-                  setDiscovery(null);
-                }}
-                placeholder="https://agents.example.com"
-                inputMode="url"
-              />
-            </Field>
-            <Field label="Permissions" hint={activePresetHint}>
-              <select value={preset} onChange={(event) => setPreset(event.target.value as HostEnrollmentPreset)}>
-                {PRESET_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {discovery?.reachable ? (
-              discovery.enrollmentSupported ? (
-                <div className="cloud-test-result ok">
-                  <div className="cloud-test-head">
-                    <Check size={15} />
-                    <span>Enrollment supported</span>
-                  </div>
-                  <dl className="cloud-test-meta">
-                    <div>
-                      <dt>Origin</dt>
-                      <dd>{discovery.serverOrigin}</dd>
-                    </div>
-                    <div>
-                      <dt>Server ID</dt>
-                      <dd>{discovery.serverId ?? "Reported on claim"}</dd>
-                    </div>
-                    {discovery.keyThumbprint ? (
-                      <div>
-                        <dt>Key thumbprint</dt>
-                        <dd>{discovery.keyThumbprint}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
-                </div>
-              ) : (
-                <div className="callout callout-warning">
-                  <AlertTriangle size={16} />
-                  <div>
-                    This server is reachable but does not support enrollment yet. Use a single-use pairing code to connect it.
-                  </div>
-                </div>
-              )
+              </form>
             ) : null}
-            {error ? (
-              <div className="callout callout-danger" role="alert">
-                <AlertTriangle size={16} />
-                <div>{error}</div>
-              </div>
-            ) : null}
-            <div className="connect-actions">
-              <Button variant="secondary" type="submit" disabled={discovering || !endpointUrl.trim()}>
-                {discovering ? "Checking…" : "Check server"}
-              </Button>
-              {discovery?.reachable && discovery.enrollmentSupported ? (
-                <Button
-                  variant="primary"
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void startEnrollment({ serverUrl: discovery.serverOrigin })}
-                >
-                  {submitting ? "Starting…" : "Start enrollment"}
-                </Button>
-              ) : discovery?.reachable ? (
-                <Button variant="primary" type="button" onClick={() => setMode("code")}>
-                  Use pairing code
-                </Button>
-              ) : (
-                <Link className="btn btn-secondary" to="/settings/connections">
-                  Cancel
-                </Link>
-              )}
-            </div>
-          </form>
-        ) : (
-          <form className="cloud-form" onSubmit={connectWithCode}>
-            <Field label="Name">
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Local Nexus"
-                maxLength={80}
-                autoFocus
-              />
-            </Field>
-            <Field label="Server URL">
-              <input
-                value={endpointUrl}
-                onChange={(event) => setEndpointUrl(event.target.value)}
-                placeholder="http://127.0.0.1:4301"
-                inputMode="url"
-              />
-            </Field>
-            <Field label="Pairing code" hint="Single-use code from the server administrator.">
-              <input
-                type="password"
-                required
-                value={pairingCode}
-                onChange={(event) => setPairingCode(event.target.value)}
-                placeholder="nxp_…"
-                autoComplete="off"
-              />
-            </Field>
+            </TabsContent>
 
-            {error ? (
-              <div className="callout callout-danger" role="alert">
-                <AlertTriangle size={16} />
-                <div>{error}</div>
-              </div>
+            <TabsContent value="code">
+            {mode === "code" ? (
+              <form className="cloud-form" onSubmit={connectWithCode}>
+                <TextField
+                  id="code-name"
+                  label="Name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Local Nexus"
+                  maxLength={80}
+                  autoFocus
+                />
+                <TextField
+                  id="code-server-url"
+                  label="Server URL"
+                  value={endpointUrl}
+                  onChange={(event) => setEndpointUrl(event.target.value)}
+                  placeholder="http://127.0.0.1:4301"
+                  inputMode="url"
+                />
+                <PasswordField
+                  id="connect-pairing-code"
+                  label="Pairing code"
+                  hint="Single-use code from the server administrator."
+                  required
+                  value={pairingCode}
+                  onChange={(event) => setPairingCode(event.target.value)}
+                  placeholder="nxp_…"
+                  autoComplete="off"
+                />
+
+                {error ? (
+                  <Notice tone="error" role="alert">
+                    {error}
+                  </Notice>
+                ) : null}
+                <div className="connect-actions">
+                  <Button variant="outline" asChild>
+                    <Link to="/settings/connections">Cancel</Link>
+                  </Button>
+                  <Button
+                    variant="default"
+                    type="submit"
+                    disabled={
+                      submitting ||
+                      !name.trim() ||
+                      !endpointUrl.trim() ||
+                      !pairingCode.trim()
+                    }
+                    loading={submitting}
+                    loadingLabel="Connecting…"
+                  >
+                    Connect
+                  </Button>
+                </div>
+              </form>
             ) : null}
-            <div className="connect-actions">
-              <Link className="btn btn-secondary" to="/settings/connections">
-                Cancel
-              </Link>
-              <Button
-                variant="primary"
-                type="submit"
-                disabled={submitting || !name.trim() || !endpointUrl.trim() || !pairingCode.trim()}
-              >
-                {submitting ? "Connecting…" : "Connect"}
-              </Button>
-            </div>
-          </form>
-        )}
-      </div>
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
     </div>
   );
 }

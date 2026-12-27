@@ -1,7 +1,7 @@
 import type { CloudDeploymentStatus, CloudHostStatus } from "@kasitek-labs/contracts";
-import type { Tone } from "@/nexus-ui";
+import type { StatusTone } from "@kasitek-labs/ui/feedback";
 
-export function hostStatusTone(status: CloudHostStatus): Tone {
+export function hostStatusTone(status: CloudHostStatus): StatusTone {
   switch (status) {
     case "connected":
       return "success";
@@ -14,7 +14,7 @@ export function hostStatusTone(status: CloudHostStatus): Tone {
   }
 }
 
-export function deploymentStatusTone(status: CloudDeploymentStatus): Tone {
+export function deploymentStatusTone(status: CloudDeploymentStatus): StatusTone {
   switch (status) {
     case "running":
       return "success";
