@@ -32,6 +32,27 @@ export interface BadgeProps
   asChild?: boolean
 }
 
+type BadgeVariant = NonNullable<BadgeProps['variant']>
+
+const badgeTones: Record<BadgeVariant, 'neutral' | 'danger'> = {
+  default: 'neutral',
+  secondary: 'neutral',
+  destructive: 'danger',
+  outline: 'neutral',
+}
+
+function kitBadgeClassName(variant: BadgeVariant, className?: string) {
+  return cn(
+    'kt-badge',
+    `kt-badge-${variant}`,
+    'gap-1 [&>svg]:size-3 [&>svg]:pointer-events-none',
+    variant === 'default' && 'bg-[var(--kt-ink)] text-[var(--kt-bg)]',
+    variant === 'outline' &&
+      'border-[1px_solid_var(--kt-line)] bg-transparent text-[var(--kt-ink)]',
+    className,
+  )
+}
+
 function Badge({
   className,
   variant,
@@ -39,16 +60,27 @@ function Badge({
   ...props
 }: BadgeProps) {
   const kit = useDesignPilotKit()
-  if (kit && !asChild && variant !== 'outline') {
-    return <kit.Badge data-slot="badge" className={cn('gap-1 [&>svg]:size-3 [&>svg]:pointer-events-none', className)} tone={variant === 'destructive' ? 'danger' : 'neutral'} {...props} />
-  }
+  const resolvedVariant: BadgeVariant = variant ?? 'default'
   const Comp = asChild ? Slot : 'span'
+
+  if (kit) {
+    return (
+      <Comp
+        {...props}
+        data-slot="badge"
+        data-variant={resolvedVariant}
+        data-tone={badgeTones[resolvedVariant] ?? 'neutral'}
+        className={kitBadgeClassName(resolvedVariant, className)}
+      />
+    )
+  }
 
   return (
     <Comp
-      data-slot="badge"
-      className={cn(badgeVariants({ variant }), className)}
       {...props}
+      data-slot="badge"
+      data-variant={resolvedVariant}
+      className={cn(badgeVariants({ variant }), className)}
     />
   )
 }

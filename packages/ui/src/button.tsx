@@ -1,7 +1,6 @@
 import { useDesignPilotKit } from './pilot-kit.js'
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
-import { PiCircleNotch as Loader2 } from 'react-icons/pi'
 import { cva, type VariantProps } from 'class-variance-authority'
 
 import { cn } from './utils.js'
@@ -46,57 +45,157 @@ export interface ButtonProps
   loadingLabel?: React.ReactNode
 }
 
+function kitButtonClassName(
+  variant: ButtonProps['variant'],
+  size: ButtonProps['size'],
+  className?: string,
+) {
+  const variantClass =
+    variant === 'destructive'
+      ? 'kt-danger'
+      : variant === 'ghost'
+        ? 'kt-ghost'
+        : variant === 'outline' || variant === 'secondary'
+          ? 'kt-secondary'
+          : variant === 'link'
+            ? 'kt-ghost'
+            : 'kt-primary'
+  const sizeClass =
+    size === 'sm' || size === 'icon-sm'
+      ? 'kt-sm'
+      : size === 'lg' || size === 'icon-lg'
+        ? 'kt-lg'
+        : undefined
+  const icon = size?.startsWith('icon') ?? false
+  const variantModifier =
+    variant === 'outline'
+      ? 'kt-outline bg-transparent'
+      : variant === 'link'
+        ? 'kt-link bg-transparent border-transparent text-[var(--kt-accent)] underline-offset-4 hover:bg-transparent hover:underline hover:text-[var(--kt-accent)]'
+        : undefined
+  return cn(
+    'kt-btn',
+    variantClass,
+    sizeClass,
+    icon && 'kt-icon size-[var(--kt-control)]',
+    variantModifier,
+    className,
+  )
+}
+
+function blockableClick<T extends HTMLElement>(
+  blocked: boolean,
+  handler: React.MouseEventHandler<T> | undefined,
+): React.MouseEventHandler<T> {
+  return (event) => {
+    if (blocked) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    handler?.(event)
+  }
+}
+
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, loading = false, loadingLabel, children, disabled, ...props }, ref) => {
+  (
+    {
+      className,
+      variant,
+      size,
+      asChild = false,
+      loading = false,
+      loadingLabel,
+      children,
+      disabled,
+      type,
+      onClick,
+      ...props
+    },
+    ref,
+  ) => {
     const kit = useDesignPilotKit()
-    // Preserve Slot composition, link styling and implicit form submission.
-    if (kit && !asChild && variant !== 'link' && props['aria-busy'] == null) {
-      const icon = size?.startsWith('icon')
-      return (
-        <kit.Button
-          ref={ref}
-          data-slot="button"
-          data-size={size ?? 'default'}
-          data-variant={variant ?? 'default'}
-          {...props}
-          type={props.type ?? "submit"}
-          className={cn(icon && 'kt-icon', className)}
-          variant={variant === 'destructive' ? 'danger' : variant === 'ghost' ? 'ghost' : variant === 'outline' || variant === 'secondary' ? 'secondary' : 'primary'}
-          size={size === 'sm' || size === 'icon-sm' ? 'sm' : size === 'lg' || size === 'icon-lg' ? 'lg' : 'md'}
-          disabled={disabled}
-          loading={loading}
-        >
-          {loading ? loadingLabel ?? 'Loading...' : children}
-        </kit.Button>
+    const {
+      'aria-busy': ariaBusy,
+      'aria-disabled': ariaDisabled,
+      ...rest
+    } = props
+
+    const blocked = Boolean(disabled || loading)
+    const busy = loading ? true : ariaBusy
+    const childIsButton =
+      asChild && React.isValidElement(children) && children.type === 'button'
+    const nativeButton = !asChild || childIsButton
+
+    const spinner = (
+      <span
+        aria-hidden="true"
+        className={
+          kit
+            ? 'kt-spinner'
+            : 'inline-block size-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none'
+        }
+      />
+    )
+    const loadingContent = (
+      <>
+        {spinner}
+        {loadingLabel ?? 'Loading...'}
+      </>
+    )
+
+    let slotChild: React.ReactNode = children
+    if (asChild && React.isValidElement(children)) {
+      const childProps = children.props as {
+        onClick?: React.MouseEventHandler<HTMLElement>
+      }
+      const patch: Record<string, unknown> = {}
+      if (loading) patch.children = loadingContent
+      if (!childIsButton) {
+        patch.onClick = blockableClick(blocked, childProps.onClick)
+      }
+      slotChild = React.cloneElement(
+        children as React.ReactElement<Record<string, unknown>>,
+        patch,
       )
     }
+
+    const content = loading ? loadingContent : children
+    const sharedProps = {
+      ...rest,
+      'data-slot': 'button',
+      'data-size': size ?? 'default',
+      'data-variant': variant ?? 'default',
+      className: kit
+        ? kitButtonClassName(variant, size, className)
+        : cn(buttonVariants({ variant, size, className })),
+      'aria-busy': busy,
+    }
     const Comp = asChild ? Slot : 'button'
-    const content = loading ? (
-      <span className="inline-flex items-center gap-2">
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-        {loadingLabel ?? 'Loading...'}
-      </span>
-    ) : (
-      children
-    )
+
+    if (nativeButton) {
+      return (
+        <Comp
+          {...sharedProps}
+          ref={ref}
+          type={type ?? 'submit'}
+          disabled={blocked}
+          onClick={onClick}
+          aria-disabled={ariaDisabled}
+        >
+          {asChild ? slotChild : content}
+        </Comp>
+      )
+    }
 
     return (
       <Comp
-        aria-busy={loading || undefined}
-        className={kit && variant !== 'link'
-          ? cn('kt-btn', variant === 'destructive' ? 'kt-danger' : variant === 'ghost' ? 'kt-ghost' : variant === 'outline' || variant === 'secondary' ? 'kt-secondary' : 'kt-primary',
-              (size === 'sm' || size === 'icon-sm') && 'kt-sm',
-              (size === 'lg' || size === 'icon-lg') && 'kt-lg',
-              size?.startsWith('icon') && 'kt-icon', className)
-          : cn(buttonVariants({ variant, size, className }))}
+        {...sharedProps}
         ref={ref}
-        data-slot="button"
-        data-size={size ?? 'default'}
-        data-variant={variant ?? 'default'}
-        {...props}
-        disabled={disabled || loading}
+        aria-disabled={blocked ? true : ariaDisabled}
+        onClick={blockableClick(blocked, onClick)}
       >
-        {content}
+        {slotChild}
       </Comp>
     )
   },
