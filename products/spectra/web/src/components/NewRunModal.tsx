@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -53,10 +54,12 @@ function newIdempotencyKey(): string {
 export function NewRunModalProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<NewRunModalOptions>({});
+  const onCloseRef = useRef<NewRunModalOptions["onClose"]>(undefined);
   const [openSeq, setOpenSeq] = useState(0);
   const [runsVersion, setRunsVersion] = useState(0);
 
   const openNewRun = useCallback((nextOptions: NewRunModalOptions = {}) => {
+    onCloseRef.current = nextOptions.onClose;
     setOptions(nextOptions);
     setOpenSeq((value) => value + 1);
     setOpen(true);
@@ -64,10 +67,10 @@ export function NewRunModalProvider({ children }: { children: ReactNode }) {
 
   const closeNewRun = useCallback(() => {
     setOpen(false);
-    setOptions((current) => {
-      current.onClose?.();
-      return {};
-    });
+    setOptions({});
+    const onClose = onCloseRef.current;
+    onCloseRef.current = undefined;
+    onClose?.();
   }, []);
 
   const notifyRunsChanged = useCallback(() => {

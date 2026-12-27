@@ -24,10 +24,9 @@ export function SettingsPage() {
   const workspace = activeWorkspace!;
   const workspaceId = workspace.id;
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const isOwner = hasRole(workspace.role, "owner");
   const canEdit = hasRole(workspace.role, "editor");
-  const [tab, setTab] = useState<Tab>(params.get("tab") === "members" || params.get("invite") ? "members" : "workspace");
 
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: "workspace", label: "Workspace" },
@@ -37,6 +36,19 @@ export function SettingsPage() {
     { id: "account", label: "Account" },
     { id: "appearance", label: "Appearance" },
   ];
+
+  const requestedTab = params.get("tab");
+  const tab: Tab =
+    requestedTab && tabs.some((item) => item.id === requestedTab)
+      ? (requestedTab as Tab)
+      : params.get("invite")
+        ? "members"
+        : "workspace";
+  const setTab = (next: Tab) => {
+    const nextParams = new URLSearchParams(params);
+    nextParams.set("tab", next);
+    setParams(nextParams, { replace: true });
+  };
 
   return (
     <div className="page">
