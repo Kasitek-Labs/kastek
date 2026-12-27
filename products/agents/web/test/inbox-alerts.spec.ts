@@ -5,7 +5,7 @@ const conversation = "33333333-3333-4333-8333-333333333333";
 for (const theme of ["light", "dark"]) for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`support alerts open the right conversation and acknowledge independently at ${viewport.width}px in ${theme}`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.addInitScript(theme => localStorage.setItem("kasitek-theme", theme), theme);
+    await page.addInitScript(theme => localStorage.setItem("kasitek-agents-theme", theme), theme);
     let acknowledged = false;
     await page.route("**/api/**", async route => {
       const path = new URL(route.request().url()).pathname;

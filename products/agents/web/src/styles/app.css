@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@kasitek-labs/ui/theme.css";
+@import "@kasitek-labs/ui/design.css";
 @import "@kasitek-labs/ui/assistant.css";
 @source "../../../../../packages/ui/src";
 
@@ -102,6 +103,77 @@
 
 :root { --font-geist: "Geist", sans-serif; --font-geist-mono: "Geist Mono", monospace; }
 
+/* Map Agents' legacy workspace tokens onto the shared design tokens inside
+   the provider root and its mirrored portal root. */
+.kt-design.agents-root {
+  --kt-font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --kt-font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --kt-mono: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.25rem;
+
+  --canvas: var(--kt-canvas);
+  --surface: var(--kt-surface);
+  --surface-2: var(--kt-hover);
+  --surface-3: var(--kt-hover);
+  --line: var(--kt-line);
+  --line-strong: var(--kt-strong);
+  --ink-1: var(--kt-ink);
+  --ink-2: var(--kt-muted);
+  --ink-3: var(--kt-muted);
+  --brand: var(--kt-accent);
+  --brand-strong: var(--kt-accent);
+  --brand-soft: var(--kt-soft);
+  --brand-2: var(--kt-accent);
+  --success: var(--kt-green);
+  --warning: var(--kt-warning);
+  --danger: var(--kt-red);
+  --info: var(--kt-info);
+
+  --background: var(--kt-bg);
+  --foreground: var(--kt-ink);
+  --card: var(--kt-surface);
+  --card-foreground: var(--kt-ink);
+  --popover: var(--kt-surface);
+  --popover-foreground: var(--kt-ink);
+  --primary: var(--kt-accent);
+  --primary-foreground: var(--kt-on-accent);
+  --secondary: var(--kt-hover);
+  --secondary-foreground: var(--kt-ink);
+  --muted: var(--kt-hover);
+  --muted-foreground: var(--kt-muted);
+  --accent: var(--kt-soft);
+  --accent-foreground: var(--kt-ink);
+  --destructive: var(--kt-red);
+  --destructive-foreground: #ffffff;
+  --border: var(--kt-line);
+  --input: var(--kt-strong);
+  --ring: var(--kt-accent);
+  --status-attention: var(--kt-warning);
+  --status-attention-soft: color-mix(in srgb, var(--kt-warning) 10%, transparent);
+  --status-success: var(--kt-green);
+  --status-success-soft: color-mix(in srgb, var(--kt-green) 10%, transparent);
+  --status-info: var(--kt-info);
+  --status-info-soft: color-mix(in srgb, var(--kt-info) 10%, transparent);
+  --status-danger-soft: color-mix(in srgb, var(--kt-red) 10%, transparent);
+  --chart-1: var(--kt-accent);
+  --sidebar: var(--kt-surface);
+  --sidebar-foreground: var(--kt-ink);
+  --sidebar-primary: var(--kt-accent);
+  --sidebar-primary-foreground: var(--kt-on-accent);
+  --sidebar-accent: var(--kt-soft);
+  --sidebar-accent-foreground: var(--kt-ink);
+  --sidebar-border: var(--kt-line);
+  --sidebar-ring: var(--kt-accent);
+  --shadow-panel: var(--kt-shadow-1);
+  --shadow-floating: var(--kt-shadow-2);
+}
+
+.kt-design.agents-root:not([data-shared-design-portal-root]) {
+  min-height: 100dvh;
+}
+
 /* Agents workspace */
 .workspace-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: min(100dvh, var(--workspace-height, 100dvh)); min-height: 0; overflow: hidden; background: var(--card); }
 .workspace-sidebar { position: relative; display: flex; flex-direction: column; gap: 18px; min-width: 0; padding: 20px 12px 14px; border-right: 1px solid var(--border); background: var(--card); }
@@ -126,7 +198,7 @@
 .workspace-nav-link { display: flex; gap: 11px; align-items: center; min-height: 38px; padding: 8px 10px; border-radius: 6px; color: var(--ink-2); font-size: 13px; }
 .workspace-nav-link:hover { background: var(--muted); }
 .workspace-nav-link.is-active { background: var(--accent); color: var(--brand); font-weight: 500; }
-.dark .workspace-nav-link.is-active, :root[data-theme="dark"] .workspace-nav-link.is-active { color: #8CBFFF; }
+.dark .workspace-nav-link.is-active, :root[data-theme="dark"] .workspace-nav-link.is-active { color: var(--kt-accent); }
 .workspace-nav-link svg { stroke-width: 1.7; }
 .workspace-account { display: flex; min-width: 0; align-items: center; gap: 9px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); }
 .account-avatar { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; background: var(--muted); font-size: 12px; }
