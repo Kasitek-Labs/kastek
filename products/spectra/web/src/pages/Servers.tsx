@@ -203,7 +203,7 @@ export function ServersPage() {
     <>
       <header className="page-head">
         <div>
-          <h1>Evaluation servers</h1>
+          <h1>Servers</h1>
           <p className="muted">Connect self-hosted evaluation servers.</p>
         </div>
         {directConnections.length > 0 ? (
