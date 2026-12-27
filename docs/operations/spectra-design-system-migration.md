@@ -808,14 +808,19 @@ Owner: workflow worker; separate commits per logical group.
 
 Owner: direct worker; preserve protocol and storage invariants.
 
-- [ ] `pages/Servers.tsx` — pairing form/errors, saved connections, connect/disconnect/revoke
-      confirmations, revoked notices, setup instructions with CopyField where applicable.
-- [ ] `pages/Direct.tsx` — `DirectPage` inline run, `DirectResultsPage` compare/downloads/promote,
+- [x] `pages/Servers.tsx` — pairing form/errors, saved connections, connect/disconnect/revoke
+      confirmations, revoked notices, setup instructions with CopyField where applicable. (P6
+      batch; shared Input/Label/Button/Card/CodeBlock + local shared-backed wrappers.)
+- [x] `pages/Direct.tsx` — `DirectPage` inline run, `DirectResultsPage` compare/downloads/promote,
       `DirectConnectionPage` test/rotate/revoke, direct shell nav/search; keep DPoP/token handling
       untouched; audit `DirectBaselinesPage` and either migrate it or record owner-approved removal.
+      (P6 batch; migrated in place and export retained pending consumer review; DPoP/token
+      handling untouched; shared Select/Table/Card/Badge/CodeBlock.)
 - [ ] Verify direct-shared routes render correctly in direct mode through migrated shared pages and
-      direct shell dirty/switch behavior; no managed-only `NewRunModal` in direct mode.
-- [ ] Commit batch with direct/direct-switch/HTTPS/upgrade checks.
+      direct shell dirty/switch behavior; no managed-only `NewRunModal` in direct mode. (Browser
+      verification pending selector updates; source keeps NewRunModal managed-only.)
+- [ ] Commit batch with direct/direct-switch/HTTPS/upgrade checks. (Source committed after bounded
+      typecheck; browser checks pending.)
 
 ### Phase P7 — Legacy removal, public surface polish and records
 
@@ -1094,7 +1099,7 @@ checks.
 | Shell/primitives | P3 shell batch (this commit) | Shell + adapters | App shells/sidebar/sheet/search, ui/workflow wrappers over shared adapters, Icon via public icons, NewRunModal shared controls | `pnpm --filter @kasitek-labs/ui test` 102/102 + `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser accessibility/typography/selector updates pending | Missing upstream icon names mapped via alias table (no local SVG copy); `<details>` domain disclosures retained; browser verification not yet run |
 | Managed core | P4 core batch (this commit) | Managed core pages | Overview, Runs, Baselines, Suites, Targets, Settings (incl. shared AppearanceSettings), trial-trajectory buttons | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; browser journey/selector updates pending | Run-inspection/trial-verification unchanged (domain components, no native controls); `<details>` and JSON/preview hooks retained; browser checks pending |
 | Workflow pages | P5 workflow batch (this commit) | Workflow pages | Profiles, Plans + PlanBuilder, Library, Triage, Captures, Connections + IntegrationsPanel, Environments | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; shared MultiSelect/CodeDiff/CodeBlock adopted; browser workflow checks pending | `<details>` disclosures retained (no shared disclosure adapter); browser selector migration pending |
-| Direct/servers | | | | | |
+| Direct/servers | P6 direct batch (this commit) | Direct workspace + servers | Servers pairing/saved rows/confirmations; Direct inline run/results/connection/baselines | `pnpm --filter @kasitek/spectra-web typecheck` passed in bounded scope; no raw controls/pre left in Direct/Servers | `DirectBaselinesPage` migrated in place and retained (unrouted, pending consumer review); DPoP/token protocol untouched; browser direct checks pending selector updates |
 | Legacy removal | | | | | |
 | Final verification | | | | | |
 
