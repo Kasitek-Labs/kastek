@@ -4,27 +4,17 @@ import type {
   SharedResolvedTheme,
 } from "./design-appearance.js";
 
-// Type-only so legacy consumers never load the design runtime or styles.
-export type DesignPilotKit = typeof import("@kasitek/design") &
+// Type-only so canonical consumers never load the design runtime or styles.
+export type DesignKit = typeof import("@kasitek/design") &
   typeof import("@kasitek/design/shell") &
   typeof import("@kasitek/design/editor") &
   typeof import("@kasitek/design/table") &
   typeof import("@kasitek/design/brand");
 
-/** Canonical name for the non-nullable design kit contract. */
-export type DesignKit = DesignPilotKit;
-
 /**
- * Canonical design kit context. Components migrating to the single canonical
- * renderer should read it through `useDesignKit()`.
+ * Canonical design kit context. Components read it through `useDesignKit()`.
  */
 export const DesignKitContext = createContext<DesignKit | null>(null);
-
-/**
- * Legacy nullable context export kept until dashboard direct consumers and
- * adapter fallback branches are migrated. It aliases `DesignKitContext`.
- */
-export const DesignPilotKitContext = DesignKitContext;
 
 /**
  * Returns the design kit for canonical single-renderer adapters. Throws when
@@ -39,19 +29,6 @@ export function useDesignKit(): DesignKit {
     );
   }
   return kit;
-}
-
-/** Non-throwing optional access for transitional components. */
-export function useOptionalDesignKit(): DesignKit | null {
-  return useContext(DesignKitContext);
-}
-
-/**
- * Legacy nullable hook. Kept for existing adapters and consumers while they
- * migrate; new canonical adapters should use `useDesignKit()`.
- */
-export function useDesignPilotKit(): DesignPilotKit | null {
-  return useContext(DesignKitContext);
 }
 
 export interface SharedDesignContextValue {

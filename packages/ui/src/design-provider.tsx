@@ -9,7 +9,7 @@ import * as brand from "@kasitek/design/brand";
 import {
   DesignKitContext,
   SharedDesignContext,
-  type DesignPilotKit,
+  type DesignKit,
   type SharedDesignContextValue,
 } from "./pilot-kit.js";
 import {
@@ -37,7 +37,7 @@ import {
   type SharedDesignPortalScope,
 } from "./design-portal.js";
 
-const kit: DesignPilotKit = {
+const kit: DesignKit = {
   ...design,
   ...shell,
   ...editor,
@@ -77,16 +77,12 @@ export type {
 export type { SharedDesignPortalScope } from "./design-portal.js";
 export {
   DesignKitContext,
-  DesignPilotKitContext,
   useDesignKit,
-  useDesignPilotKit,
-  useOptionalDesignKit,
   useSharedDesignContext,
   useSharedDesignPortalContainer,
 } from "./pilot-kit.js";
 export type {
   DesignKit,
-  DesignPilotKit,
   SharedDesignContextValue,
 } from "./pilot-kit.js";
 

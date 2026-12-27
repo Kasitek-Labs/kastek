@@ -16,11 +16,9 @@ import {
   sharedDesignStorageKeys,
   sharedSizeToRem,
   useDesignKit,
-  useOptionalDesignKit,
   useSharedDesignContext,
   writeSharedDesignStorage,
 } from "@kasitek-labs/ui/design-provider";
-import { useDesignPilotKit } from "@kasitek-labs/ui/pilot-kit";
 import {
   SHARED_DESIGN_PORTAL_ROOT_ATTR,
   acquireSharedDesignPortal,
@@ -426,29 +424,15 @@ test("SharedDesignProvider forwards tenantBrand to the design root and preserves
 
 function KitProbe() {
   const kit = useDesignKit();
-  const legacy = useDesignPilotKit();
-  const optional = useOptionalDesignKit();
   return h("div", {
     "data-kit-button": String(Boolean(kit.Button)),
-    "data-legacy-button": String(Boolean(legacy?.Button)),
-    "data-optional-button": String(Boolean(optional?.Button)),
-    "data-same-kit": String(legacy === kit && optional === kit),
   });
 }
 
-function LegacyKitProbe() {
-  const kit = useDesignPilotKit();
-  return h("div", { "data-has-kit": String(Boolean(kit)) });
-}
-
-test("canonical design kit hook is non-nullable while legacy hook stays optional", () => {
+test("canonical design kit hook is non-nullable and throws outside a provider", () => {
   const inside = render(h(SharedDesignProvider, null, h(KitProbe)));
   assert.match(inside, /data-kit-button="true"/);
-  assert.match(inside, /data-legacy-button="true"/);
-  assert.match(inside, /data-optional-button="true"/);
-  assert.match(inside, /data-same-kit="true"/);
 
-  assert.match(render(h(LegacyKitProbe)), /data-has-kit="false"/);
   assert.throws(
     () => render(h(KitProbe)),
     /useDesignKit must be used within SharedDesignProvider or DesignKitContext\.Provider/,
