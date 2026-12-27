@@ -44,7 +44,7 @@ test("shared buttons retain composition, explicit type and loading behaviour", (
         h("a", { href: "/help" }, "Help"),
       ),
     ),
-    /kt-btn kt-secondary kt-sm/,
+    /kt-btn kt-secondary kt-outline bg-transparent kt-sm/,
   );
   assert.match(provider(h(Button, { "aria-busy": true }, "Wait")), /kt-btn kt-primary/);
   const button = provider(

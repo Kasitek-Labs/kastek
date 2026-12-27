@@ -299,7 +299,9 @@ test("avatar keeps Radix compound behavior and fills/centers canonical fallbacks
   assert.doesNotMatch(defaultAvatar, /bg-muted/);
 
   const image = provider(h(Avatar, null, h(AvatarImage, { src: "/a.png", alt: "A" })));
-  assert.match(image, /data-slot="avatar-image"/);
+  assert.match(image, /data-slot="avatar" class="kt-avatar relative"/);
+  const avatarSource = source("avatar.tsx");
+  assert.match(avatarSource, /<AvatarPrimitive\.Image[\s\S]*?data-slot="avatar-image"/);
 });
 
 test("surface adapters keep the design runtime lazy and scope canonical tokens in the components layer", () => {

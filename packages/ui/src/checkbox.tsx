@@ -6,20 +6,27 @@ import { cn } from "./utils.js";
 
 function Checkbox({
   className,
+  asChild,
+  children,
   ...props
 }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn("peer kt-form-checkbox", className)}
+      asChild={asChild}
       {...props}
     >
-      <CheckboxPrimitive.Indicator
-        data-slot="checkbox-indicator"
-        className="grid place-content-center text-current transition-none"
-      >
-        <CheckIcon aria-hidden="true" className="size-3.5" />
-      </CheckboxPrimitive.Indicator>
+      {asChild && children !== undefined ? (
+        children
+      ) : (
+        <CheckboxPrimitive.Indicator
+          data-slot="checkbox-indicator"
+          className="grid place-content-center text-current transition-none"
+        >
+          <CheckIcon aria-hidden="true" className="size-3.5" />
+        </CheckboxPrimitive.Indicator>
+      )}
     </CheckboxPrimitive.Root>
   );
 }

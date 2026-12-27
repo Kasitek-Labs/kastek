@@ -244,31 +244,31 @@ test("CopyField, Pagination and feedback primitives keep accessible markup", () 
   assert.match(pagination, /aria-label="Previous page"/);
   assert.match(pagination, /aria-label="Next page"/);
 
-  const notice = render(
+  const notice = provider(
     h(Notice, { tone: "error", title: "Heads up" }, "Body"),
   );
   assert.match(notice, /role="alert"/);
   assert.match(notice, /data-tone="error"/);
   assert.match(notice, /Heads up/);
-  assert.match(render(h(StatusPill, { status: "failed" })), /data-tone="danger"/);
-  assert.match(render(h(RolePill, { role: "owner" })), /data-tone="accent"/);
-  assert.match(render(h(Loading)), /role="status"/);
-  assert.match(render(h(Loading)), /Loading…/);
-  assert.match(render(h(Spinner, { label: "Saving" })), /aria-label="Saving"/);
+  assert.match(provider(h(StatusPill, { status: "failed" })), /data-tone="danger"/);
+  assert.match(provider(h(RolePill, { role: "owner" })), /data-tone="accent"/);
+  assert.match(provider(h(Loading)), /role="status"/);
+  assert.match(provider(h(Loading)), /Loading…/);
+  assert.match(provider(h(Spinner, { label: "Saving" })), /aria-label="Saving"/);
   assert.match(
-    render(h(EmptyState, { title: "Nothing", description: "No rows" })),
+    provider(h(EmptyState, { title: "Nothing", description: "No rows" })),
     /data-slot="empty-state"/,
   );
   assert.match(
-    render(h(ErrorState, { title: "Failed", description: "Try later" })),
+    provider(h(ErrorState, { title: "Failed", description: "Try later" })),
     /data-slot="error-state"/,
   );
   assert.match(
-    render(h(ErrorBanner, { error: new Error("Boom") })),
+    provider(h(ErrorBanner, { error: new Error("Boom") })),
     /Boom/,
   );
   assert.match(
-    render(h(UnsupportedPanel, { message: "No capability" })),
+    provider(h(UnsupportedPanel, { message: "No capability" })),
     /Not supported in this mode/,
   );
 
@@ -281,7 +281,7 @@ test("CopyField, Pagination and feedback primitives keep accessible markup", () 
 });
 
 test("field adapters validate props and keep the fixed-layer MultiSelect", () => {
-  const text = render(
+  const text = provider(
     h(TextField, {
       label: "Name",
       name: "name",
@@ -293,13 +293,13 @@ test("field adapters validate props and keep the fixed-layer MultiSelect", () =>
   assert.match(text, /aria-invalid="true"/);
   assert.match(text, /role="alert"/);
 
-  const password = render(
+  const password = provider(
     h(PasswordField, { label: "Password", name: "password" }),
   );
   assert.match(password, /type="password"/);
   assert.match(password, /data-slot="password-field"/);
 
-  const number = render(
+  const number = provider(
     h(NumberInput, {
       label: "Count",
       value: 3,
@@ -309,12 +309,14 @@ test("field adapters validate props and keep the fixed-layer MultiSelect", () =>
       step: 1,
     }),
   );
-  assert.match(number, /type="number"/);
+  assert.match(number, /role="spinbutton"/);
+  assert.match(number, /inputMode="decimal"/);
+  assert.match(number, /aria-valuenow="3"/);
   assert.match(number, /value="3"/);
   assert.doesNotMatch(number, /precision=/);
   assert.doesNotMatch(number, /label=/);
 
-  const multi = render(
+  const multi = provider(
     h(MultiSelect, {
       label: "Roles",
       options: [
@@ -329,7 +331,7 @@ test("field adapters validate props and keep the fixed-layer MultiSelect", () =>
   assert.match(multi, /Remove Alpha/);
   assert.match(multi, /data-slot="popover-anchor"/);
 
-  const slider = render(
+  const slider = provider(
     h(Slider, { label: "Opacity", value: 50, min: 0, max: 100, showValue: true }),
   );
   assert.match(slider, /type="range"/);

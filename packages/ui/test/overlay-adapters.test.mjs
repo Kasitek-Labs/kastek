@@ -339,8 +339,8 @@ test("alert-dialog preserves public Button composition, aria-busy, asChild and b
   assert.doesNotMatch(source, /useDesignPilotKit|useDesignKit|data-kt-pilot/);
   assert.match(source, /<AlertDialogPrimitive\.Action asChild>/);
   assert.match(source, /<AlertDialogPrimitive\.Cancel asChild>/);
-  assert.match(source, /data-slot="alert-dialog-action"/);
-  assert.match(source, /data-slot="alert-dialog-cancel"/);
+  assert.match(source, /actionChild\("alert-dialog-action", asChild, children\)/);
+  assert.match(source, /actionChild\("alert-dialog-cancel", asChild, children\)/);
   assert.match(source, /tone === "danger" \? "destructive" : "default"/);
   assert.match(source, /variant="outline"/);
   assert.match(source, /data-slot="alert-dialog-content"/);

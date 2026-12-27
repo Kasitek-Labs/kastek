@@ -4,6 +4,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AssistantChannelsView, AssistantChat, AssistantLauncher, AssistantLibrary, AssistantNavigation, AssistantSettingsView, applyAssistantStreamEvent } from "../dist/assistant/index.js";
+import { SharedDesignProvider } from "../dist/design-provider.js";
 
 const noop = () => {};
 
@@ -95,10 +96,12 @@ test("shared settings and channels own the section layout", () => {
 });
 
 test("shared library owns search, recents and archive controls", () => {
-  const html = renderToStaticMarkup(createElement(AssistantLibrary, {
-    onBack: noop, search: "", onSearch: noop, items: [{ id: "one", title: "Launch plan", updatedAt: new Date().toISOString() }],
-    onOpen: noop, pinnedIds: [], onTogglePin: noop, onArchive: noop, showArchived: false, onToggleArchived: noop, archivedItems: [],
-  }));
+  const html = renderToStaticMarkup(createElement(SharedDesignProvider, { accent: "ripple", theme: "light" },
+    createElement(AssistantLibrary, {
+      onBack: noop, search: "", onSearch: noop, items: [{ id: "one", title: "Launch plan", updatedAt: new Date().toISOString() }],
+      onOpen: noop, pinnedIds: [], onTogglePin: noop, onArchive: noop, showArchived: false, onToggleArchived: noop, archivedItems: [],
+    }),
+  ));
   assert.match(html, /Conversation library/);
   assert.match(html, /Search conversations/);
   assert.match(html, /Launch plan/);
