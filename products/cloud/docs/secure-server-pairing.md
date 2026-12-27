@@ -96,16 +96,9 @@ in `api/src/pairing/enrollment.ts` enforces explicit `assignmentVerified`,
 `product === "nexus"`, issuer match, public HTTPS origin, permission ceiling, and
 revocation checks for future provisioner integration.
 
-### Rollout and rollback
+### Deploy
 
-1. Apply database migrations (`006_host_enrollments.sql` in Cloud, `0075_nexus_enrollment.sql`
-   in Agent Server) and deploy compatible Cloud API first.
-2. Deploy updated Agent Server support (legacy `nxp_...` pairing codes and existing
-   connections remain active throughout).
-3. Enable the updated web UI flow.
-4. Rollback: disable new enrollment routes/UI if needed while keeping additive tables
-   and completed active pairings intact; revoke individual pairings with
-   `pnpm pairing revoke <pairingId>` for immediate cutoff.
+Apply the additive migrations (`006_host_enrollments.sql` in Cloud, `0075_nexus_enrollment.sql` in Agent Server) and deploy Cloud API, Agent Server, and the web UI together; legacy `nxp_...` pairing codes keep working. If immediate cutoff is needed, revoke individual pairings with `pnpm pairing revoke <pairingId>`.
 
 ## Pairing lifecycle (legacy pairing codes)
 

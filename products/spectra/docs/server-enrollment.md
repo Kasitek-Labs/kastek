@@ -72,11 +72,6 @@ immediately on `connected`, `cancelled`, `expired`, 4xx errors, modal close, or 
 - `Connections.tsx` emits protected env + `--token-stdin` CLI and Docker commands and
   stops polling once a runner reaches `active`, `revoked`, or pairing expiry.
 
-## Rollout and rollback
+## Deploy
 
-1. Apply `008_server_enrollments.sql` and deploy updated Spectra API first.
-2. Deploy updated `evals` servers (legacy `spc_...` pairing codes and existing saved
-   connections remain active).
-3. Deploy updated Spectra web UI.
-4. Rollback: disable new enrollment routes/UI while retaining additive tables and
-   active connections; revoke individual pairings or runners for immediate cutoff.
+Apply the additive migration (`008_server_enrollments.sql`) and deploy Spectra API, `evals`, and Spectra web together; legacy `spc_...` pairing codes keep working. If immediate cutoff is needed, revoke individual pairings or runners.
