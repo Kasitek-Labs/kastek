@@ -12,6 +12,11 @@ test('tenant configuration retains source fallback precedence, cookie and numeri
  assert.equal(config.session_cookie_secure,true);assert.equal(config.cors_allow_credentials,false);assert.equal(config.analytics_reporting_timeout_ms,250);
  assert.throws(()=>readConfig({DATABASE_URL:'postgres://not-the-tenant-variable'}),/Missing tenant database/);
 });
+test('partner legacy app origins parse for transition-safe same-origin checks',()=>{
+ const config=readConfig({TENANT_DATABASE_URL:'postgres://fixture',TENANT_PARTNER_APP_BASE_URL:'https://vessel.kasitek.co.za/',TENANT_PARTNER_LEGACY_APP_BASE_URLS:' https://portal.kasitek.co.za/ , https://vessel.kasitek.co.za, https://portal.kasitek.co.za '});
+ assert.equal(config.partner_app_base_url,'https://vessel.kasitek.co.za');
+ assert.deepEqual(config.partner_legacy_app_base_urls,['https://portal.kasitek.co.za','https://vessel.kasitek.co.za']);
+});
 test('tenant PostgreSQL timestamps retain source microseconds and UTC offset normalization',()=>{
  assert.equal(new UtcTimestamp('2026-10-02 18:20:30.123456',false).toISOString(),'2026-10-02T18:20:30.123456Z');
  assert.equal(new UtcTimestamp('2026-10-02 20:20:30.123456+02',true).toISOString(),'2026-10-02T18:20:30.123456Z');

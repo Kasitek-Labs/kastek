@@ -104,11 +104,16 @@
       "code"
     ],
     "redirect_uris": [
+      "https://vessel.kasitek.co.za/api/tenant/api/partner/auth/callback",
       "https://portal.kasitek.co.za/api/tenant/api/partner/auth/callback"
     ],
     "scope": "openid profile email offline_access",
     "token_endpoint_auth_method": "client_secret_basic",
-    "skip_consent": true
+    "skip_consent": true,
+    "post_logout_redirect_uris": [
+      "https://vessel.kasitek.co.za/login?audience=partner",
+      "https://portal.kasitek.co.za/login?audience=partner"
+    ]
   },
   {
     "client_id": "agents-execution",

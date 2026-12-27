@@ -27,6 +27,7 @@ export interface TenantConfig {
   hydra_admin_url: string | null;
   partner_oidc_redirect_uri: string;
   partner_app_base_url: string;
+  partner_legacy_app_base_urls: string[];
   invite_ttl_hours: number;
   admin_secret: string | null;
   resend_api_key: string | null;
@@ -94,6 +95,7 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   hydra_admin_url:optional('HYDRA_ADMIN_URL'),
   partner_oidc_redirect_uri:str('TENANT_PARTNER_OIDC_REDIRECT_URI','http://localhost:3010/api/tenant/api/partner/auth/callback'),
   partner_app_base_url:str('TENANT_PARTNER_APP_BASE_URL','http://localhost:3010').replace(/\/$/,''),
+  partner_legacy_app_base_urls:[...new Set((env.TENANT_PARTNER_LEGACY_APP_BASE_URLS ?? '').split(',').map(v=>v.trim().replace(/\/$/,'')).filter(Boolean))],
   invite_ttl_hours:n('TENANT_INVITE_TTL_HOURS',168),
   admin_secret:optional('TENANT_ADMIN_SECRET'),resend_api_key:optional('TENANT_RESEND_API_KEY') ?? optional('AUTH_RESEND_KEY'),
   resend_from_email:env.TENANT_RESEND_FROM_EMAIL ?? env.RESEND_FROM_EMAIL ?? 'KasiTek <onboarding@resend.dev>',

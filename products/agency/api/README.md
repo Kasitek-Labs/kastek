@@ -102,6 +102,7 @@ implemented.
 
 - Workspace resolution depends on request host or `TENANT_DEFAULT_WORKSPACE_SLUG`.
 - Hosted tenant domains can be derived automatically from `{workspace_slug}.{TENANT_PLATFORM_BASE_DOMAIN}`.
+- `TENANT_PARTNER_APP_BASE_URL` is the canonical partner origin used for OIDC redirects and logout. Set `TENANT_PARTNER_LEGACY_APP_BASE_URLS` to comma-separated exact origins accepted for same-origin partner actions during a hostname transition.
 - For local development, set `TENANT_DEFAULT_WORKSPACE_SLUG` if you are not routing real tenant domains locally.
 - Domain verification compares tenant domains against `TENANT_PORTAL_HOST_TARGET`. In local development this can be `localhost`; in production it should be your shared portal host such as `portal.kasitek.com`.
 - Client-user invites send through Resend when `TENANT_APP_BASE_URL` and `TENANT_RESEND_API_KEY` or `AUTH_RESEND_KEY` are configured.

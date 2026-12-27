@@ -109,5 +109,6 @@ export function requirePartnerSameOrigin(
   context: TenantContext,
 ) {
   const origin = request.headers.origin;
-  if (origin !== context.config.partner_app_base_url) throw unauthorized();
+  const allowed = [context.config.partner_app_base_url, ...context.config.partner_legacy_app_base_urls];
+  if (!origin || !allowed.includes(origin)) throw unauthorized();
 }
