@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import type { RunComparison, Trial } from "../lib/types";
 import { trajectoryFromExecution, type InspectionTrajectory } from "../lib/trajectory";
 import { normalizeVerifications } from "../lib/verification";
@@ -294,19 +295,28 @@ export function TrialInspectCard({
         {trial.costUsd !== null && trial.costUsd !== undefined ? <span>Cost ${Number(trial.costUsd).toFixed(4)}</span> : null}
         {trial.toolCalls.length > 0 ? <span>Tool calls {trial.toolCalls.length}</span> : null}
       </footer>
-      <details className="run-log trajectory-details" data-testid="trial-trajectory-details">
-        <summary className="muted small">
-          Trajectory · {trial.trajectory.steps.length} step{trial.trajectory.steps.length === 1 ? "" : "s"} ·{" "}
-          {trial.trajectory.metrics?.modelCalls !== undefined ? String(trial.trajectory.metrics.modelCalls) : "unknown"} model ·{" "}
-          {trial.trajectory.metrics?.toolCalls !== undefined ? String(trial.trajectory.metrics.toolCalls) : "unknown"} tools ·{" "}
-          {trial.trajectory.sourceFormat}
-          {!trial.trajectory.available ? " (partial)" : ""}
-        </summary>
+      <Disclosure
+        className="run-log trajectory-details"
+        data-testid="trial-trajectory-details"
+        summaryClassName="muted small"
+        summary={
+          <>
+            Trajectory · {trial.trajectory.steps.length} step{trial.trajectory.steps.length === 1 ? "" : "s"} ·{" "}
+            {trial.trajectory.metrics?.modelCalls !== undefined ? String(trial.trajectory.metrics.modelCalls) : "unknown"} model ·{" "}
+            {trial.trajectory.metrics?.toolCalls !== undefined ? String(trial.trajectory.metrics.toolCalls) : "unknown"} tools ·{" "}
+            {trial.trajectory.sourceFormat}
+            {!trial.trajectory.available ? " (partial)" : ""}
+          </>
+        }
+      >
         <TrajectoryInspect trajectory={trial.trajectory} onDownloadAtifV2={onDownloadTrajectory} />
-      </details>
+      </Disclosure>
       {trial.messages.length > 0 ? (
-        <details className="run-log">
-          <summary className="muted small">Transcript / turns ({trial.messages.length})</summary>
+        <Disclosure
+          className="run-log"
+          summaryClassName="muted small"
+          summary={<>Transcript / turns ({trial.messages.length})</>}
+        >
           <div className="stack">
             {trial.messages.map((message, index) => (
               <div key={index} className="trace-turn">
@@ -318,18 +328,20 @@ export function TrialInspectCard({
               </div>
             ))}
           </div>
-        </details>
+        </Disclosure>
       ) : null}
       {trial.toolCalls.length > 0 ? (
-        <details className="run-log">
-          <summary className="muted small">Tool calls ({trial.toolCalls.length})</summary>
+        <Disclosure
+          className="run-log"
+          summaryClassName="muted small"
+          summary={<>Tool calls ({trial.toolCalls.length})</>}
+        >
           <CodeBlock code={formatTraceValue(trial.toolCalls)} copyable={false} />
-        </details>
+        </Disclosure>
       ) : null}
-      <details className="run-log">
-        <summary className="muted small">Trial record</summary>
+      <Disclosure className="run-log" summaryClassName="muted small" summary="Trial record">
         <CodeBlock code={JSON.stringify(trial.raw, null, 2)} language="json" copyable={false} />
-      </details>
+      </Disclosure>
     </article>
   );
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -306,10 +307,9 @@ function PreviewPanel({ preview, onClose }: { preview: EvaluationEnvironmentPrev
           <strong>Warnings:</strong> {preview.warnings.join(" · ")}
         </Notice>
       ) : null}
-      <details className="events-panel">
-        <summary className="small muted">Capabilities & host binding</summary>
+      <Disclosure className="events-panel" summaryClassName="small muted" summary="Capabilities & host binding">
         <JsonPreview value={{ capabilities: preview.capabilities, binding: preview.binding ?? null }} />
-      </details>
+      </Disclosure>
     </section>
   );
 }
@@ -604,10 +604,9 @@ export function EnvironmentsPage() {
             <ErrorBanner error={leasesQuery.error} onRetry={leasesQuery.reload} />
             <LeaseTable leases={selectedLeases} empty="No leases for this environment" />
           </div>
-          <details className="events-panel">
-            <summary className="small muted">Definition snapshot</summary>
+          <Disclosure className="events-panel" summaryClassName="small muted" summary="Definition snapshot">
             <JsonPreview value={selected.raw} />
-          </details>
+          </Disclosure>
         </section>
       ) : null}
 

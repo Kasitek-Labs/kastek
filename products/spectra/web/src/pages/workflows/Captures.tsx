@@ -5,6 +5,7 @@ import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useQuery } from "../../lib/useQuery";
@@ -64,10 +65,9 @@ function CapturePreviewPanel({ preview }: { preview: CapturePreview }) {
           <CodeBlock code={preview.error} copyable={false} />
         </div>
       ) : null}
-      <details className="events-panel">
-        <summary className="small muted">Provenance details</summary>
+      <Disclosure className="events-panel" summaryClassName="small muted" summary="Provenance details">
         <JsonPreview value={preview.provenance} />
-      </details>
+      </Disclosure>
     </div>
   );
 }
@@ -346,10 +346,9 @@ function ManagedCaptures() {
                 <CodeBlock code={detailQuery.actual ?? "—"} copyable={false} />
               </div>
             </div>
-            <details className="events-panel">
-              <summary className="small muted">Provenance</summary>
+            <Disclosure className="events-panel" summaryClassName="small muted" summary="Provenance">
               <JsonPreview value={detailQuery.provenance} />
-            </details>
+            </Disclosure>
 
             <div className="panel stack">
               <h3>Draft case</h3>

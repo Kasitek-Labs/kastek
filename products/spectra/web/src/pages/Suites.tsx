@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -1336,24 +1337,16 @@ function SuiteEditor({
             <div className="panel-head">
               <h2>Publish summary</h2>
             </div>
-            <dl className="meta-grid">
-              <div>
-                <dt>Cases</dt>
-                <dd>{draft.cases.length}</dd>
-              </div>
-              <div>
-                <dt>Turns</dt>
-                <dd>{totalTurns}</dd>
-              </div>
-              <div>
-                <dt>Grader bindings</dt>
-                <dd>{graderTypes.length > 0 ? graderTypes.join(", ") : "none"}</dd>
-              </div>
-              <div>
-                <dt>Mode</dt>
-                <dd>{mode === "direct" ? "Direct server file" : "Managed workspace revision"}</dd>
-              </div>
-            </dl>
+            <DescriptionList>
+              <DescriptionListItem term="Cases">{draft.cases.length}</DescriptionListItem>
+              <DescriptionListItem term="Turns">{totalTurns}</DescriptionListItem>
+              <DescriptionListItem term="Grader bindings">
+                {graderTypes.length > 0 ? graderTypes.join(", ") : "none"}
+              </DescriptionListItem>
+              <DescriptionListItem term="Mode">
+                {mode === "direct" ? "Direct server file" : "Managed workspace revision"}
+              </DescriptionListItem>
+            </DescriptionList>
           </section>
         ) : (
           <RevisionsPanel
@@ -1387,28 +1380,18 @@ function SuiteEditor({
                 ? "Write the current draft to the suite file on the direct server with a stale-edit hash check. Existing runs keep their recorded suite hash."
                 : "Publish this validated draft as a new suite revision. Existing runs keep the pinned snapshot they evaluated."}
           </p>
-          <dl className="meta-grid">
-            <div>
-              <dt>Suite</dt>
-              <dd>{draft.name || "(unnamed)"}</dd>
-            </div>
-            <div>
-              <dt>Cases / turns</dt>
-              <dd>
-                {draft.cases.length} / {totalTurns}
-              </dd>
-            </div>
-            <div>
-              <dt>Grader types</dt>
-              <dd>{graderTypes.join(", ") || "none"}</dd>
-            </div>
-            <div>
-              <dt>Current digest</dt>
-              <dd>
-                <code>{confirmPublish.suiteHash ? confirmPublish.suiteHash.slice(0, 16) : "—"}</code>
-              </dd>
-            </div>
-          </dl>
+          <DescriptionList>
+            <DescriptionListItem term="Suite">{draft.name || "(unnamed)"}</DescriptionListItem>
+            <DescriptionListItem term="Cases / turns">
+              {draft.cases.length} / {totalTurns}
+            </DescriptionListItem>
+            <DescriptionListItem term="Grader types">
+              {graderTypes.join(", ") || "none"}
+            </DescriptionListItem>
+            <DescriptionListItem term="Current digest">
+              <code>{confirmPublish.suiteHash ? confirmPublish.suiteHash.slice(0, 16) : "—"}</code>
+            </DescriptionListItem>
+          </DescriptionList>
         </ConfirmDialog>
       ) : null}
 

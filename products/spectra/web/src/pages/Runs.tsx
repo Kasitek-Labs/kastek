@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
+import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -1102,25 +1104,30 @@ export function RunDetailPage() {
         </TabsContent>
       </Tabs>
 
-      <details className="panel events-panel" open={active}>
-        <summary>
-          <strong>Run events</strong> <span className="muted small">({mergedEvents.length})</span>{" "}
-          <span className="chip" data-testid="run-stream-status">
-            {streamStatus === "open"
-              ? "live stream"
-              : streamStatus === "reconnecting"
-                ? `reconnecting (${streamReconnects})`
-                : streamStatus === "ended"
-                  ? "stream ended"
-                  : "connecting"}
-          </span>
-          {streamReconnects > 0 ? (
-            <span className="muted small">
-              {" "}
-              resumed after event {lastEventSeqRef.current} · {streamReconnects} reconnect(s)
+      <Disclosure
+        className="panel events-panel"
+        open={active}
+        summary={
+          <>
+            <strong>Run events</strong> <span className="muted small">({mergedEvents.length})</span>{" "}
+            <span className="chip" data-testid="run-stream-status">
+              {streamStatus === "open"
+                ? "live stream"
+                : streamStatus === "reconnecting"
+                  ? `reconnecting (${streamReconnects})`
+                  : streamStatus === "ended"
+                    ? "stream ended"
+                    : "connecting"}
             </span>
-          ) : null}
-        </summary>
+            {streamReconnects > 0 ? (
+              <span className="muted small">
+                {" "}
+                resumed after event {lastEventSeqRef.current} · {streamReconnects} reconnect(s)
+              </span>
+            ) : null}
+          </>
+        }
+      >
         {mergedEvents.length ? (
           <ol className="event-list">
             {mergedEvents.map((event) => (
@@ -1133,7 +1140,7 @@ export function RunDetailPage() {
         ) : (
           <p className="muted small">No events recorded yet.</p>
         )}
-      </details>
+      </Disclosure>
 
       {rerunOpen ? (
         <Modal title="Rerun suite" onClose={() => setRerunOpen(false)}>
@@ -1226,40 +1233,28 @@ export function RunDetailPage() {
                 <p className="muted small">
                   {String(evidencePreview.schemaVersion ?? "spectra.evidence")} · immutable run evidence with provenance and grader fingerprints.
                 </p>
-                <dl className="meta-grid">
-                  <div>
-                    <dt>Schema</dt>
-                    <dd><code>{String(evidencePreview.schemaVersion ?? "—")}</code></dd>
-                  </div>
-                  <div>
-                    <dt>Run</dt>
-                    <dd>
-                      <code>{String(rec(evidencePreview.run).id ?? run.id)}</code> · {String(rec(evidencePreview.run).status ?? run.status)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Trials</dt>
-                    <dd>{Array.isArray(evidencePreview.trials) ? evidencePreview.trials.length : detail.trials.length}</dd>
-                  </div>
-                  <div>
-                    <dt>Engine</dt>
-                    <dd>
-                      {String(rec(evidencePreview.engine).name ?? "canonical")} {String(rec(evidencePreview.engine).version ?? "")}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Comparison</dt>
-                    <dd>
-                      {evidencePreview.comparison
-                        ? `${String(rec(rec(evidencePreview.comparison).summary).regressed ?? 0)} regressed · compatible ${String(rec(evidencePreview.comparison).compatible ?? "—")}`
-                        : "not included"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Stored artifacts</dt>
-                    <dd>{artifactsQuery.data?.artifacts.length ?? 0} private object(s) with SHA-256 checksums</dd>
-                  </div>
-                </dl>
+                <DescriptionList>
+                  <DescriptionListItem term="Schema">
+                    <code>{String(evidencePreview.schemaVersion ?? "—")}</code>
+                  </DescriptionListItem>
+                  <DescriptionListItem term="Run">
+                    <code>{String(rec(evidencePreview.run).id ?? run.id)}</code> · {String(rec(evidencePreview.run).status ?? run.status)}
+                  </DescriptionListItem>
+                  <DescriptionListItem term="Trials">
+                    {Array.isArray(evidencePreview.trials) ? evidencePreview.trials.length : detail.trials.length}
+                  </DescriptionListItem>
+                  <DescriptionListItem term="Engine">
+                    {String(rec(evidencePreview.engine).name ?? "canonical")} {String(rec(evidencePreview.engine).version ?? "")}
+                  </DescriptionListItem>
+                  <DescriptionListItem term="Comparison">
+                    {evidencePreview.comparison
+                      ? `${String(rec(rec(evidencePreview.comparison).summary).regressed ?? 0)} regressed · compatible ${String(rec(evidencePreview.comparison).compatible ?? "—")}`
+                      : "not included"}
+                  </DescriptionListItem>
+                  <DescriptionListItem term="Stored artifacts">
+                    {artifactsQuery.data?.artifacts.length ?? 0} private object(s) with SHA-256 checksums
+                  </DescriptionListItem>
+                </DescriptionList>
                 <JsonPreview value={evidencePreview} />
                 <div className="page-actions">
                   <Button type="button" variant="outline" onClick={() => { setEvidencePreview(null); setEvidencePreviewError(null); }}>

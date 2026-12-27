@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -788,10 +789,7 @@ export function PlanDetailPage() {
           ) : null}
           {parsedEditor.ok ? (
             <section className="panel stack" style={{ background: "transparent", padding: 0, border: 0 }}>
-              <details open>
-                <summary>
-                  <strong>Structured plan builder</strong>
-                </summary>
+              <Disclosure open summary={<strong>Structured plan builder</strong>}>
                 <div style={{ marginTop: 12 }}>
                   <PlanBuilder
                     mode={mode}
@@ -803,7 +801,7 @@ export function PlanDetailPage() {
                     }}
                   />
                 </div>
-              </details>
+              </Disclosure>
             </section>
           ) : null}
           <JsonEditor

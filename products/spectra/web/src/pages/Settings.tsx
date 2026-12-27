@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppearanceSettings } from "@kasitek-labs/ui/appearance-settings";
 import { Button } from "@kasitek-labs/ui/button";
+import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -103,24 +104,12 @@ export function SettingsPage() {
               <div className="panel-head">
                 <h2>Account</h2>
               </div>
-              <dl className="meta-grid">
-                <div>
-                  <dt>Name</dt>
-                  <dd>{account?.displayName}</dd>
-                </div>
-                <div>
-                  <dt>Email</dt>
-                  <dd>{account?.email}</dd>
-                </div>
-                <div>
-                  <dt>Sign-in mode</dt>
-                  <dd>Ory / KasiTek identity</dd>
-                </div>
-                <div>
-                  <dt>Account created</dt>
-                  <dd>{formatDate(account?.createdAt)}</dd>
-                </div>
-              </dl>
+              <DescriptionList>
+                <DescriptionListItem term="Name">{account?.displayName}</DescriptionListItem>
+                <DescriptionListItem term="Email">{account?.email}</DescriptionListItem>
+                <DescriptionListItem term="Sign-in mode">Ory / KasiTek identity</DescriptionListItem>
+                <DescriptionListItem term="Account created">{formatDate(account?.createdAt)}</DescriptionListItem>
+              </DescriptionList>
               <div className="page-actions">
                 <Button
                   type="button"
@@ -395,26 +384,20 @@ function WorkspaceTab({
           <h2>Product telemetry &amp; privacy</h2>
         </div>
         {telemetryQuery.data ? (
-          <dl className="meta-grid">
-            <div>
-              <dt>Status</dt>
-              <dd>
-                {telemetryQuery.data.active
-                  ? telemetryQuery.data.debug
-                    ? "Active (debug mode — local stderr only)"
-                    : "Active"
-                  : telemetryQuery.data.enabled
-                    ? "Inactive (no endpoint configured)"
-                    : `Disabled (${telemetryQuery.data.reason ?? "opt-out"})`}
-              </dd>
-            </div>
-            <div>
-              <dt>Opt-out variables</dt>
-              <dd>
-                <code>{telemetryQuery.data.optOutEnvVars.join(", ")}</code>
-              </dd>
-            </div>
-          </dl>
+          <DescriptionList>
+            <DescriptionListItem term="Status">
+              {telemetryQuery.data.active
+                ? telemetryQuery.data.debug
+                  ? "Active (debug mode — local stderr only)"
+                  : "Active"
+                : telemetryQuery.data.enabled
+                  ? "Inactive (no endpoint configured)"
+                  : `Disabled (${telemetryQuery.data.reason ?? "opt-out"})`}
+            </DescriptionListItem>
+            <DescriptionListItem term="Opt-out variables">
+              <code>{telemetryQuery.data.optOutEnvVars.join(", ")}</code>
+            </DescriptionListItem>
+          </DescriptionList>
         ) : (
           <p className="muted small">Telemetry status unavailable from this server.</p>
         )}

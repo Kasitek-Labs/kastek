@@ -41,4 +41,6 @@ export * from "./fields.js";
 export * from "./code.js";
 export * from "./feedback.js";
 export * from "./appearance-settings.js";
+export * from "./disclosure.js";
+export * from "./description-list.js";
 export * from "./shell.js";

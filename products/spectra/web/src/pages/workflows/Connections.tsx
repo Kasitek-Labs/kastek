@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -890,10 +891,9 @@ function AgentServersPanel() {
                   <code>{id}</code> · <code>{String(connection.baseUrl ?? "")}</code>
                 </div>
                 {healthResults[id] ? (
-                  <details className="events-panel" style={{ marginTop: 6 }}>
-                    <summary className="small muted">Health result</summary>
+                  <Disclosure className="events-panel" style={{ marginTop: 6 }} summaryClassName="small muted" summary="Health result">
                     <JsonPreview value={healthResults[id]} />
-                  </details>
+                  </Disclosure>
                 ) : null}
                 {agentLists[id] ? (
                   <div className="small" style={{ marginTop: 6 }}>
@@ -1184,10 +1184,9 @@ function DirectConnections() {
                     <code>{id}</code> · <code>{String(connection.baseUrl ?? "")}</code>
                   </div>
                   {healthResults[id] ? (
-                    <details className="events-panel" style={{ marginTop: 6 }}>
-                      <summary className="small muted">Health result</summary>
+                    <Disclosure className="events-panel" style={{ marginTop: 6 }} summaryClassName="small muted" summary="Health result">
                       <JsonPreview value={healthResults[id]} />
-                    </details>
+                    </Disclosure>
                   ) : null}
                   {agentLists[id] ? (
                     <div className="small" style={{ marginTop: 6 }}>

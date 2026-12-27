@@ -1,5 +1,6 @@
 import { Button } from "@kasitek-labs/ui/button";
 import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { budgetMetrics } from "../lib/trajectory";
 import { useMemo, useState } from "react";
 import type { InspectionTrajectory, InspectionTrajectoryAction, InspectionTrajectoryStep } from "../lib/trajectory";
@@ -77,15 +78,13 @@ function TrajectoryActionCard({ action }: { action: InspectionTrajectoryAction }
         </span>
       </header>
       {action.errorMessage ? <Notice tone="error">{action.errorMessage}</Notice> : null}
-      <details className="run-log">
-        <summary className="muted small">Arguments</summary>
+      <Disclosure className="run-log" summaryClassName="muted small" summary="Arguments">
         <CodeBlock code={formatJson(action.arguments)} copyable={false} />
-      </details>
+      </Disclosure>
       {action.output !== undefined ? (
-        <details className="run-log">
-          <summary className="muted small">Observation / output</summary>
+        <Disclosure className="run-log" summaryClassName="muted small" summary="Observation / output">
           <CodeBlock code={formatJson(action.output)} copyable={false} />
-        </details>
+        </Disclosure>
       ) : (
         <p className="muted small">No observation captured for this action.</p>
       )}
@@ -93,10 +92,9 @@ function TrajectoryActionCard({ action }: { action: InspectionTrajectoryAction }
         <div className="muted small mono">events: {action.eventIds.join(", ")}</div>
       ) : null}
       {action.extensions && Object.keys(action.extensions).length > 0 ? (
-        <details className="run-log">
-          <summary className="muted small">Source metadata</summary>
+        <Disclosure className="run-log" summaryClassName="muted small" summary="Source metadata">
           <CodeBlock code={formatJson(action.extensions)} copyable={false} />
-        </details>
+        </Disclosure>
       ) : null}
     </article>
   );
@@ -152,18 +150,24 @@ function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
         </div>
       ) : null}
       {step.text && longText ? (
-        <details className="run-log">
-          <summary className="muted small">Message ({step.text.length} chars)</summary>
+        <Disclosure
+          className="run-log"
+          summaryClassName="muted small"
+          summary={<>Message ({step.text.length} chars)</>}
+        >
           <CodeBlock code={step.text} copyable={false} />
-        </details>
+        </Disclosure>
       ) : step.text ? (
         <CodeBlock code={step.text} copyable={false} className="trajectory-message" />
       ) : null}
       {step.reasoning ? (
-        <details className="run-log">
-          <summary className="muted small">Reasoning ({step.reasoning.length} chars)</summary>
+        <Disclosure
+          className="run-log"
+          summaryClassName="muted small"
+          summary={<>Reasoning ({step.reasoning.length} chars)</>}
+        >
           <CodeBlock code={step.reasoning} copyable={false} />
-        </details>
+        </Disclosure>
       ) : null}
       {step.actions.length > 0 ? (
         <div className="trajectory-actions">
@@ -174,10 +178,9 @@ function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
         <div className="muted small mono">events: {step.eventIds.join(", ")}</div>
       ) : null}
       {step.extensions && Object.keys(step.extensions).length > 0 ? (
-        <details className="run-log">
-          <summary className="muted small">Step metadata / extensions</summary>
+        <Disclosure className="run-log" summaryClassName="muted small" summary="Step metadata / extensions">
           <CodeBlock code={formatJson(step.extensions)} copyable={false} />
-        </details>
+        </Disclosure>
       ) : null}
     </article>
   );
@@ -255,12 +258,15 @@ export function TrajectoryInspect({
           </Notice>
         ) : null}
         {trajectory.losses.length > 0 ? (
-          <details className="run-log">
-            <summary className="muted small">Conversion losses ({trajectory.losses.length})</summary>
+          <Disclosure
+            className="run-log"
+            summaryClassName="muted small"
+            summary={<>Conversion losses ({trajectory.losses.length})</>}
+          >
             <ul className="muted small">
               {trajectory.losses.map((loss, index) => <li key={index}>{loss}</li>)}
             </ul>
-          </details>
+          </Disclosure>
         ) : null}
       </div>
 

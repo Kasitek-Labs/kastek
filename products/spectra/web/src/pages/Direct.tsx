@@ -4,6 +4,7 @@ import { Badge } from "@kasitek-labs/ui/badge";
 import { Button } from "@kasitek-labs/ui/button";
 import { Card } from "@kasitek-labs/ui/card";
 import { CodeBlock } from "@kasitek-labs/ui/code";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -558,10 +559,13 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                   </div>
                 ) : null}
                 {runStatus.log && runStatus.log.length > 0 ? (
-                  <details className="run-log">
-                    <summary className="muted small">Server output ({runStatus.log.length} lines)</summary>
+                  <Disclosure
+                    className="run-log"
+                    summaryClassName="muted small"
+                    summary={<>Server output ({runStatus.log.length} lines)</>}
+                  >
                     <CodeBlock code={runStatus.log.slice(-60).join("\n")} copyable={false} />
-                  </details>
+                  </Disclosure>
                 ) : null}
               </div>
             ) : null}
@@ -862,10 +866,9 @@ function DirectResults({ connection, token }: DirectContextProps) {
                   }
                 />
               ) : compareOutput ? (
-                <details>
-                  <summary>Comparison output</summary>
+                <Disclosure summary="Comparison output">
                   <CodeBlock code={JSON.stringify(compareOutput, null, 2)} language="json" copyable={false} />
-                </details>
+                </Disclosure>
               ) : null}
             </div>
           </Card>
@@ -1002,10 +1005,9 @@ function DirectBundleDetail({
       <div>
         <h3>Manifest &amp; checksums</h3>
         <div className="stack">
-          <details className="run-log" open>
-            <summary className="muted small">Bundle manifest</summary>
+          <Disclosure className="run-log" open summaryClassName="muted small" summary="Bundle manifest">
             <CodeBlock code={JSON.stringify(detail.manifest ?? {}, null, 2)} language="json" copyable={false} />
-          </details>
+          </Disclosure>
           <ErrorBanner error={checksumError} onRetry={onRetryChecksums} />
           {checksums ? (
             <CodeBlock code={checksums} copyable={false} />

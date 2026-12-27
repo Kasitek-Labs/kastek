@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -202,10 +203,9 @@ function ToolsPanel({ canEdit }: { canEdit: boolean }) {
                   </TableCell>
                   <TableCell>
                     {tool.url ? <code className="small">{tool.url}</code> : <span className="muted">—</span>}
-                    <details className="run-log">
-                      <summary className="muted small">Schema &amp; config</summary>
+                    <Disclosure className="run-log" summaryClassName="muted small" summary={<>Schema &amp; config</>}>
                       <JsonPreview value={{ inputSchema: tool.inputSchema, config: tool.config }} />
-                    </details>
+                    </Disclosure>
                   </TableCell>
                   <TableCell>
                     {tool.credentialNames.length === 0 ? (

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { CommandPalette, type CommandPaletteItem } from "@kasitek-labs/ui/command-palette";
 import { ConfirmDialog as SharedConfirmDialog } from "@kasitek-labs/ui/confirm-dialog";
 import { JsonEditor as SharedJsonEditor, JsonPreview as SharedJsonPreview } from "@kasitek-labs/ui/code";
+import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
 import { UnsupportedPanel as SharedUnsupportedPanel } from "@kasitek-labs/ui/feedback";
 import {
   PageHeader,
@@ -196,14 +197,13 @@ export function ConfirmDialog({
 
 export function MetaGrid({ entries }: { entries: Array<[string, ReactNode]> }) {
   return (
-    <dl className="meta-grid">
+    <DescriptionList>
       {entries.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
+        <DescriptionListItem key={label} term={label}>
+          {value}
+        </DescriptionListItem>
       ))}
-    </dl>
+    </DescriptionList>
   );
 }
 

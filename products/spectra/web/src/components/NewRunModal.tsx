@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -613,10 +614,14 @@ function NewRunModalDialog({
                     </>
                   ) : null}
                   {chosenSuite.cases.length > 0 ? (
-                    <details className="new-run-cases">
-                      <summary>
-                        Preview {chosenSuite.cases.length} case{chosenSuite.cases.length === 1 ? "" : "s"}
-                      </summary>
+                    <Disclosure
+                      className="new-run-cases"
+                      summary={
+                        <>
+                          Preview {chosenSuite.cases.length} case{chosenSuite.cases.length === 1 ? "" : "s"}
+                        </>
+                      }
+                    >
                       <ul>
                         {chosenSuite.cases.map((item) => (
                           <li key={item.id}>{item.title || item.id}</li>
@@ -625,7 +630,7 @@ function NewRunModalDialog({
                       {suitePreview?.digest ? (
                         <div className="muted small mono">digest {suitePreview.digest.slice(0, 16)}…</div>
                       ) : null}
-                    </details>
+                    </Disclosure>
                   ) : null}
                 </div>
               ) : null}

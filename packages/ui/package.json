@@ -74,6 +74,14 @@
       "types": "./dist/copy-field.d.ts",
       "default": "./dist/copy-field.js"
     },
+    "./disclosure": {
+      "types": "./dist/disclosure.d.ts",
+      "default": "./dist/disclosure.js"
+    },
+    "./description-list": {
+      "types": "./dist/description-list.d.ts",
+      "default": "./dist/description-list.js"
+    },
     "./appearance-settings": {
       "types": "./dist/appearance-settings.d.ts",
       "default": "./dist/appearance-settings.js"
