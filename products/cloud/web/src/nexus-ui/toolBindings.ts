@@ -2,6 +2,68 @@ import type { McpOAuthAppStatus } from "./oauthApps";
 
 export type { McpOAuthAppStatus } from "./oauthApps";
 
+export type ToolRiskLevel = "read" | "write" | "destructive" | "external" | "financial" | "admin";
+export type ToolSourceKind = "builtin" | "mcp" | "http" | "custom";
+export type ToolConnectionKind = "http" | "mcp" | "none";
+
+export const TOOL_RISK_ORDER: Record<ToolRiskLevel, number> = {
+  read: 0,
+  write: 1,
+  external: 1,
+  financial: 2,
+  destructive: 2,
+  admin: 3,
+};
+
+export function normalizeToolRisk(value: unknown): ToolRiskLevel | null {
+  return value === "read" ||
+    value === "write" ||
+    value === "destructive" ||
+    value === "external" ||
+    value === "financial" ||
+    value === "admin"
+    ? value
+    : null;
+}
+
+export function toolRiskLabel(risk: ToolRiskLevel | null | undefined): string {
+  switch (risk) {
+    case "read":
+      return "Read";
+    case "write":
+      return "Write";
+    case "destructive":
+      return "Destructive";
+    case "external":
+      return "External";
+    case "financial":
+      return "Financial";
+    case "admin":
+      return "Admin";
+    default:
+      return "Unknown";
+  }
+}
+
+export function toolRiskTone(
+  risk: ToolRiskLevel | null | undefined,
+): "success" | "warning" | "danger" | "info" | "neutral" {
+  switch (risk) {
+    case "read":
+      return "success";
+    case "write":
+    case "financial":
+      return "warning";
+    case "destructive":
+    case "admin":
+      return "danger";
+    case "external":
+      return "info";
+    default:
+      return "neutral";
+  }
+}
+
 export interface McpCatalogueItem {
   id: string;
   name: string;
@@ -38,6 +100,42 @@ export interface McpConnectionRecord {
   toolCount: number;
   accountLabel: string | null;
   accountEmail: string | null;
+  accountIdentity?: string | null;
+  risk?: ToolRiskLevel | null;
+  catalogueReviewRequired?: boolean;
+  catalogueReviewReason?: string | null;
+}
+
+export type HttpConnectionStatus = "available" | "unavailable" | "needs_auth" | "error" | "disabled";
+export type HttpConnectionVerificationState =
+  | "saved"
+  | "unverified"
+  | "verified"
+  | "authentication_required"
+  | "disabled";
+export type HttpConnectionAuthType = "none" | "bearer" | "api_key" | "basic" | "custom_headers";
+
+/** Safe HTTP connection summary. Credentials and secret values are never retained. */
+export interface HttpConnectionRecord {
+  id: string;
+  name: string;
+  baseUrl: string;
+  healthPath: string | null;
+  authType: HttpConnectionAuthType;
+  hasAuth: boolean;
+  status: HttpConnectionStatus;
+  verificationState: HttpConnectionVerificationState;
+  testProof: "none" | "reachability" | "authenticated";
+  lastHealthAt: string | null;
+  lastErrorCode: string | null;
+  revision: number;
+}
+
+export interface WorkspaceAgentToolHolder {
+  id: string;
+  name: string;
+  tools: readonly string[];
+  builtinTools?: readonly string[];
 }
 
 export interface WorkspaceToolRecord {
@@ -46,6 +144,8 @@ export interface WorkspaceToolRecord {
   kind: string;
   config?: Record<string, unknown>;
   latest_version?: number | null;
+  latestVersion?: number | null;
+  schema?: Record<string, unknown>;
 }
 
 export type BuiltinToolId =
@@ -63,6 +163,131 @@ export interface BuiltinToolOption {
   configured?: boolean;
   requiresSetup?: boolean;
   setupNote?: string;
+  prerequisites?: string[];
+  risk?: ToolRiskLevel;
+}
+
+export interface BuiltinToolAvailability {
+  available: boolean | null;
+  selectableWhenUnchecked: boolean;
+  statusLabel: string;
+  reason: string | null;
+}
+
+export function builtinToolAvailability(option: BuiltinToolOption): BuiltinToolAvailability {
+  const prerequisites = option.prerequisites?.filter(Boolean) ?? [];
+  const reason =
+    (option.setupNote && option.setupNote.trim()) ||
+    prerequisites.join(" ") ||
+    null;
+  if (option.configured === false) {
+    return {
+      available: false,
+      selectableWhenUnchecked: false,
+      statusLabel: "Not configured",
+      reason,
+    };
+  }
+  if (option.configured === true) {
+    return {
+      available: true,
+      selectableWhenUnchecked: true,
+      statusLabel: "Available",
+      reason: option.requiresSetup ? reason : null,
+    };
+  }
+  return {
+    available: null,
+    selectableWhenUnchecked: true,
+    statusLabel: "Availability unknown",
+    reason: "Server does not report built-in tool availability.",
+  };
+}
+
+export interface ToolCapabilities {
+  detected: boolean;
+  legacy: boolean;
+  serverVersion: string | null;
+  apiVersion: string | null;
+  httpConnections: boolean;
+  httpActionBuilder: boolean;
+  httpImporters: string[];
+  mcpCatalogueSearch: boolean;
+  builtinMetadata: boolean;
+}
+
+export const LEGACY_TOOL_CAPABILITIES: ToolCapabilities = {
+  detected: false,
+  legacy: true,
+  serverVersion: null,
+  apiVersion: null,
+  httpConnections: false,
+  httpActionBuilder: false,
+  httpImporters: [],
+  mcpCatalogueSearch: false,
+  builtinMetadata: false,
+};
+
+export function normalizeToolCapabilities(payload: unknown): ToolCapabilities {
+  const root = asRecord(payload);
+  const nested = asRecord(root.capabilities);
+  const toolsSource =
+    root.tools !== undefined ? root.tools : nested.tools !== undefined ? nested.tools : undefined;
+  if (!toolsSource || typeof toolsSource !== "object" || Array.isArray(toolsSource)) {
+    return {
+      ...LEGACY_TOOL_CAPABILITIES,
+      serverVersion: typeof root.serverVersion === "string" ? root.serverVersion : null,
+      apiVersion: typeof root.apiVersion === "string" ? root.apiVersion : null,
+    };
+  }
+  const tools = toolsSource as Record<string, unknown>;
+  const importers = Array.isArray(tools.httpImporters)
+    ? tools.httpImporters.filter(
+        (entry): entry is string => entry === "openapi" || entry === "curl",
+      )
+    : [];
+  return {
+    detected: true,
+    legacy: false,
+    serverVersion: typeof root.serverVersion === "string" ? root.serverVersion : null,
+    apiVersion: typeof root.apiVersion === "string" ? root.apiVersion : null,
+    httpConnections: tools.httpConnections === true,
+    httpActionBuilder: tools.httpActionBuilder === true,
+    httpImporters: [...new Set(importers)],
+    mcpCatalogueSearch: tools.mcpCatalogueSearch === true,
+    builtinMetadata: tools.builtinMetadata === true,
+  };
+}
+
+export function toolCapabilitiesUpgradeLabel(capabilities: ToolCapabilities): string | null {
+  if (capabilities.legacy) return "Upgrade Agent Server to manage tool connections and actions.";
+  if (!capabilities.httpConnections || !capabilities.httpActionBuilder) {
+    return "Some HTTP tool management features require a newer Agent Server.";
+  }
+  return null;
+}
+
+export function createToolCatalogRequestGuard(): {
+  activate: (scopeKey: string) => string;
+  isCurrent: (token: string) => boolean;
+  invalidate: () => void;
+} {
+  let active = "";
+  let sequence = 0;
+  return {
+    activate(scopeKey: string) {
+      sequence += 1;
+      active = `${scopeKey}#${sequence}`;
+      return active;
+    },
+    isCurrent(token: string) {
+      return token.length > 0 && token === active;
+    },
+    invalidate() {
+      sequence += 1;
+      active = "";
+    },
+  };
 }
 
 export const BUILTIN_TOOLS: readonly BuiltinToolOption[] = [
@@ -500,6 +725,13 @@ export function normalizeMcpConnection(raw: Record<string, unknown>): McpConnect
   const oauthCallbackRaw = raw.oauth_callback_url ?? raw.oauthCallbackUrl;
   const accountLabelRaw = raw.account_label ?? raw.accountLabel;
   const accountEmailRaw = raw.account_email ?? raw.accountEmail;
+  const accountIdentityRaw = raw.account_identity ?? raw.accountIdentity;
+  const authConfig = asRecord(raw.auth_config ?? raw.authConfig);
+  const risk = normalizeToolRisk(raw.risk ?? authConfig.risk);
+  const catalogueReviewRequiredRaw =
+    raw.catalogue_review_required ?? raw.catalogueReviewRequired;
+  const catalogueReviewReasonRaw =
+    raw.catalogue_review_reason ?? raw.catalogueReviewReason;
 
   return {
     id: String(raw.id ?? ""),
@@ -516,7 +748,124 @@ export function normalizeMcpConnection(raw: Record<string, unknown>): McpConnect
     toolCount,
     accountLabel: typeof accountLabelRaw === "string" && accountLabelRaw ? accountLabelRaw : null,
     accountEmail: typeof accountEmailRaw === "string" && accountEmailRaw ? accountEmailRaw : null,
+    accountIdentity:
+      typeof accountIdentityRaw === "string" && accountIdentityRaw ? accountIdentityRaw : null,
+    risk,
+    ...(typeof catalogueReviewRequiredRaw === "boolean"
+      ? { catalogueReviewRequired: catalogueReviewRequiredRaw }
+      : {}),
+    catalogueReviewReason:
+      typeof catalogueReviewReasonRaw === "string" && catalogueReviewReasonRaw
+        ? catalogueReviewReasonRaw
+        : null,
   };
+}
+
+function normalizeHttpStatus(value: unknown): HttpConnectionStatus {
+  return value === "available" ||
+    value === "needs_auth" ||
+    value === "error" ||
+    value === "disabled"
+    ? value
+    : "unavailable";
+}
+
+function normalizeHttpVerificationState(
+  value: unknown,
+  status: HttpConnectionStatus,
+): HttpConnectionVerificationState {
+  if (
+    value === "saved" ||
+    value === "unverified" ||
+    value === "verified" ||
+    value === "authentication_required" ||
+    value === "disabled"
+  ) {
+    return value;
+  }
+  if (status === "disabled") return "disabled";
+  if (status === "needs_auth") return "authentication_required";
+  return "saved";
+}
+
+/** Normalizes only non-secret HTTP connection metadata. */
+export function normalizeHttpConnection(raw: Record<string, unknown>): HttpConnectionRecord {
+  const status = normalizeHttpStatus(raw.status);
+  const authTypeRaw = raw.authType ?? raw.auth_type;
+  const authType: HttpConnectionAuthType =
+    authTypeRaw === "bearer" ||
+    authTypeRaw === "api_key" ||
+    authTypeRaw === "basic" ||
+    authTypeRaw === "custom_headers"
+      ? authTypeRaw
+      : "none";
+  const revisionRaw = raw.revision;
+  const revision = typeof revisionRaw === "number" && Number.isFinite(revisionRaw)
+    ? revisionRaw
+    : Number(revisionRaw) || 1;
+  const testProofRaw = raw.testProof ?? raw.test_proof;
+  const testProof =
+    testProofRaw === "reachability" || testProofRaw === "authenticated"
+      ? testProofRaw
+      : "none";
+  const baseUrlRaw = raw.baseUrl ?? raw.base_url;
+  const healthPathRaw = raw.healthPath ?? raw.health_path;
+  const lastHealthRaw = raw.lastHealthAt ?? raw.last_health_at;
+  const lastErrorRaw = raw.lastErrorCode ?? raw.last_error_code;
+  const verificationRaw = raw.verificationState ?? raw.verification_state;
+  return {
+    id: String(raw.id ?? ""),
+    name: String(raw.name ?? "HTTP connection"),
+    baseUrl: typeof baseUrlRaw === "string" ? baseUrlRaw : "",
+    healthPath: typeof healthPathRaw === "string" && healthPathRaw ? healthPathRaw : null,
+    authType,
+    hasAuth: raw.hasAuth === true || raw.has_auth === true,
+    status,
+    verificationState: normalizeHttpVerificationState(verificationRaw, status),
+    testProof,
+    lastHealthAt:
+      typeof lastHealthRaw === "string" && lastHealthRaw ? lastHealthRaw : null,
+    lastErrorCode:
+      typeof lastErrorRaw === "string" && lastErrorRaw ? lastErrorRaw : null,
+    revision,
+  };
+}
+
+export function normalizeHttpConnections(payload: unknown): HttpConnectionRecord[] {
+  const raw = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === "object" && Array.isArray((payload as { connections?: unknown }).connections)
+      ? (payload as { connections: unknown[] }).connections
+      : [];
+  return raw
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry))
+    .map(normalizeHttpConnection)
+    .filter((entry) => Boolean(entry.id));
+}
+
+export function httpConnectionStatusLabel(connection: HttpConnectionRecord): string {
+  if (connection.status === "disabled") return "Disabled";
+  if (connection.status === "needs_auth" || connection.verificationState === "authentication_required") {
+    return "Needs auth";
+  }
+  if (connection.status === "error") return "Error";
+  if (connection.verificationState === "verified") return "Verified";
+  if (connection.status === "available") return "Available";
+  return "Unverified";
+}
+
+export function httpConnectionStatusTone(
+  connection: HttpConnectionRecord,
+): "success" | "warning" | "danger" | "neutral" {
+  if (connection.status === "disabled") return "neutral";
+  if (connection.status === "error") return "danger";
+  if (connection.status === "needs_auth" || connection.status === "unavailable") return "warning";
+  if (connection.verificationState === "verified" || connection.status === "available") return "success";
+  return "neutral";
+}
+
+export function httpConnectionHost(connection: Pick<HttpConnectionRecord, "baseUrl">): string {
+  return connection.baseUrl ? hostForUrl(connection.baseUrl) : "";
 }
 
 export function suggestConnectionName(baseName: string, existingNames: readonly string[]): string {
@@ -530,6 +879,52 @@ export function suggestConnectionName(baseName: string, existingNames: readonly 
   return `${base} ${suffix}`;
 }
 
+export interface ToolActionChoice {
+  toolId: string;
+  toolName: string;
+  name: string;
+  description: string;
+  kind: string;
+  sourceKind: ToolSourceKind;
+  sourceLabel: string;
+  risk: ToolRiskLevel;
+  riskSource: "tool" | "connection" | "inferred";
+  requiresApproval: boolean;
+  requiredGrants: string[];
+  version: number | null;
+  method: string | null;
+  path: string | null;
+  target: string | null;
+  connectionId: string | null;
+  connectionKind: ToolConnectionKind;
+  connectionName: string;
+  connectionMissing: boolean;
+  available: boolean;
+  unavailableReason: string | null;
+  selectedAgents: string[];
+  catalogueId: string | null;
+  iconData: string | null;
+  toolCount: number;
+  host: string;
+  status: string;
+}
+
+export interface ToolConnectionGroup {
+  key: string;
+  kind: ToolConnectionKind | "custom";
+  connectionId: string | null;
+  name: string;
+  accountLabel: string | null;
+  host: string;
+  status: string;
+  statusLabel: string;
+  statusTone: "success" | "warning" | "danger" | "neutral";
+  missing: boolean;
+  pending: boolean;
+  risk: ToolRiskLevel | null;
+  tools: ToolActionChoice[];
+}
+
 export interface ReadyMcpToolChoice {
   toolId: string;
   connectionId: string;
@@ -540,6 +935,13 @@ export interface ReadyMcpToolChoice {
   toolCount: number;
   host: string;
   toolName: string;
+  risk?: ToolRiskLevel;
+  requiresApproval?: boolean;
+  version?: number | null;
+  sourceLabel?: string;
+  selectedAgents?: string[];
+  available?: boolean;
+  unavailableReason?: string | null;
 }
 
 export interface OtherToolChoice {
@@ -547,6 +949,21 @@ export interface OtherToolChoice {
   name: string;
   kind: string;
   description: string;
+  risk?: ToolRiskLevel;
+  requiresApproval?: boolean;
+  requiredGrants?: string[];
+  version?: number | null;
+  sourceLabel?: string;
+  connectionId?: string | null;
+  connectionName?: string;
+  connectionMissing?: boolean;
+  available?: boolean;
+  unavailableReason?: string | null;
+  selectedAgents?: string[];
+  host?: string;
+  method?: string | null;
+  path?: string | null;
+  target?: string | null;
 }
 
 export interface WorkspaceToolChoices {
@@ -554,57 +971,327 @@ export interface WorkspaceToolChoices {
   mcpPending: McpConnectionRecord[];
   otherTools: OtherToolChoice[];
   unknownAttachedIds: string[];
+  actions: ToolActionChoice[];
+  connectionGroups: ToolConnectionGroup[];
+}
+
+export interface WorkspaceToolChoiceOptions {
+  httpConnections?: readonly HttpConnectionRecord[];
+  agents?: readonly WorkspaceAgentToolHolder[];
+  selectedAgentsByTool?: Readonly<Record<string, readonly string[]>>;
+}
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0).map((entry) => entry.trim()))];
+}
+
+function toolVersionOf(tool: WorkspaceToolRecord): number | null {
+  const raw = tool.latest_version ?? tool.latestVersion;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
+  if (typeof raw === "string" && raw.trim() && Number.isFinite(Number(raw))) return Math.floor(Number(raw));
+  return null;
+}
+
+function normalizeMethod(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const upper = value.trim().toUpperCase();
+  return ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].includes(upper) ? upper : null;
+}
+
+function inferHttpRisk(method: string | null, host: string): ToolRiskLevel {
+  if (/(stripe|paypal|checkout|billing|payment)/.test(host.toLowerCase())) return "financial";
+  if (/(admin|iam|identity|auth0|okta|vault|secrets)/.test(host.toLowerCase())) return "admin";
+  if (method === "GET" || method === "HEAD") return "read";
+  if (method === "DELETE") return "destructive";
+  return "write";
+}
+
+function inferMcpRisk(config: Record<string, unknown>): ToolRiskLevel {
+  const annotations = asRecord(config.annotations);
+  if (annotations.destructiveHint === true) return "destructive";
+  if (annotations.readOnlyHint === true) return "read";
+  if (annotations.openWorldHint === true) return "external";
+  return "write";
+}
+
+function httpSourceLabel(config: Record<string, unknown>): string {
+  const source = asRecord(asRecord(config.httpAction).source);
+  const kind = source.kind;
+  if (kind === "openapi") return "OpenAPI";
+  if (kind === "curl") return "cURL";
+  if (kind === "manual") return "Manual";
+  return "HTTP";
+}
+
+function pathFromConfig(config: Record<string, unknown>, method: string | null): string | null {
+  const action = asRecord(config.httpAction);
+  const template = nonEmptyString(action.pathTemplate);
+  if (template) return template;
+  const url = nonEmptyString(config.url);
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return method ? url : null;
+  }
+}
+
+function selectedAgentsFor(
+  toolId: string,
+  options: WorkspaceToolChoiceOptions,
+): string[] {
+  const direct = options.selectedAgentsByTool?.[toolId];
+  if (direct) return [...new Set(direct.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const fromAgents = (options.agents ?? [])
+    .filter((agent) => agent.tools.includes(toolId) || (agent.builtinTools ?? []).includes(toolId))
+    .map((agent) => agent.name || agent.id)
+    .filter(Boolean);
+  return [...new Set(fromAgents)].sort((a, b) => a.localeCompare(b));
+}
+
+export function listWorkspaceToolActions(
+  tools: readonly WorkspaceToolRecord[],
+  mcpConnections: readonly McpConnectionRecord[],
+  httpConnections: readonly HttpConnectionRecord[] = [],
+  options: WorkspaceToolChoiceOptions = {},
+): ToolActionChoice[] {
+  const mcpById = new Map<string, McpConnectionRecord>();
+  for (const connection of mcpConnections) {
+    if (connection.id) mcpById.set(connection.id, connection);
+  }
+  const httpById = new Map<string, HttpConnectionRecord>();
+  for (const connection of httpConnections) {
+    if (connection.id) httpById.set(connection.id, connection);
+  }
+  const actions: ToolActionChoice[] = [];
+  for (const tool of tools) {
+    if (!tool.id) continue;
+    const config = asRecord(tool.config);
+    const kind = tool.kind || "custom";
+    const mcp = asRecord(config.mcp);
+    const action = asRecord(config.httpAction);
+    const isMcp = kind === "mcp";
+    const isHttp = kind === "http";
+
+    const mcpConnectionId = nonEmptyString(mcp.connectionId) ?? nonEmptyString(config.connectionId);
+    let connectionId: string | null = null;
+    let connectionKind: ToolConnectionKind = "none";
+    let connectionName = isMcp ? "Unlinked MCP" : isHttp ? "Direct HTTP" : "Custom tools";
+    let connectionMissing = false;
+    let connectionStatus = "available";
+    let connectionRisk: ToolRiskLevel | null = null;
+    let host = "";
+    let catalogueId: string | null = null;
+    let iconData: string | null = null;
+    let toolCount = 0;
+    let available = true;
+    let unavailableReason: string | null = null;
+
+    if (isMcp) {
+      connectionKind = "mcp";
+      connectionId = mcpConnectionId;
+      const connection = connectionId ? mcpById.get(connectionId) : undefined;
+      if (connection) {
+        connectionName = connection.name;
+        connectionStatus = connection.status;
+        connectionRisk = connection.risk ?? null;
+        host = connection.serverUrl ? hostForUrl(connection.serverUrl) : "";
+        catalogueId = connection.catalogueId;
+        iconData = connection.iconData;
+        toolCount = connection.toolCount;
+        if (connection.status !== "connected") {
+          available = false;
+          unavailableReason = `Connection ${mcpStatusLabel(connection.status).toLowerCase()}`;
+        }
+      } else {
+        connectionMissing = Boolean(connectionId);
+        connectionStatus = "unavailable";
+        connectionName = connectionId
+          ? `Connection unavailable (${connectionId})`
+          : "Unlinked MCP";
+        available = false;
+        unavailableReason = connectionId ? "Connection not found" : "No connection selected";
+      }
+    } else if (isHttp) {
+      connectionKind = "http";
+      connectionId = nonEmptyString(config.connectionId);
+      const connection = connectionId ? httpById.get(connectionId) : undefined;
+      const rawUrl = nonEmptyString(config.url);
+      if (connection) {
+        connectionName = connection.name;
+        connectionStatus = connection.status;
+        host = connection.baseUrl ? hostForUrl(connection.baseUrl) : "";
+        if (!host && rawUrl) host = hostForUrl(rawUrl);
+        if (
+          connection.status === "disabled" ||
+          connection.status === "needs_auth" ||
+          connection.status === "error"
+        ) {
+          available = false;
+          unavailableReason = `Connection ${httpConnectionStatusLabel(connection).toLowerCase()}`;
+        }
+      } else if (connectionId) {
+        connectionMissing = true;
+        connectionStatus = "unavailable";
+        connectionName = `Connection unavailable (${connectionId})`;
+        available = false;
+        unavailableReason = "Connection not found";
+      } else {
+        connectionName = "Direct HTTP";
+        connectionStatus = "unmanaged";
+        if (rawUrl) host = hostForUrl(rawUrl);
+      }
+    }
+
+    const method = normalizeMethod(action.method ?? config.method);
+    const version = toolVersionOf(tool);
+    const explicitRisk = normalizeToolRisk(config.risk);
+    const risk = explicitRisk ??
+      (isMcp ? connectionRisk ?? inferMcpRisk(config) : isHttp ? inferHttpRisk(method, host) : "write");
+    const riskSource: ToolActionChoice["riskSource"] = explicitRisk
+      ? "tool"
+      : isMcp && connectionRisk
+        ? "connection"
+        : "inferred";
+    const mcpApproval = mcp.requiresApproval;
+    const explicitApproval =
+      typeof config.requiresApproval === "boolean"
+        ? config.requiresApproval
+        : typeof mcpApproval === "boolean"
+          ? mcpApproval
+          : undefined;
+    const retryMode = asRecord(config.retry).mode;
+    const requiresApproval =
+      explicitApproval === true ||
+      (isHttp &&
+        (risk === "destructive" || (risk === "write" && retryMode === "manual")));
+    const requiredGrants = [
+      ...stringList(config.requiredGrants),
+      ...stringList(mcp.requiredGrants),
+    ];
+    const sourceKind: ToolSourceKind = isMcp ? "mcp" : isHttp ? "http" : "custom";
+    const sourceLabel = isMcp
+      ? "MCP"
+      : isHttp
+        ? httpSourceLabel(config)
+        : kind === "echo"
+          ? "Echo"
+          : "Custom";
+    const displayName = isMcp
+      ? connectionName
+      : nonEmptyString(config.displayName) ?? tool.name;
+    const target =
+      nonEmptyString(config.target) ??
+      (isHttp && action ? `${method ?? "HTTP"} ${pathFromConfig(config, method) ?? ""}`.trim() : null);
+
+    actions.push({
+      toolId: tool.id,
+      toolName: tool.name,
+      name: displayName,
+      description:
+        nonEmptyString(config.description) ??
+        (isMcp ? mcpById.get(connectionId ?? "")?.description ?? "" : ""),
+      kind,
+      sourceKind,
+      sourceLabel,
+      risk,
+      riskSource,
+      requiresApproval,
+      requiredGrants: [...new Set(requiredGrants)].sort((a, b) => a.localeCompare(b)),
+      version,
+      method: isHttp ? method : null,
+      path: isHttp ? pathFromConfig(config, method) : null,
+      target,
+      connectionId,
+      connectionKind,
+      connectionName,
+      connectionMissing,
+      available,
+      unavailableReason,
+      selectedAgents: selectedAgentsFor(tool.id, options),
+      catalogueId,
+      iconData,
+      toolCount,
+      host,
+      status: connectionStatus,
+    });
+
+  }
+  return actions;
 }
 
 export function buildWorkspaceToolChoices(
   tools: readonly WorkspaceToolRecord[],
   mcpConnections: readonly McpConnectionRecord[],
   attachedToolIds: readonly string[] = [],
+  options: WorkspaceToolChoiceOptions = {},
 ): WorkspaceToolChoices {
-  const connectionsById = new Map<string, McpConnectionRecord>();
+  const httpConnections = options.httpConnections ?? [];
+  const mcpById = new Map<string, McpConnectionRecord>();
   for (const connection of mcpConnections) {
-    if (connection.id) connectionsById.set(connection.id, connection);
+    if (connection.id) mcpById.set(connection.id, connection);
   }
+  const httpById = new Map<string, HttpConnectionRecord>();
+  for (const connection of httpConnections) {
+    if (connection.id) httpById.set(connection.id, connection);
+  }
+
+  const actions = listWorkspaceToolActions(tools, mcpConnections, httpConnections, options);
+  const materializedMcpConnectionIds = new Set<string>();
+  const knownToolIds = new Set<string>();
 
   const mcpReady: ReadyMcpToolChoice[] = [];
   const otherTools: OtherToolChoice[] = [];
-  const materializedConnectionIds = new Set<string>();
-  const knownToolIds = new Set<string>();
-
-  for (const tool of tools) {
-    if (!tool.id) continue;
-    knownToolIds.add(tool.id);
-    const config = asRecord(tool.config);
-    if (tool.kind === "mcp") {
-      const mcp = asRecord(config.mcp);
-      const connectionId = typeof mcp.connectionId === "string" ? mcp.connectionId : "";
-      if (connectionId) materializedConnectionIds.add(connectionId);
-      const connection = connectionId ? connectionsById.get(connectionId) : undefined;
-      const displayName =
-        connection?.name ||
-        (typeof config.displayName === "string" && config.displayName.trim() ? config.displayName.trim() : "") ||
-        tool.name;
-      const serverUrl =
-        connection?.serverUrl || (typeof mcp.serverUrl === "string" ? mcp.serverUrl : "");
+  for (const action of actions) {
+    knownToolIds.add(action.toolId);
+    if (action.kind === "mcp") {
+      if (action.connectionId) materializedMcpConnectionIds.add(action.connectionId);
+      const connection = action.connectionId ? mcpById.get(action.connectionId) : undefined;
       mcpReady.push({
-        toolId: tool.id,
-        connectionId,
-        name: displayName,
-        catalogueId: connection?.catalogueId ?? null,
-        iconData: connection?.iconData ?? null,
-        status: connection?.status ?? "connected",
-        toolCount: connection?.toolCount ?? 0,
-        host: serverUrl ? hostForUrl(serverUrl) : "",
-        toolName: tool.name,
+        toolId: action.toolId,
+        connectionId: action.connectionId ?? "",
+        name: action.name,
+        catalogueId: action.catalogueId,
+        iconData: action.iconData,
+        status: connection?.status ?? "unavailable",
+        toolCount: action.toolCount,
+        host: action.host,
+        toolName: action.toolName,
+        risk: action.risk,
+        requiresApproval: action.requiresApproval,
+        version: action.version,
+        sourceLabel: action.sourceLabel,
+        selectedAgents: action.selectedAgents,
+        available: action.available,
+        unavailableReason: action.unavailableReason,
       });
     } else {
       otherTools.push({
-        toolId: tool.id,
-        name: typeof config.displayName === "string" && config.displayName.trim()
-          ? config.displayName.trim()
-          : tool.name,
-        kind: tool.kind || "custom",
-        description: typeof config.description === "string" ? config.description : "",
+        toolId: action.toolId,
+        name: action.name,
+        kind: action.kind,
+        description: action.description,
+        risk: action.risk,
+        requiresApproval: action.requiresApproval,
+        requiredGrants: action.requiredGrants,
+        version: action.version,
+        sourceLabel: action.sourceLabel,
+        connectionId: action.connectionId,
+        connectionName: action.connectionName,
+        connectionMissing: action.connectionMissing,
+        available: action.available,
+        unavailableReason: action.unavailableReason,
+        selectedAgents: action.selectedAgents,
+        host: action.host,
+        method: action.method,
+        path: action.path,
+        target: action.target,
       });
     }
   }
@@ -613,12 +1300,141 @@ export function buildWorkspaceToolChoices(
   otherTools.sort((a, b) => a.name.localeCompare(b.name));
 
   const mcpPending = mcpConnections
-    .filter((connection) => connection.id && !materializedConnectionIds.has(connection.id))
+    .filter((connection) => connection.id && !materializedMcpConnectionIds.has(connection.id))
     .sort((a, b) => a.name.localeCompare(b.name));
+
+  const groupsByKey = new Map<string, ToolConnectionGroup>();
+  const ensureGroup = (
+    key: string,
+    init: () => ToolConnectionGroup,
+  ): ToolConnectionGroup => {
+    const existing = groupsByKey.get(key);
+    if (existing) return existing;
+    const created = init();
+    groupsByKey.set(key, created);
+    return created;
+  };
+
+  for (const action of actions) {
+    if (action.kind === "mcp") {
+      const connection = action.connectionId ? mcpById.get(action.connectionId) : undefined;
+      const key = action.connectionId ? `mcp:${action.connectionId}` : "mcp:unlinked";
+      const group = ensureGroup(key, () => ({
+        key,
+        kind: "mcp",
+        connectionId: action.connectionId,
+        name: connection?.name ?? action.connectionName,
+        accountLabel: connection?.accountLabel ?? connection?.accountEmail ?? null,
+        host: action.host,
+        status: connection?.status ?? "unavailable",
+        statusLabel: connection
+          ? mcpStatusLabel(connection.status)
+          : "Unavailable",
+        statusTone: connection ? mcpStatusTone(connection.status) : "warning",
+        missing: action.connectionMissing || !connection,
+        pending: false,
+        risk: connection?.risk ?? null,
+        tools: [],
+      }));
+      group.tools.push(action);
+      continue;
+    }
+    if (action.kind === "http") {
+      const connection = action.connectionId ? httpById.get(action.connectionId) : undefined;
+      const key = action.connectionId ? `http:${action.connectionId}` : "http:direct";
+      const group = ensureGroup(key, () => ({
+        key,
+        kind: "http",
+        connectionId: action.connectionId,
+        name: connection?.name ?? action.connectionName,
+        accountLabel: null,
+        host: action.host,
+        status: connection?.status ?? action.status,
+        statusLabel: connection
+          ? httpConnectionStatusLabel(connection)
+          : action.connectionMissing
+            ? "Unavailable"
+            : "Unmanaged",
+        statusTone: connection
+          ? httpConnectionStatusTone(connection)
+          : action.connectionMissing
+            ? "danger"
+            : "neutral",
+        missing: action.connectionMissing,
+        pending: false,
+        risk: null,
+        tools: [],
+      }));
+      group.tools.push(action);
+      continue;
+    }
+    const key = "custom";
+    const group = ensureGroup(key, () => ({
+      key,
+      kind: "custom",
+      connectionId: null,
+      name: "Custom tools",
+      accountLabel: null,
+      host: "",
+      status: "available",
+      statusLabel: "Available",
+      statusTone: "neutral",
+      missing: false,
+      pending: false,
+      risk: null,
+      tools: [],
+    }));
+    group.tools.push(action);
+  }
+
+  for (const connection of mcpPending) {
+    const key = `mcp:${connection.id}`;
+    if (groupsByKey.has(key)) continue;
+    groupsByKey.set(key, {
+      key,
+      kind: "mcp",
+      connectionId: connection.id,
+      name: connection.name,
+      accountLabel: connection.accountLabel ?? connection.accountEmail ?? null,
+      host: connection.serverUrl ? hostForUrl(connection.serverUrl) : "",
+      status: connection.status,
+      statusLabel:
+        connection.status === "needs_auth"
+          ? mcpStatusLabel(connection.status)
+          : "Discover tools",
+      statusTone: mcpStatusTone(connection.status),
+      missing: false,
+      pending: true,
+      risk: connection.risk ?? null,
+      tools: [],
+    });
+  }
+
+  const connectionGroups = [...groupsByKey.values()].sort((a, b) => {
+    const rank = (group: ToolConnectionGroup) =>
+      group.pending ? 3 : group.missing ? 2 : group.kind === "custom" ? 1 : 0;
+    const byRank = rank(a) - rank(b);
+    if (byRank !== 0) return byRank;
+    return a.name.localeCompare(b.name);
+  });
 
   const unknownAttachedIds = attachedToolIds.filter((id) => id && !knownToolIds.has(id));
 
-  return { mcpReady, mcpPending, otherTools, unknownAttachedIds };
+  return {
+    mcpReady,
+    mcpPending,
+    otherTools,
+    unknownAttachedIds,
+    actions,
+    connectionGroups,
+  };
+}
+
+export function actionForTool(
+  choices: WorkspaceToolChoices,
+  toolId: string,
+): ToolActionChoice | undefined {
+  return choices.actions.find((action) => action.toolId === toolId);
 }
 
 export function resolveToolLabel(
@@ -677,6 +1493,12 @@ export function normalizeBuiltinToolOptions(payload: unknown): BuiltinToolOption
     if (typeof record.id !== "string" || !record.id.trim()) continue;
     const id = record.id.trim();
     const fallback = BUILTIN_TOOLS.find((item) => item.id === id);
+    const risk = normalizeToolRisk(record.risk);
+    const prerequisites = Array.isArray(record.prerequisites)
+      ? record.prerequisites.filter(
+          (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+        )
+      : [];
     options.push({
       id: id as BuiltinToolOption["id"],
       label:
@@ -692,6 +1514,8 @@ export function normalizeBuiltinToolOptions(payload: unknown): BuiltinToolOption
       ...(typeof record.setupNote === "string" && record.setupNote.trim()
         ? { setupNote: record.setupNote.trim() }
         : {}),
+      ...(prerequisites.length > 0 ? { prerequisites } : {}),
+      ...(risk ? { risk } : {}),
     });
   }
   return options.length > 0 ? options : [...BUILTIN_TOOLS];
@@ -728,4 +1552,461 @@ export function notifyWorkspaceToolCatalogChanged(): void {
   for (const listener of catalogListeners) {
     listener();
   }
+}
+
+export interface AgentToolSelection {
+  toolIds: string[];
+  builtinTools: string[];
+}
+
+export function extractAgentToolSelection(config: unknown): AgentToolSelection {
+  const record = asRecord(config);
+  const toolsRaw = Array.isArray(record.toolIds)
+    ? record.toolIds
+    : Array.isArray(record.tools)
+      ? record.tools
+      : [];
+  const toolIds = [
+    ...new Set(
+      toolsRaw
+        .map((entry) => {
+          if (typeof entry === "string") return entry.trim();
+          if (entry && typeof entry === "object") {
+            const object = asRecord(entry);
+            return nonEmptyString(object.id) ?? nonEmptyString(object.name) ?? "";
+          }
+          return "";
+        })
+        .filter(Boolean),
+    ),
+  ];
+  const builtinTools = [
+    ...new Set(
+      (Array.isArray(record.builtinTools) ? record.builtinTools : [])
+        .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+        .map((entry) => entry.trim()),
+    ),
+  ];
+  return { toolIds, builtinTools };
+}
+
+export function applyToolSelectionToConfig(
+  config: unknown,
+  selection: AgentToolSelection,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...asRecord(config) };
+  if (selection.toolIds.length > 0) next.toolIds = [...selection.toolIds];
+  else delete next.toolIds;
+  if (selection.builtinTools.length > 0) next.builtinTools = [...selection.builtinTools];
+  else delete next.builtinTools;
+  return next;
+}
+
+export function nextAgentToolIds(
+  existing: readonly string[],
+  toolId: string,
+  enabled: boolean,
+): string[] {
+  const current = existing.filter((entry) => entry && entry !== toolId);
+  if (enabled) current.push(toolId);
+  return [...new Set(current)];
+}
+
+export function mergeToolIntoAgentConfig(
+  config: unknown,
+  toolId: string,
+  enabled: boolean,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...asRecord(config) };
+  const existing = Array.isArray(next.toolIds)
+    ? next.toolIds.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+    : [];
+  const nextIds = nextAgentToolIds(existing, toolId, enabled);
+  if (nextIds.length > 0) next.toolIds = nextIds;
+  else delete next.toolIds;
+  return next;
+}
+
+export function agentUsesTool(
+  agent: { tools: readonly string[]; builtinTools?: readonly string[] },
+  toolId: string,
+): boolean {
+  return agent.tools.includes(toolId) || (agent.builtinTools ?? []).includes(toolId);
+}
+
+export function selectedAgentsForTool(
+  agents: readonly WorkspaceAgentToolHolder[],
+  toolId: string,
+): WorkspaceAgentToolHolder[] {
+  return agents.filter((agent) => agentUsesTool(agent, toolId));
+}
+
+export interface AgentBoundToolSummary {
+  id: string;
+  name: string;
+  kind: "tool" | "builtin";
+  sourceKind: ToolSourceKind;
+  sourceLabel: string;
+  risk: ToolRiskLevel | null;
+  requiresApproval: boolean;
+  requiredGrants: string[];
+  version: number | null;
+  connectionId: string | null;
+  connectionKind: ToolConnectionKind;
+  connectionName: string;
+  connectionMissing: boolean;
+  available: boolean;
+  unavailableReason: string | null;
+  known: boolean;
+}
+
+export interface AgentPermissionAccount {
+  key: string;
+  kind: ToolConnectionKind | "custom";
+  connectionId: string | null;
+  name: string;
+  toolIds: string[];
+}
+
+export interface AgentPermissionSummary {
+  selection: AgentToolSelection;
+  tools: AgentBoundToolSummary[];
+  builtins: AgentBoundToolSummary[];
+  grants: string[];
+  approvalRequiredToolIds: string[];
+  accounts: AgentPermissionAccount[];
+}
+
+export interface AgentPermissionDiff {
+  before: AgentPermissionSummary;
+  after: AgentPermissionSummary;
+  addedTools: AgentBoundToolSummary[];
+  removedTools: AgentBoundToolSummary[];
+  changedTools: Array<{
+    toolId: string;
+    name: string;
+    before: AgentBoundToolSummary;
+    after: AgentBoundToolSummary;
+    changes: string[];
+  }>;
+  addedBuiltins: AgentBoundToolSummary[];
+  removedBuiltins: AgentBoundToolSummary[];
+  addedGrants: string[];
+  removedGrants: string[];
+  approvalAdded: string[];
+  approvalRemoved: string[];
+  addedAccounts: AgentPermissionAccount[];
+  removedAccounts: AgentPermissionAccount[];
+  hasChanges: boolean;
+  expandsPermissions: boolean;
+}
+
+export interface AgentPermissionContext {
+  tools: readonly WorkspaceToolRecord[];
+  mcpConnections: readonly McpConnectionRecord[];
+  httpConnections?: readonly HttpConnectionRecord[];
+  builtinTools?: readonly BuiltinToolOption[];
+}
+
+function accountKeyForTool(tool: AgentBoundToolSummary): string {
+  if (tool.connectionKind === "mcp") return `mcp:${tool.connectionId ?? "unlinked"}`;
+  if (tool.connectionKind === "http") return `http:${tool.connectionId ?? "direct"}`;
+  return "custom";
+}
+
+function accountsForTools(tools: readonly AgentBoundToolSummary[]): AgentPermissionAccount[] {
+  const byKey = new Map<string, AgentPermissionAccount>();
+  for (const tool of tools) {
+    const key = accountKeyForTool(tool);
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.toolIds.push(tool.id);
+      continue;
+    }
+    byKey.set(key, {
+      key,
+      kind: tool.connectionKind === "none" ? "custom" : tool.connectionKind,
+      connectionId: tool.connectionId,
+      name: tool.connectionName || "Custom tools",
+      toolIds: [tool.id],
+    });
+  }
+  return [...byKey.values()]
+    .map((account) => ({ ...account, toolIds: [...new Set(account.toolIds)].sort() }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+}
+
+export function summarizeAgentPermissions(
+  config: unknown,
+  context: AgentPermissionContext,
+): AgentPermissionSummary {
+  const record = asRecord(config);
+  const selection = extractAgentToolSelection(record);
+  const actions = listWorkspaceToolActions(
+    context.tools,
+    context.mcpConnections,
+    context.httpConnections ?? [],
+  );
+  const actionById = new Map<string, ToolActionChoice>();
+  const actionByName = new Map<string, ToolActionChoice>();
+  for (const action of actions) {
+    actionById.set(action.toolId, action);
+    actionByName.set(action.toolName, action);
+  }
+  const inlineByName = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(record.tools)) {
+    for (const entry of record.tools) {
+      if (!entry || typeof entry !== "object") continue;
+      const inline = asRecord(entry);
+      const name = nonEmptyString(inline.name) ?? nonEmptyString(inline.id);
+      if (name) inlineByName.set(name, inline);
+    }
+  }
+
+  const tools: AgentBoundToolSummary[] = selection.toolIds.map((toolId) => {
+    const action = actionById.get(toolId) ?? actionByName.get(toolId);
+    if (action) {
+      return {
+        id: toolId,
+        name: action.name,
+        kind: "tool",
+        sourceKind: action.sourceKind,
+        sourceLabel: action.sourceLabel,
+        risk: action.risk,
+        requiresApproval: action.requiresApproval,
+        requiredGrants: action.requiredGrants,
+        version: action.version,
+        connectionId: action.connectionId,
+        connectionKind: action.connectionKind,
+        connectionName: action.connectionName,
+        connectionMissing: action.connectionMissing,
+        available: action.available,
+        unavailableReason: action.unavailableReason,
+        known: true,
+      };
+    }
+    const inline = inlineByName.get(toolId);
+    if (inline) {
+      const inlineRisk = normalizeToolRisk(inline.risk);
+      const kind = nonEmptyString(inline.kind) ?? "custom";
+      return {
+        id: toolId,
+        name: nonEmptyString(inline.displayName) ?? nonEmptyString(inline.name) ?? toolId,
+        kind: "tool",
+        sourceKind: kind === "http" ? "http" : kind === "mcp" ? "mcp" : "custom",
+        sourceLabel: kind === "http" ? "HTTP" : kind === "mcp" ? "MCP" : "Custom",
+        risk: inlineRisk ?? "write",
+        requiresApproval: inline.requiresApproval === true || inlineRisk === "destructive",
+        requiredGrants: stringList(inline.requiredGrants).sort((a, b) => a.localeCompare(b)),
+        version: null,
+        connectionId: nonEmptyString(inline.connectionId),
+        connectionKind: kind === "http" ? "http" : kind === "mcp" ? "mcp" : "none",
+        connectionName: kind === "mcp" ? "Unlinked MCP" : kind === "http" ? "Direct HTTP" : "Custom tools",
+        connectionMissing: false,
+        available: true,
+        unavailableReason: null,
+        known: true,
+      };
+    }
+    return {
+      id: toolId,
+      name: toolId,
+      kind: "tool",
+      sourceKind: "custom",
+      sourceLabel: "Tool",
+      risk: null,
+      requiresApproval: false,
+      requiredGrants: [],
+      version: null,
+      connectionId: null,
+      connectionKind: "none",
+      connectionName: "Unavailable tools",
+      connectionMissing: true,
+      available: false,
+      unavailableReason: "Tool not found",
+      known: false,
+    };
+  });
+
+  const builtinCatalog = context.builtinTools ?? BUILTIN_TOOLS;
+  const builtins: AgentBoundToolSummary[] = selection.builtinTools.map((id) => {
+    const option = builtinCatalog.find((entry) => entry.id === id);
+    const availability = option ? builtinToolAvailability(option) : null;
+    return {
+      id,
+      name: option?.label ?? id,
+      kind: "builtin",
+      sourceKind: "builtin",
+      sourceLabel: "Built-in",
+      risk: option?.risk ?? "read",
+      requiresApproval: false,
+      requiredGrants: [],
+      version: null,
+      connectionId: null,
+      connectionKind: "none",
+      connectionName: "Built-in tools",
+      connectionMissing: false,
+      available: availability ? availability.available !== false : true,
+      unavailableReason: availability?.available === false ? availability.reason ?? "Not configured" : null,
+      known: Boolean(option),
+    };
+  });
+
+  const grants = new Set<string>();
+  for (const tool of [...tools, ...builtins]) {
+    for (const grant of tool.requiredGrants) grants.add(grant);
+  }
+  if (
+    selection.builtinTools.includes("web_search") ||
+    selection.builtinTools.includes("web_fetch")
+  ) {
+    grants.add("web:search");
+  }
+  if (Array.isArray(record.delegates) && record.delegates.length > 0) grants.add("agents:delegate");
+  if (Array.isArray(record.knowledgeBaseIds) && record.knowledgeBaseIds.length > 0) {
+    grants.add("knowledge:read");
+  }
+
+  return {
+    selection,
+    tools,
+    builtins,
+    grants: [...grants].sort((a, b) => a.localeCompare(b)),
+    approvalRequiredToolIds: tools
+      .filter((tool) => tool.requiresApproval)
+      .map((tool) => tool.id)
+      .sort((a, b) => a.localeCompare(b)),
+    accounts: accountsForTools(tools),
+  };
+}
+
+function diffStringSets(
+  before: readonly string[],
+  after: readonly string[],
+): { added: string[]; removed: string[] } {
+  const beforeSet = new Set(before);
+  const afterSet = new Set(after);
+  return {
+    added: after.filter((entry) => !beforeSet.has(entry)).sort((a, b) => a.localeCompare(b)),
+    removed: before.filter((entry) => !afterSet.has(entry)).sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+export function diffAgentPermissions(
+  beforeConfig: unknown,
+  afterConfig: unknown,
+  context: AgentPermissionContext,
+): AgentPermissionDiff {
+  const before = summarizeAgentPermissions(beforeConfig, context);
+  const after = summarizeAgentPermissions(afterConfig, context);
+  const beforeTools = new Map(before.tools.map((tool) => [tool.id, tool]));
+  const afterTools = new Map(after.tools.map((tool) => [tool.id, tool]));
+  const addedTools = after.tools.filter((tool) => !beforeTools.has(tool.id));
+  const removedTools = before.tools.filter((tool) => !afterTools.has(tool.id));
+
+  const changedTools: AgentPermissionDiff["changedTools"] = [];
+  for (const next of after.tools) {
+    const previous = beforeTools.get(next.id);
+    if (!previous) continue;
+    const changes: string[] = [];
+    if (previous.version !== next.version) {
+      changes.push(`Version v${previous.version ?? "?"} → v${next.version ?? "?"}`);
+    }
+    if (previous.risk !== next.risk) {
+      changes.push(`Risk ${toolRiskLabel(previous.risk)} → ${toolRiskLabel(next.risk)}`);
+    }
+    if (previous.requiresApproval !== next.requiresApproval) {
+      changes.push(next.requiresApproval ? "Approval now required" : "Approval no longer required");
+    }
+    if (
+      previous.connectionId !== next.connectionId ||
+      previous.connectionName !== next.connectionName ||
+      previous.connectionKind !== next.connectionKind
+    ) {
+      changes.push(`Account ${previous.connectionName} → ${next.connectionName}`);
+    }
+    if (previous.sourceLabel !== next.sourceLabel) {
+      changes.push(`Source ${previous.sourceLabel} → ${next.sourceLabel}`);
+    }
+    const grantDiff = diffStringSets(previous.requiredGrants, next.requiredGrants);
+    if (grantDiff.added.length > 0) changes.push(`Grants added: ${grantDiff.added.join(", ")}`);
+    if (grantDiff.removed.length > 0) changes.push(`Grants removed: ${grantDiff.removed.join(", ")}`);
+    if (changes.length > 0) {
+      changedTools.push({
+        toolId: next.id,
+        name: next.name,
+        before: previous,
+        after: next,
+        changes,
+      });
+    }
+  }
+
+  const beforeBuiltins = new Map(before.builtins.map((tool) => [tool.id, tool]));
+  const afterBuiltins = new Map(after.builtins.map((tool) => [tool.id, tool]));
+  const addedBuiltins = after.builtins.filter((tool) => !beforeBuiltins.has(tool.id));
+  const removedBuiltins = before.builtins.filter((tool) => !afterBuiltins.has(tool.id));
+
+  const beforeAccounts = new Map(before.accounts.map((account) => [account.key, account]));
+  const afterAccounts = new Map(after.accounts.map((account) => [account.key, account]));
+  const addedAccounts = after.accounts.filter((account) => !beforeAccounts.has(account.key));
+  const removedAccounts = before.accounts.filter((account) => !afterAccounts.has(account.key));
+
+  const grantDiff = diffStringSets(before.grants, after.grants);
+  const beforeApproval = new Map(before.tools.map((tool) => [tool.id, tool]));
+  const afterApproval = new Map(after.tools.map((tool) => [tool.id, tool]));
+  const approvalAdded = after.tools
+    .filter((tool) => tool.requiresApproval && !beforeApproval.get(tool.id)?.requiresApproval)
+    .map((tool) => tool.name)
+    .sort((a, b) => a.localeCompare(b));
+  const approvalRemoved = before.tools
+    .filter(
+      (tool) =>
+        tool.requiresApproval &&
+        afterApproval.has(tool.id) &&
+        !afterApproval.get(tool.id)?.requiresApproval,
+    )
+    .map((tool) => tool.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  const riskExpanded = changedTools.some(({ before: previous, after: next }) => {
+    const beforeRisk = previous.risk ? TOOL_RISK_ORDER[previous.risk] : 0;
+    const afterRisk = next.risk ? TOOL_RISK_ORDER[next.risk] : 0;
+    return afterRisk > beforeRisk || (previous.requiresApproval && !next.requiresApproval);
+  });
+  const expandsPermissions =
+    addedTools.length > 0 ||
+    addedBuiltins.length > 0 ||
+    grantDiff.added.length > 0 ||
+    approvalRemoved.length > 0 ||
+    riskExpanded;
+
+  const hasChanges =
+    addedTools.length > 0 ||
+    removedTools.length > 0 ||
+    changedTools.length > 0 ||
+    addedBuiltins.length > 0 ||
+    removedBuiltins.length > 0 ||
+    grantDiff.added.length > 0 ||
+    grantDiff.removed.length > 0 ||
+    addedAccounts.length > 0 ||
+    removedAccounts.length > 0;
+
+  return {
+    before,
+    after,
+    addedTools,
+    removedTools,
+    changedTools,
+    addedBuiltins,
+    removedBuiltins,
+    addedGrants: grantDiff.added,
+    removedGrants: grantDiff.removed,
+    approvalAdded,
+    approvalRemoved,
+    addedAccounts,
+    removedAccounts,
+    hasChanges,
+    expandsPermissions,
+  };
 }

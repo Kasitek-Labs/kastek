@@ -4,12 +4,25 @@ import {
   ALL_TOOL_CATEGORY,
   BUILTIN_TOOLS,
   FALLBACK_MCP_CATALOGUE,
+  LEGACY_TOOL_CAPABILITIES,
+  applyToolSelectionToConfig,
   buildWorkspaceToolChoices,
+  builtinToolAvailability,
+  createToolCatalogRequestGuard,
+  diffAgentPermissions,
+  extractAgentToolSelection,
   filterToolCatalogue,
+  mergeToolIntoAgentConfig,
+  nextAgentToolIds,
   normalizeBuiltinToolOptions,
+  normalizeHttpConnection,
   normalizeMcpConnection,
+  normalizeToolCapabilities,
   resolveToolLabel,
+  selectedAgentsForTool,
   suggestConnectionName,
+  summarizeAgentPermissions,
+  toolCapabilitiesUpgradeLabel,
   toolCatalogueCategories,
   type WorkspaceToolRecord,
 } from "../src/nexus-ui/toolBindings.ts";
@@ -254,4 +267,491 @@ test("normalizeBuiltinToolOptions preserves configuration status and setup notes
   const fallback = normalizeBuiltinToolOptions({ tools: [] });
   assert.equal(fallback.length, BUILTIN_TOOLS.length);
   assert.equal(fallback[0]?.configured, undefined);
+});
+
+test("normalizeHttpConnection keeps safe metadata and drops secret material", () => {
+  const connection = normalizeHttpConnection({
+    id: "hconn_prod",
+    name: "Acme CRM — Production",
+    base_url: "https://api.acme-crm.example/",
+    health_path: "/v1/me",
+    auth_type: "bearer",
+    authConfig: { headerName: "Authorization", secret: "do-not-retain" },
+    secretRefId: "sec_secret_ref",
+    has_auth: true,
+    status: "available",
+    verification_state: "verified",
+    test_proof: "authenticated",
+    revision: "4",
+    last_error_code: null,
+  });
+  assert.equal(connection.id, "hconn_prod");
+  assert.equal(connection.name, "Acme CRM — Production");
+  assert.equal(connection.baseUrl, "https://api.acme-crm.example/");
+  assert.equal(connection.authType, "bearer");
+  assert.equal(connection.hasAuth, true);
+  assert.equal(connection.status, "available");
+  assert.equal(connection.verificationState, "verified");
+  assert.equal(connection.testProof, "authenticated");
+  assert.equal(connection.revision, 4);
+  const serialized = JSON.stringify(connection);
+  assert.equal(serialized.includes("do-not-retain"), false);
+  assert.equal(serialized.includes("sec_secret_ref"), false);
+  assert.equal("secretRefId" in connection, false);
+});
+
+test("tool grouping keeps named accounts separate and never falls back to another connection", () => {
+  const httpConnections = [
+    normalizeHttpConnection({
+      id: "conn_prod",
+      name: "Acme — Production",
+      baseUrl: "https://api.acme.example",
+      status: "available",
+      verificationState: "verified",
+    }),
+    normalizeHttpConnection({
+      id: "conn_sandbox",
+      name: "Acme — Sandbox",
+      baseUrl: "https://api.acme.example",
+      status: "available",
+      verificationState: "verified",
+    }),
+  ];
+  const mcpConnections = [
+    normalizeMcpConnection({
+      id: "conn_linear_product",
+      name: "Linear — Product",
+      serverUrl: "https://mcp.linear.app/mcp",
+      status: "connected",
+      toolCount: 12,
+      account_label: "product@example.com",
+      auth_config: { risk: "write" },
+    }),
+  ];
+  const tools: WorkspaceToolRecord[] = [
+    {
+      id: "tool_lookup",
+      name: "lookup_stock",
+      kind: "http",
+      latest_version: 4,
+      config: {
+        displayName: "Lookup stock",
+        connectionId: "conn_prod",
+        risk: "read",
+        requiresApproval: false,
+        httpAction: {
+          method: "GET",
+          pathTemplate: "/products/{sku}/stock",
+          source: { kind: "openapi" },
+        },
+      },
+    },
+    {
+      id: "tool_update",
+      name: "update_stock",
+      kind: "http",
+      latest_version: 2,
+      config: {
+        displayName: "Update stock",
+        connectionId: "conn_sandbox",
+        risk: "write",
+        requiresApproval: true,
+        retry: { mode: "manual" },
+        requiredGrants: ["inventory:write"],
+        httpAction: {
+          method: "PATCH",
+          pathTemplate: "/products/{sku}",
+          source: { kind: "curl" },
+        },
+      },
+    },
+    {
+      id: "tool_missing",
+      name: "legacy_invoice",
+      kind: "http",
+      latest_version: 1,
+      config: {
+        displayName: "Legacy invoice",
+        connectionId: "conn_removed",
+        httpAction: { method: "GET", pathTemplate: "/invoices" },
+      },
+    },
+    {
+      id: "tool_direct",
+      name: "legacy_ping",
+      kind: "http",
+      config: {
+        displayName: "Ping",
+        url: "https://api.acme.example/health",
+        method: "GET",
+      },
+    },
+    {
+      id: "tool_linear",
+      name: "mcp_linear",
+      kind: "mcp",
+      latest_version: 1,
+      config: { mcp: { connectionId: "conn_linear_product" } },
+    },
+  ];
+  const choices = buildWorkspaceToolChoices(tools, mcpConnections, ["tool_lookup"], {
+    httpConnections,
+    selectedAgentsByTool: { tool_lookup: ["Support Agent"] },
+  });
+  const groups = new Map(choices.connectionGroups.map((group) => [group.key, group]));
+  assert.equal(groups.size, 5);
+
+  const production = groups.get("http:conn_prod");
+  assert.ok(production);
+  assert.equal(production.name, "Acme — Production");
+  assert.equal(production.tools.length, 1);
+  assert.equal(production.tools[0]?.risk, "read");
+  assert.equal(production.tools[0]?.requiresApproval, false);
+  assert.equal(production.tools[0]?.version, 4);
+  assert.equal(production.tools[0]?.sourceLabel, "OpenAPI");
+  assert.equal(production.tools[0]?.method, "GET");
+  assert.equal(production.tools[0]?.path, "/products/{sku}/stock");
+  assert.deepEqual(production.tools[0]?.selectedAgents, ["Support Agent"]);
+
+  const sandbox = groups.get("http:conn_sandbox");
+  assert.ok(sandbox);
+  assert.equal(sandbox.name, "Acme — Sandbox");
+  assert.equal(sandbox.tools[0]?.risk, "write");
+  assert.equal(sandbox.tools[0]?.requiresApproval, true);
+  assert.deepEqual(sandbox.tools[0]?.requiredGrants, ["inventory:write"]);
+  assert.equal(sandbox.tools[0]?.sourceLabel, "cURL");
+  assert.equal(sandbox.tools[0]?.version, 2);
+
+  const missing = groups.get("http:conn_removed");
+  assert.ok(missing);
+  assert.equal(missing.missing, true);
+  assert.equal(missing.tools[0]?.available, false);
+  assert.equal(missing.tools[0]?.unavailableReason, "Connection not found");
+
+  const direct = groups.get("http:direct");
+  assert.ok(direct);
+  assert.equal(direct.name, "Direct HTTP");
+  assert.equal(direct.tools[0]?.connectionId, null);
+  assert.equal(direct.tools[0]?.available, true);
+
+  const linear = groups.get("mcp:conn_linear_product");
+  assert.ok(linear);
+  assert.equal(linear.name, "Linear — Product");
+  assert.equal(linear.accountLabel, "product@example.com");
+  assert.equal(linear.risk, "write");
+  assert.equal(linear.tools[0]?.available, true);
+});
+
+test("built-in availability explains unconfigured prerequisites and unknown old-server metadata", () => {
+  const options = normalizeBuiltinToolOptions({
+    tools: [
+      {
+        id: "web_search",
+        label: "Web search",
+        description: "Search the live web.",
+        configured: false,
+        requiresSetup: true,
+        setupNote: "Configure a web search provider.",
+        prerequisites: ["Configure a web search provider.", "Enable it in the workspace."],
+        risk: "read",
+      },
+      {
+        id: "current_time",
+        label: "Current time",
+        description: "Get time.",
+        configured: true,
+        requiresSetup: false,
+        risk: "read",
+      },
+      {
+        id: "calculate",
+        label: "Calculator",
+        description: "Evaluate math.",
+      },
+    ],
+  });
+  assert.deepEqual(options[0]?.prerequisites, [
+    "Configure a web search provider.",
+    "Enable it in the workspace.",
+  ]);
+  assert.equal(options[0]?.risk, "read");
+  const unavailable = builtinToolAvailability(options[0]!);
+  assert.equal(unavailable.available, false);
+  assert.equal(unavailable.selectableWhenUnchecked, false);
+  assert.equal(unavailable.statusLabel, "Not configured");
+  assert.equal(unavailable.reason, "Configure a web search provider.");
+
+  const available = builtinToolAvailability(options[1]!);
+  assert.equal(available.available, true);
+  assert.equal(available.statusLabel, "Available");
+
+  const unknown = builtinToolAvailability(options[2]!);
+  assert.equal(unknown.available, null);
+  assert.equal(unknown.selectableWhenUnchecked, true);
+  assert.equal(unknown.statusLabel, "Availability unknown");
+});
+
+test("tool capabilities describe old servers without breaking existing tools", () => {
+  const current = normalizeToolCapabilities({
+    serverVersion: "0.42.0",
+    apiVersion: "1.0",
+    tools: {
+      httpConnections: true,
+      httpActionBuilder: true,
+      httpImporters: ["openapi", "curl", "unsupported"],
+      mcpCatalogueSearch: true,
+      builtinMetadata: true,
+    },
+  });
+  assert.equal(current.detected, true);
+  assert.equal(current.legacy, false);
+  assert.equal(current.httpConnections, true);
+  assert.equal(current.httpActionBuilder, true);
+  assert.deepEqual(current.httpImporters, ["openapi", "curl"]);
+  assert.equal(current.builtinMetadata, true);
+  assert.equal(toolCapabilitiesUpgradeLabel(current), null);
+
+  const legacy = normalizeToolCapabilities({ serverVersion: "0.30.0" });
+  assert.equal(legacy.legacy, true);
+  assert.equal(legacy.httpConnections, false);
+  assert.equal(legacy.httpActionBuilder, false);
+  assert.deepEqual(legacy.httpImporters, []);
+  assert.equal(legacy.builtinMetadata, false);
+  assert.match(toolCapabilitiesUpgradeLabel(legacy) ?? "", /Upgrade Agent Server/);
+
+  const partial = normalizeToolCapabilities({
+    tools: { httpConnections: true, httpImporters: ["openapi"] },
+  });
+  assert.equal(partial.detected, true);
+  assert.equal(partial.httpConnections, true);
+  assert.equal(partial.httpActionBuilder, false);
+  assert.equal(partial.builtinMetadata, false);
+  assert.deepEqual(partial.httpImporters, ["openapi"]);
+  assert.match(toolCapabilitiesUpgradeLabel(partial) ?? "", /newer Agent Server/);
+  assert.equal(LEGACY_TOOL_CAPABILITIES.legacy, true);
+});
+
+test("catalog request guard discards stale responses after a server switch", () => {
+  const guard = createToolCatalogRequestGuard();
+  const first = guard.activate("live:1");
+  assert.equal(guard.isCurrent(first), true);
+  const second = guard.activate("live:2");
+  assert.equal(guard.isCurrent(first), false);
+  assert.equal(guard.isCurrent(second), true);
+  guard.invalidate();
+  assert.equal(guard.isCurrent(second), false);
+});
+
+test("agent permission summary groups tools by account and derives grants and approvals", () => {
+  const httpConnections = [
+    normalizeHttpConnection({
+      id: "conn_prod",
+      name: "Acme — Production",
+      baseUrl: "https://api.acme.example",
+      status: "available",
+    }),
+    normalizeHttpConnection({
+      id: "conn_sandbox",
+      name: "Acme — Sandbox",
+      baseUrl: "https://api.acme.example",
+      status: "available",
+    }),
+  ];
+  const tools: WorkspaceToolRecord[] = [
+    {
+      id: "tool_lookup",
+      name: "lookup_stock",
+      kind: "http",
+      latest_version: 4,
+      config: {
+        displayName: "Lookup stock",
+        connectionId: "conn_prod",
+        risk: "read",
+        requiredGrants: ["inventory:read"],
+        httpAction: { method: "GET", pathTemplate: "/products/{sku}/stock" },
+      },
+    },
+    {
+      id: "tool_update",
+      name: "update_stock",
+      kind: "http",
+      latest_version: 2,
+      config: {
+        displayName: "Update stock",
+        connectionId: "conn_sandbox",
+        risk: "write",
+        requiresApproval: true,
+        requiredGrants: ["inventory:write"],
+        httpAction: { method: "PATCH", pathTemplate: "/products/{sku}" },
+      },
+    },
+  ];
+  const summary = summarizeAgentPermissions(
+    {
+      toolIds: ["tool_lookup", "tool_update"],
+      builtinTools: ["current_time", "web_search"],
+      knowledgeBaseIds: ["kb_1"],
+      delegates: [{ agentId: "agent_2" }],
+    },
+    {
+      tools,
+      mcpConnections: [],
+      httpConnections,
+      builtinTools: normalizeBuiltinToolOptions({
+        tools: [
+          { id: "web_search", configured: false, requiresSetup: true, setupNote: "Configure web search." },
+          { id: "current_time", configured: true, requiresSetup: false },
+        ],
+      }),
+    },
+  );
+  assert.deepEqual(summary.grants, [
+    "agents:delegate",
+    "inventory:read",
+    "inventory:write",
+    "knowledge:read",
+    "web:search",
+  ]);
+  assert.deepEqual(summary.approvalRequiredToolIds, ["tool_update"]);
+  assert.deepEqual(
+    summary.accounts.map((account) => ({
+      key: account.key,
+      name: account.name,
+      tools: account.toolIds,
+    })),
+    [
+      { key: "http:conn_prod", name: "Acme — Production", tools: ["tool_lookup"] },
+      { key: "http:conn_sandbox", name: "Acme — Sandbox", tools: ["tool_update"] },
+    ],
+  );
+  assert.equal(summary.tools.find((tool) => tool.id === "tool_update")?.version, 2);
+  assert.equal(summary.tools.find((tool) => tool.id === "tool_update")?.requiresApproval, true);
+});
+
+test("permission diff lists added and removed tools, grants, approvals and accounts", () => {
+  const httpConnections = [
+    normalizeHttpConnection({
+      id: "conn_prod",
+      name: "Acme — Production",
+      baseUrl: "https://api.acme.example",
+      status: "available",
+    }),
+    normalizeHttpConnection({
+      id: "conn_sandbox",
+      name: "Acme — Sandbox",
+      baseUrl: "https://api.acme.example",
+      status: "available",
+    }),
+  ];
+  const tools: WorkspaceToolRecord[] = [
+    {
+      id: "tool_lookup",
+      name: "lookup_stock",
+      kind: "http",
+      latest_version: 4,
+      config: {
+        displayName: "Lookup stock",
+        connectionId: "conn_prod",
+        risk: "read",
+        requiredGrants: ["inventory:read"],
+        httpAction: { method: "GET", pathTemplate: "/products/{sku}/stock" },
+      },
+    },
+    {
+      id: "tool_update",
+      name: "update_stock",
+      kind: "http",
+      latest_version: 2,
+      config: {
+        displayName: "Update stock",
+        connectionId: "conn_sandbox",
+        risk: "write",
+        requiresApproval: true,
+        requiredGrants: ["inventory:write"],
+        httpAction: { method: "PATCH", pathTemplate: "/products/{sku}" },
+      },
+    },
+  ];
+  const context = { tools, mcpConnections: [], httpConnections };
+  const unchanged = diffAgentPermissions(
+    { toolIds: ["tool_lookup"], builtinTools: ["current_time"] },
+    { toolIds: ["tool_lookup"], builtinTools: ["current_time"] },
+    context,
+  );
+  assert.equal(unchanged.hasChanges, false);
+  assert.equal(unchanged.expandsPermissions, false);
+
+  const expanded = diffAgentPermissions(
+    { toolIds: ["tool_lookup"], builtinTools: ["current_time"] },
+    { toolIds: ["tool_lookup", "tool_update"], builtinTools: ["current_time", "web_search"] },
+    context,
+  );
+  assert.equal(expanded.expandsPermissions, true);
+  assert.deepEqual(expanded.addedTools.map((tool) => tool.id), ["tool_update"]);
+  assert.deepEqual(expanded.addedBuiltins.map((tool) => tool.id), ["web_search"]);
+  assert.deepEqual(expanded.addedGrants, ["inventory:write", "web:search"]);
+  assert.deepEqual(expanded.approvalAdded, ["Update stock"]);
+  assert.deepEqual(expanded.addedAccounts.map((account) => account.key), ["http:conn_sandbox"]);
+  assert.ok(expanded.addedTools[0]?.requiresApproval);
+
+  const reduced = diffAgentPermissions(
+    { toolIds: ["tool_lookup", "tool_update"], builtinTools: ["web_search"] },
+    { toolIds: ["tool_lookup"], builtinTools: ["current_time"] },
+    context,
+  );
+  assert.equal(reduced.expandsPermissions, false);
+  assert.deepEqual(reduced.removedTools.map((tool) => tool.id), ["tool_update"]);
+  assert.deepEqual(reduced.removedBuiltins.map((tool) => tool.id), ["web_search"]);
+  assert.deepEqual(reduced.removedGrants, ["inventory:write", "web:search"]);
+  assert.deepEqual(reduced.approvalRemoved, []);
+  assert.deepEqual(reduced.removedAccounts.map((account) => account.key), ["http:conn_sandbox"]);
+});
+
+test("agent tool assignment helpers preserve draft config and avoid duplicates", () => {
+  assert.deepEqual(
+    extractAgentToolSelection({
+      toolIds: ["tool_a", "tool_b"],
+      builtinTools: ["web_search", "current_time"],
+    }),
+    { toolIds: ["tool_a", "tool_b"], builtinTools: ["web_search", "current_time"] },
+  );
+  assert.deepEqual(
+    extractAgentToolSelection({
+      tools: [{ name: "legacy_http" }, { id: "tool_custom" }],
+    }),
+    { toolIds: ["legacy_http", "tool_custom"], builtinTools: [] },
+  );
+
+  const original = { instructions: "Help", toolIds: ["tool_a"], delegates: [{ agentId: "agent_2" }] };
+  const applied = applyToolSelectionToConfig(original, { toolIds: ["tool_a", "tool_b"], builtinTools: [] });
+  assert.deepEqual(applied.toolIds, ["tool_a", "tool_b"]);
+  assert.equal("builtinTools" in applied, false);
+  assert.deepEqual(original.toolIds, ["tool_a"]);
+  const emptied = applyToolSelectionToConfig(original, { toolIds: [], builtinTools: ["calculate"] });
+  assert.equal("toolIds" in emptied, false);
+  assert.deepEqual(emptied.builtinTools, ["calculate"]);
+  assert.deepEqual(emptied.delegates, [{ agentId: "agent_2" }]);
+
+  assert.deepEqual(nextAgentToolIds(["tool_a", "tool_b"], "tool_a", false), ["tool_b"]);
+  assert.deepEqual(nextAgentToolIds(["tool_a"], "tool_b", true), ["tool_a", "tool_b"]);
+  assert.deepEqual(nextAgentToolIds(["tool_a"], "tool_a", true), ["tool_a"]);
+
+  const merged = mergeToolIntoAgentConfig(original, "tool_c", true);
+  assert.deepEqual(merged.toolIds, ["tool_a", "tool_c"]);
+  assert.deepEqual(merged.delegates, [{ agentId: "agent_2" }]);
+  assert.equal(merged.instructions, "Help");
+  assert.deepEqual(original.toolIds, ["tool_a"]);
+  const removed = mergeToolIntoAgentConfig(original, "tool_a", false);
+  assert.equal("toolIds" in removed, false);
+  assert.deepEqual(removed.delegates, [{ agentId: "agent_2" }]);
+
+  const agents = [
+    { id: "agent_1", name: "Support", tools: ["tool_a"], builtinTools: [] },
+    { id: "agent_2", name: "Stock", tools: ["tool_b"], builtinTools: ["web_search"] },
+    { id: "agent_3", name: "Ops", tools: ["tool_a"], builtinTools: [] },
+  ];
+  assert.deepEqual(
+    selectedAgentsForTool(agents, "tool_a").map((agent) => agent.name),
+    ["Support", "Ops"],
+  );
 });
