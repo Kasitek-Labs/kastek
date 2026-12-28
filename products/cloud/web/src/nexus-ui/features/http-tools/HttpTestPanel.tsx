@@ -225,6 +225,20 @@ export function HttpTestPanel({
     }
   };
 
+  const cancelTest = () => {
+    abortRef.current?.abort();
+    seqRef.current += 1;
+    setValidating(false);
+    setTestBusy(null);
+    setTestError("Test cancelled.");
+    const guidance = testOutcomeGuidance({
+      mode: testBusy === "live" ? "live" : "preview",
+      ok: false, risk: effectiveRisk, errorCode: "HTTP_ABORTED",
+    });
+    setOutcomeGuidance(guidance);
+    if (guidance?.uncertainWrite) setReconcileConfirmed(false);
+  };
+
   const requestLive = () => {
     if (!draft || liveWriteBlocked) return;
     if (!parseSampleArgs()) return;
@@ -454,6 +468,9 @@ export function HttpTestPanel({
               {testBusy === "live" ? "Running live…" : isWrite ? "Run live write…" : "Run live test"}
             </Button>
           </div>
+          {testBusy !== null || validating ? (
+            <Button type="button" variant="outline" onClick={cancelTest}>Cancel test</Button>
+          ) : null}
           {testBusy === "live" && isWrite ? (
             <div className="http-tools-hint">Waiting for explicit confirmation…</div>
           ) : null}
