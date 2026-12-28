@@ -4,8 +4,10 @@ import { apiV1, errorMessage } from "../api";
 import { useTransportEpoch } from "../providerConnections";
 import type { AgentFixture } from "../types";
 import {
+  applyPinnedToolRecordsToContext,
   applyToolSelectionToConfig,
   diffAgentPermissions,
+  loadAgentPublishBaseline,
   summarizeAgentPermissions,
   toolRiskLabel,
   toolRiskTone,
@@ -13,6 +15,7 @@ import {
   type AgentPermissionContext,
   type AgentPermissionDiff,
   type AgentPermissionSummary,
+  type WorkspaceToolRecord,
 } from "../toolBindings";
 import { useWorkspaceToolCatalog } from "./ToolBindingPicker";
 
@@ -176,59 +179,64 @@ export function AgentPublishReview({
   const [liveState, setLiveState] = useState<{
     status: "idle" | "loading" | "ready" | "unavailable";
     config: Record<string, unknown> | null;
+    pinnedTools: Record<string, WorkspaceToolRecord> | null;
     error: string | null;
-  }>({ status: "idle", config: null, error: null });
+  }>({ status: "idle", config: null, pinnedTools: null, error: null });
 
   useEffect(() => {
     if (!open) {
-      setLiveState({ status: "idle", config: null, error: null });
+      setLiveState({ status: "idle", config: null, pinnedTools: null, error: null });
       return;
     }
     if (agent.liveVersion === null) {
-      setLiveState({ status: "ready", config: null, error: null });
+      setLiveState({ status: "ready", config: null, pinnedTools: null, error: null });
       return;
     }
     if (runtimeMode !== "live") {
       setLiveState({
         status: "unavailable",
         config: null,
+        pinnedTools: null,
         error: "Live permissions baseline is unavailable in fixture mode.",
       });
       return;
     }
     const controller = new AbortController();
     let active = true;
-    setLiveState({ status: "loading", config: null, error: null });
-    void apiV1<{ versions?: Array<Record<string, unknown>> }>(
-      "GET",
-      `/v1/agents/${encodeURIComponent(agent.id)}`,
-      undefined,
-      { signal: controller.signal },
-    )
-      .then((payload) => {
+    setLiveState({ status: "loading", config: null, pinnedTools: null, error: null });
+    void loadAgentPublishBaseline({
+      agentId: agent.id,
+      liveVersion: agent.liveVersion,
+      signal: controller.signal,
+      getJson: (path, signal) =>
+        apiV1<unknown>("GET", path, undefined, {
+          signal: signal ?? controller.signal,
+        }),
+    })
+      .then((result) => {
         if (!active || controller.signal.aborted) return;
-        const versions = Array.isArray(payload.versions) ? payload.versions : [];
-        const match = versions.find((entry) => Number(entry.version) === agent.liveVersion);
-        const rawConfig = match?.config;
-        const config =
-          rawConfig && typeof rawConfig === "object" && !Array.isArray(rawConfig)
-            ? (rawConfig as Record<string, unknown>)
-            : null;
-        setLiveState(
-          config
-            ? { status: "ready", config, error: null }
-            : {
-                status: "unavailable",
-                config: null,
-                error: "The live version configuration was not returned.",
-              },
-        );
+        if (result.status === "ready") {
+          setLiveState({
+            status: "ready",
+            config: result.baseline.config,
+            pinnedTools: result.baseline.pinnedTools,
+            error: null,
+          });
+        } else {
+          setLiveState({
+            status: "unavailable",
+            config: null,
+            pinnedTools: null,
+            error: result.error,
+          });
+        }
       })
       .catch((cause) => {
         if (!active || controller.signal.aborted) return;
         setLiveState({
           status: "unavailable",
           config: null,
+          pinnedTools: null,
           error: errorMessage(cause),
         });
       });
@@ -246,6 +254,14 @@ export function AgentPublishReview({
       builtinTools: catalog.builtinTools,
     }),
     [catalog.tools, catalog.mcpConnections, catalog.httpConnections, catalog.builtinTools],
+  );
+
+  const liveContext = useMemo(
+    () =>
+      liveState.pinnedTools
+        ? applyPinnedToolRecordsToContext(context, liveState.pinnedTools)
+        : null,
+    [context, liveState.pinnedTools],
   );
 
   const draftConfig = useMemo(
@@ -267,11 +283,11 @@ export function AgentPublishReview({
     if (initialPublish) {
       return diffAgentPermissions(baselineEmptyConfig(), draftConfig, context);
     }
-    if (liveState.status === "ready" && liveState.config) {
-      return diffAgentPermissions(liveState.config, draftConfig, context);
+    if (liveState.status === "ready" && liveState.config && liveContext) {
+      return diffAgentPermissions(liveState.config, draftConfig, liveContext, context);
     }
     return null;
-  }, [context, draftConfig, initialPublish, liveState.config, liveState.status]);
+  }, [context, draftConfig, initialPublish, liveContext, liveState.config, liveState.status]);
 
   return (
     <div style={{ marginBottom: 12 }}>

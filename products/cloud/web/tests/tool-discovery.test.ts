@@ -42,6 +42,13 @@ import type {
   McpDiscoveryDiff,
   McpDiscoverySnapshot,
 } from "../src/nexus-ui/features/tool-discovery/types.ts";
+import {
+  buildCustomMcpConnectionInput,
+  emptyMcpCustomHeaderRow,
+  mcpCustomHeadersReducer,
+  validateCustomMcpHeaders,
+  type McpCustomHeaderRow,
+} from "../src/nexus-ui/features/tool-discovery/ConnectMcpDialog.tsx";
 
 function listing(overrides: Partial<CatalogueListing> = {}): CatalogueListing {
   return {
@@ -580,4 +587,115 @@ test("connection normalization/search and scoped pending OAuth storage", () => {
   assert.equal(body.expectedListingDigest, "digest");
   assert.deepEqual(body.includeTools, []);
   assert.equal(body.token, "secret-token");
+});
+
+test("custom MCP headers use the managed connection headers payload and clear write-only state", () => {
+  let rows = mcpCustomHeadersReducer([], { type: "add" });
+  const firstId = rows[0]!.id;
+  rows = mcpCustomHeadersReducer(rows, {
+    type: "update",
+    id: firstId,
+    patch: { name: "X-API-Key", value: "secret-one" },
+  });
+  rows = mcpCustomHeadersReducer(rows, { type: "add" });
+  const secondId = rows[1]!.id;
+  rows = mcpCustomHeadersReducer(rows, {
+    type: "update",
+    id: secondId,
+    patch: { name: "Authorization", value: "Basic c3RhdGlj" },
+  });
+  rows = mcpCustomHeadersReducer(rows, { type: "add" });
+  rows = mcpCustomHeadersReducer(rows, {
+    type: "update",
+    id: rows[2]!.id,
+    patch: { name: "X-Protected-Header", value: "protected-value" },
+  });
+
+  const validated = validateCustomMcpHeaders(rows, "none");
+  assert.deepEqual(validated.rowErrors, {});
+  assert.deepEqual(validated.headers, {
+    "X-API-Key": "secret-one",
+    Authorization: "Basic c3RhdGlj",
+    "X-Protected-Header": "protected-value",
+  });
+  const input = buildCustomMcpConnectionInput({
+    name: " Field MCP ",
+    description: " Internal server ",
+    serverUrl: " https://mcp.example.com/mcp ",
+    transport: "sse",
+    authType: "none",
+    token: "",
+    scope: "",
+    headers: validated.headers,
+  });
+  assert.deepEqual(input, {
+    name: "Field MCP",
+    description: "Internal server",
+    serverUrl: "https://mcp.example.com/mcp",
+    transport: "sse",
+    authType: "none",
+    includeTools: [],
+    headers: {
+      "X-API-Key": "secret-one",
+      Authorization: "Basic c3RhdGlj",
+      "X-Protected-Header": "protected-value",
+    },
+  });
+
+  const bearerInput = buildCustomMcpConnectionInput({
+    name: "Field MCP",
+    description: "",
+    serverUrl: "https://mcp.example.com/mcp",
+    transport: "streamable_http",
+    authType: "bearer",
+    token: "tok-secret",
+    scope: "",
+    headers: { "X-API-Key": "secret-one" },
+  });
+  assert.equal(bearerInput.token, "tok-secret");
+  assert.deepEqual(bearerInput.headers, { "X-API-Key": "secret-one" });
+  assert.equal("scope" in bearerInput, false);
+
+  const badName = validateCustomMcpHeaders(
+    [{ id: "bad-name", name: "Bad Header", value: "x" }],
+    "none",
+  );
+  assert.equal(badName.rowErrors["bad-name:name"], "Invalid header name.");
+  const badValue = validateCustomMcpHeaders(
+    [{ id: "bad-value", name: "X-Key", value: "line1\nline2" }],
+    "none",
+  );
+  assert.equal(badValue.rowErrors["bad-value:value"], "Value contains invalid characters.");
+  const missingValue = validateCustomMcpHeaders(
+    [{ id: "missing-value", name: "X-Key", value: "   " }],
+    "none",
+  );
+  assert.equal(missingValue.rowErrors["missing-value:value"], "Header value is required.");
+  const duplicate = validateCustomMcpHeaders(
+    [
+      { id: "first", name: "X-Key", value: "one" },
+      { id: "second", name: "x-key", value: "two" },
+    ],
+    "none",
+  );
+  assert.equal(duplicate.rowErrors["second:name"], "Duplicate header.");
+  const oauthAuthorization = validateCustomMcpHeaders(
+    [{ id: "oauth", name: "authorization", value: "Bearer token" }],
+    "oauth",
+  );
+  assert.match(oauthAuthorization.rowErrors["oauth:name"] ?? "", /OAuth connections manage/);
+  const bearerAuthorization = validateCustomMcpHeaders(
+    [{ id: "bearer", name: "Authorization", value: "Bearer token" }],
+    "bearer",
+  );
+  assert.match(bearerAuthorization.rowErrors["bearer:name"] ?? "", /bearer token field/);
+  assert.deepEqual(validateCustomMcpHeaders([emptyMcpCustomHeaderRow()], "none").headers, {});
+
+  // Cancel, successful save and target/server switch all reset the write-only rows.
+  assert.deepEqual(mcpCustomHeadersReducer(rows, { type: "reset" }), []);
+  assert.deepEqual(rows.map((row) => row.value), [
+    "secret-one",
+    "Basic c3RhdGlj",
+    "protected-value",
+  ]);
 });

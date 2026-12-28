@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import {
   Dialog,
@@ -73,6 +73,139 @@ function headerFieldId(prefix: string, name: string): string {
   return `${prefix}-${name.replace(/[^a-zA-Z0-9_-]/g, "-").toLowerCase()}`;
 }
 
+export interface McpCustomHeaderRow {
+  id: string;
+  name: string;
+  value: string;
+}
+
+let mcpHeaderRowSequence = 0;
+
+function nextMcpHeaderRowId(): string {
+  mcpHeaderRowSequence += 1;
+  return `mcp-header-${mcpHeaderRowSequence}`;
+}
+
+export function emptyMcpCustomHeaderRow(): McpCustomHeaderRow {
+  return { id: nextMcpHeaderRowId(), name: "", value: "" };
+}
+
+export type McpCustomHeaderAction =
+  | { type: "add" }
+  | {
+      type: "update";
+      id: string;
+      patch: Partial<Pick<McpCustomHeaderRow, "name" | "value">>;
+    }
+  | { type: "remove"; id: string }
+  | { type: "reset" };
+
+/** Keep custom MCP header values in memory only; cancel, save and target/server switches reset the rows. */
+export function mcpCustomHeadersReducer(
+  state: readonly McpCustomHeaderRow[],
+  action: McpCustomHeaderAction,
+): McpCustomHeaderRow[] {
+  switch (action.type) {
+    case "add":
+      return [...state, emptyMcpCustomHeaderRow()];
+    case "update":
+      return state.map((row) =>
+        row.id === action.id ? { ...row, ...action.patch } : row,
+      );
+    case "remove":
+      return state.filter((row) => row.id !== action.id);
+    case "reset":
+      return [];
+  }
+}
+
+const MCP_HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+
+export interface CustomMcpHeaderValidation {
+  headers: Record<string, string>;
+  rowErrors: Record<string, string>;
+  formError: string | null;
+}
+
+/** Validate headers against the managed `POST /v1/mcp/connections` `headers` payload rules. */
+export function validateCustomMcpHeaders(
+  rows: readonly McpCustomHeaderRow[],
+  authType: McpAuthType,
+): CustomMcpHeaderValidation {
+  const headers: Record<string, string> = {};
+  const rowErrors: Record<string, string> = {};
+  const seen = new Map<string, string>();
+  for (const row of rows) {
+    const name = row.name.trim();
+    const rawValue = row.value;
+    const value = rawValue.trim();
+    if (!name && !value) continue;
+    if (!name) {
+      rowErrors[`${row.id}:name`] = "Header name is required.";
+      continue;
+    }
+    if (!MCP_HEADER_NAME_RE.test(name)) {
+      rowErrors[`${row.id}:name`] = "Invalid header name.";
+      continue;
+    }
+    const lower = name.toLowerCase();
+    if (authType === "oauth" && lower === "authorization") {
+      rowErrors[`${row.id}:name`] =
+        "OAuth connections manage the Authorization header automatically.";
+      continue;
+    }
+    if (authType === "bearer" && lower === "authorization") {
+      rowErrors[`${row.id}:name`] = "Use the bearer token field for Authorization.";
+      continue;
+    }
+    if (seen.has(lower)) {
+      rowErrors[`${row.id}:name`] = "Duplicate header.";
+      continue;
+    }
+    seen.set(lower, row.id);
+    if (!value) {
+      rowErrors[`${row.id}:value`] = "Header value is required.";
+      continue;
+    }
+    if (/[\r\n]/.test(rawValue)) {
+      rowErrors[`${row.id}:value`] = "Value contains invalid characters.";
+      continue;
+    }
+    headers[name] = value;
+  }
+  const formError = Object.values(rowErrors)[0] ?? null;
+  return { headers, rowErrors, formError };
+}
+
+export function buildCustomMcpConnectionInput(input: {
+  name: string;
+  description: string;
+  serverUrl: string;
+  transport: McpTransportType;
+  authType: McpAuthType;
+  token: string;
+  scope: string;
+  headers: Record<string, string>;
+}): CreateMcpConnectionInput {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(input.headers)) {
+    headers[name] = value;
+  }
+  return {
+    name: input.name.trim(),
+    serverUrl: input.serverUrl.trim(),
+    transport: input.transport,
+    authType: input.authType,
+    includeTools: [],
+    ...(input.description.trim() ? { description: input.description.trim() } : {}),
+    ...(input.authType === "bearer" && input.token.trim()
+      ? { token: input.token.trim() }
+      : {}),
+    ...(input.authType === "oauth" && input.scope.trim() ? { scope: input.scope.trim() } : {}),
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+  };
+}
+
 export function ConnectMcpDialog({
   target,
   onClose,
@@ -111,13 +244,28 @@ export function ConnectMcpDialog({
   const [customAuthType, setCustomAuthType] = useState<McpAuthType>("none");
   const [customToken, setCustomToken] = useState("");
   const [customScope, setCustomScope] = useState("");
+  const [customHeaders, dispatchCustomHeaders] = useReducer(
+    mcpCustomHeadersReducer,
+    [] as McpCustomHeaderRow[],
+  );
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const effectiveListing = detail ?? catalogueTarget;
+  const customHeaderValidation = useMemo(
+    () => validateCustomMcpHeaders(customHeaders, customAuthType),
+    [customHeaders, customAuthType],
+  );
 
-  // Reset form when the dialog target changes.
+  const clearWriteOnlyFields = () => {
+    setToken("");
+    setHeaderValues({});
+    setCustomToken("");
+    dispatchCustomHeaders({ type: "reset" });
+  };
+
+  // Reset form and discard write-only values when the target or active server changes.
   useEffect(() => {
     setError(null);
     setSubmitting(false);
@@ -125,6 +273,19 @@ export function ConnectMcpDialog({
     setDetailError(null);
     setDetailLoading(false);
     setDetailReloadTick(0);
+    setName("");
+    setAuthType("oauth");
+    setToken("");
+    setRemoteUrl("");
+    setHeaderValues({});
+    setCustomName("");
+    setCustomServerUrl("");
+    setCustomDescription("");
+    setCustomTransport("streamable_http");
+    setCustomAuthType("none");
+    setCustomToken("");
+    setCustomScope("");
+    dispatchCustomHeaders({ type: "reset" });
     if (target?.mode === "catalogue") {
       const listing = target.listing;
       setName(
@@ -134,21 +295,11 @@ export function ConnectMcpDialog({
         ),
       );
       setAuthType(defaultCatalogueAuthType(listing));
-      setToken("");
       setRemoteUrl(listing.serverUrl ?? "");
-      setHeaderValues({});
-    } else if (target?.mode === "custom") {
-      setCustomName("");
-      setCustomServerUrl("");
-      setCustomDescription("");
-      setCustomTransport("streamable_http");
-      setCustomAuthType("none");
-      setCustomToken("");
-      setCustomScope("");
     }
-    // Only reset when the selected target identity changes.
+    // Only reset when the selected target identity or active server changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target?.mode, catalogueTarget?.id]);
+  }, [target?.mode, catalogueTarget?.id, epoch]);
 
   // Fetch full listing details for catalogue entries.
   useEffect(() => {
@@ -245,6 +396,7 @@ export function ConnectMcpDialog({
 
   const closeDialog = () => {
     if (submitting) return;
+    clearWriteOnlyFields();
     onClose();
   };
 
@@ -318,6 +470,7 @@ export function ConnectMcpDialog({
     setSubmitting(true);
     setError(null);
     const created = await createConnection(body);
+    clearWriteOnlyFields();
     if (requestEpoch !== epochRef.current) {
       try {
         popup?.close();
@@ -368,21 +521,26 @@ export function ConnectMcpDialog({
       setError("Bearer token is required.");
       return;
     }
-    const body: CreateMcpConnectionInput = {
+    if (customHeaderValidation.formError) {
+      setError(customHeaderValidation.formError);
+      return;
+    }
+    const body = buildCustomMcpConnectionInput({
       name: trimmedName,
+      description: customDescription,
       serverUrl,
       transport: customTransport,
       authType: customAuthType,
-      includeTools: [],
-      ...(customDescription.trim() ? { description: customDescription.trim() } : {}),
-      ...(customAuthType === "bearer" ? { token: customToken.trim() } : {}),
-      ...(customAuthType === "oauth" && customScope.trim() ? { scope: customScope.trim() } : {}),
-    };
+      token: customToken,
+      scope: customScope,
+      headers: customHeaderValidation.headers,
+    });
     const requestEpoch = epoch;
     const popup = customAuthType === "oauth" ? openBlankOAuthPopup() : null;
     setSubmitting(true);
     setError(null);
     const created = await createConnection(body);
+    clearWriteOnlyFields();
     if (requestEpoch !== epochRef.current) {
       try {
         popup?.close();
@@ -581,7 +739,14 @@ export function ConnectMcpDialog({
                 <Field label="Authentication" htmlFor="catalogue-auth-type">
                   <Select
                     value={authType}
-                    onValueChange={(value) => setAuthType(value as McpAuthType)}
+                    onValueChange={(value) => {
+                      const next = value as McpAuthType;
+                      if (next !== authType) {
+                        setToken("");
+                        setHeaderValues({});
+                        setAuthType(next);
+                      }
+                    }}
                     disabled={submitting}
                   >
                     <SelectTrigger
@@ -754,7 +919,14 @@ export function ConnectMcpDialog({
               <Field label="Authentication" htmlFor="mcp-connection-auth">
                 <Select
                   value={customAuthType}
-                  onValueChange={(value) => setCustomAuthType(value as McpAuthType)}
+                  onValueChange={(value) => {
+                    const next = value as McpAuthType;
+                    if (next !== customAuthType) {
+                      setCustomToken("");
+                      dispatchCustomHeaders({ type: "reset" });
+                      setCustomAuthType(next);
+                    }
+                  }}
                   disabled={submitting}
                 >
                   <SelectTrigger
@@ -809,6 +981,92 @@ export function ConnectMcpDialog({
                 configure OAuth or use a bearer token.
               </Notice>
             ) : null}
+            <div className="stack" style={{ gap: 8 }}>
+              <div className="row-between wrap" style={{ gap: 8 }}>
+                <div>
+                  <div className="field-label" style={{ margin: 0 }}>
+                    Custom headers
+                  </div>
+                  <div className="cell-sub">Header values are write-only.</div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={() => dispatchCustomHeaders({ type: "add" })}
+                >
+                  <Icon name="Plus" size={13} /> Add header
+                </Button>
+              </div>
+              {customHeaders.map((row) => {
+                const nameError = customHeaderValidation.rowErrors[`${row.id}:name`];
+                const valueError = customHeaderValidation.rowErrors[`${row.id}:value`];
+                return (
+                  <div key={row.id} className="muted-box stack" style={{ gap: 6, padding: "8px 10px" }}>
+                    <div className="row wrap" style={{ gap: 8, alignItems: "flex-end" }}>
+                      <div style={{ flex: "1 1 180px" }}>
+                        <Field label="Header name" htmlFor={`${row.id}-name`}>
+                          <Input
+                            id={`${row.id}-name`}
+                            aria-label="Header name"
+                            value={row.name}
+                            onChange={(event) =>
+                              dispatchCustomHeaders({
+                                type: "update",
+                                id: row.id,
+                                patch: { name: event.target.value },
+                              })
+                            }
+                            placeholder="X-API-Key"
+                            autoComplete="off"
+                            disabled={submitting}
+                          />
+                        </Field>
+                      </div>
+                      <div style={{ flex: "1 1 180px" }}>
+                        <Field label="Header value (write-only)" htmlFor={`${row.id}-value`}>
+                          <Input
+                            id={`${row.id}-value`}
+                            aria-label="Header value"
+                            type="password"
+                            value={row.value}
+                            onChange={(event) =>
+                              dispatchCustomHeaders({
+                                type: "update",
+                                id: row.id,
+                                patch: { value: event.target.value },
+                              })
+                            }
+                            placeholder="Paste header value"
+                            autoComplete="new-password"
+                            spellCheck={false}
+                            disabled={submitting}
+                          />
+                        </Field>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={submitting}
+                        aria-label="Remove header"
+                        onClick={() =>
+                          dispatchCustomHeaders({ type: "remove", id: row.id })
+                        }
+                      >
+                        <Icon name="Trash2" size={13} /> Remove
+                      </Button>
+                    </div>
+                    {nameError || valueError ? (
+                      <div role="alert" className="cell-sub">
+                        {nameError ?? valueError}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
           </>
         ) : null}
 

@@ -5,19 +5,24 @@ import {
   BUILTIN_TOOLS,
   FALLBACK_MCP_CATALOGUE,
   LEGACY_TOOL_CAPABILITIES,
+  applyPinnedToolRecordsToContext,
   applyToolSelectionToConfig,
   buildWorkspaceToolChoices,
   builtinToolAvailability,
   createToolCatalogRequestGuard,
   diffAgentPermissions,
+  extractAgentLiveVersionSnapshot,
   extractAgentToolSelection,
+  extractToolVersionHistory,
   filterToolCatalogue,
+  loadAgentPublishBaseline,
   mergeToolIntoAgentConfig,
   nextAgentToolIds,
   normalizeBuiltinToolOptions,
   normalizeHttpConnection,
   normalizeMcpConnection,
   normalizeToolCapabilities,
+  resolvePinnedToolVersion,
   resolveToolLabel,
   selectedAgentsForTool,
   suggestConnectionName,
@@ -765,4 +770,300 @@ test("assigning a builtin preserves managed tool bindings and other configuratio
   assert.deepEqual(mergeToolIntoAgentConfig(config, "calculate", false), {
     toolIds: ["stock"], model: {model:"fixture"}, instructions:"Keep",
   });
+});
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+test("publish review diffs pinned live v1 against selected draft v2 and leaves published data untouched", async () => {
+  const agentPayload = {
+    agent: { id: "agent_1", name: "Inventory agent" },
+    versions: [
+      {
+        id: "agent_version_1",
+        version: 1,
+        config: {
+          instructions: "Use pinned stock lookup.",
+          model: { model: "scripted" },
+          toolIds: ["tool_lookup"],
+          builtinTools: ["current_time"],
+        },
+        config_hash: "hash-agent-v1",
+        published: true,
+        created_at: "2026-12-28T10:00:00.000Z",
+      },
+    ],
+    deployments: [{ id: "dep_1", name: "default", version_id: "agent_version_1" }],
+  };
+  const toolPayload = {
+    tool: {
+      id: "tool_lookup",
+      name: "lookup_stock",
+      kind: "http",
+      schema: { type: "object", properties: { sku: { type: "string" } } },
+      config: {
+        displayName: "Lookup stock",
+        connectionId: "conn_prod",
+        risk: "write",
+        requiresApproval: true,
+        requiredGrants: ["inventory:write"],
+        httpAction: { method: "GET", pathTemplate: "/v2/products/{sku}" },
+      },
+      httpConnectionId: "conn_prod",
+    },
+    versions: [
+      {
+        id: "tool_version_2",
+        version: 2,
+        schema: { type: "object", properties: { sku: { type: "string" } } },
+        config: {
+          displayName: "Lookup stock",
+          connectionId: "conn_prod",
+          risk: "write",
+          requiresApproval: true,
+          requiredGrants: ["inventory:write"],
+          httpAction: { method: "GET", pathTemplate: "/v2/products/{sku}" },
+        },
+        config_hash: "hash-tool-v2",
+        published: true,
+        created_at: "2026-12-28T11:00:00.000Z",
+      },
+      {
+        id: "tool_version_1",
+        version: 1,
+        schema: { type: "object", properties: { sku: { type: "string" } } },
+        config: {
+          displayName: "Lookup stock",
+          connectionId: "conn_prod",
+          risk: "read",
+          requiresApproval: false,
+          requiredGrants: ["inventory:read"],
+          httpAction: { method: "GET", pathTemplate: "/v1/products/{sku}" },
+        },
+        config_hash: "hash-tool-v1",
+        published: true,
+        created_at: "2026-12-28T09:00:00.000Z",
+      },
+    ],
+  };
+  const catalogTool: WorkspaceToolRecord = {
+    id: "tool_lookup",
+    name: "lookup_stock",
+    kind: "http",
+    latest_version: 2,
+    config: {
+      displayName: "Lookup stock",
+      connectionId: "conn_prod",
+      risk: "write",
+      requiresApproval: true,
+      requiredGrants: ["inventory:write"],
+      httpAction: { method: "GET", pathTemplate: "/v2/products/{sku}" },
+    },
+  };
+  const context = {
+    tools: [catalogTool],
+    mcpConnections: [],
+    httpConnections: [
+      normalizeHttpConnection({
+        id: "conn_prod",
+        name: "Acme — Production",
+        baseUrl: "https://api.acme.example",
+        status: "available",
+      }),
+    ],
+  };
+  const agentBefore = cloneJson(agentPayload);
+  const toolBefore = cloneJson(toolPayload);
+  const catalogBefore = cloneJson(context);
+  const calls: string[] = [];
+  const result = await loadAgentPublishBaseline({
+    agentId: "agent_1",
+    liveVersion: 1,
+    getJson: async (path) => {
+      calls.push(path);
+      if (path === "/v1/agents/agent_1") return agentPayload;
+      if (path === "/v1/tools/tool_lookup") return toolPayload;
+      throw new Error(`unexpected read ${path}`);
+    },
+  });
+  assert.equal(result.status, "ready");
+  assert.deepEqual(calls, ["/v1/agents/agent_1", "/v1/tools/tool_lookup"]);
+  assert.deepEqual(agentPayload, agentBefore);
+  assert.deepEqual(toolPayload, toolBefore);
+  assert.deepEqual(context, catalogBefore);
+
+  if (result.status !== "ready") return;
+  assert.deepEqual(result.baseline.pinnedVersions, { tool_lookup: 1 });
+  const liveContext = applyPinnedToolRecordsToContext(context, result.baseline.pinnedTools);
+  assert.deepEqual(context, catalogBefore);
+  assert.equal(catalogTool.latest_version, 2);
+  const liveTool = liveContext.tools.find((tool) => tool.id === "tool_lookup");
+  assert.equal(liveTool?.latest_version, 1);
+  assert.equal(liveTool?.config?.risk, "read");
+  assert.equal(liveTool?.config?.requiresApproval, false);
+
+  const draftConfig = applyToolSelectionToConfig(result.baseline.config, {
+    toolIds: ["tool_lookup"],
+    builtinTools: ["current_time"],
+  });
+  const liveConfigBefore = cloneJson(result.baseline.config);
+  const diff = diffAgentPermissions(
+    result.baseline.config,
+    draftConfig,
+    liveContext,
+    context,
+  );
+  assert.deepEqual(result.baseline.config, liveConfigBefore);
+  assert.equal(diff.hasChanges, true);
+  assert.equal(diff.expandsPermissions, true);
+  assert.equal(diff.changedTools.length, 1);
+  const change = diff.changedTools[0]!;
+  assert.equal(change.before.version, 1);
+  assert.equal(change.after.version, 2);
+  assert.equal(change.before.risk, "read");
+  assert.equal(change.after.risk, "write");
+  assert.ok(change.changes.includes("Version v1 → v2"));
+  assert.ok(change.changes.includes("Risk Read → Write"));
+  assert.ok(change.changes.includes("Approval now required"));
+  assert.ok(change.changes.includes("Grants added: inventory:write"));
+  assert.ok(change.changes.includes("Grants removed: inventory:read"));
+
+  const liveSummary = summarizeAgentPermissions(result.baseline.config, liveContext);
+  const draftSummary = summarizeAgentPermissions(draftConfig, context);
+  assert.equal(liveSummary.tools.find((tool) => tool.id === "tool_lookup")?.version, 1);
+  assert.equal(draftSummary.tools.find((tool) => tool.id === "tool_lookup")?.version, 2);
+});
+
+test("publish baseline handles missing bindings and missing API data honestly", async () => {
+  const liveConfig = { toolIds: ["tool_lookup"] };
+  const liveHistory = extractToolVersionHistory({
+    versions: [
+      {
+        id: "tv2",
+        version: 2,
+        config: { risk: "write" },
+        created_at: "2026-12-28T11:00:00.000Z",
+        published: true,
+      },
+    ],
+  });
+  // Only a tool version created after the live agent version exists: never use workspace latest.
+  assert.equal(
+    resolvePinnedToolVersion(liveHistory, "2026-12-28T10:00:00.000Z"),
+    null,
+  );
+  // Explicit API bindings win over timestamp inference.
+  assert.equal(
+    resolvePinnedToolVersion(
+      extractToolVersionHistory({
+        versions: [
+          {
+            id: "tv2",
+            version: 2,
+            config: { risk: "write" },
+            created_at: "2026-12-28T11:00:00.000Z",
+          },
+          {
+            id: "tv1",
+            version: 1,
+            config: { risk: "read" },
+            created_at: "2026-12-28T09:00:00.000Z",
+          },
+        ],
+      }),
+      "2026-12-28T10:00:00.000Z",
+      { version: null, toolVersionId: "tv1" },
+    )?.version,
+    1,
+  );
+  const explicitSnapshot = extractAgentLiveVersionSnapshot(
+    {
+      versions: [
+        {
+          version: 1,
+          created_at: "2026-12-28T10:00:00.000Z",
+          config: liveConfig,
+          bindings: [{ toolId: "tool_lookup", version: 1 }],
+        },
+      ],
+    },
+    1,
+  );
+  assert.deepEqual(explicitSnapshot?.bindings, {
+    tool_lookup: { version: 1, toolVersionId: null },
+  });
+
+  const missingConfig = await loadAgentPublishBaseline({
+    agentId: "agent_1",
+    liveVersion: 1,
+    getJson: async () => ({ versions: [{ version: 1, created_at: "2026-12-28T10:00:00.000Z" }] }),
+  });
+  assert.deepEqual(missingConfig, {
+    status: "unavailable",
+    error: "The live version configuration was not returned.",
+  });
+
+  const calls: string[] = [];
+  const missingPinned = await loadAgentPublishBaseline({
+    agentId: "agent_1",
+    liveVersion: 1,
+    getJson: async (path) => {
+      calls.push(path);
+      if (path === "/v1/agents/agent_1") {
+        return {
+          versions: [
+            {
+              version: 1,
+              created_at: "2026-12-28T10:00:00.000Z",
+              config: liveConfig,
+            },
+          ],
+        };
+      }
+      if (path === "/v1/tools/tool_lookup") {
+        return {
+          tool: { id: "tool_lookup", name: "lookup_stock", kind: "http" },
+          versions: [
+            {
+              id: "tv2",
+              version: 2,
+              config: { risk: "write" },
+              created_at: "2026-12-28T11:00:00.000Z",
+              published: true,
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected read ${path}`);
+    },
+  });
+  assert.deepEqual(calls, ["/v1/agents/agent_1", "/v1/tools/tool_lookup"]);
+  assert.equal(missingPinned.status, "unavailable");
+  if (missingPinned.status === "unavailable") {
+    assert.match(missingPinned.error, /Pinned live version for tool tool_lookup is unavailable/);
+  }
+
+  const missingDetail = await loadAgentPublishBaseline({
+    agentId: "agent_1",
+    liveVersion: 1,
+    getJson: async (path) => {
+      if (path === "/v1/agents/agent_1") {
+        return {
+          versions: [
+            {
+              version: 1,
+              created_at: "2026-12-28T10:00:00.000Z",
+              config: liveConfig,
+            },
+          ],
+        };
+      }
+      throw new Error("tool not found");
+    },
+  });
+  assert.equal(missingDetail.status, "unavailable");
+  if (missingDetail.status === "unavailable") {
+    assert.match(missingDetail.error, /Pinned live tool tool_lookup could not be loaded/);
+  }
 });

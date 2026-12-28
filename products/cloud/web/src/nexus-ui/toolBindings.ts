@@ -1710,6 +1710,339 @@ export interface AgentPermissionContext {
   builtinTools?: readonly BuiltinToolOption[];
 }
 
+export interface AgentVersionBindingRef {
+  version: number | null;
+  toolVersionId: string | null;
+}
+
+export interface AgentLiveVersionSnapshot {
+  config: Record<string, unknown>;
+  createdAt: string | null;
+  bindings: Record<string, AgentVersionBindingRef>;
+}
+
+export interface ToolVersionHistoryEntry {
+  id: string | null;
+  version: number;
+  config: Record<string, unknown>;
+  schema: Record<string, unknown> | null;
+  createdAt: string | null;
+  published: boolean;
+}
+
+export interface AgentPublishBaseline {
+  config: Record<string, unknown>;
+  pinnedTools: Record<string, WorkspaceToolRecord>;
+  pinnedVersions: Record<string, number>;
+}
+
+export type AgentPublishBaselineResult =
+  | { status: "ready"; baseline: AgentPublishBaseline }
+  | { status: "unavailable"; error: string };
+
+function parseVersionNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return Math.floor(value);
+  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) {
+    const parsed = Number(value);
+    return parsed >= 0 ? Math.floor(parsed) : null;
+  }
+  return null;
+}
+
+function parseAgentBindingRef(raw: unknown): AgentVersionBindingRef | null {
+  const record = asRecord(raw);
+  const version = parseVersionNumber(
+    record.version ??
+      record.toolVersion ??
+      record.tool_version ??
+      record.boundVersion ??
+      record.bound_version,
+  );
+  const toolVersionId = nonEmptyString(
+    record.toolVersionId ?? record.tool_version_id ?? record.versionId ?? record.version_id,
+  );
+  if (version === null && !toolVersionId) return null;
+  return { version, toolVersionId };
+}
+
+function extractAgentVersionBindings(
+  versionEntry: Record<string, unknown>,
+): Record<string, AgentVersionBindingRef> {
+  const sources = [
+    versionEntry.bindings,
+    versionEntry.toolBindings,
+    versionEntry.tool_bindings,
+    versionEntry.toolVersions,
+    versionEntry.tool_versions,
+    versionEntry.boundTools,
+    versionEntry.bound_tools,
+  ];
+  const bindings: Record<string, AgentVersionBindingRef> = {};
+  for (const source of sources) {
+    if (Array.isArray(source)) {
+      for (const entry of source) {
+        const record = asRecord(entry);
+        const toolId = nonEmptyString(record.toolId ?? record.tool_id ?? record.id ?? record.tool);
+        if (!toolId) continue;
+        const parsed = parseAgentBindingRef(record);
+        if (parsed) bindings[toolId] = parsed;
+      }
+      continue;
+    }
+    if (source && typeof source === "object") {
+      for (const [rawToolId, rawBinding] of Object.entries(source as Record<string, unknown>)) {
+        const toolId = rawToolId.trim();
+        if (!toolId) continue;
+        if (typeof rawBinding === "number" || typeof rawBinding === "string") {
+          const version = parseVersionNumber(rawBinding);
+          if (version !== null) bindings[toolId] = { version, toolVersionId: null };
+          else if (typeof rawBinding === "string" && rawBinding.trim()) {
+            bindings[toolId] = { version: null, toolVersionId: rawBinding.trim() };
+          }
+        } else {
+          const parsed = parseAgentBindingRef(rawBinding);
+          if (parsed) bindings[toolId] = parsed;
+        }
+      }
+    }
+  }
+  return bindings;
+}
+
+/** Read the published agent version's config and any explicit pinned tool bindings returned by the API. */
+export function extractAgentLiveVersionSnapshot(
+  payload: unknown,
+  liveVersion: number,
+): AgentLiveVersionSnapshot | null {
+  const root = asRecord(payload);
+  const versions = Array.isArray(root.versions) ? root.versions : [];
+  const matching = versions
+    .map((entry) => asRecord(entry))
+    .find((entry) => parseVersionNumber(entry.version) === liveVersion);
+  if (!matching) return null;
+  const rawConfig = matching.config;
+  if (!rawConfig || typeof rawConfig !== "object" || Array.isArray(rawConfig)) return null;
+  return {
+    config: rawConfig as Record<string, unknown>,
+    createdAt: nonEmptyString(matching.created_at ?? matching.createdAt),
+    bindings: extractAgentVersionBindings(matching),
+  };
+}
+
+/** Read the immutable tool version history returned by `GET /v1/tools/:id`. */
+export function extractToolVersionHistory(payload: unknown): ToolVersionHistoryEntry[] {
+  const root = asRecord(payload);
+  const versions = Array.isArray(root.versions) ? root.versions : [];
+  const entries: ToolVersionHistoryEntry[] = [];
+  for (const entry of versions) {
+    const record = asRecord(entry);
+    const version = parseVersionNumber(record.version);
+    if (version === null) continue;
+    const rawConfig = record.config;
+    if (!rawConfig || typeof rawConfig !== "object" || Array.isArray(rawConfig)) continue;
+    const rawSchema = record.schema;
+    entries.push({
+      id: nonEmptyString(record.id),
+      version,
+      config: rawConfig as Record<string, unknown>,
+      schema:
+        rawSchema && typeof rawSchema === "object" && !Array.isArray(rawSchema)
+          ? (rawSchema as Record<string, unknown>)
+          : null,
+      createdAt: nonEmptyString(record.created_at ?? record.createdAt),
+      published: record.published !== false,
+    });
+  }
+  return entries;
+}
+
+/**
+ * Resolve the tool version pinned by a published agent version. Explicit
+ * bindings win; otherwise the newest published tool version created no later
+ * than the agent version is the binding created at publish time. Missing
+ * timestamps or history return null instead of falling back to workspace latest.
+ */
+export function resolvePinnedToolVersion(
+  history: readonly ToolVersionHistoryEntry[],
+  liveVersionCreatedAt: string | null,
+  binding?: AgentVersionBindingRef | null,
+): ToolVersionHistoryEntry | null {
+  if (binding) {
+    if (binding.version !== null) {
+      const byVersion = history.find((entry) => entry.version === binding.version);
+      if (byVersion) return byVersion;
+    }
+    if (binding.toolVersionId) {
+      const byId = history.find((entry) => entry.id === binding.toolVersionId);
+      if (byId) return byId;
+    }
+    return null;
+  }
+  if (!liveVersionCreatedAt) return null;
+  const cutoff = Date.parse(liveVersionCreatedAt);
+  if (!Number.isFinite(cutoff)) return null;
+  let selected: ToolVersionHistoryEntry | null = null;
+  for (const entry of history) {
+    if (!entry.published) continue;
+    if (!entry.createdAt) return null;
+    const created = Date.parse(entry.createdAt);
+    if (!Number.isFinite(created)) return null;
+    if (created <= cutoff && (!selected || entry.version > selected.version)) {
+      selected = entry;
+    }
+  }
+  return selected;
+}
+
+function inlineConfigToolNames(config: Record<string, unknown>): Set<string> {
+  const names = new Set<string>();
+  if (!Array.isArray(config.tools)) return names;
+  for (const entry of config.tools) {
+    if (!entry || typeof entry !== "object") continue;
+    const tool = asRecord(entry);
+    const name = nonEmptyString(tool.name) ?? nonEmptyString(tool.id);
+    if (name) names.add(name);
+  }
+  return names;
+}
+
+function copyPlainRecord(value: Record<string, unknown>): Record<string, unknown> {
+  return { ...value };
+}
+
+/**
+ * Read the live baseline from the Agent Server's read-only endpoints:
+ * `GET /v1/agents/:id` supplies the published version config and timestamp,
+ * and `GET /v1/tools/:id` supplies each tool's version history so the pinned
+ * tool version/config is resolved without using workspace latest for live.
+ */
+export async function loadAgentPublishBaseline(options: {
+  agentId: string;
+  liveVersion: number;
+  getJson: (path: string, signal?: AbortSignal) => Promise<unknown>;
+  signal?: AbortSignal;
+}): Promise<AgentPublishBaselineResult> {
+  const { agentId, liveVersion, getJson, signal } = options;
+  let payload: unknown;
+  try {
+    payload = await getJson(`/v1/agents/${encodeURIComponent(agentId)}`, signal);
+  } catch (error) {
+    return {
+      status: "unavailable",
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+  const snapshot = extractAgentLiveVersionSnapshot(payload, liveVersion);
+  if (!snapshot) {
+    return { status: "unavailable", error: "The live version configuration was not returned." };
+  }
+  const selection = extractAgentToolSelection(snapshot.config);
+  const inlineNames = inlineConfigToolNames(snapshot.config);
+  const pinnedTools: Record<string, WorkspaceToolRecord> = {};
+  const pinnedVersions: Record<string, number> = {};
+  for (const toolId of selection.toolIds) {
+    if (inlineNames.has(toolId)) continue;
+    let detail: unknown;
+    try {
+      detail = await getJson(`/v1/tools/${encodeURIComponent(toolId)}`, signal);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return {
+        status: "unavailable",
+        error: `Pinned live tool ${toolId} could not be loaded: ${reason}`,
+      };
+    }
+    const history = extractToolVersionHistory(detail);
+    const pinned = resolvePinnedToolVersion(
+      history,
+      snapshot.createdAt,
+      snapshot.bindings[toolId] ?? null,
+    );
+    if (!pinned) {
+      return {
+        status: "unavailable",
+        error: `Pinned live version for tool ${toolId} is unavailable.`,
+      };
+    }
+    const root = asRecord(detail);
+    const detailTool = asRecord(root.tool);
+    const id = nonEmptyString(detailTool.id) ?? toolId;
+    const name = nonEmptyString(detailTool.name) ?? toolId;
+    const kind = nonEmptyString(detailTool.kind) ?? "custom";
+    pinnedTools[toolId] = {
+      id,
+      name,
+      kind,
+      config: copyPlainRecord(pinned.config),
+      ...(pinned.schema ? { schema: copyPlainRecord(pinned.schema) } : {}),
+      latest_version: pinned.version,
+      latestVersion: pinned.version,
+    };
+    pinnedVersions[toolId] = pinned.version;
+  }
+  return {
+    status: "ready",
+    baseline: {
+      config: copyPlainRecord(snapshot.config),
+      pinnedTools,
+      pinnedVersions,
+    },
+  };
+}
+
+/** Build the live permission context with pinned tool versions while leaving the catalog untouched. */
+export function applyPinnedToolRecordsToContext(
+  context: AgentPermissionContext,
+  pinnedTools: Readonly<Record<string, WorkspaceToolRecord>>,
+): AgentPermissionContext {
+  const pinnedList = Object.values(pinnedTools);
+  const applied = new Set<WorkspaceToolRecord>();
+  const tools = context.tools.map((tool) => {
+    const pinned =
+      pinnedList.find((entry) => entry.id === tool.id) ??
+      pinnedList.find((entry) => entry.name === tool.name);
+    if (!pinned) {
+      return {
+        ...tool,
+        ...(tool.config ? { config: copyPlainRecord(tool.config) } : {}),
+        ...(tool.schema ? { schema: copyPlainRecord(tool.schema) } : {}),
+      };
+    }
+    applied.add(pinned);
+    return {
+      ...tool,
+      ...pinned,
+      config: copyPlainRecord(pinned.config),
+      ...(pinned.schema
+        ? { schema: copyPlainRecord(pinned.schema) }
+        : tool.schema
+          ? { schema: copyPlainRecord(tool.schema) }
+          : {}),
+    };
+  });
+  for (const pinned of pinnedList) {
+    if (applied.has(pinned)) continue;
+    const exists = tools.some((tool) => tool.id === pinned.id || tool.name === pinned.name);
+    if (exists) continue;
+    tools.push({
+      id: pinned.id,
+      name: pinned.name,
+      kind: pinned.kind,
+      config: copyPlainRecord(pinned.config),
+      ...(pinned.schema ? { schema: copyPlainRecord(pinned.schema) } : {}),
+      latest_version: pinned.latest_version ?? pinned.latestVersion ?? null,
+      latestVersion: pinned.latestVersion ?? pinned.latest_version ?? null,
+    });
+  }
+  return {
+    ...context,
+    tools,
+    mcpConnections: [...context.mcpConnections],
+    ...(context.httpConnections ? { httpConnections: [...context.httpConnections] } : {}),
+    ...(context.builtinTools ? { builtinTools: [...context.builtinTools] } : {}),
+  };
+}
+
 function accountKeyForTool(tool: AgentBoundToolSummary): string {
   if (tool.connectionKind === "mcp") return `mcp:${tool.connectionId ?? "unlinked"}`;
   if (tool.connectionKind === "http") return `http:${tool.connectionId ?? "direct"}`;
@@ -1898,9 +2231,10 @@ export function diffAgentPermissions(
   beforeConfig: unknown,
   afterConfig: unknown,
   context: AgentPermissionContext,
+  afterContext: AgentPermissionContext = context,
 ): AgentPermissionDiff {
   const before = summarizeAgentPermissions(beforeConfig, context);
-  const after = summarizeAgentPermissions(afterConfig, context);
+  const after = summarizeAgentPermissions(afterConfig, afterContext);
   const beforeTools = new Map(before.tools.map((tool) => [tool.id, tool]));
   const afterTools = new Map(after.tools.map((tool) => [tool.id, tool]));
   const addedTools = after.tools.filter((tool) => !beforeTools.has(tool.id));
