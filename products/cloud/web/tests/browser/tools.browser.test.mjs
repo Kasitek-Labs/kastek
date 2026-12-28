@@ -81,7 +81,7 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  const cs=await fetch(config.api+"/v1/http-connections",{headers});
  const connection=(await cs.json()).connections.find(c=>c.name==="Stock API");
  assert.ok(connection?.id);
- await page.getByRole("tab",{name:"Actions",exact:true}).click();
+ await page.getByRole("tab",{name:/^Actions/}).click();
  await page.getByRole("button",{name:"New action",exact:true}).first().click();
  await page.getByLabel("Action name",{exact:true}).fill("Preserved draft");
  await page.getByRole("button",{name:"New connection",exact:true}).and(page.locator(":visible")).first().click();
@@ -257,12 +257,29 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  const blockedPayload=await blocked.json();assert.ok(!blocked.ok||blockedPayload.ok===false,JSON.stringify(blockedPayload));
  const other=await request("POST","/v1/tools/http/test",{draft:{...draft,connectionId:independent.connection.id},sampleArgs:{sku:"widget"},executeLive:true});
  assert.equal(other.ok,true,JSON.stringify(other));
+ await page.getByRole("tab",{name:"My tools",exact:true}).click();
+ await page.getByRole("tab",{name:/^Actions/}).click();
+ await page.getByRole("button",{name:"New action",exact:true}).first().click();
+ await page.getByRole("button",{name:"Advanced JSON",exact:true}).click();
+ await page.getByLabel("HttpActionDraft JSON",{exact:true}).fill(JSON.stringify({
+   ...draft,name:"slow_lookup",connectionId:independent.connection.id,
+   httpAction:{method:"GET",pathTemplate:"/slow",inputs:[]},
+ }));
+ await page.getByRole("button",{name:"Send to test",exact:true}).and(page.locator(":visible")).first().click();
+ await page.getByRole("button",{name:"Run live test",exact:true}).click();
+ await page.getByRole("button",{name:"Cancel test",exact:true}).click();
+ await page.getByText("Test cancelled.",{exact:true}).waitFor();
  await page.evaluate(()=>window.__switchChatIdentity("reader-key","principal-reader"));
  await page.getByRole("tab",{name:"Discover",exact:true}).click();
  assert.equal(await page.getByRole("button",{name:"Custom MCP",exact:true}).isEnabled(),false);
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
  await page.screenshot({path:process.env.TOOLS_E2E_SCREENSHOT??"/tmp/nexus161-tools-mobile.png",fullPage:true});
+ const unreachable = "http://127.0.0.1:" + await port();
+ await page.evaluate(url=>window.__switchChatIdentity("reader-key","principal-reader",url),unreachable);
+ await page.getByRole("tab",{name:"Connected",exact:false}).click();
+ await until(async()=>await page.getByText("Inventory",{exact:true}).count()===0);
+ assert.equal(await page.getByText("Inventory",{exact:true}).count(),0);
  assert.deepEqual(errors,[]);
  }catch(error){
   console.error("API stderr",stderr);

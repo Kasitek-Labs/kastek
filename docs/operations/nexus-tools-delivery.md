@@ -170,3 +170,26 @@ The following corrections have landed locally and supersede its matching gaps.
   to be run. Connection authentication is unchanged and still has no HMAC signing contract.
 - Complete version rollback, cancellation and server-switch browser acceptance before closing
   the aggregate issues. No push, deployment or production migrations were performed.
+
+
+## Final integrated verification
+
+This section supersedes the earlier incomplete-source audit.
+
+Agent Server additions are b6d7fa5 (exact version bindings) and e608435
+(action-level signing secret references). The signing implementation uses existing
+secret resolvers and HMAC runtime. No credential values enter tool definitions.
+Secret-reference management retains the existing admin permission requirement.
+No database migration is needed.
+
+The 25 affected backend builder, importer and reusable-auth tests passed, including
+an actual expected HMAC signature comparison, missing reference validation, save,
+version clearing, import propagation and redaction. All 171 Nexus unit tests passed.
+The real browser journey covers typed import execution and immutable published tool
+bindings through promotion and rollback. The connection/account actions use controlled
+destinations, with no live provider OAuth or external write performed.
+
+The source remains local. Production rollout must deploy both repositories together.
+Older servers can display tools, but an exact live permissions baseline requires the
+new binding metadata. Rollback deploys the prior frontend/server versions and does not
+rewrite published tools, bindings or encrypted credentials.

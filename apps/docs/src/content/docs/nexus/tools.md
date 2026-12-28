@@ -170,8 +170,7 @@ and are not kept in browser drafts, action exports or sample arguments.
 Use **Test** to call `POST /v1/http-connections/:id/test` with the connection's saved health/test
 path. The result distinguishes reachability from authenticated access: an unauthenticated 2xx
 proves reachability; a 2xx with authentication proves authenticated access. A connection saved
-without a test path is not probed and reports that no endpoint was tested. The test button does not
-accept a one-off path or method; edit the connection's health path to change the probe path.
+without a test path is not probed and reports that no endpoint was tested. The test controls accept a one-off path and GET or HEAD method. A saved health path remains optional.
 
 Editing sends the current revision and surfaces revision conflicts for retry. **Rotate** first
 shows dependent tools, agents and deployments and the connection revision, then accepts replacement

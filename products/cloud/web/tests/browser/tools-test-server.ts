@@ -56,6 +56,7 @@ const destination = createServer(async(req,res)=>{
   requests.push({method:req.method,path:url.pathname,authorized:req.headers.authorization===`Bearer ${credential}`,body:body?JSON.parse(body):null});
   res.setHeader("content-type","application/json");
   if(req.headers.authorization!==`Bearer ${credential}`){res.writeHead(401).end('{"error":"Unauthorized"}');return}
+  if(url.pathname==="/slow")await new Promise(resolve=>setTimeout(resolve,2500));
   if(req.method==="PATCH")stock=JSON.parse(body).stock;
   res.end(JSON.stringify({name:"Widget",stock,price:12,internalCost:3}));
 });
