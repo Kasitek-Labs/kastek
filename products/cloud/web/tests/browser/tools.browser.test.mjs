@@ -78,6 +78,13 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  assert.ok(connection?.id);
  await page.getByRole("tab",{name:"Actions",exact:true}).click();
  await page.getByRole("button",{name:"New action",exact:true}).first().click();
+ await page.getByLabel("Action name",{exact:true}).fill("Preserved draft");
+ await page.getByRole("button",{name:"New connection",exact:true}).and(page.locator(":visible")).first().click();
+ const inlineDialog=page.getByRole("dialog",{name:"New HTTP connection",exact:true});
+ await inlineDialog.waitFor();
+ await page.keyboard.press("Escape");
+ await inlineDialog.waitFor({state:"hidden"});
+ assert.equal(await page.getByLabel("Action name",{exact:true}).inputValue(),"Preserved draft");
  await page.getByRole("button",{name:"Advanced JSON",exact:true}).click();
  const draft={name:"stock_lookup",connectionId:connection.id,allowedHosts:["inventory.example.com"],
  httpAction:{method:"GET",pathTemplate:"/products/{sku}/stock",
@@ -207,6 +214,7 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  assert.equal(await page.getByRole("button",{name:"Custom MCP",exact:true}).isEnabled(),false);
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+ await page.screenshot({path:process.env.TOOLS_E2E_SCREENSHOT??"/tmp/nexus161-tools-mobile.png",fullPage:true});
  assert.deepEqual(errors,[]);
  }catch(error){
   console.error("API stderr",stderr);
