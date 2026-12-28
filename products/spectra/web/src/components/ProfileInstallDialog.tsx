@@ -399,6 +399,7 @@ export function ProfileInstallDialog({
       client.startProfileInstallOauth({ connectionId: draft.connectionId, mcpConnectionId }),
     );
     if (!started) return;
+    setDraft((current) => (current.approvedPermissions?.length ? { ...current, approvedPermissions: [] } : current));
     if (started.status === "connected") {
       setHandoffMessage("Account connected.");
       setHandoffUrl(null);
