@@ -593,13 +593,6 @@ export function DiscoverPanel({
               }
               label={readiness.label}
             />
-            {entry.risk ? (
-              <StatusPill
-                status={`risk-${entry.risk}`}
-                tone={entry.risk === "high" ? "warning" : "neutral"}
-                label={`Risk: ${entry.risk}`}
-              />
-            ) : null}
             {installedCount > 0 ? (
               <span className="tool-catalogue-installed">
                 Connected ×{installedCount}
