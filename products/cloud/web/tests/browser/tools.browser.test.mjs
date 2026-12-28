@@ -18,7 +18,7 @@ async function until(fn,child){
   await new Promise(r=>setTimeout(r,75));
  }throw Error("Fixture startup timeout");
 }
-test("Tools use real managed MCP endpoints and preserve read-only inspection",{
+test("Tools author and assign HTTP actions, import APIs and review paginated MCP tools",{
  skip:!process.env.TOOLS_E2E_DATABASE_URL && "Set TOOLS_E2E_DATABASE_URL to a disposable database",
  timeout:90000,
 },async()=>{
@@ -41,7 +41,7 @@ test("Tools use real managed MCP endpoints and preserve read-only inspection",{
  await page.getByRole("button",{name:"Custom MCP",exact:true}).click();
  const dialog=page.getByRole("dialog",{name:"Custom MCP connection"});
  await dialog.getByLabel("Name",{exact:true}).fill("Inventory");
- await dialog.getByLabel("Server URL",{exact:true}).fill(config.destination+"/mcp");
+ await dialog.getByLabel("Server URL",{exact:true}).fill(config.mcpDestination+"/mcp");
  // Authentication defaults to OAuth, so choose a local unauthenticated fixture explicitly.
  const auth=dialog.getByRole("combobox",{name:"Authentication",exact:true});
  await auth.click();await page.getByRole("option",{name:/^(None|No authentication)$/}).click();
@@ -79,7 +79,7 @@ test("Tools use real managed MCP endpoints and preserve read-only inspection",{
  await page.getByRole("tab",{name:"Actions",exact:true}).click();
  await page.getByRole("button",{name:"New action",exact:true}).first().click();
  await page.getByRole("button",{name:"Advanced JSON",exact:true}).click();
- const draft={name:"stock_lookup",connectionId:connection.id,allowedHosts:["127.0.0.1"],
+ const draft={name:"stock_lookup",connectionId:connection.id,allowedHosts:["inventory.example.com"],
  httpAction:{method:"GET",pathTemplate:"/products/{sku}/stock",
  inputs:[{name:"sku",type:"string",required:true}],
  response:{fields:{name:"name",stock:"stock",price:"price"}}}};
@@ -105,6 +105,34 @@ test("Tools use real managed MCP endpoints and preserve read-only inspection",{
  assert.equal(output.ok,true,JSON.stringify(output));
  assert.deepEqual(output.projectedOutput,{name:"Widget",stock:8,price:12});
  assert.equal(JSON.stringify(output).includes('"internalCost":3'),false);
+ await page.getByRole("tab",{name:"Import",exact:true}).click();
+ await page.getByRole("button",{name:"cURL",exact:true}).click();
+ await page.getByLabel("cURL command",{exact:true}).fill(`curl '${config.destination}/products/widget/stock'`);
+ await page.getByLabel("Action name (optional override)",{exact:true}).fill("curl_stock");
+ await page.getByRole("button",{name:"Analyze command",exact:true}).click();
+ await page.getByRole("button",{name:"Import “curl_stock”",exact:true}).waitFor();
+ await page.getByLabel("Destination connection",{exact:true}).and(page.locator(":visible")).selectOption(connection.id);
+ const [curlCommit]=await Promise.all([
+   page.waitForResponse(r=>r.url().endsWith("/v1/tools/http/import/commit") && r.request().method()==="POST"),
+   page.getByRole("button",{name:"Import “curl_stock”",exact:true}).click(),
+ ]);
+ assert.equal(curlCommit.status(),200,await curlCommit.text());
+ const curlList=await fetch(config.api+"/v1/tools",{headers});
+ assert.ok((await curlList.json()).tools.some(t=>t.name==="curl_stock"));
+ await page.getByRole("button",{name:"OpenAPI",exact:true}).click();
+ const spec={openapi:"3.0.3",info:{title:"Inventory",version:"1"},servers:[{url:config.destination}],
+ paths:{"/products/{sku}/stock":{get:{operationId:"openapi_stock",parameters:[{name:"sku",in:"path",required:true,schema:{type:"string"}}],responses:{"200":{description:"Stock",content:{"application/json":{schema:{type:"object"}}}}}}}}};
+ await page.getByLabel("OpenAPI document (JSON or YAML)",{exact:true}).fill(JSON.stringify(spec));
+ await page.getByRole("button",{name:"Preview operations",exact:true}).click();
+ await page.getByRole("checkbox",{name:"Select operation openapi_stock",exact:true}).check();
+ await page.getByLabel("Destination connection",{exact:true}).and(page.locator(":visible")).selectOption(connection.id);
+ const [openapiCommit]=await Promise.all([
+   page.waitForResponse(r=>r.url().endsWith("/v1/tools/http/import/commit") && r.request().method()==="POST"),
+   page.getByRole("button",{name:/^Commit selected 1 tool$/}).click(),
+ ]);
+ assert.equal(openapiCommit.status(),200,await openapiCommit.text());
+ const imported=await fetch(config.api+"/v1/tools",{headers});
+ assert.ok((await imported.json()).tools.some(t=>t.name==="openapi_stock"));
  await page.evaluate(()=>window.__switchChatIdentity("reader-key","principal-reader"));
  await page.getByRole("tab",{name:"Discover",exact:true}).click();
  assert.equal(await page.getByRole("button",{name:"Custom MCP",exact:true}).isEnabled(),false);

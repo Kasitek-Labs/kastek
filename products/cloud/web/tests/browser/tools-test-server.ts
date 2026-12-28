@@ -2,6 +2,14 @@
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+const dns = createRequire(import.meta.url)("node:dns/promises");
+const lookup = dns.lookup;
+dns.lookup = async (host: string, options: { all?: boolean }) =>
+  host === "inventory.example.com"
+    ? options?.all ? [{address:"8.8.8.8",family:4}] : {address:"8.8.8.8",family:4}
+    : lookup(host,options);
+syncBuiltinESMExports();
 const agentsDir = process.env.AGENTS_DIR;
 const databaseUrl = process.env.TOOLS_E2E_DATABASE_URL;
 if (!agentsDir || !databaseUrl) throw new Error("AGENTS_DIR and TOOLS_E2E_DATABASE_URL required");
@@ -50,6 +58,15 @@ const destination = createServer(async(req,res)=>{
   res.end(JSON.stringify({name:"Widget",stock:8,price:12,internalCost:3}));
 });
 await new Promise<void>(resolve=>destination.listen(0,"127.0.0.1",resolve));
+const fixtureEndpoint = `http://127.0.0.1:${(destination.address() as {port:number}).port}`;
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async (input,init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if(url.hostname==="inventory.example.com") {
+    return originalFetch(fixtureEndpoint+url.pathname+url.search,init);
+  }
+  return originalFetch(input,init);
+};
 const model = createScriptedModelAdapter([{content:"Ready"}]);
 const app=buildApp({db,config:{
   port:0,databaseUrl,apiKey:"owner-key",tenantId:"tenant-tools-e2e",principalId:"principal-owner",
@@ -64,7 +81,7 @@ const seeded = await app.inject({
 if(seeded.statusCode!==201)throw Error("Agent seed failed: "+seeded.body);
 const agentId=seeded.json().agentId;
 await app.listen({port:0,host:"127.0.0.1"});
-console.log(JSON.stringify({agentId,api:`http://127.0.0.1:${(app.server.address() as {port:number}).port}`, destination:`http://127.0.0.1:${(destination.address() as {port:number}).port}`}));
+console.log(JSON.stringify({agentId,api:`http://127.0.0.1:${(app.server.address() as {port:number}).port}`, destination:"https://inventory.example.com",mcpDestination:fixtureEndpoint,fixtureEndpoint}));
 const close=async()=>{await app.close();await new Promise<void>(resolve=>destination.close(()=>resolve()));await db.pool.end();process.exit(0)};
 process.on("SIGTERM",()=>void close());
 process.on("SIGINT",()=>void close());
