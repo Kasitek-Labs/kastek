@@ -1858,13 +1858,12 @@ export function extractToolVersionHistory(payload: unknown): ToolVersionHistoryE
 
 /**
  * Resolve the tool version pinned by a published agent version. Explicit
- * bindings win; otherwise the newest published tool version created no later
- * than the agent version is the binding created at publish time. Missing
- * timestamps or history return null instead of falling back to workspace latest.
+ * bindings are required. Missing binding metadata returns null so the UI can
+ * request a server upgrade rather than infer permissions from timestamps.
  */
 export function resolvePinnedToolVersion(
   history: readonly ToolVersionHistoryEntry[],
-  liveVersionCreatedAt: string | null,
+  _liveVersionCreatedAt: string | null,
   binding?: AgentVersionBindingRef | null,
 ): ToolVersionHistoryEntry | null {
   if (binding) {
@@ -1878,20 +1877,9 @@ export function resolvePinnedToolVersion(
     }
     return null;
   }
-  if (!liveVersionCreatedAt) return null;
-  const cutoff = Date.parse(liveVersionCreatedAt);
-  if (!Number.isFinite(cutoff)) return null;
-  let selected: ToolVersionHistoryEntry | null = null;
-  for (const entry of history) {
-    if (!entry.published) continue;
-    if (!entry.createdAt) return null;
-    const created = Date.parse(entry.createdAt);
-    if (!Number.isFinite(created)) return null;
-    if (created <= cutoff && (!selected || entry.version > selected.version)) {
-      selected = entry;
-    }
-  }
-  return selected;
+  // The binding is authoritative. Time ordering cannot establish which
+  // tool revision an agent selected.
+  return null;
 }
 
 function inlineConfigToolNames(config: Record<string, unknown>): Set<string> {

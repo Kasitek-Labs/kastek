@@ -48,7 +48,7 @@ import {
   mcpCustomHeadersReducer,
   validateCustomMcpHeaders,
   type McpCustomHeaderRow,
-} from "../src/nexus-ui/features/tool-discovery/ConnectMcpDialog.tsx";
+} from "../src/nexus-ui/features/tool-discovery/customHeaders.ts";
 
 function listing(overrides: Partial<CatalogueListing> = {}): CatalogueListing {
   return {

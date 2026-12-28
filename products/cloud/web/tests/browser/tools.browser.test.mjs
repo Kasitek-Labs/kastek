@@ -164,6 +164,12 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
      metadata:{fixtureToolName,fixtureArgs},
    }});
    await request("POST","/v1/workspace/agents/"+created.id+"/deploy",{});
+   if(name==="HTTP"){
+     const published=await request("GET","/v1/agents/"+created.id);
+     const binding=published.versions[0].bindings.find(b=>b.toolId===saved.id);
+     assert.equal(binding.version,1);
+     assert.ok(binding.toolVersionId);
+   }
    const session=await request("POST","/v1/sessions",{agentId:created.id});
    const turn=await request("POST","/v1/sessions/"+(session.sessionId??session.id)+"/messages",{content:"Call tool"});
    assert.equal(turn.status,"completed",JSON.stringify(turn));

@@ -296,10 +296,10 @@ the server changes mid-loop.
 The agent **Deploy** dialog includes a **Tool permissions** review with the draft's account
 grouping, required grants, risk, approval state and a diff against the live version configuration:
 added/removed tools and built-ins, grants, approval changes, risk changes and account changes. It
-warns when a publish expands tool access. The version badge uses the current latest workspace tool
-version; it is not a read of the version pinned by the live agent version. The Agent Server pins
-the selected tool version when an agent version is published, so an existing published agent can
-remain on an earlier tool version after a tool edit while the badge shows the latest version.
+warns when a publish expands tool access. The live review uses exact published tool bindings returned by the Agent Server.
+The draft review shows the selected current tool versions. Servers that do not return
+exact bindings show an unavailable live baseline. An existing published agent keeps
+its pinned tool version after a tool edit until a new agent version is published.
 
 ## Server switching and cached state
 

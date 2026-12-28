@@ -783,6 +783,7 @@ test("publish review diffs pinned live v1 against selected draft v2 and leaves p
       {
         id: "agent_version_1",
         version: 1,
+        bindings: [{toolId:"tool_lookup",version:1}],
         config: {
           instructions: "Use pinned stock lookup.",
           model: { model: "scripted" },
