@@ -63,6 +63,18 @@ import {
   normalizeEnvironmentQuarantine,
   normalizeEnvironmentRecord,
 } from "./environments";
+import {
+  connectionAgentRecord,
+  normalizeConnectionAgentsResponse,
+  normalizeInstallDestinations,
+  normalizeInstallPreview,
+  normalizeProfileInstallation,
+  normalizeProfileInstallations,
+  type ConnectionAgentsResponse,
+  type InstallDestination,
+  type InstallPreview,
+  type ProfileInstallation,
+} from "./profile-install";
 
 export type WorkflowMode = "managed" | "direct";
 
@@ -92,6 +104,7 @@ export interface WorkflowCapabilities {
   captureReview: boolean;
   hostedConnections: boolean;
   agentServerConnections: boolean;
+  profileInstall: boolean;
   privateRunners: boolean;
   oauth: "managed-replacement" | "direct-agent";
   preflightRequiresConnection: boolean;
@@ -156,6 +169,49 @@ export interface WorkflowClient {
   archiveProfile(id: string, restore?: boolean): Promise<void>;
   attachProfileSuite(id: string, suiteId: string, action: "attach" | "detach"): Promise<void>;
   preflightProfile(id: string, input?: { connectionId?: string }): Promise<ProfilePreflight>;
+  profileInstallDestinations(signal?: AbortSignal): Promise<InstallDestination[]>;
+  previewProfileInstall(
+    profileId: string,
+    revision: number,
+    input: { connectionId: string; selections?: Record<string, string>; skippedToolConfigIds?: string[] },
+  ): Promise<InstallPreview>;
+  installProfile(
+    profileId: string,
+    input: { revision: number; connectionId: string; selections: Record<string, string>; skippedToolConfigIds: string[]; idempotencyKey: string },
+  ): Promise<{ installation: ProfileInstallation; replayed: boolean }>;
+  listProfileInstallations(
+    filters?: { profileId?: string; connectionId?: string; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<ProfileInstallation[]>;
+  previewProfileInstallationUpgrade(
+    installationId: string,
+    input: { revision: number; selections?: Record<string, string>; skippedToolConfigIds?: string[] },
+  ): Promise<InstallPreview>;
+  previewProfileInstallationRebind(
+    installationId: string,
+    input: { revision?: number; selections?: Record<string, string>; skippedToolConfigIds?: string[] },
+  ): Promise<InstallPreview>;
+  upgradeProfileInstallation(
+    installationId: string,
+    input: {
+      revision: number;
+      selections: Record<string, string>;
+      skippedToolConfigIds: string[];
+      approvedPermissions: string[];
+      idempotencyKey: string;
+    },
+  ): Promise<{ installation: ProfileInstallation; replayed: boolean }>;
+  rebindProfileInstallation(
+    installationId: string,
+    input: {
+      revision?: number;
+      selections: Record<string, string>;
+      skippedToolConfigIds: string[];
+      approvedPermissions?: string[];
+      idempotencyKey: string;
+    },
+  ): Promise<{ installation: ProfileInstallation; replayed: boolean }>;
+  startProfileInstallOauth(input: { connectionId: string; mcpConnectionId: string }): Promise<Record<string, unknown>>;
   listEnvironments(includeArchived?: boolean, signal?: AbortSignal): Promise<EvaluationEnvironmentRecord[]>;
   getEnvironment(id: string, revision?: number, signal?: AbortSignal): Promise<{ environment: EvaluationEnvironmentRecord; revisions: EvaluationEnvironmentRecord[] }>;
   previewEnvironment(id: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<EvaluationEnvironmentPreview>;
@@ -294,6 +350,7 @@ export interface WorkflowClient {
   removeAgentServer(id: string): Promise<void>;
   connectionHealth(id?: string, signal?: AbortSignal): Promise<Array<Record<string, unknown>>>;
   connectionAgents(id: string, signal?: AbortSignal): Promise<Array<Record<string, unknown>>>;
+  connectionAgentsSummary(id: string, signal?: AbortSignal): Promise<ConnectionAgentsResponse>;
   listRunners(signal?: AbortSignal): Promise<{ runners: PrivateRunnerRecord[]; serverId?: string }>;
   createRunner(input: Record<string, unknown>): Promise<Record<string, unknown>>;
   runnerPairingToken(id: string, input?: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -1548,6 +1605,7 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       captureReview: false,
       hostedConnections: true,
       agentServerConnections: false,
+      profileInstall: true,
       privateRunners: true,
       oauth: "managed-replacement",
       preflightRequiresConnection: false,
@@ -1644,6 +1702,41 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     async preflightProfile(id) {
       const result = await managedApi.preflightProfile(workspaceId, id);
       return normalizePreflight(result.preflight);
+    },
+    async profileInstallDestinations(signal) {
+      const result = await managedApi.profileInstallDestinations(workspaceId, signal);
+      return normalizeInstallDestinations(result);
+    },
+    async previewProfileInstall(profileId, revision, input) {
+      const result = await managedApi.previewProfileInstall(workspaceId, profileId, revision, input);
+      return normalizeInstallPreview(result);
+    },
+    async installProfile(profileId, input) {
+      const result = await managedApi.createProfileInstallation(workspaceId, profileId, input);
+      return { installation: normalizeProfileInstallation(result), replayed: Boolean(result.replayed) };
+    },
+    async listProfileInstallations(filters = {}, signal) {
+      const result = await managedApi.profileInstallations(workspaceId, filters, signal);
+      return normalizeProfileInstallations(result);
+    },
+    async previewProfileInstallationUpgrade(installationId, input) {
+      const result = await managedApi.profileInstallationUpgradePreview(workspaceId, installationId, input);
+      return normalizeInstallPreview(result);
+    },
+    async previewProfileInstallationRebind(installationId, input) {
+      const result = await managedApi.profileInstallationRebindPreview(workspaceId, installationId, input);
+      return normalizeInstallPreview(result);
+    },
+    async upgradeProfileInstallation(installationId, input) {
+      const result = await managedApi.upgradeProfileInstallation(workspaceId, installationId, input);
+      return { installation: normalizeProfileInstallation(result), replayed: Boolean(result.replayed) };
+    },
+    async rebindProfileInstallation(installationId, input) {
+      const result = await managedApi.rebindProfileInstallation(workspaceId, installationId, input);
+      return { installation: normalizeProfileInstallation(result), replayed: Boolean(result.replayed) };
+    },
+    async startProfileInstallOauth(input) {
+      return await managedApi.startProfileInstallOauth(workspaceId, input);
     },
     async listEnvironments(includeArchived = false, signal) {
       const result = await managedApi.environments(workspaceId, includeArchived, signal);
@@ -2128,9 +2221,13 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       const result = await managedApi.connectionHealth(workspaceId, id, signal);
       return arr(result.connections).map((item) => rec(item));
     },
+    async connectionAgentsSummary(id, signal) {
+      const result = await managedApi.connectionAgents(workspaceId, id, signal);
+      return normalizeConnectionAgentsResponse(result);
+    },
     async connectionAgents(id, signal) {
       const result = await managedApi.connectionAgents(workspaceId, id, signal);
-      return arr(result.agents).map((item) => rec(item));
+      return normalizeConnectionAgentsResponse(result).agents.map(connectionAgentRecord);
     },
     async listRunners(signal) {
       const result = await managedApi.runners(workspaceId, signal);
@@ -2185,6 +2282,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       captureReview: true,
       hostedConnections: false,
       agentServerConnections: true,
+      profileInstall: false,
       privateRunners: false,
       oauth: "direct-agent",
       preflightRequiresConnection: true,
@@ -2276,6 +2374,60 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       if (!connectionId) throw new Error("A connection ID is required to preflight a profile on a direct server");
       const result = await directApi.preflightProfile(connection, token, id, { connectionId });
       return normalizePreflight(result.preflight ?? result);
+    },
+    async profileInstallDestinations() {
+      return unsupported(
+        "Installing published profile revisions on connected agent servers is available in managed Spectra workspaces.",
+        "Direct self-hosted profiles live on the paired server and keep its existing deployment workflow.",
+      );
+    },
+    async previewProfileInstall() {
+      return unsupported(
+        "Installing published profile revisions on connected agent servers is available in managed Spectra workspaces.",
+        "Direct self-hosted profiles live on the paired server and keep its existing deployment workflow.",
+      );
+    },
+    async installProfile() {
+      return unsupported(
+        "Installing published profile revisions on connected agent servers is available in managed Spectra workspaces.",
+        "Direct self-hosted profiles live on the paired server and keep its existing deployment workflow.",
+      );
+    },
+    async listProfileInstallations() {
+      return unsupported(
+        "Profile installation records are available in managed Spectra workspaces.",
+        "Direct self-hosted profiles live on the paired server and keep its existing deployment workflow.",
+      );
+    },
+    async previewProfileInstallationUpgrade() {
+      return unsupported(
+        "Profile installation lifecycle actions are available in managed Spectra workspaces.",
+        "Manage deployments on the paired server.",
+      );
+    },
+    async previewProfileInstallationRebind() {
+      return unsupported(
+        "Profile installation lifecycle actions are available in managed Spectra workspaces.",
+        "Manage deployments on the paired server.",
+      );
+    },
+    async upgradeProfileInstallation() {
+      return unsupported(
+        "Profile installation lifecycle actions are available in managed Spectra workspaces.",
+        "Manage deployments on the paired server.",
+      );
+    },
+    async rebindProfileInstallation() {
+      return unsupported(
+        "Profile installation lifecycle actions are available in managed Spectra workspaces.",
+        "Manage deployments on the paired server.",
+      );
+    },
+    async startProfileInstallOauth() {
+      return unsupported(
+        "Profile installation account setup is available in managed Spectra workspaces.",
+        "Connect MCP accounts from the paired server's Connections view.",
+      );
     },
     async listEnvironments(includeArchived = false, signal) {
       const result = await directApi.environments(connection, token, includeArchived, directOptions(signal));
@@ -3004,9 +3156,13 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       const result = await directApi.connectionHealth(connection, token, id, directOptions(signal));
       return arr(result.connections).map((item) => rec(item));
     },
+    async connectionAgentsSummary(id, signal) {
+      const result = await directApi.connectionAgents(connection, token, id, directOptions(signal));
+      return normalizeConnectionAgentsResponse(result);
+    },
     async connectionAgents(id, signal) {
       const result = await directApi.connectionAgents(connection, token, id, directOptions(signal));
-      return arr(result.agents).map((item) => rec(item));
+      return normalizeConnectionAgentsResponse(result).agents.map(connectionAgentRecord);
     },
     async listRunners() {
       return unsupported("Private runners are only available on hosted Spectra workspaces.");

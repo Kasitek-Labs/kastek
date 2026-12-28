@@ -589,6 +589,9 @@ export function RunDetailPage() {
   };
 
   const environmentInfo = detail.environment ? rec(rec(detail.environment).environmentInfo ?? {}) : null;
+  const runEnvironmentRecord = detail.environment ? rec(detail.environment) : {};
+  const runInstallation = runEnvironmentRecord.installation ? rec(runEnvironmentRecord.installation) : {};
+  const runInstallationId = String(runEnvironmentRecord.installationId ?? runInstallation.id ?? "");
   const environmentBacked = Boolean(environmentInfo && ["ephemeral", "persistent"].includes(String(environmentInfo.lifecycle ?? "")));
   const effectiveKindLabel = environmentBacked
     ? "Environment"
@@ -679,6 +682,23 @@ export function RunDetailPage() {
               {environmentBacked ? "Runtime target is supplied by the evaluation environment and pinned profile." : run.targetSnapshot.kind === "fixture" ? "Scripted fixture target — no live model or tool calls." : "HTTP JSON target — internal model calls only known when reported."}
             </p>
           )}
+          {runInstallationId ? (
+            <p className="muted small" data-testid="run-installation-identity">
+              Pinned installation <strong>{runInstallationId}</strong>
+              {runEnvironmentRecord.profileRevision !== undefined || runInstallation.profileRevision !== undefined
+                ? ` · profile r${String(runEnvironmentRecord.profileRevision ?? runInstallation.profileRevision)}`
+                : ""}
+              {runEnvironmentRecord.agentId || runInstallation.agentId ? (
+                <> · agent <span className="mono">{String(runEnvironmentRecord.agentId ?? runInstallation.agentId)}</span></>
+              ) : null}
+              {runEnvironmentRecord.deploymentId || runInstallation.deploymentId ? (
+                <> · deployment <span className="mono">{String(runEnvironmentRecord.deploymentId ?? runInstallation.deploymentId)}</span></>
+              ) : null}
+              {runEnvironmentRecord.connectionId || runInstallation.connectionId ? (
+                <> · server <span className="mono">{String(runEnvironmentRecord.connectionId ?? runInstallation.connectionId)}</span></>
+              ) : null}
+            </p>
+          ) : null}
           {detail.environment ? (() => {
             const info = rec(rec(detail.environment).environmentInfo ?? {});
             const environmentRecord = rec(detail.environment);

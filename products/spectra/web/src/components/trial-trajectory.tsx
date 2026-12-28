@@ -203,7 +203,10 @@ export function TrajectoryInspect({
   const sessionId = typeof trajectory.externalExecution?.sessionId === "string" ? trajectory.externalExecution.sessionId : null;
   const runIds = Array.isArray(trajectory.externalExecution?.runIds) ? trajectory.externalExecution.runIds.map(String) : [];
   const modelCalls = metrics.modelCalls ?? totalWork.modelCalls;
-  const toolCalls = metrics.toolCalls ?? totalWork.toolCalls;
+  const toolsUnavailable =
+    trajectory.toolCallsAvailable === false ||
+    (trajectory.coverage.tools !== undefined && trajectory.coverage.tools !== "reported" && trajectory.coverage.tools !== "measured");
+  const toolCalls = toolsUnavailable ? undefined : trajectory.toolCallsCount ?? metrics.toolCalls ?? totalWork.toolCalls;
   const totalTokens = metrics.totalTokens ?? totalWork.totalTokens;
   const costUsd = metrics.costUsd ?? totalWork.costUsd;
 
@@ -241,7 +244,7 @@ export function TrajectoryInspect({
         ) : null}
         <div className="trajectory-summary-grid">
           <div><span className="muted small">Model attempts</span><strong>{numberLabel(modelCalls)}</strong></div>
-          <div><span className="muted small">Tool actions</span><strong>{numberLabel(toolCalls)}</strong></div>
+          <div><span className="muted small">Tool actions</span><strong>{toolsUnavailable ? "unavailable" : numberLabel(toolCalls)}</strong></div>
           <div><span className="muted small">Tokens</span><strong>{numberLabel(totalTokens)}</strong></div>
           <div><span className="muted small">Cost</span><strong>{typeof costUsd === "number" ? `$${costUsd.toFixed(4)}` : "unknown"}</strong></div>
           <div><span className="muted small">Duration</span><strong>{metrics.latencyMs !== undefined ? `${numberLabel(metrics.latencyMs)} ms` : totalWork.durationMs !== undefined ? `${numberLabel(totalWork.durationMs)} ms` : "unknown"}</strong></div>

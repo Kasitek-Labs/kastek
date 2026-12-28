@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs"
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useWorkflow } from "../../state/workflow";
 import { useQuery } from "../../lib/useQuery";
+import { safeExternalUrl } from "../../lib/profile-install";
 import type { JsonObject, WorkflowMcpConnection, WorkflowTool, WorkflowWebSearchProvider } from "../../lib/types";
 import { EmptyState, ErrorBanner, formatDate, Loading, Modal, Notice, StatusPill } from "../../components/ui";
 import { ActionFeedback, ConfirmDialog, JsonPreview, useAction } from "../../components/workflow";
@@ -962,9 +963,70 @@ function McpPanel({ canEdit }: { canEdit: boolean }) {
 }
 
 export function IntegrationsPanel() {
-  const { canEdit } = useWorkflow();
+  const { client, mode, sourceKey, epoch, canEdit } = useWorkflow();
+  const isManaged = mode === "managed";
+  const toolsQuery = useQuery(["settings-tools", sourceKey, epoch], (signal) => client.listTools(signal), isManaged);
+  const mcpQuery = useQuery(["settings-mcp", sourceKey, epoch], (signal) => client.listMcpConnections(signal), isManaged);
+  const webSearchQuery = useQuery(["settings-web-search", sourceKey, epoch], (signal) => client.webSearchSettings(signal), isManaged);
+  const profilesQuery = useQuery(["settings-tools-profiles", sourceKey, epoch], (signal) => client.listProfiles({}, signal), isManaged);
+  const overviewQuery = useQuery(["settings-tools-servers", sourceKey, epoch], (signal) => client.connectionsOverview(signal), isManaged);
+
+  const tools = toolsQuery.data ?? [];
+  const mcpConnections = mcpQuery.data ?? [];
+  const configuredSearch = (webSearchQuery.data?.providers ?? []).filter((provider) => provider.hasApiKey);
+  const agentServers = overviewQuery.data?.agentServers ?? [];
+  const referencingProfiles = (profilesQuery.data ?? []).filter((profile) => {
+    const draft = profile.draft ?? {};
+    const toolConfigIds = Array.isArray(draft.toolConfigIds) ? draft.toolConfigIds : [];
+    const mcpIds = Array.isArray(draft.mcpConnectionConfigIds) ? draft.mcpConnectionConfigIds : [];
+    const builtinTools = Array.isArray(draft.builtinTools) ? draft.builtinTools : [];
+    const usesSearch = Boolean(draft.webSearchProvider) || builtinTools.includes("web_search") || builtinTools.includes("web_fetch");
+    return toolConfigIds.length > 0 || mcpIds.length > 0 || usesSearch;
+  });
+  const showMigrationReport = isManaged && (tools.length > 0 || mcpConnections.length > 0 || configuredSearch.length > 0 || agentServers.length > 0);
+
   return (
     <div className="stack">
+      {isManaged ? (
+        <section className="panel stack" data-testid="independent-runtime-tools-scope">
+          <div className="panel-head">
+            <h2>Independent runtime tools</h2>
+          </div>
+          <p className="muted small">
+            Used by independent runtimes and legacy profile templates. Connected agents use tools managed on their Agent Server.
+          </p>
+          {showMigrationReport ? (
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="chip-row" style={{ margin: 0 }}>
+                <span className="chip">{tools.length} custom tool(s)</span>
+                <span className="chip">{mcpConnections.length} MCP connection(s)</span>
+                <span className="chip">{configuredSearch.length} web search key(s)</span>
+                <span className="chip">{referencingProfiles.length} referencing profile(s)</span>
+              </div>
+              <p className="muted small">
+                Existing workspace entries remain here until reconnected on the destination server. Credentials are never copied automatically.
+              </p>
+              {agentServers.length > 0 ? (
+                <div className="chip-row" style={{ margin: 0 }}>
+                  {agentServers.map((server) => {
+                    const id = String(server.id ?? "");
+                    const label = String(server.label ?? server.name ?? id);
+                    const base = safeExternalUrl(server.baseUrl);
+                    const href = base ? `${base.replace(/\/+$/, "")}/app/connections` : undefined;
+                    return href ? (
+                      <Button asChild key={id} variant="outline" size="sm">
+                        <a href={href} target="_blank" rel="noopener noreferrer">
+                          Manage on {label}
+                        </a>
+                      </Button>
+                    ) : null;
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       {!canEdit ? (
         <Notice tone="info">Your role can inspect integration configuration but cannot change settings.</Notice>
       ) : null}

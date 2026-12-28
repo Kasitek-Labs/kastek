@@ -1,12 +1,21 @@
 import { createHash } from "node:crypto";
 import type {
+  CredentialSlot,
   EvaluationEnvironmentFilter,
   EvaluationEnvironmentRecord,
   EnvironmentLeaseRecord,
   EnvironmentQuarantineRecord,
+  JsonObject,
+  ProfileDeploymentRecord,
+  StoredAgentConfig,
   StoredAgentProfile,
+  StoredKnowledgeBase,
+  ToolBinding,
+  ToolKind,
   WorkspaceConnectionRecord,
 } from "@kasitek/evals-contracts";
+import type { StoredToolConfig } from "@kasitek/evals-core";
+import type { ProfileInstallationAttemptRecord, ProfileInstallationRecord } from "./profile-installation-core.js";
 
 interface EnvironmentLeaseFilter {
   workspaceId?: string;
@@ -40,6 +49,9 @@ const ENVIRONMENTS = "environments";
 const ENVIRONMENT_REVISIONS = "environment_revisions";
 const ENVIRONMENT_LEASES = "environment_leases";
 const ENVIRONMENT_QUARANTINES = "environment_quarantines";
+const PROFILE_INSTALLATIONS = "profile_installations";
+const PROFILE_INSTALLATION_ATTEMPTS = "profile_installation_attempts";
+const TOOL_CONFIGS = "tool_configs";
 
 function fingerprint(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -51,6 +63,70 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function workflowData(record: { data: Record<string, unknown>; id: string }): Record<string, unknown> {
   return { ...record.data, id: record.data.id ?? record.id };
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((entry): entry is string => typeof entry === "string").map((entry) => entry.trim()).filter(Boolean))];
+}
+
+function parseToolBindings(value: unknown): ToolBinding[] {
+  if (!Array.isArray(value)) return [];
+  const bindings: ToolBinding[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+    const toolConfigId = typeof entry.toolConfigId === "string" ? entry.toolConfigId.trim() : "";
+    const destinationToolId = typeof entry.destinationToolId === "string" ? entry.destinationToolId.trim() : "";
+    if (!toolConfigId || !destinationToolId) continue;
+    bindings.push({
+      toolConfigId,
+      destinationToolId,
+      destinationFingerprint: typeof entry.destinationFingerprint === "string" ? entry.destinationFingerprint : "",
+      state: entry.state === "switched" ? "switched" : "verified",
+      ...(typeof entry.previousDestinationToolId === "string" && entry.previousDestinationToolId
+        ? { previousDestinationToolId: entry.previousDestinationToolId }
+        : {}),
+      ...(typeof entry.previousDestinationFingerprint === "string"
+        ? { previousDestinationFingerprint: entry.previousDestinationFingerprint }
+        : {}),
+      ...(typeof entry.switchedRevision === "number" && Number.isFinite(entry.switchedRevision)
+        ? { switchedRevision: entry.switchedRevision }
+        : {}),
+      ...(typeof entry.mappedAt === "string" && entry.mappedAt ? { mappedAt: entry.mappedAt } : {}),
+    });
+  }
+  return bindings;
+}
+
+function parseKnowledgeBases(value: unknown): StoredKnowledgeBase[] {
+  if (!Array.isArray(value)) return [];
+  const bases: StoredKnowledgeBase[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.name !== "string" || !entry.name.trim()) continue;
+    const documents = Array.isArray(entry.documents)
+      ? entry.documents
+          .filter(isRecord)
+          .map((doc) => ({
+            name: String(doc.name ?? ""),
+            sha256: String(doc.sha256 ?? ""),
+            sizeBytes: Number(doc.sizeBytes ?? 0),
+            mimeType: String(doc.mimeType ?? "application/octet-stream"),
+            artifactKey: String(doc.artifactKey ?? ""),
+          }))
+          .filter((doc) => doc.name && doc.sha256 && doc.artifactKey)
+      : [];
+    const citationMode =
+      entry.citationMode === "none" || entry.citationMode === "document" || entry.citationMode === "link" || entry.citationMode === "detailed"
+        ? entry.citationMode
+        : undefined;
+    bases.push({
+      name: entry.name.trim(),
+      ...(typeof entry.description === "string" && entry.description ? { description: entry.description } : {}),
+      ...(citationMode ? { citationMode } : {}),
+      documents,
+    });
+  }
+  return bases;
 }
 
 /**
@@ -229,6 +305,38 @@ export class SpectraEvalStoreView {
     return filter.limit !== undefined ? items.slice(0, filter.limit) : items;
   }
 
+  // --- tool configs (evals EvalStore.getToolConfig) ---------------------------
+  async getToolConfig(id: string): Promise<StoredToolConfig | undefined> {
+    const record = await this.store.getWorkflow(this.workspaceId, TOOL_CONFIGS, id);
+    if (!record) return undefined;
+    const data = workflowData(record);
+    const kind: ToolKind = data.kind === "echo" || data.kind === "http" || data.kind === "mcp" || data.kind === "custom"
+      ? data.kind
+      : "custom";
+    const encryptedCredentials: Record<string, string> = {};
+    if (isRecord(data.encryptedCredentials)) {
+      for (const [name, value] of Object.entries(data.encryptedCredentials)) {
+        if (typeof value === "string" && value) encryptedCredentials[name] = value;
+      }
+    }
+    const timestamp = String(data.updatedAt ?? data.createdAt ?? new Date().toISOString());
+    return {
+      id,
+      name: String(data.name ?? id),
+      kind,
+      description: String(data.description ?? ""),
+      url: String(data.url ?? ""),
+      inputSchema: (isRecord(data.inputSchema) ? data.inputSchema : { type: "object", properties: {} }) as JsonObject,
+      config: (isRecord(data.config) ? data.config : {}) as JsonObject,
+      requiredGrants: stringList(data.requiredGrants),
+      requiresApproval: data.requiresApproval === true,
+      ...(typeof data.timeoutMs === "number" && Number.isFinite(data.timeoutMs) ? { timeoutMs: data.timeoutMs } : {}),
+      encryptedCredentials,
+      createdAt: String(data.createdAt ?? timestamp),
+      updatedAt: timestamp,
+    };
+  }
+
   // --- profiles (evals StoredAgentProfile projection) -------------------------
   async getAgentProfile(profileId: string, revision?: number): Promise<StoredAgentProfile | undefined> {
     const profile = await this.store.getWorkflow(this.workspaceId, "profiles", profileId);
@@ -259,50 +367,133 @@ export class SpectraEvalStoreView {
     const objectTools = declaredTools.filter(
       (entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry),
     );
-    return {
+    const toolConfigIds = stringList(draft.toolConfigIds);
+    const toolBindings = parseToolBindings(draft.toolBindings);
+    const toolRefs = stringList(draft.toolRefs);
+    const mcpConnectionConfigIds = stringList(draft.mcpConnectionConfigIds);
+    const mcpCatalogueIds = stringList(draft.mcpCatalogueIds);
+    const knowledgeBases = parseKnowledgeBases(draft.knowledgeBases);
+    const webSearchProvider =
+      draft.webSearchProvider === "tavily" || draft.webSearchProvider === "brave" || draft.webSearchProvider === "exa"
+        ? draft.webSearchProvider
+        : undefined;
+    const citationMode =
+      draft.citationMode === "none" || draft.citationMode === "document" || draft.citationMode === "link" || draft.citationMode === "detailed"
+        ? draft.citationMode
+        : undefined;
+    const metadata = {
+      ...(isRecord(draft.metadata) ? draft.metadata : {}),
+      spectraRuntimeKind: runtimeKind,
+    } as JsonObject;
+    const agent: StoredAgentConfig = {
+      name: String(draft.name ?? profileData.name ?? profileId),
+      instructions: typeof draft.instructions === "string" ? draft.instructions : "",
+      model,
+      ...(objectTools.length > 0 ? { tools: objectTools as JsonObject[] } : {}),
+      ...(builtinTools.length > 0 ? { builtinTools } : {}),
+      ...(toolConfigIds.length > 0 ? { toolConfigIds } : {}),
+      ...(toolBindings.length > 0 ? { toolBindings } : {}),
+      ...(webSearchProvider ? { webSearchProvider } : {}),
+      ...(mcpConnectionConfigIds.length > 0 ? { mcpConnectionConfigIds } : {}),
+      ...(mcpCatalogueIds.length > 0 ? { mcpCatalogueIds } : {}),
+      ...(knowledgeBases.length > 0 ? { knowledgeBases } : {}),
+      ...(citationMode ? { citationMode } : {}),
+      ...(isRecord(draft.sessionPolicy) ? { sessionPolicy: draft.sessionPolicy as JsonObject } : {}),
+      ...(isRecord(draft.limits) ? { limits: draft.limits as JsonObject } : {}),
+      metadata,
+    };
+    const credentials: CredentialSlot[] = slots
+      .filter((slot): slot is Record<string, unknown> => Boolean(slot) && typeof slot === "object" && !Array.isArray(slot))
+      .map((slot) => ({
+        name: String(slot.name ?? ""),
+        label: String(slot.name ?? ""),
+        target: String(slot.target ?? ""),
+        required: slot.required === true,
+      }))
+      .filter((slot) => slot.name && slot.target);
+    const projected: StoredAgentProfile & { runtimeKind?: string } = {
       id: profileId,
       revision: requested,
       contentHash: String(data.checksum ?? data.contentHash ?? ""),
       title: String(draft.name ?? profileData.name ?? profileId),
       ...(typeof draft.description === "string" && draft.description ? { description: draft.description } : {}),
-      agent: {
-        name: String(draft.name ?? profileData.name ?? profileId),
-        instructions: typeof draft.instructions === "string" ? draft.instructions : "",
-        model,
-        ...(objectTools.length > 0 ? { tools: objectTools } : {}),
-        ...(builtinTools.length > 0 ? { builtinTools } : {}),
-        metadata: {
-          ...(isRecord(draft.metadata) ? draft.metadata : {}),
-          spectraRuntimeKind: runtimeKind,
-        },
-      },
-      credentials: slots
-        .filter((slot): slot is Record<string, unknown> => Boolean(slot) && typeof slot === "object" && !Array.isArray(slot))
-        .map((slot) => ({
-          name: String(slot.name ?? ""),
-          label: String(slot.name ?? ""),
-          target: String(slot.target ?? ""),
-          required: slot.required === true,
-        }))
-        .filter((slot) => slot.name && slot.target),
-      requires: { features: [], toolRefs: [] },
+      agent,
+      ...(credentials.length > 0 ? { credentials } : {}),
+      requires: { features: [], toolRefs },
       source: "manual",
       createdAt: timestamp,
       updatedAt: timestamp,
       ...(runtimeKind ? { runtimeKind } : {}),
-    } as unknown as StoredAgentProfile;
+    };
+    return projected;
   }
 
-  async saveProfileDeployment(record: Record<string, unknown>): Promise<void> {
+  async saveProfileDeployment(record: ProfileDeploymentRecord): Promise<void> {
     const id = typeof record.id === "string" && record.id ? record.id : `deployment-${Date.now()}`;
-    await this.store.putWorkflow(this.workspaceId, "profile_deployments", id, { ...record, workspaceId: this.workspaceId });
+    await this.store.putWorkflow(this.workspaceId, "profile_deployments", id, {
+      ...record,
+      id,
+      workspaceId: this.workspaceId,
+    });
   }
 
-  async listProfileDeployments(filter: { profileId?: string; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+  async listProfileDeployments(filter: { profileId?: string; connectionId?: string; status?: ProfileDeploymentRecord["status"]; limit?: number } = {}): Promise<ProfileDeploymentRecord[]> {
     const records = await this.store.listWorkflow(this.workspaceId, "profile_deployments");
-    let items = records.map((record) => workflowData(record));
+    let items = records.map((record) => ({ ...workflowData(record), workspaceId: this.workspaceId })) as unknown as ProfileDeploymentRecord[];
     if (filter.profileId) items = items.filter((item) => item.profileId === filter.profileId);
-    items.sort((a, b) => String(b.deployedAt ?? b.createdAt ?? "").localeCompare(String(a.deployedAt ?? a.createdAt ?? "")));
+    if (filter.connectionId) items = items.filter((item) => item.connectionId === filter.connectionId);
+    if (filter.status) items = items.filter((item) => item.status === filter.status);
+    items.sort((a, b) => String(b.deployedAt ?? "").localeCompare(String(a.deployedAt ?? "")));
     return filter.limit !== undefined ? items.slice(0, filter.limit) : items;
+  }
+
+  // --- profile installations --------------------------------------------------
+  async saveProfileInstallation(record: ProfileInstallationRecord): Promise<void> {
+    await this.store.putWorkflow(this.workspaceId, PROFILE_INSTALLATIONS, record.id, {
+      ...record,
+      workspaceId: this.workspaceId,
+    });
+  }
+
+  async getProfileInstallation(id: string): Promise<ProfileInstallationRecord | undefined> {
+    const record = await this.store.getWorkflow(this.workspaceId, PROFILE_INSTALLATIONS, id);
+    if (!record) return undefined;
+    const data = workflowData(record);
+    if (data.workspaceId !== this.workspaceId) return undefined;
+    return { ...data, id } as unknown as ProfileInstallationRecord;
+  }
+
+  async listProfileInstallations(filter: {
+    profileId?: string;
+    connectionId?: string;
+    destinationId?: string;
+    status?: ProfileInstallationRecord["status"];
+    limit?: number;
+  } = {}): Promise<ProfileInstallationRecord[]> {
+    const records = await this.store.listWorkflow(this.workspaceId, PROFILE_INSTALLATIONS);
+    let items = records
+      .map((record) => ({ ...workflowData(record), workspaceId: this.workspaceId }))
+      .filter((item) => item.workspaceId === this.workspaceId) as unknown as ProfileInstallationRecord[];
+    if (filter.profileId) items = items.filter((item) => item.profileId === filter.profileId);
+    if (filter.connectionId) items = items.filter((item) => item.connectionId === filter.connectionId);
+    if (filter.destinationId) items = items.filter((item) => item.destinationId === filter.destinationId);
+    if (filter.status) items = items.filter((item) => item.status === filter.status);
+    items.sort((a, b) => String(b.updatedAt ?? b.createdAt ?? "").localeCompare(String(a.updatedAt ?? a.createdAt ?? "")));
+    return filter.limit !== undefined ? items.slice(0, filter.limit) : items;
+  }
+
+  async saveProfileInstallationAttempt(record: ProfileInstallationAttemptRecord): Promise<void> {
+    await this.store.putWorkflow(this.workspaceId, PROFILE_INSTALLATION_ATTEMPTS, record.keyHash, {
+      ...record,
+      workspaceId: this.workspaceId,
+    });
+  }
+
+  async getProfileInstallationAttempt(keyHash: string): Promise<ProfileInstallationAttemptRecord | undefined> {
+    const record = await this.store.getWorkflow(this.workspaceId, PROFILE_INSTALLATION_ATTEMPTS, keyHash);
+    if (!record) return undefined;
+    const data = workflowData(record);
+    if (data.workspaceId !== this.workspaceId) return undefined;
+    return { ...data, keyHash } as unknown as ProfileInstallationAttemptRecord;
   }
 }

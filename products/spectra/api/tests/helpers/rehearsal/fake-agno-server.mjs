@@ -156,6 +156,22 @@ const server = createServer(async (request, response) => {
     sendJson(response, 401, { detail: "Invalid authentication token" });
     return;
   }
+  if (method === "GET" && pathname === "/registry") {
+    sendJson(response, 200, {
+      data: [
+        {
+          name: "calculator",
+          type: "tool",
+          metadata: {
+            is_toolkit: true,
+            functions: [{ name: "multiply", has_entrypoint: true }],
+          },
+        },
+      ],
+      meta: { page: 1, total_pages: 1, total_count: 1 },
+    });
+    return;
+  }
   if (method === "GET" && pathname === "/agents") {
     sendJson(response, 200, [...components.entries()].map(([id, value]) => ({ id, name: value.name })));
     return;

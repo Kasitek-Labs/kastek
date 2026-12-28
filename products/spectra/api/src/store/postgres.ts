@@ -1439,6 +1439,34 @@ export class PostgresSpectraStore implements SpectraStore {
     return mapWorkflow(row);
   }
 
+  async createWorkflowIfAbsent(
+    workspaceId: string,
+    collection: string,
+    id: string,
+    data: Record<string, unknown>,
+  ): Promise<{ created: boolean; record: WorkflowRecord }> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const inserted = (
+        await this.pool.query<Row>(
+          `INSERT INTO spectra.workflow_records (workspace_id, collection, id, data, created_at, updated_at)
+           VALUES ($1, $2, $3, $4::jsonb, now(), now())
+           ON CONFLICT (workspace_id, collection, id) DO NOTHING
+           RETURNING *`,
+          [workspaceId, collection, id, JSON.stringify(data)],
+        )
+      ).rows[0];
+      if (inserted) return { created: true, record: mapWorkflow(inserted) };
+      const existing = (
+        await this.pool.query<Row>(
+          "SELECT * FROM spectra.workflow_records WHERE workspace_id = $1 AND collection = $2 AND id = $3",
+          [workspaceId, collection, id],
+        )
+      ).rows[0];
+      if (existing) return { created: false, record: mapWorkflow(existing) };
+    }
+    throw new Error("workflow record claim conflict");
+  }
+
   async deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean> {
     const result = await this.pool.query(
       "DELETE FROM spectra.workflow_records WHERE workspace_id = $1 AND collection = $2 AND id = $3",

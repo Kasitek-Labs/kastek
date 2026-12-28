@@ -137,6 +137,7 @@ export function PlansPage() {
   const [newDescription, setNewDescription] = useState("");
   const [profileId, setProfileId] = useState(() => launchParams.get("newFromProfile") ?? "");
   const [profileRevision, setProfileRevision] = useState(() => launchParams.get("profileRevision") ?? "");
+  const [installationId, setInstallationId] = useState(() => launchParams.get("installationId") ?? "");
   const [suiteIds, setSuiteIds] = useState(() => launchParams.get("suiteIds") ?? "");
   const [targetId, setTargetId] = useState("");
   const [environmentId, setEnvironmentId] = useState("");
@@ -167,6 +168,16 @@ export function PlansPage() {
   const createFromPreset = async (event: FormEvent) => {
     event.preventDefault();
     if (!presetId) return;
+    const extra: Record<string, unknown> = {};
+    if (environmentId.trim()) {
+      extra.environment = {
+        id: environmentId.trim(),
+        ...(environmentRevision.trim() && Number.isInteger(Number(environmentRevision)) && Number(environmentRevision) > 0
+          ? { revision: Number(environmentRevision) }
+          : {}),
+      };
+    }
+    if (installationId.trim()) extra.installation = { id: installationId.trim() };
     const result = await action.run(
       () =>
         client.createPlanFromPreset(presetId, {
@@ -180,18 +191,7 @@ export function PlansPage() {
           ...(suiteIds.trim() ? { suiteIds: suiteIds.split(",").map((item) => item.trim()).filter(Boolean) } : {}),
           ...(targetId.trim() ? { targetId: targetId.trim() } : {}),
           ...(kind.trim() ? { kind: kind.trim() } : {}),
-          ...(environmentId.trim()
-            ? {
-                extra: {
-                  environment: {
-                    id: environmentId.trim(),
-                    ...(environmentRevision.trim() && Number.isInteger(Number(environmentRevision)) && Number(environmentRevision) > 0
-                      ? { revision: Number(environmentRevision) }
-                      : {}),
-                  },
-                },
-              }
-            : {}),
+          ...(Object.keys(extra).length > 0 ? { extra } : {}),
         }),
       "Regression plan created.",
     );
@@ -409,6 +409,11 @@ export function PlansPage() {
                   <Label className="field field-grow">
                     <span>Profile ID (optional)</span>
                     <Input value={profileId} onChange={(event) => setProfileId(event.target.value)} placeholder="support-agent" />
+                  </Label>
+                  <Label className="field field-grow">
+                    <span>Installation ID (optional)</span>
+                    <Input value={installationId} onChange={(event) => setInstallationId(event.target.value)} placeholder="Installed agent reference" />
+                    <small className="muted">Pins evaluation to the installed server agent, connection and deployment snapshot for this revision.</small>
                   </Label>
                   <Label className="field field-grow">
                     <span>Suite IDs (comma-separated)</span>
@@ -723,6 +728,10 @@ export function PlanDetailPage() {
     );
   }
 
+  const installationPin =
+    plan.config && typeof plan.config.installation === "object" && plan.config.installation && !Array.isArray(plan.config.installation)
+      ? (plan.config.installation as Record<string, unknown>)
+      : null;
   return (
     <div className="page">
       <Link
@@ -864,6 +873,18 @@ export function PlanDetailPage() {
                 ["Revision", `r${plan.revision}`],
                 ["Input fingerprint", <code key="fp" className="small">{plan.inputFingerprint ?? "—"}</code>],
                 ["Source preset", plan.sourcePreset ?? "—"],
+                [
+                  "Installation",
+                  installationPin?.id ? (
+                    <span key="installation">
+                      <code>{String(installationPin.id)}</code> · r{String(installationPin.profileRevision ?? "?")} · agent{" "}
+                      <code>{String(installationPin.agentId ?? "—")}</code>
+                      {installationPin.deploymentId ? <> · deployment <code>{String(installationPin.deploymentId)}</code></> : null}
+                    </span>
+                  ) : (
+                    "—"
+                  ),
+                ],
                 ["Updated", formatDate(plan.updatedAt)],
               ]}
             />

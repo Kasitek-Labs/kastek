@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   AgentServerClient,
   DaytonaSandboxHostAdapter,
@@ -547,6 +548,46 @@ async function assertLeaseReady(lease: EnvironmentLeaseRecord): Promise<void> {
   }
 }
 
+function destinationDigest(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 24);
+}
+
+/**
+ * Ephemeral destinations are leases, not persistent connections. Include the
+ * actual lease id and owned resource identities so a replacement container or
+ * sandbox never inherits bindings from an earlier host.
+ */
+export function ephemeralDestinationId(prepared: EnvironmentLeaseRecord, baseUrl: string, tenantId?: string): string {
+  const ownedResources = prepared.resources
+    .filter((resource) => resource.owned)
+    .map((resource) => `${resource.kind}:${resource.provider}:${resource.resourceId}`)
+    .sort();
+  const digest = destinationDigest({
+    lifecycle: "ephemeral",
+    leaseId: prepared.id,
+    provider: prepared.provider,
+    endpoint: baseUrl,
+    ownedResources,
+    tenantId: tenantId ?? null,
+  });
+  return `ephemeral:${prepared.id}:${digest}`;
+}
+
+/**
+ * Persistent destinations are identified by the registered server, its
+ * resolved endpoint and the authorized server tenant, not by the per-trial
+ * lease record. The identity stays stable across leases and verified resets.
+ */
+export function persistentDestinationId(serverId: string, baseUrl: string, tenantId?: string): string {
+  const digest = destinationDigest({
+    lifecycle: "persistent",
+    serverId,
+    endpoint: baseUrl,
+    tenantId: tenantId ?? null,
+  });
+  return `persistent:${serverId}:${digest}`;
+}
+
 export async function executeEnvironmentTrial(
   options: EnvironmentTrialOptions,
   runTrial: (input: EnvironmentTrialRunInput) => Promise<TrialResult>,
@@ -1043,6 +1084,8 @@ export async function executeEnvironmentTrial(
             return await runTrial({ targetSnapshot, executionAdapter, extraSecrets });
           }
           const client = new AgentServerClient({ baseUrl, apiKey, timeoutMs: Math.min(timeoutMs, 30_000) });
+          const identity = await client.identity().catch(() => undefined);
+          const destinationId = ephemeralDestinationId(prepared, baseUrl, identity?.tenantId);
           const providerSecrets = await configureProviderForEnvironment({
             client,
             providerConnectionId: context.providerConnectionId,
@@ -1053,9 +1096,9 @@ export async function executeEnvironmentTrial(
           const artifactStub = { get: async () => Buffer.alloc(0) } as any;
           const deployment = await deployStoredProfile(storeView as any, artifactStub, context.profileId!, {
             revision: context.profileRevision,
-            connectionId: prepared.id,
+            connectionId: destinationId,
             connection: {
-              id: prepared.id,
+              id: destinationId,
               label: `ephemeral:${prepared.id.slice(0, 8)}`,
               baseUrl,
               apiKey,
@@ -1066,7 +1109,7 @@ export async function executeEnvironmentTrial(
           });
           const targetSnapshot = syntheticNexusTarget({
             environment,
-            leaseId: prepared.id,
+            leaseId: destinationId,
             baseUrl,
             agentId: deployment.deployment.agentId,
             versionId: deployment.deployment.versionId ?? "",
@@ -1078,6 +1121,7 @@ export async function executeEnvironmentTrial(
           const executionAdapter = nexusExecutionAdapter(targetSnapshot, apiKey, run.id, trial.id);
           environmentInfo = {
             ...environmentInfo,
+            destinationId,
             profileId: context.profileId,
             profileRevision: deployment.deployment.revision,
             profileChecksum: deployment.deployment.contentHash,
@@ -1199,6 +1243,9 @@ export async function executeEnvironmentTrial(
   }
   const baseUrl = resolvedTarget.baseUrl.replace(/\/+$/, "");
   const apiKey = resolvedTarget.apiKey;
+  const client = new AgentServerClient({ baseUrl, apiKey, timeoutMs: Math.min(timeoutMs, 30_000) });
+  const identity = await client.identity().catch(() => undefined);
+  const destinationId = persistentDestinationId(matching.serverId, baseUrl, identity?.tenantId);
   let environmentInfo: Record<string, unknown> = {
     environmentId: environment.id,
     environmentRevision: environment.revision,
@@ -1209,13 +1256,13 @@ export async function executeEnvironmentTrial(
     runnerId: capability.runnerId,
     provider: `persistent:${matching.serverId}`,
     leaseId: prepared.id,
+    destinationId,
     endpoint: baseUrl,
     cleanupStatus: prepared.cleanupStatus,
     resetStatus: prepared.resetStatus,
   };
   let primaryError: unknown;
   try {
-    const client = new AgentServerClient({ baseUrl, apiKey, timeoutMs: Math.min(timeoutMs, 30_000) });
     const providerSecrets = await configureProviderForEnvironment({
       client,
       providerConnectionId: context.providerConnectionId,
@@ -1226,9 +1273,9 @@ export async function executeEnvironmentTrial(
     const artifactStub = { get: async () => Buffer.alloc(0) } as any;
     const deployment = await deployStoredProfile(storeView as any, artifactStub, context.profileId, {
       revision: context.profileRevision,
-      connectionId: prepared.id,
+      connectionId: destinationId,
       connection: {
-        id: prepared.id,
+        id: destinationId,
         label: `persistent:${prepared.id.slice(0, 8)}`,
         baseUrl,
         apiKey,
@@ -1241,7 +1288,7 @@ export async function executeEnvironmentTrial(
     });
     const targetSnapshot = syntheticNexusTarget({
       environment,
-      leaseId: prepared.id,
+      leaseId: destinationId,
       baseUrl,
       agentId: deployment.deployment.agentId,
       versionId: deployment.deployment.versionId ?? "",

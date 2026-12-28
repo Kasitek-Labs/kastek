@@ -264,12 +264,67 @@ function mapAgnoProvider(provider: string | undefined, model: string): string {
   return raw;
 }
 
+export interface AgnoRegisteredTool {
+  name: string;
+  toolkit?: string;
+  hasEntrypoint: boolean;
+}
+
+export interface AgnoToolRequirement {
+  name: string;
+  type: AgnoToolDefinition["type"];
+  toolkit?: string;
+  status: "ready" | "unsupported" | "missing_registration";
+  detail: string;
+}
+
+function agnoToolLabel(tool: AgnoToolDefinition): string {
+  return tool.toolkit ? `${tool.toolkit}.${tool.name}` : tool.name;
+}
+
+function assertSupportedAgnoTools(profile: AgnoAgentProfileConfig): void {
+  for (const tool of profile.tools) {
+    if (tool.type === "http") {
+      const target = tool.endpoint ? ` (${tool.method ?? "GET"} ${tool.endpoint})` : "";
+      throw new AgnoProfileError(
+        `Agno AgentOS cannot execute profile-declared HTTP tool "${tool.name}"${target} from a saved component config. Register a server-side AgentOS tool with this name, or install a Nexus agent-server profile instead.`,
+        "AGNO_TOOL_UNSUPPORTED",
+      );
+    }
+    if (tool.type === "mcp") {
+      throw new AgnoProfileError(
+        `Agno AgentOS cannot execute profile-declared MCP tool "${tool.name}" from a saved component config. Register or connect the MCP toolkit on the AgentOS server, or install a Nexus agent-server profile instead.`,
+        "AGNO_TOOL_UNSUPPORTED",
+      );
+    }
+    if (tool.type === "custom" && (tool.endpoint || tool.mcpServer)) {
+      throw new AgnoProfileError(
+        `Agno tool "${tool.name}" declares ${tool.endpoint ? "an HTTP endpoint" : `MCP server "${tool.mcpServer}"`} but AgentOS cannot execute profile-declared external tools. Register the tool on the AgentOS server, or install a Nexus agent-server profile instead.`,
+        "AGNO_TOOL_UNSUPPORTED",
+      );
+    }
+  }
+  if (profile.mcpServers.length > 0) {
+    const names = profile.mcpServers.map((server) => server.name).join(", ");
+    throw new AgnoProfileError(
+      `Agno AgentOS cannot connect profile-declared MCP server(s) (${names}) from a saved component config. Register the MCP toolkit on the AgentOS server, or install a Nexus agent-server profile instead.`,
+      "AGNO_MCP_UNSUPPORTED",
+    );
+  }
+}
+
 /**
  * Translate Spectra's portable Agno Agent Profile into the AgentOS stored
  * component config. Credentials never appear here; they stay on the runtime
  * host or workspace secret references.
+ *
+ * AgentOS serialized component configs can only rehydrate tools that exist in
+ * the server's live registry. HTTP and MCP declarations cannot be executed
+ * from saved config, so they fail closed with an actionable error instead of
+ * producing a config that claims an unavailable tool.
  */
 export function toAgnoAgentOSConfig(profile: AgnoAgentProfileConfig): Record<string, unknown> {
+  assertSupportedAgnoTools(profile);
   return {
     name: profile.name,
     instructions: profile.instructions,
@@ -284,14 +339,110 @@ export function toAgnoAgentOSConfig(profile: AgnoAgentProfileConfig): Record<str
       parameters: tool.inputSchema ?? { type: "object", properties: {} },
       requires_confirmation: false,
       external_execution: false,
-      ...(tool.toolkit ?? tool.mcpServer ? { toolkit: tool.toolkit ?? tool.mcpServer } : {}),
+      ...(tool.toolkit ? { toolkit: tool.toolkit } : {}),
     })),
-    ...(profile.mcpServers.length > 0 ? { mcp_servers: profile.mcpServers } : {}),
     ...(profile.memory ? { memory: profile.memory } : {}),
     ...(profile.metadata ? { metadata: profile.metadata } : {}),
     telemetry: false,
     markdown: false,
   };
+}
+
+/** Normalize GET /registry?resource_type=tool from an AgentOS server. */
+export function parseAgnoRegistryTools(payload: unknown): AgnoRegisteredTool[] {
+  const rows = Array.isArray(payload)
+    ? payload
+    : isRecord(payload) && Array.isArray(payload.data)
+      ? payload.data
+      : [];
+  const out: AgnoRegisteredTool[] = [];
+  for (const raw of rows) {
+    if (!isRecord(raw)) continue;
+    const type = typeof raw.type === "string" ? raw.type.toLowerCase() : "";
+    if (type && type !== "tool" && type !== "function") continue;
+    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!name) continue;
+    const metadata = isRecord(raw.metadata) ? raw.metadata : {};
+    if (metadata.is_toolkit === true || Array.isArray(metadata.functions)) {
+      for (const rawFunction of Array.isArray(metadata.functions) ? metadata.functions : []) {
+        if (!isRecord(rawFunction)) continue;
+        const functionName = typeof rawFunction.name === "string" ? rawFunction.name.trim() : "";
+        if (!functionName) continue;
+        out.push({
+          name: functionName,
+          toolkit: name,
+          hasEntrypoint: rawFunction.has_entrypoint === true,
+        });
+      }
+      continue;
+    }
+    out.push({
+      name,
+      hasEntrypoint: metadata.has_entrypoint === true,
+    });
+  }
+  return out;
+}
+
+/** Compare profile tool declarations with the destination AgentOS registry. */
+export function assessAgnoProfileTools(
+  profile: AgnoAgentProfileConfig,
+  registered: AgnoRegisteredTool[],
+): { ok: boolean; tools: AgnoToolRequirement[]; blockers: string[] } {
+  const tools: AgnoToolRequirement[] = [];
+  const blockers: string[] = [];
+  for (const tool of profile.tools) {
+    const label = agnoToolLabel(tool);
+    if (tool.type === "http" || tool.type === "mcp" || (tool.type === "custom" && (tool.endpoint || tool.mcpServer))) {
+      const detail = `Agno AgentOS cannot execute profile-declared ${tool.type === "http" || tool.endpoint ? "HTTP" : "MCP"} tool "${label}" from saved config; register it on the AgentOS server or use a Nexus profile.`;
+      tools.push({ name: tool.name, type: tool.type, ...(tool.toolkit ? { toolkit: tool.toolkit } : {}), status: "unsupported", detail });
+      blockers.push(detail);
+      continue;
+    }
+    const match = registered.find((entry) =>
+      entry.name === tool.name &&
+      entry.hasEntrypoint &&
+      (tool.toolkit ? entry.toolkit === tool.toolkit : true),
+    );
+    if (match) {
+      tools.push({
+        name: tool.name,
+        type: tool.type,
+        ...(tool.toolkit ? { toolkit: tool.toolkit } : {}),
+        status: "ready",
+        detail: tool.toolkit
+          ? `registered in AgentOS toolkit ${tool.toolkit} with an executable entrypoint`
+          : "registered in the AgentOS registry with an executable entrypoint",
+      });
+      continue;
+    }
+    const existing = registered.filter((entry) => entry.name === tool.name);
+    const detail = existing.length > 0 && !existing.some((entry) => entry.hasEntrypoint)
+      ? `Agno tool "${label}" is registered without an executable entrypoint; register an executable function or remove the tool declaration.`
+      : tool.toolkit
+        ? `Agno tool "${label}" is not registered in AgentOS toolkit "${tool.toolkit}". Register the toolkit function on the AgentOS server or remove the tool declaration.`
+        : `Agno tool "${label}" is not registered on this AgentOS server. Register the tool function in the AgentOS registry or remove the tool declaration.`;
+    tools.push({ name: tool.name, type: tool.type, ...(tool.toolkit ? { toolkit: tool.toolkit } : {}), status: "missing_registration", detail });
+    blockers.push(detail);
+  }
+  for (const server of profile.mcpServers) {
+    const detail = `Agno AgentOS cannot connect profile-declared MCP server "${server.name}" from saved config; register the MCP toolkit on the AgentOS server or use a Nexus profile.`;
+    tools.push({ name: server.name, type: "mcp", status: "unsupported", detail });
+    blockers.push(detail);
+  }
+  return { ok: blockers.length === 0, tools, blockers };
+}
+
+export function assertAgnoProfileToolsRegistered(
+  profile: AgnoAgentProfileConfig,
+  registered: AgnoRegisteredTool[],
+): void {
+  const assessment = assessAgnoProfileTools(profile, registered);
+  if (assessment.ok) return;
+  throw new AgnoProfileError(
+    `Agno profile tools are not executable on this AgentOS server: ${assessment.blockers.join("; ")}`,
+    assessment.tools.some((tool) => tool.status === "unsupported") ? "AGNO_TOOL_UNSUPPORTED" : "AGNO_TOOL_NOT_REGISTERED",
+  );
 }
 
 export function requireAgnoProfileConfig(raw: unknown): AgnoAgentProfileConfig {
@@ -305,10 +456,18 @@ export function requireAgnoProfileConfig(raw: unknown): AgnoAgentProfileConfig {
 
 export class AgnoAgentOSInstaller {
   private readonly baseUrl: string;
+  private readonly apiKey?: string;
+  private readonly headers: Record<string, string>;
+  private readonly fetchImpl: typeof fetch;
+  private readonly timeoutMs: number;
   private readonly client: AgnoAgentOSClient;
 
   constructor(options: { baseUrl: string; apiKey?: string; headers?: Record<string, string>; fetchImpl?: typeof fetch; timeoutMs?: number }) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
+    this.apiKey = options.apiKey;
+    this.headers = options.headers ?? {};
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.timeoutMs = options.timeoutMs ?? 30_000;
     this.client = new AgnoAgentOSClient({
       baseUrl: this.baseUrl,
       ...(options.apiKey ? { apiKey: options.apiKey } : {}),
@@ -322,14 +481,65 @@ export class AgnoAgentOSInstaller {
     return await this.client.health();
   }
 
+  /** Discover executable tools from the destination AgentOS registry API. */
+  async registryTools(): Promise<AgnoRegisteredTool[]> {
+    const registered: AgnoRegisteredTool[] = [];
+    for (let page = 1; page <= 20; page += 1) {
+      const url = new URL("/registry", `${this.baseUrl}/`);
+      url.searchParams.set("resource_type", "tool");
+      url.searchParams.set("page", String(page));
+      url.searchParams.set("limit", "100");
+      let response: Response;
+      try {
+        response = await this.fetchImpl(url.toString(), {
+          method: "GET",
+          headers: {
+            accept: "application/json",
+            ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
+            ...this.headers,
+          },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        });
+      } catch (error) {
+        throw new AgnoProfileError(
+          `Agno AgentOS registry discovery failed: ${error instanceof Error ? error.message : String(error)}`,
+          "AGNO_REGISTRY_UNAVAILABLE",
+        );
+      }
+      if (response.status === 404 || response.status === 405 || response.status === 501) {
+        throw new AgnoProfileError(
+          "AgentOS registry discovery is unavailable on this server (GET /registry returned " + `${response.status}). Upgrade AgentOS or verify registered tools before installing.`,
+          "AGNO_REGISTRY_UNAVAILABLE",
+        );
+      }
+      if (!response.ok) {
+        throw new AgnoProfileError(
+          `Agno AgentOS registry discovery failed with HTTP ${response.status}. Verify the server URL and API key permissions.`,
+          response.status === 401 || response.status === 403 ? "AGNO_REGISTRY_UNAUTHORIZED" : "AGNO_REGISTRY_UNAVAILABLE",
+        );
+      }
+      const payload = await response.json().catch(() => undefined) as unknown;
+      registered.push(...parseAgnoRegistryTools(payload));
+      const meta: Record<string, unknown> = isRecord(payload) && isRecord(payload.meta) ? payload.meta : {};
+      const totalPages = typeof meta.total_pages === "number" ? meta.total_pages : 1;
+      if (page >= totalPages) break;
+    }
+    return registered;
+  }
+
   async deploy(profileInput: unknown): Promise<AgnoDeployResult> {
     const profile = requireAgnoProfileConfig(profileInput);
+    const config = toAgnoAgentOSConfig(profile);
+    if (profile.tools.length > 0 || profile.mcpServers.length > 0) {
+      const registered = await this.registryTools();
+      assertAgnoProfileToolsRegistered(profile, registered);
+    }
     const agentId = agnoAgentIdForProfile(profile);
     const result = await this.client.deployAgent({
       agentId,
       name: profile.name,
       ...(profile.description ? { description: profile.description } : {}),
-      config: toAgnoAgentOSConfig(profile),
+      config,
     });
     return {
       agentId: result.agentId,

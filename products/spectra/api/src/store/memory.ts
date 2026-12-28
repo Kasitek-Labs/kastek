@@ -1053,6 +1053,28 @@ export class MemorySpectraStore implements SpectraStore {
     return clone(record);
   }
 
+  async createWorkflowIfAbsent(
+    workspaceId: string,
+    collection: string,
+    id: string,
+    data: Record<string, unknown>,
+  ): Promise<{ created: boolean; record: WorkflowRecord }> {
+    const key = this.workflowKey(workspaceId, collection, id);
+    const existing = this.workflows.get(key);
+    if (existing) return { created: false, record: clone(existing) };
+    const timestamp = nowIso();
+    const record: WorkflowRecord = {
+      workspaceId,
+      collection,
+      id,
+      data: clone(data),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.workflows.set(key, record);
+    return { created: true, record: clone(record) };
+  }
+
   async deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean> {
     return this.workflows.delete(this.workflowKey(workspaceId, collection, id));
   }

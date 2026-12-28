@@ -28,6 +28,12 @@ import type { SpectraStore } from "./store/types.js";
 import type { HttpTargetConfig, NexusTargetConfig, RunRecord, TargetKind, WorkspaceLimits, WorkspaceRole } from "./types.js";
 import { headerValue, requireWorkspace, type PrincipalResolver, type WorkspaceContext } from "./accounts/session.js";
 import { createRunEvidence } from "./worker.js";
+import {
+  sanitizeExecutionEvidence,
+  sanitizeTrialEvidence,
+  toolCallEvidenceForExecution,
+  toolCallEvidenceForTrial,
+} from "./run-evidence.js";
 import { computeWorkspaceMetrics } from "./metrics.js";
 import { pruneExpiredRuns } from "./retention.js";
 import { registerProfileRoutes } from "./workflows/profiles.js";
@@ -38,6 +44,12 @@ import { registerConnectionRoutes, resolveNexusTargetBinding } from "./workflows
 import { registerRunnerRoutes } from "./workflows/runners.js";
 import { registerIntegrationRoutes } from "./workflows/integrations.js";
 import { registerEnvironmentRoutes } from "./workflows/environments.js";
+import { registerProfileInstallationRoutes } from "./workflows/installations.js";
+import {
+  type InstallationRunSnapshot,
+  installationSnapshotMatchesTarget,
+  resolveInstallationRunLink,
+} from "./workflows/installation-links.js";
 import type { WorkflowDeps } from "./workflows/util.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -83,6 +95,8 @@ function sendTrajectoryUnavailable(reply: FastifyReply, trial: { id: string; cas
     trialId: trial.id,
     caseId: trial.caseId,
     status: trial.status,
+    toolCallsAvailable: false,
+    toolCallsCount: null,
     reason: trial.error
       ? `No trajectory evidence captured: ${trial.error}`
       : "No trajectory evidence captured for this trial yet (the trial may still be queued, or the target returned only a final answer).",
@@ -646,6 +660,12 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         profileId: z.string().trim().min(1).max(120).optional(),
         profileRevision: z.number().int().positive().optional(),
         providerConnectionId: z.string().trim().min(1).max(120).optional(),
+        installation: z
+          .object({
+            id: z.string().trim().min(1).max(200),
+            profileRevision: z.number().int().positive().optional(),
+          })
+          .optional(),
       })
       .parse(request.body ?? {});
     const headerKey = headerValue(request.headers["idempotency-key"]);
@@ -658,6 +678,9 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       if (data.revokedAt || data.status === "revoked") throw conflict("RUNNER_REVOKED", "Runner has been revoked");
       privateRunnerId = body.runnerId;
     }
+    let environmentLifecycle = "";
+    let environmentConnectionRef = "";
+    let environmentAdapterId = "";
     if (body.environmentId) {
       const environmentRecord = await store.getWorkflow(workspaceId, "environments", body.environmentId);
       if (!environmentRecord) throw notFound("Evaluation environment");
@@ -666,12 +689,45 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       if (lifecycle === "archived") throw conflict("ENVIRONMENT_ARCHIVED", "Archived environments cannot be launched");
       if (lifecycle === "draft") throw conflict("ENVIRONMENT_NOT_PUBLISHED", "Publish the environment before launch");
       const definition = environmentData.definition as Record<string, unknown> | undefined;
-      const envLifecycle = typeof definition?.lifecycle === "string" ? definition.lifecycle : "";
-      const envAdapterId = typeof (definition?.adapter as Record<string, unknown> | undefined)?.id === "string"
+      environmentLifecycle = typeof definition?.lifecycle === "string" ? definition.lifecycle : "";
+      environmentConnectionRef = typeof definition?.connectionRef === "string" ? definition.connectionRef : "";
+      environmentAdapterId = typeof (definition?.adapter as Record<string, unknown> | undefined)?.id === "string"
         ? String((definition?.adapter as Record<string, unknown>).id)
         : "";
-      const isCliAdapter = envAdapterId === "codex" || envAdapterId === "opencode";
-      if (envLifecycle !== "connected" && !isCliAdapter && !body.profileId) {
+    }
+    let profileId = body.profileId;
+    let profileRevision = body.profileRevision;
+    let installationSnapshot: InstallationRunSnapshot | undefined;
+    if (body.installation) {
+      const target = await store.getTarget(workspaceId, body.targetId);
+      if (!target) throw notFound("Target");
+      const resolvedInstallation = await resolveInstallationRunLink(workflowDeps, workspaceId, body.installation, {
+        ...(body.profileId ? { profileId: body.profileId } : {}),
+        profileRevision: body.profileRevision ?? body.installation.profileRevision,
+        target,
+        environment: body.environmentId
+          ? {
+              id: body.environmentId,
+              lifecycle: environmentLifecycle,
+              connectionRef: environmentConnectionRef,
+            }
+          : null,
+        privateRunnerId,
+      });
+      const snapshot = resolvedInstallation.snapshot;
+      if (!snapshot || resolvedInstallation.blockers.length > 0) {
+        throw badRequest(
+          resolvedInstallation.blockers.join("; ") || "Installation run linkage is invalid",
+          "INSTALLATION_RUN_BLOCKED",
+        );
+      }
+      installationSnapshot = snapshot;
+      profileId = snapshot.profileId;
+      profileRevision = snapshot.profileRevision;
+    }
+    if (body.environmentId) {
+      const isCliAdapter = environmentAdapterId === "codex" || environmentAdapterId === "opencode";
+      if (environmentLifecycle !== "connected" && !isCliAdapter && !profileId) {
         throw badRequest("Ephemeral and persistent environments require a pinned profileId", "ENVIRONMENT_PROFILE_REQUIRED");
       }
     }
@@ -685,14 +741,40 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       createdByName: ctx.account.displayName,
       privateRunnerId,
     });
-    if (body.environmentId) {
+    if (installationSnapshot) {
+      const blockers = installationSnapshotMatchesTarget(installationSnapshot, {
+        id: result.run.targetSnapshot.id,
+        name: result.run.targetSnapshot.name,
+        kind: result.run.targetSnapshot.kind,
+        config: result.run.targetSnapshot.config,
+      });
+      if (blockers.length > 0) {
+        await store.cancelRun(workspaceId, result.run.id).catch(() => undefined);
+        throw badRequest(blockers.join("; "), "INSTALLATION_TARGET_MISMATCH");
+      }
+    }
+    if (body.environmentId || installationSnapshot) {
       await store.putWorkflow(workspaceId, "run_environments", result.run.id, {
         runId: result.run.id,
         workspaceId,
-        environmentId: body.environmentId,
-        ...(body.environmentRevision !== undefined ? { environmentRevision: body.environmentRevision } : {}),
-        ...(body.profileId ? { profileId: body.profileId } : {}),
-        ...(body.profileRevision !== undefined ? { profileRevision: body.profileRevision } : {}),
+        ...(body.environmentId ? {
+          environmentId: body.environmentId,
+          ...(body.environmentRevision !== undefined ? { environmentRevision: body.environmentRevision } : {}),
+          ...(environmentLifecycle ? { environmentLifecycle } : {}),
+        } : {}),
+        ...(profileId ? { profileId } : {}),
+        ...(profileRevision !== undefined ? { profileRevision } : {}),
+        ...(installationSnapshot ? {
+          installationId: installationSnapshot.id,
+          installation: installationSnapshot,
+          connectionId: installationSnapshot.connectionId,
+          ...(installationSnapshot.destinationId ? { destinationId: installationSnapshot.destinationId } : {}),
+          ...(installationSnapshot.tenantId ? { tenantId: installationSnapshot.tenantId } : {}),
+          agentId: installationSnapshot.agentId,
+          ...(installationSnapshot.versionId ? { versionId: installationSnapshot.versionId } : {}),
+          ...(installationSnapshot.version !== undefined ? { version: installationSnapshot.version } : {}),
+          ...(installationSnapshot.deploymentId ? { deploymentId: installationSnapshot.deploymentId } : {}),
+        } : {}),
         ...(body.providerConnectionId ? { providerConnectionId: body.providerConnectionId } : {}),
         executionId: result.run.id,
         suiteId: result.run.suiteId,
@@ -705,6 +787,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         targetId: result.run.targetId,
         totalCases: result.run.totalCases,
         ...(body.environmentId ? { environmentId: body.environmentId } : {}),
+        ...(installationSnapshot ? { installationId: installationSnapshot.id } : {}),
         ...(privateRunnerId ? { executionMode: "private", runnerId: privateRunnerId } : {}),
       });
     }
@@ -777,6 +860,15 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         ...(canonical ? { canonical } : {}),
         otlpEvidence: otlp.evidence,
       };
+    }).map((trial) => {
+      const sanitized = sanitizeTrialEvidence(trial);
+      const toolEvidence = toolCallEvidenceForTrial(sanitized);
+      return {
+        ...sanitized,
+        toolEvidence,
+        toolCallsAvailable: toolEvidence.available,
+        toolCallsCount: toolEvidence.count,
+      };
     });
     return {
       run,
@@ -824,6 +916,9 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       };
       break;
     }
+    const sanitizedExecution = sanitizeExecutionEvidence(execution) ?? execution;
+    execution = sanitizedExecution;
+    const toolEvidence = toolCallEvidenceForExecution(sanitizedExecution);
     const query = request.query as Record<string, unknown>;
     const format = typeof query.format === "string" ? query.format : "";
     if (format === "atif-v2" || format === "atif-v2-events") {
@@ -849,6 +944,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       taskId: trial.caseId,
       trial: Number(trial.attempt || 1),
     });
+
     const atif = execution.atifV2 && typeof execution.atifV2 === "object" && !Array.isArray(execution.atifV2) ? (execution.atifV2 as Record<string, unknown>) : null;
     const documents = atif && Array.isArray(atif.runs)
       ? (atif.runs as Array<Record<string, unknown>>).flatMap((entry) =>
@@ -875,6 +971,9 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       trajectory: view.trajectory,
       metrics: execution.metrics ?? null,
       externalExecution: execution.externalExecution ?? null,
+      toolEvidence,
+      toolCallsAvailable: toolEvidence.available,
+      toolCallsCount: toolEvidence.count,
       verifications: canonicalTrial && Array.isArray(canonicalTrial.verifications) ? canonicalTrial.verifications : [],
       verificationSummary: canonicalTrial?.verificationSummary ?? null,
       atifV2: atif
@@ -1205,6 +1304,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   registerRunnerRoutes(app, workflowDeps);
   registerIntegrationRoutes(app, workflowDeps);
   registerEnvironmentRoutes(app, workflowDeps);
+  registerProfileInstallationRoutes(app, workflowDeps);
 
   app.post("/api/workspaces/:workspaceId/runs/:runId/trials/:trialId/otlp-token", async (request) => {
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");

@@ -24,6 +24,14 @@ import {
   useAction,
 } from "../../components/workflow";
 import { isUnsupportedError } from "../../lib/workflow";
+import {
+  buildManageOnServerUrl,
+  buildRunEvaluationHref,
+  canInstallProfileRevision,
+  supportedInstallationActions,
+  type ProfileInstallation,
+} from "../../lib/profile-install";
+import { ProfileInstallDialog } from "../../components/ProfileInstallDialog";
 
 const ANY_FILTER = "__spectra_any__";
 
@@ -385,6 +393,19 @@ export function ProfileDetailPage() {
   const navigate = useNavigate();
   const query = useQuery(["profile", sourceKey, epoch, profileId], (signal) => client.getProfile(profileId, signal));
   const detail = query.data;
+  const installEnabled = Boolean(detail && client.capabilities.profileInstall && detail.runtimeKind !== "agno");
+  const installationsQuery = useQuery(
+    ["profile-installations", sourceKey, epoch, profileId],
+    (signal) => client.listProfileInstallations({ profileId }, signal),
+    installEnabled,
+  );
+  const installations = installationsQuery.data ?? [];
+  const installDestinationsQuery = useQuery(
+    ["profile-install-destinations", sourceKey, epoch],
+    (signal) => client.profileInstallDestinations(signal),
+    installEnabled,
+  );
+  const installDestinations = installDestinationsQuery.data ?? [];
 
   const [editorText, setEditorText] = useState("");
   const [savedText, setSavedText] = useState("");
@@ -402,6 +423,11 @@ export function ProfileDetailPage() {
   const [pending, setPending] = useState<(() => void) | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
+  const [installDialog, setInstallDialog] = useState<{
+    mode: "install" | "upgrade" | "rebind";
+    revision: number;
+    installation?: ProfileInstallation;
+  } | null>(null);
   const action = useAction();
 
   const dirty = draftLoaded && editorText !== savedText;
@@ -846,6 +872,24 @@ export function ProfileDetailPage() {
                     >
                       Diff
                     </Button>
+                    {canInstallProfileRevision({
+                      profileInstall: client.capabilities.profileInstall,
+                      mode,
+                      runtimeKind: detail.runtimeKind,
+                      lifecycle: detail.lifecycle,
+                      revision: revision.revision,
+                      canEdit,
+                    }) ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        onClick={() => setInstallDialog({ mode: "install", revision: revision.revision })}
+                        disabled={action.busy}
+                      >
+                        Install on server
+                      </Button>
+                    ) : null}
                     {canEdit ? (
                       <Button variant="outline" size="sm" type="button" onClick={() => restoreRevision(revision.revision)} disabled={action.busy}>
                         {mode === "managed" ? "Restore to draft" : "Restore as new revision"}
@@ -856,8 +900,120 @@ export function ProfileDetailPage() {
               ))}
             </div>
           </section>
+
+          {installEnabled ? (
+            <section className="panel stack">
+              <div className="panel-head">
+                <h2>Server installations</h2>
+                <div className="chip-row" style={{ margin: 0 }}>
+                  {installations.length > 0 ? <span className="muted small">{installations.length}</span> : null}
+                  <Button variant="outline" size="sm" type="button" onClick={installationsQuery.reload}>
+                    Refresh
+                  </Button>
+                </div>
+              </div>
+              <ErrorBanner error={installationsQuery.error} onRetry={installationsQuery.reload} />
+              {installationsQuery.loading && !installationsQuery.data ? <Loading label="Loading installations…" /> : null}
+              {!installationsQuery.loading && installations.length === 0 && !installationsQuery.error ? (
+                <p className="muted small">No server installations yet.</p>
+              ) : null}
+              {installations.length > 0 ? (
+                <div className="revision-list">
+                  {installations.map((installation) => {
+                    const actions = supportedInstallationActions(installation);
+                    const destination = installDestinations.find((entry) => entry.connectionId === installation.connectionId) ?? null;
+                    const manageUrl = buildManageOnServerUrl(installation, destination);
+                    const runHref = buildRunEvaluationHref(detail.id, installation.profileRevision, base, installation);
+                    return (
+                      <div className="revision-row" key={installation.id} data-testid={`profile-installation-${installation.id}`}>
+                        <div style={{ minWidth: 0 }}>
+                          <strong>{destination?.label ?? installation.destinationLabel ?? installation.connectionId}</strong>{" "}
+                          <StatusPill status={installation.status} />
+                          <div className="muted small">
+                            revision <code>r{installation.profileRevision}</code> · tenant <code>{installation.references.tenantId ?? installation.tenantId ?? "—"}</code>
+                          </div>
+                          <div className="muted small">
+                            agent <code>{installation.references.agentId || installation.agentId || "—"}</code>
+                            {installation.references.versionId ? (
+                              <> · version <code>{installation.references.versionId}</code></>
+                            ) : installation.version !== undefined ? (
+                              <> · version v{installation.version}</>
+                            ) : null}
+                            {installation.references.deploymentId ? (
+                              <> · deployment <code>{installation.references.deploymentId}</code></>
+                            ) : null}
+                          </div>
+                          <div className="muted small">
+                            <code>{installation.connectionId}</code>
+                            {installation.references.baseUrl || destination?.baseUrl ? <> · <code>{installation.references.baseUrl ?? destination?.baseUrl}</code></> : null}
+                            {" · "}skipped {installation.skippedToolConfigIds.length > 0 ? installation.skippedToolConfigIds.join(", ") : "none"} · {formatDate(installation.updatedAt ?? installation.createdAt)}
+                          </div>
+                        </div>
+                        <div className="chip-row" style={{ margin: 0 }}>
+                          {actions.includes("upgrade") ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              type="button"
+                              onClick={() => setInstallDialog({
+                                mode: "upgrade",
+                                revision: detail.currentRevision || installation.profileRevision,
+                                installation,
+                              })}
+                              disabled={action.busy}
+                            >
+                              Upgrade
+                            </Button>
+                          ) : null}
+                          {actions.includes("rebind") ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              type="button"
+                              onClick={() => setInstallDialog({
+                                mode: "rebind",
+                                revision: installation.profileRevision,
+                                installation,
+                              })}
+                              disabled={action.busy}
+                            >
+                              Rebind
+                            </Button>
+                          ) : null}
+                          <Button asChild variant="ghost" size="sm">
+                            <Link to={runHref}>Run evaluation</Link>
+                          </Button>
+                          {installation.capabilities.manageOnServer && manageUrl ? (
+                            <Button asChild variant="outline" size="sm">
+                              <a href={manageUrl} target="_blank" rel="noopener noreferrer">
+                                Manage on server
+                              </a>
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
         </aside>
       </div>
+
+      {installDialog ? (
+        <ProfileInstallDialog
+          key={`${installDialog.mode}:${installDialog.revision}:${installDialog.installation?.id ?? ""}`}
+          profileId={detail.id}
+          profileName={detail.name}
+          revision={installDialog.revision}
+          revisions={detail.revisions.map((revision) => revision.revision)}
+          mode={installDialog.mode}
+          installation={installDialog.installation}
+          onClose={() => setInstallDialog(null)}
+          onChanged={() => installationsQuery.reload()}
+        />
+      ) : null}
 
       {duplicateOpen ? (
         <Modal title="Duplicate profile" onClose={() => setDuplicateOpen(false)}>

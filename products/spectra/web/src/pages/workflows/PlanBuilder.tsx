@@ -192,6 +192,18 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             </Select>
           </div>
         </div>
+        {(() => {
+          const installation = asRecord(current.installation);
+          if (!String(installation.id ?? "").trim()) return null;
+          return (
+            <p className="muted small" data-testid="plan-builder-installation">
+              Pinned installation <code>{String(installation.id)}</code> · r{String(installation.profileRevision ?? "?")} · agent{" "}
+              <code>{String(installation.agentId ?? "—")}</code>
+              {installation.deploymentId ? <> · deployment <code>{String(installation.deploymentId)}</code></> : null}. The server verifies
+              the workspace, connection and deployment snapshot on save and launch.
+            </p>
+          );
+        })()}
         <div className="field-row">
           <MultiSelectField
             label="Suites"

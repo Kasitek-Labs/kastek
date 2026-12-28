@@ -60,6 +60,10 @@ Use the breadcrumb or the server selector to return to the Nexus overview or swi
 
 Select **Delete** on the connection page and confirm. Nexus removes the connection record and its stored credential. **It does not stop the Agent Server itself.**
 
+## Reuse in Spectra
+
+Tool connections, accounts and grants configured on an Agent Server in Nexus are reused directly by Spectra profile installations without copying credentials or repeating provider sign-in. Revoking or reconnecting a tool on the Agent Server takes effect for installed agents and blocks pre-run launches in Spectra until repaired or rebound.
+
 ## Recovery
 
 | Symptom | What to check |

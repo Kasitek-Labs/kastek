@@ -57,6 +57,8 @@ export interface InspectionTrajectory {
   externalExecution?: Record<string, unknown> | null;
   metrics?: Record<string, unknown> | null;
   totalWork?: Record<string, unknown> | null;
+  toolCallsAvailable?: boolean;
+  toolCallsCount?: number | null;
   finalOutput?: string | null;
   emptyIsMeaningful: boolean;
 }
@@ -125,8 +127,35 @@ function actionFromV2(raw: Record<string, unknown>, fallbackId: string): Inspect
   };
 }
 
+export function toolCallAvailability(
+  executionRaw: unknown,
+  explicit?: { available?: boolean; count?: number | null },
+): { available: boolean; count: number | null } {
+  if (typeof explicit?.available === "boolean") {
+    return {
+      available: explicit.available,
+      count: typeof explicit.count === "number" && Number.isFinite(explicit.count) ? explicit.count : null,
+    };
+  }
+  const execution = rec(executionRaw);
+  if (Object.keys(execution).length === 0) return { available: false, count: null };
+  const coverage = rec(rec(execution.atifV2).coverage);
+  const coverageTools = str(coverage.tools);
+  const calls = Array.isArray(execution.toolCalls) ? execution.toolCalls.map(rec) : null;
+  const metricCount = typeof rec(execution.metrics).toolCalls === "number" && Number.isFinite(Number(rec(execution.metrics).toolCalls))
+    ? Number(rec(execution.metrics).toolCalls)
+    : null;
+  if (calls && calls.length > 0) return { available: true, count: calls.length };
+  if (coverageTools === "unavailable") return { available: false, count: null };
+  if (calls) return { available: true, count: metricCount ?? 0 };
+  if (metricCount !== null) return { available: true, count: metricCount };
+  if (coverageTools === "reported" || coverageTools === "measured") return { available: true, count: 0 };
+  return { available: false, count: null };
+}
+
 export function trajectoryFromExecution(executionRaw: unknown, finalOutput?: string | null): InspectionTrajectory {
   const execution = rec(executionRaw);
+  const availability = toolCallAvailability(execution);
   const atif = rec(execution.atifV2);
   const resolvedFinalOutput =
     finalOutput ?? (typeof execution.finalOutput === "string" && execution.finalOutput.length > 0 ? execution.finalOutput : null);
@@ -230,6 +259,8 @@ export function trajectoryFromExecution(executionRaw: unknown, finalOutput?: str
       metrics,
       ...(Object.keys(totalWork).length > 0 ? { totalWork } : {}),
       finalOutput: resolvedFinalOutput,
+      toolCallsAvailable: availability.available,
+      toolCallsCount: availability.count,
       emptyIsMeaningful: atif.source === "native" || atif.source === "converted",
     };
   }
@@ -294,6 +325,8 @@ export function trajectoryFromExecution(executionRaw: unknown, finalOutput?: str
       ...(externalExecution ? { externalExecution } : {}),
       metrics,
       finalOutput: resolvedFinalOutput,
+      toolCallsAvailable: availability.available,
+      toolCallsCount: availability.count,
       emptyIsMeaningful: true,
     };
   }
@@ -349,12 +382,30 @@ export function trajectoryFromExecution(executionRaw: unknown, finalOutput?: str
     ...(externalExecution ? { externalExecution } : {}),
     metrics,
     finalOutput: resolvedFinalOutput,
+    toolCallsAvailable: availability.available,
+    toolCallsCount: availability.count,
     emptyIsMeaningful: false,
   };
 }
 
 export function trajectoryFromResponse(response: TrialTrajectoryResponse): InspectionTrajectory {
   const atif = rec(response.atifV2);
+  const explicitAvailable =
+    typeof response.toolCallsAvailable === "boolean"
+      ? response.toolCallsAvailable
+      : typeof response.toolEvidence?.available === "boolean"
+        ? response.toolEvidence.available
+        : undefined;
+  const explicitCount =
+    typeof response.toolCallsCount === "number" || response.toolCallsCount === null
+      ? response.toolCallsCount
+      : typeof response.toolEvidence?.count === "number" || response.toolEvidence?.count === null
+        ? response.toolEvidence.count
+        : undefined;
+  const availability =
+    explicitAvailable !== undefined
+      ? { available: explicitAvailable, count: explicitCount ?? null }
+      : toolCallAvailability({ atifV2: response.atifV2 });
   const trajectory = rec(response.trajectory);
   const steps: InspectionTrajectoryStep[] = arr(trajectory.steps).map((rawStep, index) => {
     const step = rec(rawStep);
@@ -410,6 +461,8 @@ export function trajectoryFromResponse(response: TrialTrajectoryResponse): Inspe
     ...(response.externalExecution ? { externalExecution: response.externalExecution } : {}),
     metrics: response.metrics ?? null,
     totalWork: response.totalWork ?? null,
+    toolCallsAvailable: availability.available,
+    toolCallsCount: availability.count,
     finalOutput: null,
     emptyIsMeaningful: response.sourceFormat === "ATIF-v2.0" || response.sourceFormat === "ATIF-v1.8",
   };

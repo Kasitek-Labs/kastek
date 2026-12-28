@@ -5,7 +5,7 @@ description: Configure Spectra agent targets, provider connections, private runn
 
 # Connections
 
-Spectra keeps the Spectra server, the agent target and provider configuration as separate choices. Open **Connections & runners** in a managed workspace, or **Server & agent connections** in a direct self-hosted session.
+Spectra keeps the Spectra server, the agent target and provider configuration as separate choices. Open **Connections** and choose the relevant tab. Managed workspaces and direct self-hosted sessions expose different runtime capabilities.
 
 ## Agent targets
 
@@ -15,7 +15,7 @@ Credentials stay scoped to the execution host. Add a workspace secret and refere
 
 ## Agent servers and OAuth
 
-Connect an agent server with an API key or start an OAuth flow when the server supports it. You can inspect connection details, test connectivity, reconnect or remove a connection. Connected agent servers expose their capabilities and models for profile authoring and execution.
+Connect an agent server with an API key or start an OAuth flow when the server supports it. You can inspect connection details, test connectivity, reconnect or remove a connection. Connected agent servers expose their capabilities and models for profile authoring and execution. The **Agents** tab also shows a read-only tools summary when the server permits discovery. Unavailable inventory means readiness is unknown, not that the agent has zero tools. Manage the agent’s actual connections, grants and credentials on its Agent Server through Nexus.
 
 ## Nexus agent targets
 
@@ -27,7 +27,7 @@ Managed workers reach approved endpoints directly. Localhost and private agent s
 
 ## Model providers, tools and web search
 
-Use **Settings** to manage model provider connections, tool definitions, web search configuration and MCP connections. Provider connections reference workspace secrets rather than exposing raw credentials to the browser. MCP connections support API key/bearer authentication and OAuth, with setup checks before saving.
+Use **Connections** to manage evaluator providers and, where supported, independent-runtime tool definitions, web search configuration and MCP connections. These settings are separate from tools already owned by a connected agent. Evaluating that agent does not copy credentials, install tools or change its permissions. Provider connections reference workspace secrets rather than exposing raw credentials to the browser. MCP connections support API key/bearer authentication and OAuth, with setup checks before saving.
 
 ## Private runners
 

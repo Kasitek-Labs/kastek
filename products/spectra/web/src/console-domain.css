@@ -100,6 +100,7 @@
   :where(.spectra-console-root:not(.spectra-public-surface)) code {
     font-size: 12.5px;
     color: var(--kt-ink);
+    overflow-wrap: anywhere;
   }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) pre {
@@ -1641,6 +1642,11 @@
     padding: 10px 12px;
   }
 
+  :where(.spectra-console-root:not(.spectra-public-surface)) .revision-row > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   :where(.spectra-console-root:not(.spectra-public-surface)) .link-button {
     background: none;
     border: 0;
@@ -1824,7 +1830,7 @@
     }
 
     :where(.spectra-console-root:not(.spectra-public-surface)) .workflow-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-4 {
@@ -1840,7 +1846,7 @@
 
   @media (max-width: 940px) {
     :where(.spectra-console-root:not(.spectra-public-surface)) .app-shell {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     :where(.spectra-console-root:not(.spectra-public-surface)) .sidebar {
@@ -1862,6 +1868,7 @@
     :where(.spectra-console-root:not(.spectra-public-surface)) .main {
       padding: 0 15px 30px;
       max-width: none;
+      min-width: 0;
     }
 
     :where(.spectra-console-root:not(.spectra-public-surface)) .console-topbar {
@@ -1874,7 +1881,7 @@
     }
 
     :where(.spectra-console-root:not(.spectra-public-surface)) .suite-editor-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-nav {

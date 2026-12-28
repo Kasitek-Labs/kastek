@@ -13,6 +13,7 @@ import { useQuery } from "../../lib/useQuery";
 import { useWorkflow } from "../../state/workflow";
 import { IntegrationsPanel } from "./Integrations";
 import type { PrivateRunnerRecord, ProviderConnectionRecord } from "../../lib/types";
+import type { ConnectionAgentsResponse } from "../../lib/profile-install";
 import { CopyField, EmptyState, ErrorBanner, formatDate, Loading, Modal, Notice, StatusPill } from "../../components/ui";
 import {
   ActionFeedback,
@@ -457,7 +458,7 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
   const [apiKey, setApiKey] = useState("");
   const [removeTarget, setRemoveTarget] = useState<Record<string, unknown> | null>(null);
   const [healthResults, setHealthResults] = useState<Record<string, Array<Record<string, unknown>>>>({});
-  const [agentLists, setAgentLists] = useState<Record<string, Array<Record<string, unknown>>>>({});
+  const [agentViews, setAgentViews] = useState<Record<string, ConnectionAgentsResponse>>({});
   const [detail, setDetail] = useState<{ id: string; kind: "health" | "agents"; label: string } | null>(null);
 
   const [oauthBaseUrl, setOauthBaseUrl] = useState("");
@@ -516,9 +517,9 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
 
   const viewAgents = async (connection: Record<string, unknown>) => {
     const id = String(connection.id ?? "");
-    const result = await action.run(() => client.connectionAgents(id));
+    const result = await action.run(() => client.connectionAgentsSummary(id));
     if (result) {
-      setAgentLists((current) => ({ ...current, [id]: result }));
+      setAgentViews((current) => ({ ...current, [id]: result }));
       setDetail({ id, kind: "agents", label: String(connection.label ?? connection.name ?? id) });
     }
   };
@@ -729,21 +730,79 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
             <ActionFeedback error={action.error} />
             {detail.kind === "health" ? (
               healthResults[detail.id] ? <JsonPreview value={healthResults[detail.id]} /> : <Loading label="Loading health…" />
-            ) : agentLists[detail.id]?.length ? (
-              agentLists[detail.id]!.map((agent) => {
-                const agentId = String(agent.id ?? "");
-                return (
-                  <div className="revision-row" key={agentId || String(agent.name ?? "")}>
-                    <div>
-                      <strong>{String(agent.name ?? agent.id ?? "agent")}</strong>
-                      {agentId ? <div className="muted small"><code>{agentId}</code></div> : null}
-                    </div>
+            ) : (() => {
+              const view = agentViews[detail.id];
+              const connection = view?.connection;
+              const agents = view?.agents ?? [];
+              return (
+                <div className="stack">
+                  <div className="chip-row" style={{ margin: 0 }}>
+                    <span className="chip">Read-only</span>
+                    {connection ? <StatusPill status={connection.status} /> : null}
+                    {connection?.role ? <span className="chip">{connection.role}</span> : null}
+                    {connection?.serverVersion ? <span className="chip">server {connection.serverVersion}</span> : null}
+                    {connection
+                      ? Object.entries(connection.capabilities)
+                          .filter(([, enabled]) => enabled === true)
+                          .map(([key]) => (
+                            <span className="chip" key={key}>{key.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
+                          ))
+                      : null}
                   </div>
-                );
-              })
-            ) : (
-              <p className="muted small">No agents discovered.</p>
-            )}
+                  {connection ? (
+                    <div className="muted small">
+                      <strong>{connection.label}</strong>
+                      {connection.tenantId ? <> · workspace <code>{connection.tenantId}</code></> : null}
+                      {connection.baseUrl ? <> · <code>{connection.baseUrl}</code></> : null}
+                    </div>
+                  ) : null}
+                  {!view ? (
+                    <Loading label="Loading agents…" />
+                  ) : agents.length === 0 ? (
+                    <p className="muted small">No agents discovered.</p>
+                  ) : (
+                    agents.map((agent) => {
+                      const toolsUnavailable = agent.toolsSummary?.available === false;
+                      const toolNames = toolsUnavailable ? [] : agent.toolsSummary?.names ?? agent.tools.map((tool) => tool.name);
+                      const toolCount = toolsUnavailable ? undefined : agent.toolCount ?? agent.toolsSummary?.count;
+                      const hasCapabilities = Object.keys(agent.capabilities).length > 0;
+                      return (
+                        <div className="revision-row" key={agent.id}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <strong>{agent.name}</strong>
+                              {agent.status ? <StatusPill status={agent.status} /> : null}
+                              {agent.evaluate !== undefined ? <span className="chip">{agent.evaluate ? "Evaluate" : "Evaluate unavailable"}</span> : null}
+                              {agent.manageOnServer ? <span className="chip">Manage on server</span> : null}
+                              {Object.entries(agent.capabilities)
+                                .filter(([key, value]) => value === true && key !== "evaluate" && key !== "manageOnServer")
+                                .map(([key]) => (
+                                  <span className="chip" key={key}>{key.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
+                                ))}
+                              {!hasCapabilities ? <span className="chip">Capabilities unavailable</span> : null}
+                            </div>
+                            <div className="muted small">
+                              <code>{agent.id}</code>
+                              {agent.model ? <> · {agent.model}</> : null}
+                              {agent.latestVersion !== undefined ? <> · v{agent.latestVersion}</> : null}
+                              {agent.deploymentId ? <> · deployment <code>{agent.deploymentId.slice(0, 8)}</code></> : null}
+                            </div>
+                            {agent.description ? <div className="muted small">{agent.description}</div> : null}
+                            {toolCount !== undefined || toolNames.length > 0 ? (
+                              <div className="muted small">
+                                Tools: {toolCount ?? toolNames.length}{toolNames.length > 0 ? ` · ${toolNames.join(", ")}` : ""}
+                              </div>
+                            ) : (
+                              <div className="muted small">Tools unavailable</div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })()}
             <div className="modal-actions">
               <Button variant="outline" type="button" onClick={() => setDetail(null)}>
                 Close
