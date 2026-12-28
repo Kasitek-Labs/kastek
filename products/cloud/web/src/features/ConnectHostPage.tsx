@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import {
@@ -55,7 +55,7 @@ import type {
 } from "@/app/pairingTypes";
 import { useCloud } from "@/app/session";
 
-type ConnectMode = "setup" | "existing" | "code";
+type ConnectMode = "existing" | "code";
 
 const POLL_INTERVAL_MS = 2_000;
 const PRESET_OPTIONS: Array<{ value: HostEnrollmentPreset; label: string; hint: string }> = [
@@ -120,12 +120,11 @@ export function ConnectHostPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryEnrollmentId = searchParams.get("enrollment");
 
-  const [mode, setMode] = useState<ConnectMode>(() => (queryEnrollmentId ? "setup" : "setup"));
+  const [mode, setMode] = useState<ConnectMode>("existing");
   const [name, setName] = useState(() => searchParams.get("name") ?? "");
   const [endpointUrl, setEndpointUrl] = useState(
     () => searchParams.get("endpoint") ?? (queryEnrollmentId ? "" : "http://127.0.0.1:4301"),
   );
-  const [expectedServerUrl, setExpectedServerUrl] = useState(() => searchParams.get("endpoint") ?? "");
   const [preset, setPreset] = useState<HostEnrollmentPreset>("operator");
   const [pairingCode, setPairingCode] = useState("");
 
@@ -143,22 +142,16 @@ export function ConnectHostPage() {
   const pollStopRef = useRef(false);
   const syncedEnrollmentRef = useRef<string | null>(null);
 
-  const issuerLabel = useMemo(() => {
-    if (enrollment?.issuer) return enrollment.issuer;
-    if (typeof window !== "undefined") return window.location.origin;
-    return "";
-  }, [enrollment?.issuer]);
-
   useEffect(() => {
     setError(null);
-  }, [mode, endpointUrl, pairingCode, name, expectedServerUrl, preset]);
+  }, [mode, endpointUrl, pairingCode, name, preset]);
 
   // Load enrollment referenced by ?enrollment=<id>.
   useEffect(() => {
     if (!activeWorkspace || !queryEnrollmentId) return;
     if (enrollment?.id === queryEnrollmentId) return;
     let cancelled = false;
-    setMode("setup");
+    setMode("existing");
     setLoadingEnrollment(true);
     setError(null);
     cloudApi
@@ -258,7 +251,7 @@ export function ConnectHostPage() {
     try {
       let normalizedExpected: string | undefined;
       let routingMode: "direct" | "proxy" | undefined;
-      const rawServer = (options?.serverUrl ?? expectedServerUrl).trim();
+      const rawServer = (options?.serverUrl ?? endpointUrl).trim();
       if (rawServer) {
         normalizedExpected = normalizeEndpointInput(rawServer);
         routingMode = routingModeForEndpoint(normalizedExpected);
@@ -276,7 +269,7 @@ export function ConnectHostPage() {
       setCommands(created.commands);
       setSelectedPermissions([]);
       setNowMs(Date.now());
-      setMode("setup");
+      setMode("existing");
       const next = new URLSearchParams(searchParams);
       next.set("enrollment", created.enrollment.id);
       setSearchParams(next, { replace: true });
@@ -289,7 +282,7 @@ export function ConnectHostPage() {
 
   const handleRegenerate = async () => {
     if (!activeWorkspace) return;
-    const previousUrl = enrollment?.expectedServerUrl ?? expectedServerUrl;
+    const previousUrl = enrollment?.expectedServerUrl ?? endpointUrl;
     if (enrollment && !isTerminalStatus(enrollment.status)) {
       await cloudApi.cancelHostEnrollment(activeWorkspace.id, enrollment.id).catch(() => undefined);
     }
@@ -752,96 +745,17 @@ export function ConnectHostPage() {
             }}
           >
             <TabsList aria-label="Connection method" className="connect-mode-tabs">
-              <TabsTrigger value="setup">Setup command</TabsTrigger>
               <TabsTrigger value="existing">Existing server</TabsTrigger>
               <TabsTrigger value="code">Pairing code</TabsTrigger>
             </TabsList>
 
-            <TabsContent value="setup">
-            {mode === "setup" ? (
+            <TabsContent value="existing">
+            {mode === "existing" ? (
               loadingEnrollment ? (
-                <div className="cloud-loading">
-                  <Loading label="Loading enrollment…" />
-                </div>
+                <div className="cloud-loading"><Loading label="Loading enrollment…" /></div>
               ) : enrollment ? (
                 renderEnrollmentState(enrollment)
               ) : (
-                <form
-                  className="cloud-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void startEnrollment();
-                  }}
-                >
-                  <TextField
-                    id="connect-name"
-                    label="Name"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="My Nexus server"
-                    maxLength={80}
-                    autoFocus
-                  />
-                  <TextField
-                    id="connect-expected-server-url"
-                    label="Server URL (optional)"
-                    hint="Lock this command to a specific server origin, or leave blank to detect automatically."
-                    value={expectedServerUrl}
-                    onChange={(event) => setExpectedServerUrl(event.target.value)}
-                    placeholder="https://agents.example.com"
-                    inputMode="url"
-                  />
-                  <Field label="Permissions" hint={activePresetHint} htmlFor="connect-preset">
-                    <Select
-                      value={preset}
-                      onValueChange={(value) => setPreset(value as HostEnrollmentPreset)}
-                    >
-                      <SelectTrigger id="connect-preset" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PRESET_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <DescriptionList>
-                    <DescriptionListItem term="Workspace">
-                      {activeWorkspace?.name ?? "—"}
-                    </DescriptionListItem>
-                    <DescriptionListItem term="Issuer">
-                      {issuerLabel || "—"}
-                    </DescriptionListItem>
-                  </DescriptionList>
-                  {error ? (
-                    <Notice tone="error" role="alert">
-                      {error}
-                    </Notice>
-                  ) : null}
-                  <div className="connect-actions">
-                    <Button variant="outline" asChild>
-                      <Link to="/settings/connections">Cancel</Link>
-                    </Button>
-                    <Button
-                      variant="default"
-                      type="submit"
-                      disabled={submitting || !activeWorkspace}
-                      loading={submitting}
-                      loadingLabel="Generating…"
-                    >
-                      Generate command
-                    </Button>
-                  </div>
-                </form>
-              )
-            ) : null}
-            </TabsContent>
-
-            <TabsContent value="existing">
-            {mode === "existing" ? (
               <form className="cloud-form" onSubmit={handleDiscover}>
                 <TextField
                   id="existing-name"
@@ -929,7 +843,7 @@ export function ConnectHostPage() {
                       loadingLabel="Starting…"
                       onClick={() => void startEnrollment({ serverUrl: discovery.serverOrigin })}
                     >
-                      Start enrollment
+                      Generate connection command
                     </Button>
                   ) : discovery?.reachable ? (
                     <Button
@@ -946,6 +860,7 @@ export function ConnectHostPage() {
                   )}
                 </div>
               </form>
+              )
             ) : null}
             </TabsContent>
 
