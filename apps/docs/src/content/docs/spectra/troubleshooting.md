@@ -64,3 +64,11 @@ description: Resolve common Spectra sign-in, run, target, evidence and self-host
 - If the browser reports blocked local-network access, allow local-network access for the Spectra site or use an HTTPS address.
 - If authorization was revoked, reconnect and authorize the server again. Disconnecting preserves server data; reconnect to see it again.
 - Confirm the server version is supported and its capabilities include the workflow you are trying to use.
+
+## Profile installation needs attention
+
+- A required tool must resolve to a currently authorized destination tool. Select the account explicitly when multiple accounts match. A name match or registry listing does not grant permission.
+- Complete **Connect** or **Reconnect** on the destination server, return to the installation dialog and refresh readiness. Keep existing shared connections when repairing one installation.
+- An uncertain or already-in-progress request must be checked on the destination server before retrying. Reusing the same key does not restart an uncertain operation; a fresh key should be used only after reconciliation.
+- An upgrade or rebind that adds access needs fresh permission approval. Canceling authorization does not approve those changes.
+- Unsupported Agno tool registrations must be installed on the AgentOS runtime first. A saved HTTP endpoint declaration alone does not make a callable tool.
