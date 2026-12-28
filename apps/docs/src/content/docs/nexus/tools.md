@@ -67,12 +67,10 @@ and JSON extract. Nexus displays the label, description, risk and availability r
 
 ### MCP servers
 
-MCP discovery uses one server-side search endpoint with two views:
+MCP discovery currently shows recommended curated servers (`source=curated`). The full registry
+Explore list is temporarily hidden while its presentation is reviewed. Registry syncing and
+server-side registry search remain available; custom MCP connections are unchanged.
 
-- **Recommended** searches curated servers (`source=curated`).
-- **Explore** searches the synced registry (`source=registry`). It is disabled when the server
-  reports a curated-only catalogue (`enabled: false` or `freshness: disabled`), with a notice
-  explaining that registry discovery is off.
 - Search, verification filter, method-and-tag filters and **Load more** pagination run against
   `GET /v1/mcp/catalogue/search`. Results are deduplicated by server identity (catalogue ID,
   registry name or normalized server URL). Sorted cards show publisher, destination, authentication

@@ -859,43 +859,11 @@ export function DiscoverPanel({
           </Card>
         ) : (
           <>
-            {!legacyMode ? (
-              <div
-                className="row wrap"
-                role="group"
-                aria-label="MCP catalogue view"
-                style={{ gap: 6 }}
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={view === "recommended" ? "default" : "outline"}
-                  aria-pressed={view === "recommended"}
-                  onClick={() => setView("recommended")}
-                >
-                  Recommended
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={view === "explore" ? "default" : "outline"}
-                  aria-pressed={view === "explore"}
-                  disabled={curatedOnly}
-                  title={
-                    curatedOnly
-                      ? "Registry discovery is disabled on this server"
-                      : "Explore community MCP servers"
-                  }
-                  onClick={() => setView("explore")}
-                >
-                  Explore
-                </Button>
-              </div>
-            ) : (
+            {legacyMode ? (
               <Notice tone="info" role="status">
                 Registry search requires a newer Agent Server. Showing curated servers.
               </Notice>
-            )}
+            ) : null}
 
             <div className="tool-catalogue-toolbar">
               <div className="search-field">
