@@ -36,6 +36,7 @@ import { chargeTrialWithWallet, spectraMarkupBps } from "./billing.js";
 import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
 import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
+import { sanitizeTrialEvidence } from "./run-evidence.js";
 import {
   ProductTelemetryClient,
   bucketCaseCount,
@@ -147,7 +148,7 @@ export async function createRunEvidence(
   const name = `run-${run.id}-evidence.json`;
   const existing = (await store.listArtifacts(workspaceId, runId)).find((artifact) => artifact.name === name);
   if (existing) return existing;
-  const trials = await store.getTrials(runId);
+  const trials = (await store.getTrials(runId)).map((trial) => sanitizeTrialEvidence(trial));
   const events = await store.listEvents(runId, 0);
   let baselineRun: RunRecord | null = null;
   let baselineTrials: TrialRecord[] = [];

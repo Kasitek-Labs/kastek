@@ -171,6 +171,7 @@ export interface InstallationBinding {
 
 export interface InstallationReferences {
   connectionId: string;
+  destinationId?: string;
   baseUrl?: string;
   tenantId?: string;
   agentId: string;
@@ -185,6 +186,7 @@ export interface ProfileInstallation {
   profileRevision: number;
   contentHash?: string;
   connectionId: string;
+  destinationId?: string;
   destinationLabel?: string;
   tenantId?: string;
   agentId: string;
@@ -541,6 +543,9 @@ function normalizeReferences(raw: unknown, source: JsonObject): InstallationRefe
   const refs = rec(raw);
   return {
     connectionId: firstString(refs.connectionId, refs.connection_id, source.connectionId, source.connection_id),
+    ...(firstString(refs.destinationId, refs.destination_id, source.destinationId, source.destination_id)
+      ? { destinationId: firstString(refs.destinationId, refs.destination_id, source.destinationId, source.destination_id) }
+      : {}),
     ...(safeExternalUrl(refs.baseUrl ?? refs.base_url ?? source.baseUrl) ? { baseUrl: safeExternalUrl(refs.baseUrl ?? refs.base_url ?? source.baseUrl) } : {}),
     ...(firstString(refs.tenantId, refs.tenant_id, source.tenantId, source.tenant_id) ? { tenantId: firstString(refs.tenantId, refs.tenant_id, source.tenantId, source.tenant_id) } : {}),
     agentId: firstString(refs.agentId, refs.agent_id, source.agentId, source.agent_id),
@@ -563,6 +568,9 @@ export function normalizeProfileInstallation(raw: unknown): ProfileInstallation 
     profileRevision: Number(source.profileRevision ?? source.profile_revision ?? source.revision ?? 0) || 0,
     ...(firstString(source.contentHash, source.content_hash) ? { contentHash: firstString(source.contentHash, source.content_hash) } : {}),
     connectionId: firstString(source.connectionId, source.connection_id, references.connectionId),
+    ...(firstString(source.destinationId, source.destination_id, references.destinationId)
+      ? { destinationId: firstString(source.destinationId, source.destination_id, references.destinationId) }
+      : {}),
     ...(firstString(source.destinationLabel) ? { destinationLabel: firstString(source.destinationLabel) } : {}),
     ...(firstString(source.tenantId, references.tenantId) ? { tenantId: firstString(source.tenantId, references.tenantId) } : {}),
     agentId: firstString(source.agentId, source.agent_id, references.agentId),
@@ -836,10 +844,17 @@ export function supportedInstallationActions(installation: ProfileInstallation):
   return actions;
 }
 
-export function buildRunEvaluationHref(profileId: string, revision: number, base = ""): string {
+export function buildRunEvaluationHref(
+  profileId: string,
+  revision: number,
+  base = "",
+  installation?: { id?: string } | null,
+): string {
   const params = new URLSearchParams();
   if (profileId) params.set("newFromProfile", profileId);
   if (revision > 0) params.set("profileRevision", String(revision));
+  const installationId = installation?.id?.trim();
+  if (installationId) params.set("installationId", installationId);
   const query = params.toString();
   return `${base}/plans${query ? `?${query}` : ""}`;
 }

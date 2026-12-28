@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { budgetMetrics, trajectoryFromExecution, trajectoryFromResponse } from "../src/lib/trajectory.js";
+import { budgetMetrics, toolCallAvailability, trajectoryFromExecution, trajectoryFromResponse } from "../src/lib/trajectory.js";
 
 const trajectoryNdjson = [
   { type: "meta", meta: { schema_version: "ATIF-v2.0", document_type: "trajectories" } },
@@ -172,4 +172,23 @@ test("budget metrics ignore missing, malformed and auxiliary data", () => {
   assert.deepEqual(budgetMetrics(trace({ ...event, limit: "hidden" })), []);
   assert.deepEqual(budgetMetrics(trace(event, { ...event, auxiliary: true, activeTools: 0 })),
     ["estimated input 4000 / 16000", "3 tools · 1800 tokens · 5 evicted"]);
+});
+
+test("tool call availability distinguishes unavailable evidence from a reported zero", () => {
+  assert.deepEqual(
+    toolCallAvailability({
+      toolCalls: [],
+      metrics: { toolCalls: 0 },
+      atifV2: { coverage: { tools: "unavailable" } },
+    }),
+    { available: false, count: null },
+  );
+  assert.deepEqual(
+    toolCallAvailability({ toolCalls: [], metrics: { toolCalls: 0 } }),
+    { available: true, count: 0 },
+  );
+  assert.deepEqual(
+    toolCallAvailability({ toolCalls: [{ id: "call-1", name: "lookup" }], metrics: { toolCalls: 1 } }),
+    { available: true, count: 1 },
+  );
 });

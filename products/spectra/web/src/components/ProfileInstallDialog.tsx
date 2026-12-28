@@ -478,7 +478,7 @@ export function ProfileInstallDialog({
     const installed = result.installation;
     const installedDestination = destinations.find((entry) => entry.connectionId === installed.connectionId) ?? activePreview?.destination ?? null;
     const manageUrl = buildManageOnServerUrl(installed, installedDestination);
-    const runHref = buildRunEvaluationHref(profileId, installed.profileRevision);
+    const runHref = buildRunEvaluationHref(installed.profileId || profileId, installed.profileRevision, "", installed);
     return (
       <Modal title={dialogTitle} onClose={close} wide>
         <div className="stack" data-testid="profile-install-result">

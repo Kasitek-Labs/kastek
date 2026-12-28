@@ -923,7 +923,7 @@ export function ProfileDetailPage() {
                     const actions = supportedInstallationActions(installation);
                     const destination = installDestinations.find((entry) => entry.connectionId === installation.connectionId) ?? null;
                     const manageUrl = buildManageOnServerUrl(installation, destination);
-                    const runHref = buildRunEvaluationHref(detail.id, installation.profileRevision, base);
+                    const runHref = buildRunEvaluationHref(detail.id, installation.profileRevision, base, installation);
                     return (
                       <div className="revision-row" key={installation.id} data-testid={`profile-installation-${installation.id}`}>
                         <div style={{ minWidth: 0 }}>

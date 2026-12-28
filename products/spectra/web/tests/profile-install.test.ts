@@ -369,6 +369,10 @@ test("installation references expose supported lifecycle actions and safe result
   assert.equal("apiKey" in installation, false);
   assert.deepEqual(supportedInstallationActions(installation), ["upgrade", "rebind"]);
   assert.equal(buildRunEvaluationHref("support", 2), "/plans?newFromProfile=support&profileRevision=2");
+  assert.equal(
+    buildRunEvaluationHref("support", 2, "/direct", installation),
+    "/direct/plans?newFromProfile=support&profileRevision=2&installationId=inst-1",
+  );
   assert.equal(buildManageOnServerUrl(installation, null), "https://agents.example.com/app/agents/agent-1");
 
   const hiddenManage = normalizeProfileInstallation({

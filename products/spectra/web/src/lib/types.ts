@@ -199,6 +199,9 @@ export interface Trial {
   completedAt: string | null;
   workerId?: string | null;
   canonical?: Record<string, unknown> | null;
+  toolEvidence?: { available?: boolean; count?: number | null; reason?: string };
+  toolCallsAvailable?: boolean;
+  toolCallsCount?: number | null;
 }
 
 export interface AgentServerDetail {
@@ -291,6 +294,9 @@ export interface TrialTrajectoryResponse {
   metrics?: Record<string, unknown> | null;
   externalExecution?: Record<string, unknown> | null;
   canonicalFingerprint?: string | null;
+  toolEvidence?: { available?: boolean; count?: number | null; reason?: string };
+  toolCallsAvailable?: boolean;
+  toolCallsCount?: number | null;
   atifV2?: {
     schemaVersion?: string;
     source?: string;

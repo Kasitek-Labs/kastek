@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import type { RunComparison, Trial } from "../lib/types";
-import { trajectoryFromExecution, type InspectionTrajectory } from "../lib/trajectory";
+import { toolCallAvailability, trajectoryFromExecution, type InspectionTrajectory } from "../lib/trajectory";
 import { normalizeVerifications } from "../lib/verification";
 import type { VerifierAssertionResult } from "../lib/types";
 import { TrajectoryInspect } from "./trial-trajectory";
@@ -54,6 +54,8 @@ export interface InspectionTrial {
   grader?: string | null;
   messages: Array<{ role: string; content: string; name?: string }>;
   toolCalls: Array<Record<string, unknown>>;
+  toolCallsAvailable: boolean;
+  toolCallsCount: number | null;
   trajectory: InspectionTrajectory;
   verifications: VerifierAssertionResult[];
   runtimeInfo?: Record<string, unknown>;
@@ -66,6 +68,23 @@ export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string, r
   const execution = canonicalTrial.execution ? rec(canonicalTrial.execution) : null;
   const transcript = execution ? arr(execution.transcript).map(rec) : [];
   const toolCalls = execution ? arr(execution.toolCalls).map(rec) : [];
+  const explicitEvidence = rec(trial.toolEvidence);
+  const explicitAvailable =
+    typeof trial.toolCallsAvailable === "boolean"
+      ? trial.toolCallsAvailable
+      : typeof explicitEvidence.available === "boolean"
+        ? explicitEvidence.available
+        : undefined;
+  const explicitCount =
+    typeof trial.toolCallsCount === "number" || trial.toolCallsCount === null
+      ? trial.toolCallsCount
+      : typeof explicitEvidence.count === "number" || explicitEvidence.count === null
+        ? explicitEvidence.count
+        : undefined;
+  const availability =
+    explicitAvailable !== undefined
+      ? { available: explicitAvailable, count: explicitCount ?? null }
+      : toolCallAvailability(execution ?? {});
   const trajectory = trajectoryFromExecution(execution ?? {}, execution ? str(execution.finalOutput) || trial.actual : trial.actual);
   const messages = transcript.map((message, position) => ({
     role: str(message.role ?? message.type, `Message ${position + 1}`),
@@ -107,6 +126,8 @@ export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string, r
     ...(graderLabel ? { grader: graderLabel } : {}),
     messages,
     toolCalls,
+    toolCallsAvailable: availability.available,
+    toolCallsCount: availability.count,
     trajectory,
     verifications: normalizeVerifications(canonicalTrial.verifications ?? execution?.verifications),
     ...(Object.keys(mergedRuntime).length > 0 ? { runtimeInfo: mergedRuntime } : {}),
@@ -144,6 +165,23 @@ export function inspectionTrialFromRaw(raw: Record<string, unknown>, index: numb
     };
   });
   const toolCalls = arr(execution.toolCalls ?? raw.toolCalls).map(rec);
+  const rawEvidence = rec(raw.toolEvidence);
+  const explicitAvailable =
+    typeof raw.toolCallsAvailable === "boolean"
+      ? raw.toolCallsAvailable
+      : typeof rawEvidence.available === "boolean"
+        ? rawEvidence.available
+        : Array.isArray(execution.toolCalls) || Array.isArray(raw.toolCalls)
+          ? toolCallAvailability(Object.keys(execution).length > 0 ? execution : { toolCalls }).available
+          : false;
+  const explicitCount =
+    typeof raw.toolCallsCount === "number" || raw.toolCallsCount === null
+      ? raw.toolCallsCount
+      : typeof rawEvidence.count === "number" || rawEvidence.count === null
+        ? rawEvidence.count
+        : explicitAvailable
+          ? toolCalls.length
+          : null;
   let actual: string | null = null;
   for (const candidate of [execution.finalOutput, raw.actual, raw.finalOutput, raw.output, raw.reply]) {
     if (typeof candidate === "string" && candidate.length > 0) {
@@ -173,6 +211,8 @@ export function inspectionTrialFromRaw(raw: Record<string, unknown>, index: numb
     costUsd: typeof cost === "number" ? cost : cost !== undefined ? Number(cost) || null : null,
     messages,
     toolCalls,
+    toolCallsAvailable: explicitAvailable,
+    toolCallsCount: explicitCount,
     trajectory: trajectoryFromExecution(execution, actual),
     verifications: normalizeVerifications(raw.verifications ?? execution.verifications ?? trajectoryFromExecution(execution, actual).verifications),
     raw: { ...raw, ...(turned !== undefined ? { turns: raw.turns ?? turned } : {}) },
@@ -293,7 +333,11 @@ export function TrialInspectCard({
         {trial.messages.length > 0 ? <span>Turns {trial.messages.length}</span> : null}
         {trial.latencyMs !== null && trial.latencyMs !== undefined ? <span>Latency {trial.latencyMs} ms</span> : null}
         {trial.costUsd !== null && trial.costUsd !== undefined ? <span>Cost ${Number(trial.costUsd).toFixed(4)}</span> : null}
-        {trial.toolCalls.length > 0 ? <span>Tool calls {trial.toolCalls.length}</span> : null}
+        {trial.toolCallsAvailable ? (
+          <span>Tool calls {trial.toolCallsCount ?? trial.toolCalls.length}</span>
+        ) : (
+          <span title="The runtime did not expose tool-call evidence for this trial.">Tool calls unavailable</span>
+        )}
       </footer>
       <Disclosure
         className="run-log trajectory-details"
@@ -303,7 +347,11 @@ export function TrialInspectCard({
           <>
             Trajectory · {trial.trajectory.steps.length} step{trial.trajectory.steps.length === 1 ? "" : "s"} ·{" "}
             {trial.trajectory.metrics?.modelCalls !== undefined ? String(trial.trajectory.metrics.modelCalls) : "unknown"} model ·{" "}
-            {trial.trajectory.metrics?.toolCalls !== undefined ? String(trial.trajectory.metrics.toolCalls) : "unknown"} tools ·{" "}
+            {trial.toolCallsAvailable && trial.trajectory.metrics?.toolCalls !== undefined
+              ? String(trial.trajectory.metrics.toolCalls)
+              : trial.toolCallsAvailable && trial.toolCallsCount !== null
+                ? String(trial.toolCallsCount)
+                : "unavailable"} tools ·{" "}
             {trial.trajectory.sourceFormat}
             {!trial.trajectory.available ? " (partial)" : ""}
           </>
@@ -330,7 +378,11 @@ export function TrialInspectCard({
           </div>
         </Disclosure>
       ) : null}
-      {trial.toolCalls.length > 0 ? (
+      {!trial.toolCallsAvailable ? (
+        <p className="muted small" data-testid="trial-tool-evidence-unavailable">
+          Tool-call evidence unavailable for this trial.
+        </p>
+      ) : trial.toolCalls.length > 0 ? (
         <Disclosure
           className="run-log"
           summaryClassName="muted small"

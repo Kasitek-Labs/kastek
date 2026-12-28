@@ -7,6 +7,11 @@ import {
 } from "@kasitek/evals-core";
 import type { EvaluationEnvironmentDefinition, RegressionPlanEnvironmentRef } from "@kasitek/evals-contracts";
 import { badRequest, conflict, notFound } from "../errors.js";
+import {
+  type InstallationRunSnapshot,
+  installationSnapshotMatchesTarget,
+  resolveInstallationRunLink,
+} from "./installation-links.js";
 import { compareRunToBaseline } from "../engine.js";
 import type { RunRecord, TrialRecord } from "../types.js";
 import {
@@ -70,6 +75,7 @@ interface PlanPins {
   trialBudget: { maxTrials: number | null; maxCostUsd: number | null };
   baselineMode: "active" | "none";
   environment?: RegressionPlanEnvironmentRef | null;
+  installation?: InstallationRunSnapshot;
 }
 
 interface NormalizedPlan {
@@ -87,6 +93,7 @@ interface NormalizedPlan {
     trialBudget: { maxTrials: number | null; maxCostUsd: number | null };
     baselineMode: "active" | "none";
     environment?: RegressionPlanEnvironmentRef;
+    installation?: InstallationRunSnapshot;
   };
   pins: PlanPins;
   inputFingerprint: string;
@@ -136,9 +143,24 @@ async function normalizePlan(
   const name = typeof nameRaw === "string" ? nameRaw : "";
   if (!name) blockers.push("Plan name is required");
   const description = typeof source.description === "string" ? source.description.slice(0, 4000) : typeof opts.existing?.description === "string" ? opts.existing.description : "";
-  const profileIdRaw = typeof source.profileId === "string" && source.profileId ? source.profileId : opts.existing ? asRecord(opts.existing.config).profileId : "";
-  const profileId = typeof profileIdRaw === "string" ? profileIdRaw : "";
-  const suiteIdsRaw = source.suiteIds ?? (opts.existing ? asRecord(opts.existing.config).suiteIds : undefined);
+  const existingConfig = opts.existing ? asRecord(opts.existing.config) : {};
+  const profileIdRaw = typeof source.profileId === "string" && source.profileId ? source.profileId : (existingConfig.profileId ?? "");
+  let profileId = typeof profileIdRaw === "string" ? profileIdRaw : "";
+  const installationInput = source.installation !== undefined ? source.installation : existingConfig.installation;
+  const installationObject = asRecord(installationInput);
+  const installationId = typeof installationObject.id === "string" ? installationObject.id.trim() : "";
+  let installationRecordForPlan: Record<string, unknown> | null = null;
+  if (installationId) {
+    const installRecord = await deps.store.getWorkflow(workspaceId, "profile_installations", installationId);
+    if (installRecord) {
+      installationRecordForPlan = { ...asRecord(installRecord.data), id: installationId };
+      const installRefs = asRecord(installationRecordForPlan.references);
+      if (!profileId) {
+        profileId = String(installationRecordForPlan.profileId ?? installRefs.profileId ?? "").trim();
+      }
+    }
+  }
+  const suiteIdsRaw = source.suiteIds ?? (opts.existing ? existingConfig.suiteIds : undefined);
   const datasetIdsRaw = source.datasetIds ?? (opts.existing ? asRecord(opts.existing.config).datasetIds : []);
   const targetIdRaw = source.targetId ?? (opts.existing ? asRecord(opts.existing.config).targetId : "");
   const graderIdsRaw = source.graderIds ?? (opts.existing ? asRecord(opts.existing.config).graderIds : []);
@@ -191,7 +213,52 @@ async function normalizePlan(
   let profileRevision = 0;
   if (profile) {
     const latest = Number(profile.currentRevision ?? 0);
-    if (kind === "agent-change") {
+    const installedRevision = installationRecordForPlan
+      ? Number(
+          installationRecordForPlan.profileRevision ??
+            asRecord(installationRecordForPlan.references).profileRevision ??
+            0,
+        )
+      : 0;
+    if (installationInput !== undefined && installationInput !== null) {
+      const requested =
+        source.profileRevision ??
+        installationObject.profileRevision ??
+        existingConfig.profileRevision ??
+        (!opts.existing && Number.isInteger(installedRevision) && installedRevision > 0 ? installedRevision : undefined);
+      if (requested === undefined || requested === null) {
+        blockers.push("Plans pinned to an installation must explicitly select the installed profile revision");
+      } else if (!Number.isInteger(Number(requested)) || Number(requested) < 1) {
+        blockers.push("profileRevision must be a positive integer");
+      } else if (Number(requested) > latest) {
+        blockers.push(`Profile revision ${requested} has not been published (latest is ${latest})`);
+      } else if (installationRecordForPlan && Number.isInteger(installedRevision) && installedRevision > 0 && Number(requested) !== installedRevision) {
+        const deploymentHistoryMatches = await deps.store.listWorkflow(workspaceId, "profile_deployments");
+        const installReferences = asRecord(installationRecordForPlan.references);
+        const installConnectionId = String(installationRecordForPlan.connectionId ?? installReferences.connectionId ?? "");
+        const installDestinationId = String(installationRecordForPlan.destinationId ?? installReferences.destinationId ?? "");
+        const installAgentId = String(installationRecordForPlan.agentId ?? installReferences.agentId ?? "");
+        const hasSnapshot = deploymentHistoryMatches.some((entry) => {
+          const deployment = asRecord(entry.data);
+          const deploymentConnectionId = String(deployment.connectionId ?? "");
+          return (
+            String(deployment.status ?? "") === "deployed" &&
+            String(deployment.profileId ?? "") === String(profileId) &&
+            (deploymentConnectionId === installConnectionId || (Boolean(installDestinationId) && deploymentConnectionId === installDestinationId)) &&
+            String(deployment.agentId ?? "") === installAgentId &&
+            Number(deployment.revision ?? 0) === Number(requested)
+          );
+        });
+        if (!hasSnapshot) {
+          blockers.push(
+            `Installation ${installationId} is at revision r${installedRevision}; pinned revision r${requested} has no executable deployment snapshot.`,
+          );
+        }
+        profileRevision = Number(requested);
+      } else {
+        profileRevision = Number(requested);
+      }
+    } else if (kind === "agent-change") {
       const requested = source.profileRevision ?? (opts.existing ? asRecord(opts.existing.config).profileRevision : undefined);
       if (requested === undefined || requested === null) {
         blockers.push("Agent-change plans must explicitly select a candidate profile revision");
@@ -282,6 +349,30 @@ async function normalizePlan(
       }
     }
   }
+  let installationSnapshot: InstallationRunSnapshot | undefined;
+  if (installationInput !== undefined && installationInput !== null) {
+    const resolvedInstallation = await resolveInstallationRunLink(deps, workspaceId, installationInput, {
+      profileId,
+      profileRevision: profileRevision > 0 ? profileRevision : undefined,
+      target,
+      environment: environmentRef
+        ? {
+            id: environmentRef.id,
+            ...(environmentDefinition?.lifecycle ? { lifecycle: environmentDefinition.lifecycle } : {}),
+            ...(environmentDefinition?.connectionRef ? { connectionRef: environmentDefinition.connectionRef } : {}),
+          }
+        : null,
+    });
+    for (const blocker of resolvedInstallation.blockers) blockers.push(blocker);
+    if (resolvedInstallation.snapshot) installationSnapshot = resolvedInstallation.snapshot;
+    checks.push({
+      name: "installation",
+      ok: Boolean(resolvedInstallation.snapshot) && resolvedInstallation.blockers.length === 0,
+      message: resolvedInstallation.snapshot
+        ? `${resolvedInstallation.snapshot.id} · r${resolvedInstallation.snapshot.profileRevision} · agent ${resolvedInstallation.snapshot.agentId} · deployment ${resolvedInstallation.snapshot.deploymentId ?? "missing"}`
+        : resolvedInstallation.blockers[0] ?? `Installation ${installationId || "(missing)"} unresolved`,
+    });
+  }
   if (maxTrials !== null && totalCases > maxTrials) blockers.push(`Trial budget ${maxTrials} is smaller than the ${totalCases} cases selected`);
   if (maxCostUsd !== null && target && suiteIds.length > 0) {
     const estimated = totalCases * (target.kind === "fixture" ? 0.001 : 0.003);
@@ -309,7 +400,15 @@ async function normalizePlan(
   }
   checks.push({ name: "trial_budget", ok: maxTrials === null || totalCases <= maxTrials, message: maxTrials === null ? "No explicit trial cap" : `${totalCases}/${maxTrials} trials` });
 
-  if (blockers.length > 0 || suiteIds.some((id) => suitePins[id] === undefined) || !target || !profile || !revisionRecord || !name) {
+  if (
+    blockers.length > 0 ||
+    suiteIds.some((id) => suitePins[id] === undefined) ||
+    !target ||
+    !profile ||
+    !revisionRecord ||
+    !name ||
+    (installationInput !== undefined && installationInput !== null && !installationSnapshot)
+  ) {
     return { ok: false, blockers, warnings, checks, plan: null, effectivePlan: null };
   }
   const resolvedEnvironmentRef: RegressionPlanEnvironmentRef | undefined = environmentRef && environmentRecord
@@ -329,6 +428,7 @@ async function normalizePlan(
     trialBudget: { maxTrials, maxCostUsd },
     baselineMode,
     ...(resolvedEnvironmentRef ? { environment: resolvedEnvironmentRef } : {}),
+    ...(installationSnapshot ? { installation: installationSnapshot } : {}),
   };
   const inputFingerprint = sha256Json(pins as never);
   const config = {
@@ -342,6 +442,7 @@ async function normalizePlan(
     trialBudget: { maxTrials, maxCostUsd },
     baselineMode,
     ...(environmentRef ? { environment: environmentRef } : {}),
+    ...(installationSnapshot ? { installation: installationSnapshot } : {}),
   };
   const plan: NormalizedPlan = { name, description, kind, config, pins, inputFingerprint };
   return {
@@ -361,6 +462,7 @@ async function normalizePlan(
       profile: { id: profile.id, name: profile.name, revision: profileRevision, checksum: pins.profileChecksum },
       suites: suiteIds.map((id) => ({ id, version: suitePins[id] })),
       target: { id: target.id, name: target.name, kind: target.kind },
+      ...(installationSnapshot ? { installation: installationSnapshot } : {}),
       ...(environmentRef ? {
         environment: {
           id: environmentRef.id,
@@ -401,6 +503,7 @@ function diffPins(previous: PlanPins | undefined | null, current: PlanPins | nul
   if (JSON.stringify(previous.trialBudget) !== JSON.stringify(current.trialBudget)) changed.push("trial budget changed");
   if (previous.baselineMode !== current.baselineMode) changed.push("baseline mode changed");
   if (JSON.stringify(previous.environment ?? null) !== JSON.stringify(current.environment ?? null)) changed.push("environment selection changed");
+  if (JSON.stringify(previous.installation ?? null) !== JSON.stringify(current.installation ?? null)) changed.push("installation snapshot changed");
   return changed;
 }
 
@@ -588,6 +691,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
         ...(body.trialBudget ? { trialBudget: body.trialBudget } : {}),
         ...(body.baselineMode ? { baselineMode: body.baselineMode } : {}),
         ...(body.environment ? { environment: body.environment } : {}),
+        ...(body.installation !== undefined ? { installation: body.installation } : {}),
       };
     }
     const validation = await normalizePlan(deps, workspaceId, source);
@@ -856,6 +960,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
     if (await getData(deps, workspaceId, "plan_executions", executionId)) throw conflict("EXECUTION_EXISTS", `Execution ${executionId} already exists`);
     const createdRuns: string[] = [];
     const environmentRef = validation.plan.pins.environment;
+    const installationRef = validation.plan.pins.installation;
     const providerConnectionId = typeof body.providerConnectionId === "string" && body.providerConnectionId.trim() ? body.providerConnectionId.trim() : undefined;
     try {
       for (const suiteId of config.suiteIds) {
@@ -869,18 +974,42 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
           createdByName: ctx.account.displayName,
           privateRunnerId,
         });
+        if (installationRef) {
+          const targetBlockers = installationSnapshotMatchesTarget(installationRef, {
+            id: result.run.targetSnapshot.id,
+            name: result.run.targetSnapshot.name,
+            kind: result.run.targetSnapshot.kind,
+            config: result.run.targetSnapshot.config,
+          });
+          if (targetBlockers.length > 0) throw badRequest(targetBlockers.join("; "), "INSTALLATION_TARGET_MISMATCH");
+        }
         createdRuns.push(result.run.id);
-        if (environmentRef) {
-          const latest = await deps.store.getWorkflow(workspaceId, "environments", environmentRef.id);
+        if (environmentRef || installationRef) {
+          const latest = environmentRef
+            ? await deps.store.getWorkflow(workspaceId, "environments", environmentRef.id)
+            : null;
           const latestData = latest && typeof latest.data === "object" ? (latest.data as Record<string, unknown>) : {};
           const environmentLifecycle = asRecord(asRecord(latestData.definition).lifecycle ? latestData.definition : {}).lifecycle;
           await putData(deps, workspaceId, "run_environments", result.run.id, {
             runId: result.run.id,
             workspaceId,
-            environmentId: environmentRef.id,
-            ...(environmentRef.revision !== undefined ? { environmentRevision: environmentRef.revision } : {}),
+            ...(environmentRef ? {
+              environmentId: environmentRef.id,
+              ...(environmentRef.revision !== undefined ? { environmentRevision: environmentRef.revision } : {}),
+            } : {}),
             profileId: config.profileId,
             profileRevision: config.profileRevision,
+            ...(installationRef ? {
+              installationId: installationRef.id,
+              installation: clone(installationRef),
+              connectionId: installationRef.connectionId,
+              ...(installationRef.destinationId ? { destinationId: installationRef.destinationId } : {}),
+              ...(installationRef.tenantId ? { tenantId: installationRef.tenantId } : {}),
+              agentId: installationRef.agentId,
+              ...(installationRef.versionId ? { versionId: installationRef.versionId } : {}),
+              ...(installationRef.version !== undefined ? { version: installationRef.version } : {}),
+              ...(installationRef.deploymentId ? { deploymentId: installationRef.deploymentId } : {}),
+            } : {}),
             executionId,
             planId,
             suiteId,
@@ -919,6 +1048,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
         trialBudget: config.trialBudget,
         baselineMode: config.baselineMode,
         ...(validation.plan.pins.environment ? { environment: validation.plan.pins.environment } : {}),
+        ...(installationRef ? { installation: clone(installationRef) } : {}),
         pins: validation.plan.pins,
         inputFingerprint: validation.plan.inputFingerprint,
       },
@@ -936,6 +1066,7 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
       parentExecutionId: opts.parentExecutionId ?? null,
       runIds: createdRuns,
       inputFingerprint: validation.plan.inputFingerprint,
+      ...(installationRef ? { installationId: installationRef.id } : {}),
     });
     const enriched = await enrichExecution(deps, workspaceId, { ...execution, id: executionId });
     return { code: 202, payload: { execution: enriched, executionId, id: executionId, status: "queued" } };
