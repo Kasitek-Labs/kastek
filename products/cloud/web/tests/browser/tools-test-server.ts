@@ -28,6 +28,7 @@ for (const [principalId,role,key] of [
 });
 const requests: Array<Record<string,unknown>> = [];
 let credential = "fixture-one";
+let stock=8;
 const destination = createServer(async(req,res)=>{
   const origin = `http://127.0.0.1:${(destination.address() as {port:number}).port}`;
   const url = new URL(req.url!,origin);
@@ -55,7 +56,8 @@ const destination = createServer(async(req,res)=>{
   requests.push({method:req.method,path:url.pathname,authorized:req.headers.authorization===`Bearer ${credential}`,body:body?JSON.parse(body):null});
   res.setHeader("content-type","application/json");
   if(req.headers.authorization!==`Bearer ${credential}`){res.writeHead(401).end('{"error":"Unauthorized"}');return}
-  res.end(JSON.stringify({name:"Widget",stock:8,price:12,internalCost:3}));
+  if(req.method==="PATCH")stock=JSON.parse(body).stock;
+  res.end(JSON.stringify({name:"Widget",stock,price:12,internalCost:3}));
 });
 await new Promise<void>(resolve=>destination.listen(0,"127.0.0.1",resolve));
 const fixtureEndpoint = `http://127.0.0.1:${(destination.address() as {port:number}).port}`;
@@ -73,7 +75,11 @@ const app=buildApp({db,config:{
   executionMode:"inline",model:{apiKey:"",model:"scripted"},workerId:"tools-e2e",registrationMode:"invite",
   rateLimitPerMinute:100000,corsAllowedOrigins:[process.env.TOOLS_E2E_FIXTURE_ORIGIN ?? "http://127.0.0.1"],
   mcp:{enabled:true,catalogueEnabled:true,allowPrivateUrls:true,requestTimeoutMs:5000,maxConnectionsPerTenant:20,discoveryCacheTtlMs:60000},
-},modelFactory:()=>model});
+},modelFactory:(config: any)=>config.metadata?.fixtureToolName
+  ? createScriptedModelAdapter([
+    {toolCalls:[{callId:"fixture-call",name:config.metadata.fixtureToolName,arguments:config.metadata.fixtureArgs??{}}]},
+    {content:"Fixture complete"},
+  ]) : model});
 const seeded = await app.inject({
   method:"POST",url:"/v1/workspace/agents",headers:{authorization:"Bearer owner-key"},
   payload:{name:"Inventory agent",config:{instructions:"Keep these instructions",model:{model:"scripted"},builtinTools:["current_time"],metadata:{preserve:"fixture"}}},

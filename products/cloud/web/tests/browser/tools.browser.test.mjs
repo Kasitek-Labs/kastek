@@ -133,6 +133,75 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  assert.equal(openapiCommit.status(),200,await openapiCommit.text());
  const imported=await fetch(config.api+"/v1/tools",{headers});
  assert.ok((await imported.json()).tools.some(t=>t.name==="openapi_stock"));
+ const request=async(method,path,body)=>{
+   const r=await fetch(config.api+path,{method,headers:{...headers,...(body!==undefined?{"content-type":"application/json"}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+   const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data;
+ };
+ const latestTools=(await request("GET","/v1/tools")).tools;
+ const mcpTool=latestTools.find(t=>t.kind==="mcp");
+ assert.ok(mcpTool?.id);
+ for(const [name,selection,fixtureToolName,fixtureArgs,expected] of [
+   ["HTTP",{toolIds:[saved.id]},"stock_lookup",{sku:"widget"},{name:"Widget",stock:8,price:12}],
+   ["MCP",{toolIds:[mcpTool.id]},mcpTool.config.mcp.prefix+"stock_lookup",{}, {stock:8}],
+   ["Builtin",{builtinTools:["calculate"]},"calculate",{expression:"2+3"},null],
+ ]){
+   const created=await request("POST","/v1/workspace/agents",{name:"Parity "+name,config:{
+     instructions:"Invoke the selected tool",model:{model:"scripted"},...selection,
+     metadata:{fixtureToolName,fixtureArgs},
+   }});
+   await request("POST","/v1/workspace/agents/"+created.id+"/deploy",{});
+   const session=await request("POST","/v1/sessions",{agentId:created.id});
+   const turn=await request("POST","/v1/sessions/"+(session.sessionId??session.id)+"/messages",{content:"Call tool"});
+   assert.equal(turn.status,"completed",JSON.stringify(turn));
+   const events=(await request("GET","/v1/runs/"+turn.runId+"/events")).events;
+   const complete=events.find(e=>e.type==="tool.completed");
+   assert.ok(complete,JSON.stringify(events));
+   assert.equal(complete.data.isError,false,JSON.stringify(complete));
+   if(expected)assert.deepEqual(complete.data.result,expected);
+   assert.ok(!JSON.stringify(events).includes("fixture-one"));
+ }
+ const write=await request("POST","/v1/tools",{
+   name:"update_stock",kind:"http",connectionId:connection.id,
+   retry:{mode:"manual"},config:{requiresApproval:true},
+   httpAction:{method:"PATCH",pathTemplate:"/products/{sku}",inputs:[
+     {name:"sku",type:"string",required:true},{name:"stock",type:"integer",required:true}],
+     body:{mode:"json",fields:{stock:{source:"input",input:"stock"}}},
+     response:{fields:{stock:"stock"}}},
+ });
+ const writeAgent=await request("POST","/v1/workspace/agents",{name:"Write parity",config:{
+   instructions:"Update inventory only after approval",model:{model:"scripted"},toolIds:[write.id],
+   approvalPolicy:{mode:"ask"},metadata:{fixtureToolName:"update_stock",fixtureArgs:{sku:"widget",stock:9}},
+ }});
+ await request("POST","/v1/workspace/agents/"+writeAgent.id+"/deploy",{});
+ const countWrites=async()=> (await (await fetch(config.fixtureEndpoint+"/__requests")).json()).filter(r=>r.method==="PATCH").length;
+ const initialWrites=await countWrites();
+ for(const approved of [false,true]){
+   const session=await request("POST","/v1/sessions",{agentId:writeAgent.id});
+   const turn=await request("POST","/v1/sessions/"+(session.sessionId??session.id)+"/messages",{content:"Update stock"});
+   assert.equal(turn.status,"waiting",JSON.stringify(turn));
+   assert.equal(await countWrites(),initialWrites);
+   await request("POST","/v1/runs/"+turn.runId+"/approve",{approved});
+ }
+ assert.equal(await countWrites(),initialWrites+1);
+ const connectionsNow=(await request("GET","/v1/http-connections")).connections;
+ const current=connectionsNow.find(c=>c.id===connection.id);
+ const independent=await request("POST","/v1/http-connections",{name:"Independent",baseUrl:config.destination,auth:{authType:"bearer",secret:"fixture-two"}});
+ await fetch(config.fixtureEndpoint+"/__credential",{method:"POST",body:JSON.stringify({value:"fixture-two"})});
+ const rotated=await request("POST","/v1/http-connections/"+connection.id+"/rotate",{
+   revision:current.revision,auth:{authType:"bearer",secret:"fixture-two"},
+ });
+ for(const action of [draft,{...draft,name:"second_read",httpAction:{...draft.httpAction,pathTemplate:"/products/{sku}/stock"}}]){
+  const tested=await request("POST","/v1/tools/http/test",{draft:action,sampleArgs:{sku:"widget"},executeLive:true});
+  assert.equal(tested.ok,true,JSON.stringify(tested));
+  assert.equal(tested.projectedOutput.stock,9);
+ }
+ const disabled=await request("DELETE","/v1/http-connections/"+connection.id);
+ assert.equal(disabled.disabled,true,JSON.stringify(disabled));
+ const blocked=await fetch(config.api+"/v1/tools/http/test",{method:"POST",headers:{...headers,"content-type":"application/json"},
+ body:JSON.stringify({draft,sampleArgs:{sku:"widget"},executeLive:true})});
+ const blockedPayload=await blocked.json();assert.ok(!blocked.ok||blockedPayload.ok===false,JSON.stringify(blockedPayload));
+ const other=await request("POST","/v1/tools/http/test",{draft:{...draft,connectionId:independent.connection.id},sampleArgs:{sku:"widget"},executeLive:true});
+ assert.equal(other.ok,true,JSON.stringify(other));
  await page.evaluate(()=>window.__switchChatIdentity("reader-key","principal-reader"));
  await page.getByRole("tab",{name:"Discover",exact:true}).click();
  assert.equal(await page.getByRole("button",{name:"Custom MCP",exact:true}).isEnabled(),false);
