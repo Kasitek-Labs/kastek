@@ -22,6 +22,8 @@ export interface SimpleInputRow {
   type: HttpActionFieldType;
   required: boolean;
   description: string;
+  /** Constraints that remain authoritative when editing flat input rows. */
+  constraints?: Pick<HttpActionInputField, "properties" | "items" | "enum" | "default">;
 }
 
 export type ValueSourceKind = "input" | "fixed" | "context";
@@ -351,6 +353,12 @@ function inputRowsFromFields(fields: readonly HttpActionInputField[]): SimpleInp
       type: field.type,
       required: field.required === true,
       description: field.description ?? "",
+      constraints: structuredClone({
+        ...(field.properties !== undefined ? { properties: field.properties } : {}),
+        ...(field.items !== undefined ? { items: field.items } : {}),
+        ...(field.enum !== undefined ? { enum: field.enum } : {}),
+        ...(field.default !== undefined ? { default: field.default } : {}),
+      }),
     }),
   );
 }
@@ -431,6 +439,7 @@ export function draftFromSimpleActionForm(form: SimpleActionForm): HttpActionDra
     const name = row.name.trim();
     if (!name) continue;
     inputs.push({
+      ...structuredClone(row.constraints ?? {}),
       name,
       type: row.type,
       ...(row.required ? { required: true } : {}),

@@ -863,3 +863,23 @@ test("sample arguments, output flattening, and selected output helpers", () => {
   assert.deepEqual(selected, { ticket_id: "t_1", "meta.open": true });
   assert.equal(buildSelectedOutput(rows, new Set()), null);
 });
+
+test("advanced input constraints survive builder edits without sharing nested state", () => {
+  const draft: HttpActionDraft = {name:"nested",httpAction:{method:"POST",pathTemplate:"/jobs",
+    inputs:[
+      {name:"config",type:"object",required:true,properties:[{name:"count",type:"integer",default:0}]},
+      {name:"items",type:"array",items:{type:"string",enum:["a","b"]},default:[]},
+      {name:"enabled",type:"boolean",default:false},
+      {name:"size",type:"integer",enum:[1,2],default:1},
+    ],
+  }};
+  const before=structuredClone(draft);
+  const form=simpleActionFormFromDraft(draft);
+  assert.deepEqual(draftFromSimpleActionForm(form).httpAction.inputs,draft.httpAction.inputs);
+  form.inputs[0].description="Edited";
+  const after=draftFromSimpleActionForm(form);
+  assert.equal(after.httpAction.inputs[0].description,"Edited");
+  assert.deepEqual(after.httpAction.inputs[0].properties,draft.httpAction.inputs[0].properties);
+  after.httpAction.inputs[0].properties![0].default=99;
+  assert.deepEqual(draft,before);
+});
