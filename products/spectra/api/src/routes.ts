@@ -38,6 +38,7 @@ import { registerConnectionRoutes, resolveNexusTargetBinding } from "./workflows
 import { registerRunnerRoutes } from "./workflows/runners.js";
 import { registerIntegrationRoutes } from "./workflows/integrations.js";
 import { registerEnvironmentRoutes } from "./workflows/environments.js";
+import { registerProfileInstallationRoutes } from "./workflows/installations.js";
 import type { WorkflowDeps } from "./workflows/util.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1205,6 +1206,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   registerRunnerRoutes(app, workflowDeps);
   registerIntegrationRoutes(app, workflowDeps);
   registerEnvironmentRoutes(app, workflowDeps);
+  registerProfileInstallationRoutes(app, workflowDeps);
 
   app.post("/api/workspaces/:workspaceId/runs/:runId/trials/:trialId/otlp-token", async (request) => {
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");

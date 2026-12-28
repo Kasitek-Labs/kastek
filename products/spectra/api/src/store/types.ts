@@ -157,6 +157,13 @@ export interface SpectraStore {
   listWorkflow(workspaceId: string, collection: string): Promise<WorkflowRecord[]>;
   getWorkflow(workspaceId: string, collection: string, id: string): Promise<WorkflowRecord | null>;
   putWorkflow(workspaceId: string, collection: string, id: string, data: Record<string, unknown>): Promise<WorkflowRecord>;
+  /** Atomically insert a workflow record only when the id does not already exist. */
+  createWorkflowIfAbsent(
+    workspaceId: string,
+    collection: string,
+    id: string,
+    data: Record<string, unknown>,
+  ): Promise<{ created: boolean; record: WorkflowRecord }>;
   deleteWorkflow(workspaceId: string, collection: string, id: string): Promise<boolean>;
 
   createServerPairing(record: ServerPairingRecord): Promise<ServerPairingRecord>;

@@ -39,6 +39,115 @@ function findSecretKey(value: unknown, path = "draft"): string | null {
   return null;
 }
 
+function validateToolBindings(
+  value: unknown,
+  toolConfigIds: string[] | undefined,
+  issues: Array<{ path: string; message: string }>,
+): Array<Record<string, unknown>> {
+  if (!Array.isArray(value)) {
+    issues.push({ path: "toolBindings", message: "toolBindings must be an array of verified destination bindings" });
+    return [];
+  }
+  if (value.length > 128) {
+    issues.push({ path: "toolBindings", message: "toolBindings has too many entries" });
+    return [];
+  }
+  if (value.length > 0 && !toolConfigIds) {
+    issues.push({ path: "toolConfigIds", message: "toolConfigIds is required when toolBindings are declared" });
+  }
+  const allowedKeys = new Set([
+    "toolConfigId",
+    "destinationToolId",
+    "destinationFingerprint",
+    "state",
+    "previousDestinationToolId",
+    "previousDestinationFingerprint",
+    "switchedRevision",
+    "mappedAt",
+  ]);
+  const out: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  const requiredString = (raw: Record<string, unknown>, key: string, path: string, max = 512): string | undefined => {
+    const field = raw[key];
+    if (typeof field !== "string" || !field.trim()) {
+      issues.push({ path, message: `${key} must be a non-empty string` });
+      return undefined;
+    }
+    const trimmed = field.trim();
+    if (trimmed.length > max) {
+      issues.push({ path, message: `${key} is too long` });
+      return undefined;
+    }
+    return trimmed;
+  };
+  value.forEach((entry, index) => {
+    const path = `toolBindings[${index}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      issues.push({ path, message: "Tool binding must be an object" });
+      return;
+    }
+    const raw = entry as Record<string, unknown>;
+    for (const key of Object.keys(raw)) {
+      if (!allowedKeys.has(key)) issues.push({ path: `${path}.${key}`, message: `Unknown tool binding field "${key}"` });
+    }
+    const toolConfigId = requiredString(raw, "toolConfigId", `${path}.toolConfigId`, 200);
+    const destinationToolId = requiredString(raw, "destinationToolId", `${path}.destinationToolId`, 512);
+    const destinationFingerprint = requiredString(raw, "destinationFingerprint", `${path}.destinationFingerprint`, 4096);
+    const state = raw.state;
+    if (state !== "verified" && state !== "switched") {
+      issues.push({ path: `${path}.state`, message: 'state must be "verified" or "switched"' });
+    }
+    let previousDestinationToolId: string | undefined;
+    if (raw.previousDestinationToolId !== undefined) {
+      previousDestinationToolId = requiredString(raw, "previousDestinationToolId", `${path}.previousDestinationToolId`, 512);
+    }
+    let previousDestinationFingerprint: string | undefined;
+    if (raw.previousDestinationFingerprint !== undefined) {
+      previousDestinationFingerprint = requiredString(raw, "previousDestinationFingerprint", `${path}.previousDestinationFingerprint`, 4096);
+    }
+    let switchedRevision: number | undefined;
+    if (raw.switchedRevision !== undefined) {
+      if (typeof raw.switchedRevision !== "number" || !Number.isInteger(raw.switchedRevision) || raw.switchedRevision < 1) {
+        issues.push({ path: `${path}.switchedRevision`, message: "switchedRevision must be a positive integer" });
+      } else {
+        switchedRevision = raw.switchedRevision;
+      }
+    }
+    let mappedAt: string | undefined;
+    if (raw.mappedAt !== undefined) {
+      mappedAt = requiredString(raw, "mappedAt", `${path}.mappedAt`, 64);
+    }
+    if (state === "switched" && (!previousDestinationToolId || !previousDestinationFingerprint)) {
+      issues.push({
+        path,
+        message: "Switched bindings require previousDestinationToolId and previousDestinationFingerprint",
+      });
+    }
+    if (toolConfigId) {
+      if (seen.has(toolConfigId)) {
+        issues.push({ path: `${path}.toolConfigId`, message: `Duplicate tool binding for ${toolConfigId}` });
+      }
+      seen.add(toolConfigId);
+      if (toolConfigIds && !toolConfigIds.includes(toolConfigId)) {
+        issues.push({ path: `${path}.toolConfigId`, message: `toolConfigId ${toolConfigId} must be listed in toolConfigIds` });
+      }
+    }
+    if (toolConfigId && destinationToolId && destinationFingerprint && (state === "verified" || state === "switched")) {
+      out.push({
+        toolConfigId,
+        destinationToolId,
+        destinationFingerprint,
+        state,
+        ...(previousDestinationToolId ? { previousDestinationToolId } : {}),
+        ...(previousDestinationFingerprint ? { previousDestinationFingerprint } : {}),
+        ...(switchedRevision !== undefined ? { switchedRevision } : {}),
+        ...(mappedAt ? { mappedAt } : {}),
+      });
+    }
+  });
+  return out;
+}
+
 export interface ProfileValidation {
   ok: boolean;
   issues: Array<{ path: string; message: string }>;
@@ -154,6 +263,32 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
     else draft.targetId = input.targetId;
   }
   const runtimeKind = draft.runtimeKind === "agno" ? "agno" : "nexus";
+  if (input.toolRefs !== undefined) {
+    try {
+      const refs = arrayOfStrings(input.toolRefs, "toolRefs", { max: 128 });
+      if (refs?.some((ref) => ref.length > 200)) issues.push({ path: "toolRefs", message: "toolRefs contains an entry that is too long" });
+      else if (refs) draft.toolRefs = refs;
+    } catch (error) {
+      issues.push({ path: "toolRefs", message: error instanceof Error ? error.message : "Invalid toolRefs" });
+    }
+  }
+  let declaredToolConfigIds: string[] | undefined;
+  if (input.toolConfigIds !== undefined) {
+    try {
+      const ids = arrayOfStrings(input.toolConfigIds, "toolConfigIds", { max: 128 });
+      if (ids?.some((id) => id.length > 200)) issues.push({ path: "toolConfigIds", message: "toolConfigIds contains an entry that is too long" });
+      else if (ids) {
+        declaredToolConfigIds = ids;
+        draft.toolConfigIds = ids;
+      }
+    } catch (error) {
+      issues.push({ path: "toolConfigIds", message: error instanceof Error ? error.message : "Invalid toolConfigIds" });
+    }
+  }
+  if (input.toolBindings !== undefined) {
+    const bindings = validateToolBindings(input.toolBindings, declaredToolConfigIds, issues);
+    draft.toolBindings = bindings;
+  }
   if (input.tools !== undefined) {
     if (runtimeKind === "agno") {
       if (!Array.isArray(input.tools)) issues.push({ path: "tools", message: "Agno tools must be an array of tool definitions" });

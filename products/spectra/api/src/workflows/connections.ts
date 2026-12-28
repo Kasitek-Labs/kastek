@@ -150,6 +150,218 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
   }
 }
 
+function publicAgentRow(raw: unknown): Record<string, unknown> {
+  const row = asRecord(raw);
+  const id = typeof row.id === "string" ? row.id : "";
+  const name = typeof row.name === "string" && row.name ? row.name : id;
+  if (!id && !name) return {};
+  return {
+    ...(id ? { id } : {}),
+    name,
+    ...(typeof row.description === "string" && row.description ? { description: row.description } : {}),
+    ...(typeof row.model === "string" && row.model ? { model: row.model } : {}),
+    ...(typeof row.latest_version === "number" ? { latest_version: row.latest_version, latestVersion: row.latest_version } : {}),
+    ...(typeof row.latestVersion === "number" ? { latest_version: row.latestVersion, latestVersion: row.latestVersion } : {}),
+    ...(typeof row.latest_version_id === "string" && row.latest_version_id ? { latest_version_id: row.latest_version_id, latestVersionId: row.latest_version_id } : {}),
+    ...(typeof row.latestVersionId === "string" && row.latestVersionId ? { latest_version_id: row.latestVersionId, latestVersionId: row.latestVersionId } : {}),
+    ...(typeof row.deployment_id === "string" && row.deployment_id ? { deployment_id: row.deployment_id, deploymentId: row.deployment_id } : {}),
+    ...(typeof row.deploymentId === "string" && row.deploymentId ? { deployment_id: row.deploymentId, deploymentId: row.deploymentId } : {}),
+    ...(typeof row.created_at === "string" ? { created_at: row.created_at, createdAt: row.created_at } : {}),
+    ...(typeof row.createdAt === "string" ? { createdAt: row.createdAt } : {}),
+  };
+}
+
+function publicMcpConnectionSummary(raw: unknown): Record<string, unknown> {
+  const row = asRecord(raw);
+  const id = typeof row.id === "string" ? row.id : "";
+  const name = typeof row.name === "string" && row.name ? row.name : id;
+  const status = typeof row.status === "string" && row.status ? row.status : "unknown";
+  return {
+    ...(id ? { id } : {}),
+    ...(name ? { name } : {}),
+    status,
+    ...(typeof row.account_label === "string" && row.account_label ? { accountLabel: row.account_label } : {}),
+    ...(typeof row.accountLabel === "string" && row.accountLabel ? { accountLabel: row.accountLabel } : {}),
+    ...(typeof row.catalogue_id === "string" && row.catalogue_id ? { catalogueId: row.catalogue_id } : {}),
+    ...(typeof row.catalogueId === "string" && row.catalogueId ? { catalogueId: row.catalogueId } : {}),
+    ...(typeof row.tool_count === "number" ? { toolCount: row.tool_count } : {}),
+  };
+}
+
+function publicAgentTool(raw: unknown): Record<string, unknown> {
+  const row = asRecord(raw);
+  const config = asRecord(row.config);
+  const id = typeof row.id === "string" ? row.id : "";
+  const name = typeof row.name === "string" && row.name ? row.name : id;
+  if (!id && !name) return {};
+  const description =
+    (typeof row.description === "string" && row.description ? row.description : "")
+    || (typeof config.description === "string" && config.description ? config.description : "")
+    || (typeof config.displayName === "string" && config.displayName ? config.displayName : "");
+  const kind = typeof row.kind === "string" ? row.kind : undefined;
+  const risk = typeof config.risk === "string" ? config.risk : undefined;
+  const latestVersion = typeof row.latest_version === "number"
+    ? row.latest_version
+    : typeof row.latestVersion === "number"
+      ? row.latestVersion
+      : undefined;
+  return {
+    ...(id ? { id } : {}),
+    name,
+    ...(kind ? { kind, source: kind } : {}),
+    ...(description ? { description } : {}),
+    ...(risk ? { risk } : {}),
+    ...(latestVersion !== undefined ? { latestVersion } : {}),
+  };
+}
+
+export async function listAgentServerTools(
+  deps: WorkflowDeps,
+  baseUrl: string,
+  token: string,
+): Promise<{ ok: boolean; forbidden: boolean; tools: Array<Record<string, unknown>> }> {
+  const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+  const response = await agentFetch(deps, `${baseUrl.replace(/\/+$/, "")}/v1/tools`, { headers });
+  if (response.status === 401 || response.status === 403) return { ok: false, forbidden: true, tools: [] };
+  if (!response.ok) return { ok: false, forbidden: false, tools: [] };
+  const payload = await readJson(response);
+  const rows = Array.isArray(payload.tools) ? payload.tools : [];
+  return { ok: true, forbidden: false, tools: rows.map(publicAgentTool).filter((tool) => Boolean(tool.name)) };
+}
+
+export async function readAgentServerCapabilities(
+  deps: WorkflowDeps,
+  baseUrl: string,
+  token: string,
+): Promise<Record<string, unknown> | null> {
+  const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+  const response = await agentFetch(deps, `${baseUrl.replace(/\/+$/, "")}/v1/capabilities`, { headers }).catch(() => null);
+  if (!response || !response.ok) return null;
+  const payload = await readJson(response);
+  const tools = asRecord(payload.tools);
+  return {
+    tools: tools.httpConnections !== false,
+    mcp: true,
+    oauth: true,
+    httpConnections: tools.httpConnections === true,
+    mcpCatalogueSearch: tools.mcpCatalogueSearch === true,
+    builtinMetadata: tools.builtinMetadata === true,
+  };
+}
+
+export function summarizeAgentTools(
+  detail: Awaited<ReturnType<typeof fetchAgentServerDetail>> | null,
+  serverTools: Array<Record<string, unknown>>,
+  available: boolean,
+): { count: number; names: string[]; available: boolean; tools: Array<Record<string, unknown>> } {
+  if (!detail) return { count: 0, names: [], available: false, tools: [] };
+  const latest = [...detail.versions].sort((a, b) => Number(b.version) - Number(a.version))[0];
+  if (!latest) return { count: 0, names: [], available, tools: [] };
+  const toolIds = new Set([...(latest.toolIds ?? []), ...(latest.builtinTools ?? []), ...(latest.inlineTools ?? [])]);
+  const byId = new Map(serverTools.map((tool) => [String(tool.id ?? ""), tool]));
+  const names = new Set<string>();
+  const tools: Array<Record<string, unknown>> = [];
+  for (const id of toolIds) {
+    const tool = byId.get(id);
+    if (tool) {
+      const name = String(tool.name ?? id);
+      names.add(name);
+      tools.push(tool);
+    } else {
+      names.add(id);
+      tools.push({ id, name: id });
+    }
+  }
+  return { count: names.size, names: [...names], available, tools };
+}
+
+/**
+ * Start server-side MCP OAuth for a workspace agent-server connection. The
+ * returned authorization URL is a one-time handoff only; no token, verifier or
+ * raw connection configuration is returned or persisted.
+ */
+export async function startAgentConnectionMcpOAuth(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  connectionId: string,
+  mcpConnectionId: string,
+): Promise<{
+  status: string;
+  authorizationUrl?: string;
+  connection?: Record<string, unknown>;
+}> {
+  const record = await getData(deps, workspaceId, "agent_connections", connectionId);
+  if (!record) throw notFound("Connection");
+  const baseUrl = String(record.baseUrl ?? "").replace(/\/+$/, "");
+  if (!baseUrl) throw badRequest("Selected agent-server connection has no base URL", "AGENT_CONNECTION_INVALID");
+  const token = agentTokenOf(deps, record);
+  const response = await agentFetch(
+    deps,
+    `${baseUrl}/v1/mcp/connections/${encodeURIComponent(mcpConnectionId)}/oauth/start`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+  if (response.status === 401 || response.status === 403) {
+    throw badRequest("The agent server rejected these credentials or lacks tools:write permission", "AGENT_AUTH_FAILED");
+  }
+  if (response.status === 404) {
+    throw badRequest("MCP connection was not found on the selected agent server", "MCP_CONNECTION_NOT_FOUND");
+  }
+  const payload = await readJson(response);
+  if (!response.ok) {
+    const rawError = asRecord(payload.error);
+    const detail = typeof rawError.message === "string"
+      ? rawError.message
+      : typeof payload.detail === "string"
+        ? payload.detail
+        : `Agent server returned HTTP ${response.status}`;
+    throw new SpectraError(502, "MCP_OAUTH_START_FAILED", `Could not start MCP authorization on the agent server: ${detail}`);
+  }
+  const rawUrl = typeof payload.authorizationUrl === "string"
+    ? payload.authorizationUrl
+    : typeof payload.authorization_url === "string"
+      ? payload.authorization_url
+      : "";
+  let authorizationUrl: string | undefined;
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if ((parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password) {
+        authorizationUrl = parsed.toString();
+      }
+    } catch {
+      authorizationUrl = undefined;
+    }
+  }
+  const rawConnection = asRecord(payload.connection);
+  const connection = Object.keys(rawConnection).length > 0 ? publicMcpConnectionSummary(rawConnection) : undefined;
+  const status = payload.status === "connected"
+    ? "connected"
+    : authorizationUrl
+      ? "authorization_required"
+      : typeof payload.status === "string" && payload.status
+        ? payload.status
+        : "authorization_required";
+  if (status !== "connected" && !authorizationUrl) {
+    throw new SpectraError(
+      409,
+      "MCP_OAUTH_MANUAL_SETUP_REQUIRED",
+      "The agent server did not return an automated authorization URL. Finish connecting this account in the agent server or Nexus, then refresh destination requirements.",
+    );
+  }
+  return {
+    status,
+    ...(authorizationUrl ? { authorizationUrl } : {}),
+    ...(connection ? { connection } : {}),
+  };
+}
+
 export async function probeAgentServer(
   deps: WorkflowDeps,
   baseUrl: string,
@@ -201,6 +413,18 @@ function agentTokenOf(deps: WorkflowDeps, record: Record<string, unknown>): stri
   if (!encrypted) return "";
   if (!deps.secretKey) throw new SpectraError(503, "SECRETS_NOT_CONFIGURED", "Workspace secrets are not configured on this deployment");
   return decryptSecret(encrypted, deps.secretKey);
+}
+
+export async function resolveAgentConnectionCredentials(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  connectionId: string,
+): Promise<{ record: Record<string, unknown>; baseUrl: string; token: string }> {
+  const record = await getData(deps, workspaceId, "agent_connections", connectionId);
+  if (!record) throw notFound("Connection");
+  const baseUrl = String(record.baseUrl ?? "").replace(/\/+$/, "");
+  if (!baseUrl) throw badRequest("Selected agent-server connection has no base URL", "AGENT_CONNECTION_INVALID");
+  return { record, baseUrl, token: agentTokenOf(deps, record) };
 }
 
 async function storeAgentConnection(
@@ -255,7 +479,7 @@ export async function fetchAgentServerDetail(
   agentId: string,
 ): Promise<{
   agent: { id: string; name: string; created_at?: string; updated_at?: string };
-  versions: Array<{ id: string; version: number; config?: Record<string, unknown>; config_hash?: string; published?: boolean; created_at?: string }>;
+  versions: Array<{ id: string; version: number; config_hash?: string; published?: boolean; created_at?: string; toolIds?: string[]; builtinTools?: string[]; inlineTools?: string[] }>;
   deployments: Array<{ id: string; name?: string; version_id: string; created_at?: string }>;
 }> {
   const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
@@ -277,14 +501,30 @@ export async function fetchAgentServerDetail(
     ? payload.versions
         .map((entry) => asRecord(entry))
         .filter((entry) => typeof entry.id === "string" && typeof entry.version === "number")
-        .map((entry) => ({
-          id: String(entry.id),
-          version: Number(entry.version),
-          ...(entry.config && typeof entry.config === "object" && !Array.isArray(entry.config) ? { config: entry.config as Record<string, unknown> } : {}),
-          ...(typeof entry.config_hash === "string" ? { config_hash: entry.config_hash } : {}),
-          ...(typeof entry.published === "boolean" ? { published: entry.published } : {}),
-          ...(typeof entry.created_at === "string" ? { created_at: entry.created_at } : {}),
-        }))
+        .map((entry) => {
+          const config = asRecord(entry.config);
+          const toolIds = Array.isArray(config.toolIds) ? config.toolIds.map(String).filter(Boolean) : [];
+          const builtinTools = Array.isArray(config.builtinTools) ? config.builtinTools.map(String).filter(Boolean) : [];
+          const inlineTools = Array.isArray(config.tools)
+            ? config.tools
+                .map((tool) => {
+                  if (typeof tool === "string") return tool;
+                  const record = asRecord(tool);
+                  return typeof record.name === "string" ? record.name : typeof record.id === "string" ? record.id : "";
+                })
+                .filter(Boolean)
+            : [];
+          return {
+            id: String(entry.id),
+            version: Number(entry.version),
+            ...(toolIds.length > 0 ? { toolIds } : {}),
+            ...(builtinTools.length > 0 ? { builtinTools } : {}),
+            ...(inlineTools.length > 0 ? { inlineTools } : {}),
+            ...(typeof entry.config_hash === "string" ? { config_hash: entry.config_hash } : {}),
+            ...(typeof entry.published === "boolean" ? { published: entry.published } : {}),
+            ...(typeof entry.created_at === "string" ? { created_at: entry.created_at } : {}),
+          };
+        })
     : [];
   const deployments = Array.isArray(payload.deployments)
     ? payload.deployments
@@ -385,6 +625,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       nexusTargets: true,
       trajectoryInspection: true,
       privateRunners: true,
+      profileInstallations: true,
     };
     return {
       apiVersion: "1.0",
@@ -661,8 +902,59 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
     const connectionId = String(getParams(request).connectionId ?? "");
     const record = await getData(deps, workspaceId, "agent_connections", connectionId);
     if (!record) throw notFound("Connection");
-    const probe = await probeAgentServer(deps, String(record.baseUrl ?? ""), agentTokenOf(deps, record));
-    return { agents: probe.agents };
+    const baseUrl = String(record.baseUrl ?? "");
+    const token = agentTokenOf(deps, record);
+    const probe = await probeAgentServer(deps, baseUrl, token);
+    const [toolResult, serverCapabilities] = await Promise.all([
+      listAgentServerTools(deps, baseUrl, token).catch(() => ({ ok: false, forbidden: false, tools: [] })),
+      readAgentServerCapabilities(deps, baseUrl, token).catch(() => null),
+    ]);
+    const baseAgents = probe.agents.slice(0, 50).map(publicAgentRow).filter((agent) => Boolean(agent.id));
+    const details = await Promise.all(
+      baseAgents.map((agent) =>
+        fetchAgentServerDetail(deps, baseUrl, token, String(agent.id)).catch(() => null),
+      ),
+    );
+    const agents = baseAgents.map((agent, index) => {
+      const detail = details[index] ?? null;
+      const tools = summarizeAgentTools(detail, toolResult.tools, toolResult.ok);
+      const latestVersion = detail?.versions.length
+        ? [...detail.versions].sort((a, b) => Number(b.version) - Number(a.version))[0]
+        : undefined;
+      return {
+        ...agent,
+        status: toolResult.forbidden ? "insufficient_permission" : detail ? "ready" : "unknown",
+        ...(latestVersion ? { latestVersion: latestVersion.version, latestVersionId: latestVersion.id } : {}),
+        toolCount: tools.count,
+        toolsSummary: { count: tools.count, names: tools.names, available: tools.available },
+        tools: tools.tools,
+        capabilities: {
+          evaluate: Boolean(latestVersion && (agent.deployment_id ?? agent.deploymentId)),
+          manageOnServer: true,
+          readTools: toolResult.ok,
+        },
+      };
+    });
+    return {
+      connection: {
+        connectionId,
+        label: String(record.label ?? record.name ?? record.baseUrl ?? connectionId),
+        baseUrl,
+        ...(probe.identity.tenantId ? { tenantId: probe.identity.tenantId } : {}),
+        ...(probe.identity.principalId ? { principalId: probe.identity.principalId } : {}),
+        ...(probe.identity.role ? { role: probe.identity.role } : {}),
+        ...(probe.identity.serverVersion ? { serverVersion: probe.identity.serverVersion } : {}),
+        status: toolResult.forbidden ? "insufficient_permission" : toolResult.ok ? "ready" : "unknown",
+        capabilities: {
+          ...(serverCapabilities ?? {}),
+          upgrade: false,
+          rebind: false,
+          uninstall: false,
+          manageOnServer: true,
+        },
+      },
+      agents,
+    };
   });
 
   app.get("/api/workspaces/:workspaceId/connections/:connectionId/agents/:agentId", async (request) => {
@@ -674,8 +966,23 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
     const record = await getData(deps, workspaceId, "agent_connections", connectionId);
     if (!record) throw notFound("Connection");
     const baseUrl = String(record.baseUrl ?? "");
-    const detail = await fetchAgentServerDetail(deps, baseUrl, agentTokenOf(deps, record), agentId);
-    return detail;
+    const token = agentTokenOf(deps, record);
+    const [detail, toolResult] = await Promise.all([
+      fetchAgentServerDetail(deps, baseUrl, token, agentId),
+      listAgentServerTools(deps, baseUrl, token).catch(() => ({ ok: false, forbidden: false, tools: [] })),
+    ]);
+    const tools = summarizeAgentTools(detail, toolResult.tools, toolResult.ok);
+    return {
+      ...detail,
+      status: toolResult.forbidden ? "insufficient_permission" : "ready",
+      toolsSummary: { count: tools.count, names: tools.names, available: tools.available },
+      tools: tools.tools,
+      capabilities: {
+        evaluate: Boolean(detail.deployments.length),
+        manageOnServer: true,
+        readTools: toolResult.ok,
+      },
+    };
   });
 
   app.get("/api/workspaces/:workspaceId/connections/:connectionId/models", async (request) => {
