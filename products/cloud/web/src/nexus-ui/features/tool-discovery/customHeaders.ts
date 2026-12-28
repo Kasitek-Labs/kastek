@@ -1,4 +1,5 @@
-import type { McpAuthType, McpTransportType, CreateMcpConnectionInput } from "./types";
+import type { McpAuthType, McpTransportType } from "../../toolBindings";
+import type { CreateMcpConnectionInput } from "./types";
 export interface McpCustomHeaderRow {
   id: string;
   name: string;

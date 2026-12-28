@@ -1961,7 +1961,7 @@ export async function loadAgentPublishBaseline(options: {
       id,
       name,
       kind,
-      config: copyPlainRecord(pinned.config),
+      config: copyPlainRecord(pinned.config ?? {}),
       ...(pinned.schema ? { schema: copyPlainRecord(pinned.schema) } : {}),
       latest_version: pinned.version,
       latestVersion: pinned.version,
@@ -2000,7 +2000,7 @@ export function applyPinnedToolRecordsToContext(
     return {
       ...tool,
       ...pinned,
-      config: copyPlainRecord(pinned.config),
+      config: copyPlainRecord(pinned.config ?? {}),
       ...(pinned.schema
         ? { schema: copyPlainRecord(pinned.schema) }
         : tool.schema
@@ -2016,7 +2016,7 @@ export function applyPinnedToolRecordsToContext(
       id: pinned.id,
       name: pinned.name,
       kind: pinned.kind,
-      config: copyPlainRecord(pinned.config),
+      config: copyPlainRecord(pinned.config ?? {}),
       ...(pinned.schema ? { schema: copyPlainRecord(pinned.schema) } : {}),
       latest_version: pinned.latest_version ?? pinned.latestVersion ?? null,
       latestVersion: pinned.latestVersion ?? pinned.latest_version ?? null,
