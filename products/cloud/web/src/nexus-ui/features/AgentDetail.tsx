@@ -50,6 +50,7 @@ import type { AgentFixture, PlaygroundModelSelection } from "../types";
 import { useProviderConnectionNames } from "../providerConnections";
 import { ModelBindingPicker, ModelBindingSummary } from "./ModelBindingPicker";
 import { ToolBindingPicker, useWorkspaceToolCatalog } from "./ToolBindingPicker";
+import { AgentPublishReview } from "./AgentPublishReview";
 import { resolveToolLabel } from "../toolBindings";
 import { agentStatusMeta, statusTone } from "./AgentsDirectory";
 import { MarkdownContent } from "./MarkdownContent";
@@ -654,6 +655,10 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
         error={deployError}
         runtimeMode={runtimeMode}
         blockers={deployBlockers}
+        draftSelection={{
+          tools: configDraft?.tools ?? agent.tools,
+          builtinTools: configDraft?.builtinTools ?? agent.builtinTools ?? [],
+        }}
         onClose={() => {
           if (deploying) return;
           setDeployOpen(false);
@@ -2502,6 +2507,7 @@ function DeployDialog({
   error,
   blockers,
   runtimeMode,
+  draftSelection,
   onClose,
   onConfirm,
 }: {
@@ -2512,6 +2518,7 @@ function DeployDialog({
   error: string | null;
   blockers: Array<{ code?: string; message: string; remedy?: string }>;
   runtimeMode: "fixture" | "live";
+  draftSelection: { tools: readonly string[]; builtinTools: readonly string[] };
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -2609,6 +2616,12 @@ function DeployDialog({
             )}
           </ul>
         </div>
+        <AgentPublishReview
+          agent={agent}
+          open={open}
+          draftSelection={draftSelection}
+          runtimeMode={runtimeMode}
+        />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Cancel</Button>
           <Button type="button" onClick={onConfirm} disabled={!canDeploy || submitting}>

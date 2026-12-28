@@ -1,0 +1,2 @@
+# Synthetic, nonfunctional JWT used to verify HTTP diagnostic redaction.
+a7cb78be637bc39b18a6ce70c0f2eecf3c664b84:products/cloud/web/tests/http-tools.test.ts:jwt:414

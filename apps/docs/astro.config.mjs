@@ -16,6 +16,7 @@ const sidebar = [
       { label: 'Connect an Agent Server', link: '/nexus/connect-server/' },
       { label: 'Agents and runs', link: '/nexus/agents-and-runs/' },
       { label: 'Approvals and reviews', link: '/nexus/approvals/' },
+      { label: 'Tools and connections', link: '/nexus/tools/' },
       { label: 'Usage and entitlements', link: '/nexus/usage/' },
       { label: 'Workspaces and settings', link: '/nexus/workspaces/' },
     ],
