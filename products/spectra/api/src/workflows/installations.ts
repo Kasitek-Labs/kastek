@@ -413,7 +413,7 @@ function installationArtifacts(deps: WorkflowDeps): ArtifactStore {
     },
     get: async (key: string) => new Uint8Array(await deps.evidenceStore.read(key)),
     list: async () => [],
-    remove: async () => undefined,
+    remove: async () => {},
     uri: (key: string) => key,
   };
 }

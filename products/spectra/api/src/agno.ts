@@ -520,7 +520,7 @@ export class AgnoAgentOSInstaller {
       }
       const payload = await response.json().catch(() => undefined) as unknown;
       registered.push(...parseAgnoRegistryTools(payload));
-      const meta = isRecord(payload) && isRecord(payload.meta) ? payload.meta : {};
+      const meta: Record<string, unknown> = isRecord(payload) && isRecord(payload.meta) ? payload.meta : {};
       const totalPages = typeof meta.total_pages === "number" ? meta.total_pages : 1;
       if (page >= totalPages) break;
     }
