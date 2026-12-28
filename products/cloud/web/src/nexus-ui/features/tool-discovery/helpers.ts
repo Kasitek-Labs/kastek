@@ -1020,7 +1020,7 @@ export function toDiscoveryActionError(error: unknown): DiscoveryActionError {
   return { message: errorMessage(error) };
 }
 
-export function okResult<T>(value: T): DiscoveryActionResult<T> {
+export function okResult<T>(value: T): { ok: true; value: T } {
   return { ok: true, value };
 }
 

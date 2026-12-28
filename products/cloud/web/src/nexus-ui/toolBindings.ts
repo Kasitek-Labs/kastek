@@ -931,7 +931,7 @@ export interface ReadyMcpToolChoice {
   name: string;
   catalogueId: string | null;
   iconData: string | null;
-  status: McpConnectionStatus;
+  status: McpConnectionStatus | "unavailable";
   toolCount: number;
   host: string;
   toolName: string;
@@ -991,7 +991,7 @@ function stringList(value: unknown): string[] {
 }
 
 function toolVersionOf(tool: WorkspaceToolRecord): number | null {
-  const raw = tool.latest_version ?? tool.latestVersion;
+  const raw: unknown = tool.latest_version ?? tool.latestVersion;
   if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
   if (typeof raw === "string" && raw.trim() && Number.isFinite(Number(raw))) return Math.floor(Number(raw));
   return null;
