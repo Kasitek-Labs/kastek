@@ -16,12 +16,12 @@ A Nexus connection records the location and credential for an Agent Server. Nexu
 ## Add a connection
 
 1. Open **Settings → Connections** and select **Connect Nexus server**.
-2. In **Existing server**, enter a name and the running Agent Server’s URL, then choose permissions.
-3. Select **Check server**. If enrollment is supported, select **Generate connection command**.
-4. Run the displayed CLI or Docker command on the server machine using its local administrator credential. This connects an existing server; it does not install or start one.
-5. Return to Nexus, review the claimed server and permissions, then select **Confirm & connect**.
+2. Enter a name, the running Agent Server’s URL, and choose permissions.
+3. Select **Connect**. Nexus checks the server and opens the server’s approval page.
+4. Sign in to the Agent Server as an administrator and approve the request. Nexus connects automatically with only the permissions approved by both sides.
+5. If the approval window is blocked or closed, select **Open approval** or **Cancel**. Pending links reopened after the one-time token is gone offer **Restart** to start a fresh request.
 
-If an administrator has already supplied a single-use code, use **Pairing code** with the server URL instead. A reachable server without enrollment support offers that alternative. Failed checks keep the form open so you can correct the URL and retry. Pending enrollment links reopen the same **Existing server** tab.
+Server details are under **Details**. **Advanced** contains the manual setup commands and single-use pairing code fallback for administrators who cannot use browser approval.
 
 ## Check connection health
 

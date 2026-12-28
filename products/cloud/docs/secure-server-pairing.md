@@ -42,10 +42,12 @@ Server identity and Cloud issuer are verified independently:
 
 ## Cloud-initiated enrollment
 
-Nexus Cloud supports smooth cloud-initiated server enrollment at
-`/settings/connections/new` (and `/settings/connections/connect`) with three modes:
-**Setup command** (default), **Existing server** (URL discovery), and **Pairing code**
-(compatibility path for `nxp_...` codes).
+Nexus Cloud supports cloud-initiated server enrollment at `/settings/connections/new`
+(and `/settings/connections/connect`). The default form collects name, server URL and
+permission preset and has one **Connect** action: discover the server, create a
+5-minute enrollment, and open the Agent Server browser-approval page in a popup.
+Technical server details stay under **Details**. Manual setup commands and the
+single-use pairing code (`nxp_...`) compatibility path stay under **Advanced**.
 
 ### Discovery and endpoints
 
@@ -69,7 +71,18 @@ Nexus Cloud supports smooth cloud-initiated server enrollment at
   - `POST /api/v1/workspaces/:workspaceId/hosts/enrollments` — creates a 5-minute
     single-use `nxe_...` token (SHA-256 hash stored in `cloud_control.host_enrollments`)
     and returns protected `NEXUS_ENROLL_TOKEN` + `--token-stdin` CLI and Docker
-    commands (`pnpm pairing enroll` / `docker exec ... node /app/dist/apps/api/src/pairing-cli.js enroll`).
+    commands (`pnpm pairing enroll` / `docker exec ... node /app/dist/apps/api/src/pairing-cli.js enroll`)
+    for the advanced manual fallback. When `expectedServerUrl` is supplied, the
+    additive `browserApproval: { origin, url } | null` field points to
+    `${origin}/ui/nexus/connect#token=<encoded>&cloudIssuer=<encoded>`; the token is
+    only in the fragment, never in `approvalUrl`, query parameters or logs. Agent
+    Server `/v1/pairing/capabilities` advertises `interactiveApprovalSupported` and
+    `interactiveApprovalPath: "/ui/nexus/connect"`. The approval page scrubs the
+    fragment synchronously before async handoff/login, posts it to
+    `/ui/nexus/connect/inspect` with local administrator auth, CSRF and Origin checks,
+    and holds it in a short-lived server transaction. Approve/deny consume the
+    transaction; approval claims the enrollment to `awaiting_confirmation` without
+    redirecting the popup.
   - `GET /api/v1/workspaces/:workspaceId/hosts/enrollments/:enrollmentId` — status
     polling endpoint (lazy expiry; never returns token). UI stops polling immediately
     on `connected`, `cancelled`, `expired`, `failed`, or unmount.
@@ -83,6 +96,13 @@ Nexus Cloud supports smooth cloud-initiated server enrollment at
     different creating device ID.
   - `POST /api/v1/workspaces/:workspaceId/hosts/enrollments/:enrollmentId/finalize` and
     `.../cancel`.
+- The Connect page polls enrollment status. Only an active Connect flow auto-confirms
+  after the server explicitly approves and status becomes `awaiting_confirmation`,
+  using the granted intersection of requested and approved permissions; opening an old
+  `?enrollment=` link never auto-confirms. Cancel re-reads the latest enrollment status
+  before cancelling so a just-approved request is not discarded. Direct browser DPoP
+  confirmation/activation/finalization and proxy gateway activation constraints are
+  unchanged.
 - Migration `006_host_enrollments.sql` adds `cloud_control.host_enrollments` with
   `CHECK (product = 'nexus')` and unique `token_hash`.
 

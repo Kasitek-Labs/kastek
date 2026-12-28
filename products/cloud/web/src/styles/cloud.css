@@ -559,6 +559,27 @@
     margin-top: 6px;
   }
 
+  .connect-actions.is-single {
+    grid-template-columns: 1fr;
+  }
+
+  .connect-secondary {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--kt-line);
+  }
+
+  .connect-secondary > .kt-disclosure-summary,
+  .connect-details > .kt-disclosure-summary {
+    color: var(--kt-muted);
+    font-size: var(--kt-caption);
+    font-weight: 600;
+  }
+
+  .connect-advanced {
+    margin-top: 12px;
+  }
+
   .connect-code-box {
     display: flex;
     flex-direction: column;

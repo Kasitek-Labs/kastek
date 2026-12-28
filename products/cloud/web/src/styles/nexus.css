@@ -649,9 +649,6 @@
       outline: 2px solid var(--kt-accent);
       outline-offset: -2px;
     }
-  .kt-design .connect-mode-tabs {
-      margin-bottom: 18px;
-    }
   .kt-design .billing-invoice-row:hover .billing-invoice-number {
       text-decoration: underline;
     }

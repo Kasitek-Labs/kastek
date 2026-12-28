@@ -86,6 +86,11 @@ export interface HostEnrollmentView {
   approvalUrl: string;
 }
 
+export interface BrowserApprovalHandoff {
+  origin: string;
+  url: string;
+}
+
 export interface CreateHostEnrollmentResponse {
   enrollment: HostEnrollmentView;
   token: string;
@@ -96,6 +101,7 @@ export interface CreateHostEnrollmentResponse {
     env: string;
   };
   approvalUrl: string;
+  browserApproval: BrowserApprovalHandoff | null;
 }
 
 export type ConfirmHostEnrollmentResponse =

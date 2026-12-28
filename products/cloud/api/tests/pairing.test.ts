@@ -1049,10 +1049,21 @@ test("proxy enrollment lifecycle runs end-to-end without storing plaintext token
       expiresAt: string;
       commands: { docker: string; cli: string; env: string };
       approvalUrl: string;
+      browserApproval: { origin: string; url: string } | null;
     };
     currentEnrollmentId = created.enrollment.id;
     assert.match(created.token, /^nxe_[A-Za-z0-9_-]{43}$/);
     assert.equal(created.approvalUrl, `${cloud}/settings/connections/new?enrollment=${created.enrollment.id}`);
+    assert.ok(created.browserApproval);
+    const browserApproval = new URL(created.browserApproval.url);
+    assert.equal(created.browserApproval.origin, "https://agents.example.com");
+    assert.equal(browserApproval.origin, "https://agents.example.com");
+    assert.equal(browserApproval.pathname, "/ui/nexus/connect");
+    assert.equal(browserApproval.search, "");
+    assert.equal(new URLSearchParams(browserApproval.hash.slice(1)).get("token"), created.token);
+    assert.equal(new URLSearchParams(browserApproval.hash.slice(1)).get("cloudIssuer"), cloud);
+    assert.ok(!created.approvalUrl.includes(created.token));
+    assert.ok(!created.browserApproval.url.split("#")[0]!.includes(created.token));
     assert.equal(created.commands.env, `NEXUS_ENROLL_TOKEN=${created.token}`);
     assert.ok(!created.commands.docker.includes(created.token), "docker command must not leak plaintext token");
     assert.ok(!created.commands.cli.includes(created.token), "cli command must not leak plaintext token");
@@ -1186,6 +1197,53 @@ test("proxy enrollment lifecycle runs end-to-end without storing plaintext token
       payload: { name: "Blocked" },
     });
     assert.equal(noOriginApi.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+test("enrollment create returns fragment-only browser approval for local and remote server origins", async () => {
+  const { app, workspaceId, ownerHeaders } = await setup();
+  const cloud = "https://cloud.example.test";
+  try {
+    for (const [expectedServerUrl, expectedOrigin] of [
+      ["http://127.0.0.1:4310", "http://127.0.0.1:4310"],
+      ["https://agents.example.com", "https://agents.example.com"],
+    ] as const) {
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments`,
+        headers: ownerHeaders,
+        payload: { name: "Browser approval", expectedServerUrl, preset: "operator" },
+      });
+      assert.equal(response.statusCode, 201, response.body);
+      const created = response.json() as {
+        token: string;
+        approvalUrl: string;
+        browserApproval: { origin: string; url: string } | null;
+      };
+      assert.ok(created.browserApproval);
+      assert.equal(created.browserApproval.origin, expectedOrigin);
+      const approval = new URL(created.browserApproval.url);
+      assert.equal(approval.origin, expectedOrigin);
+      assert.equal(approval.pathname, "/ui/nexus/connect");
+      assert.equal(approval.search, "");
+      assert.equal(approval.hash.includes(created.token), true);
+      assert.equal(new URLSearchParams(approval.hash.slice(1)).get("token"), created.token);
+      assert.equal(new URLSearchParams(approval.hash.slice(1)).get("cloudIssuer"), cloud);
+      assert.ok(!created.approvalUrl.includes(created.token));
+      assert.ok(!created.browserApproval.url.split("#")[0]!.includes(created.token));
+    }
+
+    const manual = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/hosts/enrollments`,
+      headers: ownerHeaders,
+      payload: { name: "No expected origin" },
+    });
+    assert.equal(manual.statusCode, 201, manual.body);
+    assert.equal((manual.json() as { browserApproval: unknown }).browserApproval, null);
+    assert.ok(!String((manual.json() as { approvalUrl: string }).approvalUrl).includes((manual.json() as { token: string }).token));
   } finally {
     await app.close();
   }
