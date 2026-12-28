@@ -64,6 +64,47 @@ test("Tools use real managed MCP endpoints and preserve read-only inspection",{
  await page.keyboard.press("Escape");
  await page.getByRole("tab",{name:/^Connected/}).click();
  await page.getByText("Inventory",{exact:true}).first().waitFor();
+ await page.getByRole("tab",{name:"My tools",exact:true}).click();
+ await page.getByRole("button",{name:"New connection",exact:true}).first().click();
+ await page.getByLabel("Connection name",{exact:true}).fill("Stock API");
+ await page.getByLabel("Base URL",{exact:true}).fill(config.destination);
+ await page.getByLabel("Authentication type",{exact:true}).selectOption("bearer");
+ await page.getByLabel("Token",{exact:true}).fill("fixture-one");
+ await page.getByRole("button",{name:"Create connection",exact:true}).click();
+ await page.getByText("Stock API",{exact:true}).first().waitFor();
+ const headers={authorization:"Bearer owner-key"};
+ const cs=await fetch(config.api+"/v1/http-connections",{headers});
+ const connection=(await cs.json()).connections.find(c=>c.name==="Stock API");
+ assert.ok(connection?.id);
+ await page.getByRole("tab",{name:"Actions",exact:true}).click();
+ await page.getByRole("button",{name:"New action",exact:true}).first().click();
+ await page.getByRole("button",{name:"Advanced JSON",exact:true}).click();
+ const draft={name:"stock_lookup",connectionId:connection.id,allowedHosts:["127.0.0.1"],
+ httpAction:{method:"GET",pathTemplate:"/products/{sku}/stock",
+ inputs:[{name:"sku",type:"string",required:true}],
+ response:{fields:{name:"name",stock:"stock",price:"price"}}}};
+ await page.getByLabel("HttpActionDraft JSON",{exact:true}).fill(JSON.stringify(draft));
+ await page.getByRole("button",{name:"Save & publish tool",exact:true}).click();
+ await page.getByText("stock_lookup",{exact:true}).first().waitFor();
+ const ts=await fetch(config.api+"/v1/tools",{headers});
+ const saved=(await ts.json()).tools.find(t=>t.name==="stock_lookup");
+ assert.ok(saved?.id);
+ await page.getByRole("button",{name:"Assign",exact:true}).and(page.locator(":enabled")).first().click();
+ const assign=page.getByRole("dialog",{name:"Assign stock_lookup",exact:true});
+ await assign.getByRole("checkbox",{name:"Inventory agent",exact:true}).check();
+ await assign.getByRole("button",{name:"Save assignments",exact:true}).click();
+ await assign.getByText("Draft assignments saved.",{exact:true}).waitFor();
+ await assign.getByRole("button",{name:"Close",exact:true}).first().click();
+ const assigned=await fetch(config.api+"/v1/workspace/agents/"+config.agentId,{headers});
+ const assignedState=await assigned.json();
+ assert.ok(JSON.stringify(assignedState).includes(saved.id));
+ assert.ok(JSON.stringify(assignedState).includes("Keep these instructions"));
+ const tested=await fetch(config.api+"/v1/tools/http/test",{method:"POST",headers:{...headers,"content-type":"application/json"},body:JSON.stringify({draft,sampleArgs:{sku:"widget"},executeLive:true,confirmWrite:false})});
+ assert.equal(tested.status,200);
+ const output=await tested.json();
+ assert.equal(output.ok,true,JSON.stringify(output));
+ assert.deepEqual(output.projectedOutput,{name:"Widget",stock:8,price:12});
+ assert.equal(JSON.stringify(output).includes('"internalCost":3'),false);
  await page.evaluate(()=>window.__switchChatIdentity("reader-key","principal-reader"));
  await page.getByRole("tab",{name:"Discover",exact:true}).click();
  assert.equal(await page.getByRole("button",{name:"Custom MCP",exact:true}).isEnabled(),false);

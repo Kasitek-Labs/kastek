@@ -57,8 +57,14 @@ const app=buildApp({db,config:{
   rateLimitPerMinute:100000,corsAllowedOrigins:[process.env.TOOLS_E2E_FIXTURE_ORIGIN ?? "http://127.0.0.1"],
   mcp:{enabled:true,catalogueEnabled:true,allowPrivateUrls:true,requestTimeoutMs:5000,maxConnectionsPerTenant:20,discoveryCacheTtlMs:60000},
 },modelFactory:()=>model});
+const seeded = await app.inject({
+  method:"POST",url:"/v1/workspace/agents",headers:{authorization:"Bearer owner-key"},
+  payload:{name:"Inventory agent",config:{instructions:"Keep these instructions",model:{model:"scripted"},builtinTools:["current_time"],metadata:{preserve:"fixture"}}},
+});
+if(seeded.statusCode!==201)throw Error("Agent seed failed: "+seeded.body);
+const agentId=seeded.json().agentId;
 await app.listen({port:0,host:"127.0.0.1"});
-console.log(JSON.stringify({api:`http://127.0.0.1:${(app.server.address() as {port:number}).port}`, destination:`http://127.0.0.1:${(destination.address() as {port:number}).port}`}));
+console.log(JSON.stringify({agentId,api:`http://127.0.0.1:${(app.server.address() as {port:number}).port}`, destination:`http://127.0.0.1:${(destination.address() as {port:number}).port}`}));
 const close=async()=>{await app.close();await new Promise<void>(resolve=>destination.close(()=>resolve()));await db.pool.end();process.exit(0)};
 process.on("SIGTERM",()=>void close());
 process.on("SIGINT",()=>void close());
