@@ -131,4 +131,3 @@ export function buildCustomMcpConnectionInput(input: {
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
   };
 }
-
