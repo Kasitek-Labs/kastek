@@ -634,7 +634,7 @@ export function loadInstallDraft(
 }
 
 export function saveInstallDraft(
-  storage: Pick<Storage, "setItem"> | null | undefined,
+  storage: Pick<Storage, "setItem" | "removeItem"> | null | undefined,
   key: string,
   draft: InstallDraft,
 ): void {

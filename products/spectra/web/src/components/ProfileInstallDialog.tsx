@@ -259,7 +259,9 @@ export function ProfileInstallDialog({
     if (installation) {
       return {
         connectionId: installation.connectionId,
-        selections: Object.fromEntries(installation.bindings.map((binding) => [binding.requirementId, binding.destinationToolId])),
+        selections: Object.fromEntries(
+          installation.bindings.map((binding): [string, string] => [binding.requirementId, binding.destinationToolId]),
+        ),
         skipped: [...installation.skippedToolConfigIds],
       };
     }
