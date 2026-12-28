@@ -220,7 +220,7 @@ export async function resolveInstallationRunLink(
   if (!recordEntry) {
     return { snapshot: null, blockers: [`Installation ${id} was not found in this workspace.`] };
   }
-  const installation = { ...recordEntry.data, id: firstText(recordEntry.data.id) || recordEntry.id };
+  const installation: Record<string, unknown> = { ...recordEntry.data, id: firstText(recordEntry.data.id) || recordEntry.id };
   if (text(installation.workspaceId) && text(installation.workspaceId) !== workspaceId) {
     blockers.push(`Installation ${id} belongs to another workspace.`);
   }
@@ -269,7 +269,7 @@ export async function resolveInstallationRunLink(
   if (requestedRevision !== undefined && storedProfileId && storedConnectionId && storedAgentId) {
     const deploymentRows = await deps.store.listWorkflow(workspaceId, "profile_deployments");
     const matchingDeployments = deploymentRows
-      .map((entry) => ({ ...record(entry.data), id: firstText(record(entry.data).id) || entry.id }))
+      .map((entry): Record<string, unknown> => ({ ...record(entry.data), id: firstText(record(entry.data).id) || entry.id }))
       .filter((deployment) => {
         if (text(deployment.status) !== "deployed") return false;
         if (firstText(deployment.profileId, deployment.profile_id) !== storedProfileId) return false;
