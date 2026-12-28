@@ -712,6 +712,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
               connectionRef: environmentConnectionRef,
             }
           : null,
+        privateRunnerId,
       });
       const snapshot = resolvedInstallation.snapshot;
       if (!snapshot || resolvedInstallation.blockers.length > 0) {

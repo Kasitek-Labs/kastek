@@ -922,7 +922,7 @@ export function registerProfileInstallationRoutes(app: FastifyInstance, deps: Wo
             });
         const approved = new Set(approvedInput);
         approvedPermissions = preview.addedPermissions
-          .filter((permission) => approved.has(permission.id) || approved.has(permission.requirementId) || (permission.destinationToolId !== undefined && approved.has(permission.destinationToolId)))
+          .filter((permission) => approved.has(permission.id) || (!permission.destinationToolId && approved.has(permission.requirementId)) || (permission.destinationToolId !== undefined && approved.has(permission.destinationToolId)))
           .map((permission) => permission.id);
       }
       const options: InstallationChangeOptions & {

@@ -35,6 +35,19 @@ The installation list shows the referenced agent, version and deployment. **Run 
 
 Evaluating an existing agent does not install a profile or change its tools. Direct-mode and Agno evaluation remain separate runtime paths. Agno installations reject executable declarations that the available AgentOS conversion cannot configure; register those tools on the runtime and use a supported profile rather than treating a saved HTTP declaration as execution support.
 
+## Compatibility matrix
+
+| Surface | Support | Notes |
+| --- | --- | --- |
+| Agent Server API v1 (`agents` commit `6571390`) | Install, upgrade, rebind, run-pinning | Uses `GET /v1/capabilities`, `GET /v1/tools`, `GET /v1/mcp/connections` and `POST /v1/mcp/connections/:id/oauth/start`. Uninstall is not exposed and remains hidden. |
+| Bundled `@kasitek/evals-core` `0.2.0` | Preflight, deployment, destination fingerprints | Spectra wraps `preflightProfileDeploy` and `deployStoredProfile` with global server mutations blocked during installation. |
+| Managed Nexus profiles | Full installation workflow | Separate from **Connections → Agents** read-only inspection and existing-agent targets. |
+| Direct self-hosted mode | Installation hidden | Direct mode preserves existing evaluation and server-local tool controls. |
+| Agno AgentOS | Separate installer | Discovers executable tools from `GET /registry?resource_type=tool` and blocks unsupported HTTP or MCP declarations. |
+| Older or restricted servers | Preserved read-only evaluation | Inaccessible tool inventory is reported as unknown readiness rather than empty; unsupported mutations stay hidden. |
+
+Production release IDs are recorded when a rollout is authorized.
+
 ## Prompt to edit safely
 
 Editing a draft is safe; publishing changes the revision new plans use. Use the discard action or confirm before leaving a dirty form so untracked edits are not lost accidentally.

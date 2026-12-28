@@ -472,10 +472,42 @@ function materializedToolId(tools: RawDestinationTool[], connectionId: string, c
 function safeToolStatus(row: Record<string, unknown>): string {
   if (row.enabled === false) return "unsupported";
   const status = text(row.status).toLowerCase();
-  if (status === "needs_auth") return "reconnect";
+  if (status === "needs_auth" || status === "revoked" || status === "expired") return "reconnect";
   if (status === "disabled" || status === "error" || status === "unsupported") return "unsupported";
   if (status === "needs_setup" || status === "pending") return "needs_setup";
   return "ready";
+}
+
+function destinationToolAvailabilityIssue(
+  raw: RawDestinationInventory,
+  destinationTool: RawDestinationTool,
+): { status: InstallationRequirementStatus; detail: string; action: InstallationRequirementAction } | null {
+  const status = destinationTool.option.status;
+  if (!status || status === "ready") return null;
+  if (status === "reconnect") {
+    const config = isRecord(destinationTool.row.config) ? destinationTool.row.config : {};
+    const mcp = isRecord(config.mcp) ? config.mcp : {};
+    const mcpConnectionId = text(mcp.connectionId);
+    return {
+      status: "reconnect",
+      detail: `Destination tool ${destinationTool.facts.id} requires re-authorization or reconnection on this server.`,
+      action: mcpConnectionId
+        ? { kind: "reconnect", label: "Reconnect tool", mcpConnectionId }
+        : { kind: "manage_on_server", label: "Reconnect on server", ...(raw.endpoint ? { url: raw.endpoint } : {}) },
+    };
+  }
+  if (status === "needs_setup") {
+    return {
+      status: "connect",
+      detail: `Destination tool ${destinationTool.facts.id} is not finished setting up on this server.`,
+      action: { kind: "manage_on_server", label: "Finish tool setup", ...(raw.endpoint ? { url: raw.endpoint } : {}) },
+    };
+  }
+  return {
+    status: "unsupported",
+    detail: `Destination tool ${destinationTool.facts.id} is disabled or unsupported on this server.`,
+    action: { kind: "choose_account", label: "Choose another tool" },
+  };
 }
 
 function safeToolOption(row: Record<string, unknown>, facts: ReturnType<typeof destinationFacts>, reason?: string): InstallationRequirementOption {
@@ -1003,6 +1035,8 @@ function requirementSelection(
   return {
     destinationToolId,
     ...(found ? { label: found.facts.name || found.facts.id } : {}),
+    ...(found?.option.accountId ? { accountId: found.option.accountId } : {}),
+    ...(found?.option.accountLabel ? { accountLabel: found.option.accountLabel } : {}),
   };
 }
 
@@ -1175,6 +1209,19 @@ async function buildInstallationPlan(input: InstallationPlanInput): Promise<Inst
       addUnique(blockers, `${requirementId}: ${requirement.detail}`);
       continue;
     }
+    const availabilityIssue = destinationToolAvailabilityIssue(raw, destinationTool);
+    if (availabilityIssue) {
+      const requirement: InstallationRequirement = {
+        ...baseRequirement,
+        status: availabilityIssue.status,
+        selected: requirementSelection(raw, candidateToolId),
+        detail: availabilityIssue.detail,
+        action: availabilityIssue.action,
+      };
+      requirements.push(requirement);
+      addUnique(blockers, `${requirementId}: ${availabilityIssue.detail}`);
+      continue;
+    }
     const mismatch = source ? sourceComparisonFailure(source, destinationTool) : undefined;
     if (mismatch) {
       const requirement: InstallationRequirement = {
@@ -1188,7 +1235,7 @@ async function buildInstallationPlan(input: InstallationPlanInput): Promise<Inst
       addUnique(blockers, `${requirementId}: ${mismatch}`);
       continue;
     }
-    if (!explicit && !baseline && previousBinding) {
+    if (!explicit && previousBinding) {
       if (previousBinding.destinationFingerprint && previousBinding.destinationFingerprint !== destinationTool.fingerprint) {
         const detail = `Destination tool ${candidateToolId} no longer matches the published binding fingerprint; choose the tool or rebind.`;
         const requirement: InstallationRequirement = {
@@ -1288,6 +1335,19 @@ async function buildInstallationPlan(input: InstallationPlanInput): Promise<Inst
       };
       requirements.push(requirement);
       addUnique(blockers, `${requirementId}: ${requirement.detail}`);
+      continue;
+    }
+    const availabilityIssue = destinationToolAvailabilityIssue(raw, destinationTool);
+    if (availabilityIssue) {
+      const requirement: InstallationRequirement = {
+        ...baseRequirement,
+        status: availabilityIssue.status,
+        selected: requirementSelection(raw, candidateToolId),
+        detail: availabilityIssue.detail,
+        action: availabilityIssue.action,
+      };
+      requirements.push(requirement);
+      addUnique(blockers, `${requirementId}: ${availabilityIssue.detail}`);
       continue;
     }
     selectedToolIds.push(destinationTool.facts.id);

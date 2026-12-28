@@ -1,3 +1,7 @@
+import { destinationFacts, destinationFingerprint } from "@kasitek/evals-core";
+import { assertNetworkAllowed, validateTargetUrl } from "../engine.js";
+import { destinationIdentityKey } from "../profile-installation-core.js";
+import { resolveAgentConnectionCredentials } from "./connections.js";
 import type { WorkflowDeps } from "./util.js";
 
 /**
@@ -26,6 +30,7 @@ export interface InstallationRunSnapshot {
 export interface InstallationResolution {
   snapshot: InstallationRunSnapshot | null;
   blockers: string[];
+  warnings?: string[];
   installation?: Record<string, unknown>;
   deployment?: Record<string, unknown> | null;
 }
@@ -35,6 +40,8 @@ export interface ResolveInstallationOptions {
   profileRevision?: number;
   target?: { id?: string; name?: string; kind: string; config?: unknown } | null;
   environment?: { id?: string; lifecycle?: string; connectionRef?: string } | null;
+  privateRunnerId?: string | null;
+  verifyLive?: boolean;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -177,6 +184,239 @@ export function installationSnapshotMatchesTarget(
     }
   }
   return blockers;
+}
+
+const UNAVAILABLE_TOOL_STATUSES = new Set([
+  "needs_auth",
+  "revoked",
+  "expired",
+  "disabled",
+  "error",
+  "unsupported",
+  "needs_setup",
+]);
+
+async function readJsonSafe(response: Response): Promise<Record<string, unknown>> {
+  try {
+    const parsed = (await response.json()) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function verifyInstallationLiveReadiness(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  installation: Record<string, unknown>,
+  snapshot: InstallationRunSnapshot,
+  options: { privateRunnerId?: string | null },
+): Promise<{ blockers: string[]; warnings: string[] }> {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  let baseUrl = "";
+  let token = "";
+  try {
+    const credentials = await resolveAgentConnectionCredentials(deps, workspaceId, snapshot.connectionId);
+    baseUrl = normalizeBaseUrl(credentials.baseUrl);
+    token = credentials.token;
+  } catch {
+    blockers.push(
+      `Connection ${snapshot.connectionId} credential for installation ${snapshot.id} could not be decrypted. Reconnect the agent server or rebind installation ${snapshot.id} without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  try {
+    validateTargetUrl(baseUrl, deps.policy);
+    await assertNetworkAllowed(new URL(baseUrl), deps.policy, deps.lookupImpl);
+  } catch (error) {
+    if (options.privateRunnerId) {
+      warnings.push("Skipped live pre-run installation check because this server is only reachable from the assigned private runner.");
+      return { blockers, warnings };
+    }
+    blockers.push(
+      `Destination server for installation ${snapshot.id} is unreachable from this execution host; assign a private runner or repair the connection. (${error instanceof Error ? error.message : String(error)})`,
+    );
+    return { blockers, warnings };
+  }
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const timeoutMs = Math.min(deps.policy.timeoutMs ?? 15_000, 15_000);
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+  };
+  const request = (path: string) =>
+    fetchImpl(`${baseUrl}${path}`, {
+      method: "GET",
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+  let identityResponse: Response;
+  try {
+    identityResponse = await request("/v1/auth/me");
+  } catch {
+    blockers.push(
+      `Destination server for installation ${snapshot.id} is disconnected or unreachable. Reconnect the server or rebind installation ${snapshot.id} without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  if (identityResponse.status === 401 || identityResponse.status === 403) {
+    blockers.push(
+      `Access to destination server for installation ${snapshot.id} was revoked or lacks permission. Reconnect the server or rebind installation ${snapshot.id} without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  if (!identityResponse.ok) {
+    blockers.push(
+      `Destination server for installation ${snapshot.id} is disconnected or unreachable (HTTP ${identityResponse.status}). Reconnect the server or rebind installation ${snapshot.id} without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  const identity = await readJsonSafe(identityResponse);
+  const identityTenantId = firstText(identity.tenantId, identity.tenant_id);
+  if (identityTenantId && snapshot.tenantId && identityTenantId !== snapshot.tenantId) {
+    blockers.push(
+      `Destination tenant ${identityTenantId} does not match installation ${snapshot.id} tenant ${snapshot.tenantId}. Never falling back to a different account; reconnect or rebind installation ${snapshot.id} without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  if (identityTenantId && snapshot.destinationId?.startsWith("agent-server:")) {
+    const liveDestinationId = destinationIdentityKey(baseUrl, identityTenantId);
+    if (liveDestinationId !== snapshot.destinationId) {
+      blockers.push(
+        `Destination server identity changed for installation ${snapshot.id}. Never falling back to a different server or account; verify the connection and rebind without republishing the profile.`,
+      );
+      return { blockers, warnings };
+    }
+  }
+
+  let agentResponse: Response;
+  try {
+    agentResponse = await request(`/v1/agents/${encodeURIComponent(snapshot.agentId)}`);
+  } catch {
+    blockers.push(
+      `Destination server for installation ${snapshot.id} is disconnected or unreachable while checking agent ${snapshot.agentId}. Reconnect the server or rebind without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  if (agentResponse.status === 401 || agentResponse.status === 403) {
+    blockers.push(
+      `Access to installed agent ${snapshot.agentId} was revoked or lacks permission. Restore access or rebind installation ${snapshot.id} without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  if (!agentResponse.ok) {
+    blockers.push(
+      agentResponse.status === 404
+        ? `Pinned agent ${snapshot.agentId} for installation ${snapshot.id} is unavailable on the destination server. Repair or rebind installation ${snapshot.id} without republishing the profile.`
+        : `Destination server for installation ${snapshot.id} failed while checking agent ${snapshot.agentId} (HTTP ${agentResponse.status}). Reconnect the server before running.`,
+    );
+    return { blockers, warnings };
+  }
+  const agentPayload = await readJsonSafe(agentResponse);
+  const versions = Array.isArray(agentPayload.versions) ? agentPayload.versions.map(record) : [];
+  const deployments = Array.isArray(agentPayload.deployments) ? agentPayload.deployments.map(record) : [];
+  const matchedVersion = snapshot.versionId
+    ? versions.find((entry) => firstText(entry.id) === snapshot.versionId)
+    : undefined;
+  const matchedDeployment = snapshot.deploymentId
+    ? deployments.find((entry) => firstText(entry.id) === snapshot.deploymentId)
+    : undefined;
+  if (!matchedVersion) {
+    blockers.push(
+      `Pinned version ${snapshot.versionId ?? "(missing)"} for installation ${snapshot.id} is unavailable on the destination server. Repair or rebind installation ${snapshot.id} without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  if (!matchedDeployment || firstText(matchedDeployment.version_id, matchedDeployment.versionId) !== snapshot.versionId) {
+    blockers.push(
+      `Pinned deployment ${snapshot.deploymentId ?? "(missing)"} for installation ${snapshot.id} is unavailable or does not match version ${snapshot.versionId}. Repair or rebind installation ${snapshot.id} without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+
+  const versionConfig = record(matchedVersion.config);
+  const pinnedToolIds = Array.isArray(versionConfig.toolIds)
+    ? [...new Set(versionConfig.toolIds.map((entry) => text(entry)).filter(Boolean))]
+    : [];
+  const bindingByToolId = new Map<string, { destinationToolId: string; destinationFingerprint?: string }>();
+  if (Array.isArray(installation.bindings)) {
+    for (const rawBinding of installation.bindings) {
+      const binding = record(rawBinding);
+      const destinationToolId = firstText(binding.destinationToolId, binding.destination_tool_id);
+      if (!destinationToolId) continue;
+      const fingerprint = firstText(binding.destinationFingerprint, binding.destination_fingerprint);
+      bindingByToolId.set(destinationToolId, {
+        destinationToolId,
+        ...(fingerprint ? { destinationFingerprint: fingerprint } : {}),
+      });
+    }
+  }
+  const requiredToolIds = [...new Set([...pinnedToolIds, ...bindingByToolId.keys()])];
+  if (requiredToolIds.length === 0) return { blockers, warnings };
+
+  let toolsResponse: Response;
+  try {
+    toolsResponse = await request("/v1/tools");
+  } catch {
+    blockers.push(
+      `Destination server for installation ${snapshot.id} is disconnected or unreachable while checking bound tools. Reconnect the server or rebind without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  if (toolsResponse.status === 401 || toolsResponse.status === 403) {
+    blockers.push(
+      `Tool catalog access on the destination server was revoked for installation ${snapshot.id}. Restore access or rebind without republishing the profile.`,
+    );
+    return { blockers, warnings };
+  }
+  if (!toolsResponse.ok) {
+    blockers.push(
+      `Tool catalog on the destination server is unavailable for installation ${snapshot.id} (HTTP ${toolsResponse.status}). Reconnect the server before running.`,
+    );
+    return { blockers, warnings };
+  }
+  const toolsPayload = await readJsonSafe(toolsResponse);
+  const liveTools = Array.isArray(toolsPayload.tools) ? toolsPayload.tools.map(record) : [];
+  const toolsById = new Map<string, Record<string, unknown>>();
+  for (const tool of liveTools) {
+    const facts = destinationFacts(tool);
+    const id = facts.id || firstText(tool.id);
+    if (id) toolsById.set(id, tool);
+  }
+
+  for (const toolId of requiredToolIds) {
+    const tool = toolsById.get(toolId);
+    if (!tool) {
+      blockers.push(
+        `Bound tool ${toolId} for installation ${snapshot.id} was removed or revoked on the server. Rebind installation ${snapshot.id} without republishing the profile.`,
+      );
+      continue;
+    }
+    const facts = destinationFacts(tool);
+    const toolName = facts.name || firstText(tool.name) || toolId;
+    const status = text(tool.status).toLowerCase();
+    if (tool.enabled === false || (status && UNAVAILABLE_TOOL_STATUSES.has(status))) {
+      const stateLabel = tool.enabled === false ? "disabled" : status;
+      blockers.push(
+        `Bound tool ${toolName} (${toolId}) for installation ${snapshot.id} is ${stateLabel} or revoked on the server. Restore access or rebind installation ${snapshot.id} without republishing the profile; never falling back to a different account.`,
+      );
+      continue;
+    }
+    const binding = bindingByToolId.get(toolId);
+    if (binding?.destinationFingerprint) {
+      const liveFingerprint = destinationFingerprint(facts);
+      if (liveFingerprint !== binding.destinationFingerprint) {
+        blockers.push(
+          `Bound tool ${toolName} schema or configuration changed on the destination server. Review and rebind installation ${snapshot.id} without republishing the profile.`,
+        );
+      }
+    }
+  }
+  return { blockers, warnings };
 }
 
 export async function resolveInstallationRunLink(
@@ -384,5 +624,22 @@ export async function resolveInstallationRunLink(
   if (blockers.length > 0 || !snapshot) {
     return { snapshot: null, blockers, installation, deployment: chosenDeployment };
   }
-  return { snapshot, blockers: [], installation, deployment: chosenDeployment };
+  const warnings: string[] = [];
+  if (options.verifyLive !== false) {
+    const live = await verifyInstallationLiveReadiness(deps, workspaceId, installation, snapshot, {
+      privateRunnerId: options.privateRunnerId,
+    });
+    blockers.push(...live.blockers);
+    warnings.push(...live.warnings);
+    if (blockers.length > 0) {
+      return { snapshot: null, blockers, warnings, installation, deployment: chosenDeployment };
+    }
+  }
+  return {
+    snapshot,
+    blockers: [],
+    ...(warnings.length > 0 ? { warnings } : {}),
+    installation,
+    deployment: chosenDeployment,
+  };
 }

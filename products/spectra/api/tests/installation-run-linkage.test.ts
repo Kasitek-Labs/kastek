@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { destinationFacts, destinationFingerprint } from "@kasitek/evals-core";
 import { encryptSecret } from "../src/crypto.js";
 import { toolCallEvidenceForExecution } from "../src/run-evidence.js";
 import { as, createTestApp, session, TEST_SECRET_KEY } from "./helpers.js";
@@ -10,9 +11,69 @@ async function workspaceBase(app: any, email: string) {
 }
 
 const SECRET_KEY = Buffer.from(TEST_SECRET_KEY, "hex");
+const PUBLIC_LOOKUP = async () => [{ address: "93.184.216.34", family: 4 }];
+
+function createInstallationServerMock(options: {
+  agentId: string;
+  tenantId: string;
+  versions: Array<{ id: string; version: number; config?: Record<string, unknown> }>;
+  deployments: Array<{ id: string; version_id: string }>;
+  tools: Array<Record<string, unknown>>;
+}) {
+  const state = {
+    identityStatus: 200,
+    identityThrow: false,
+    agentStatus: 200,
+    toolsStatus: 200,
+    tools: structuredClone(options.tools),
+    versions: structuredClone(options.versions),
+    deployments: structuredClone(options.deployments),
+    tenantId: options.tenantId,
+  };
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/v1/auth/me") {
+      if (state.identityThrow) throw new Error("network disconnected");
+      if (state.identityStatus !== 200) return json(state.identityStatus, { error: { message: "auth failed" } });
+      return json(200, { tenantId: state.tenantId, principalId: "operator-install", role: "admin" });
+    }
+    if (url.pathname === `/v1/agents/${encodeURIComponent(options.agentId)}`) {
+      if (state.agentStatus !== 200) return json(state.agentStatus, { error: { message: "agent check failed" } });
+      return json(200, {
+        agent: { id: options.agentId, name: "Installed support agent" },
+        versions: state.versions,
+        deployments: state.deployments,
+      });
+    }
+    if (url.pathname === "/v1/tools") {
+      if (state.toolsStatus !== 200) return json(state.toolsStatus, { error: { message: "tools check failed" } });
+      return json(200, { tools: state.tools });
+    }
+    return json(404, { error: { message: `unexpected ${url.pathname}` } });
+  };
+  return { state, fetchImpl };
+}
 
 test("plan and quick-run installation linkage resolves server-owned snapshots and pins old revisions", async () => {
-  const { app, store } = await createTestApp();
+  const mock = createInstallationServerMock({
+    agentId: "agent-installed",
+    tenantId: "tenant-install",
+    versions: [
+      { id: "version-1", version: 1, config: { toolIds: [] } },
+      { id: "version-2", version: 2, config: { toolIds: [] } },
+    ],
+    deployments: [
+      { id: "deployment-1", version_id: "version-1" },
+      { id: "deployment-2", version_id: "version-2" },
+    ],
+    tools: [],
+  });
+  const { app, store } = await createTestApp({}, { fetchImpl: mock.fetchImpl, lookupImpl: PUBLIC_LOOKUP });
   const { base, headers, workspaceId } = await workspaceBase(app, "run-linkage@example.com");
   const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites as any[];
   const sampleTargets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets as any[];
@@ -312,6 +373,195 @@ test("plan and quick-run installation linkage resolves server-owned snapshots an
   });
   assert.equal(missingSnapshotQuick.statusCode, 400, missingSnapshotQuick.body);
   assert.match(missingSnapshotQuick.json().error.message, /revision r1|deployment snapshot/i);
+});
+
+test("pre-run installation verification blocks disconnected servers, revoked access, and changed tool schemas without republishing", async () => {
+  const baseTool = {
+    id: "tool-ticket-1",
+    name: "ticket_lookup",
+    kind: "http",
+    schema: { type: "object", properties: { ticketId: { type: "string" } }, required: ["ticketId"] },
+    config: { url: "https://tickets.example.test/lookup" },
+    status: "ready",
+  };
+  const altTool = {
+    ...baseTool,
+    id: "tool-ticket-alt",
+    config: { url: "https://tickets.example.test/lookup-alt" },
+  };
+  const boundFingerprint = destinationFingerprint(destinationFacts(baseTool));
+  const mock = createInstallationServerMock({
+    agentId: "agent-prerun",
+    tenantId: "tenant-prerun",
+    versions: [{ id: "version-1", version: 1, config: { toolIds: ["tool-ticket-1"] } }],
+    deployments: [{ id: "deployment-1", version_id: "version-1" }],
+    tools: [baseTool, altTool],
+  });
+  const { app, store } = await createTestApp({}, { fetchImpl: mock.fetchImpl, lookupImpl: PUBLIC_LOOKUP });
+  const { base, headers, workspaceId } = await workspaceBase(app, "prerun-verify@example.com");
+  const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites as any[];
+  const suiteId = suites[0].id as string;
+
+  await app.inject({
+    method: "POST",
+    url: `${base}/profiles`,
+    headers,
+    payload: { id: "prerun-profile", name: "Prerun profile" },
+  });
+  const published = await app.inject({ method: "POST", url: `${base}/profiles/prerun-profile/publish`, headers, payload: {} });
+  assert.equal(published.statusCode, 201, published.body);
+  const checksum = published.json().revision.checksum as string;
+
+  const now = new Date().toISOString();
+  const connectionId = "conn-prerun";
+  const installationId = "inst-prerun";
+  const baseUrl = "https://agents.example.test";
+  await store.putWorkflow(workspaceId, "agent_connections", connectionId, {
+    id: connectionId,
+    workspaceId,
+    label: "Prerun server",
+    baseUrl,
+    authType: "apiKey",
+    encryptedApiKey: encryptSecret("agent-server-token", SECRET_KEY),
+    tenantId: "tenant-prerun",
+    createdAt: now,
+    updatedAt: now,
+  });
+  await store.putWorkflow(workspaceId, "profile_installations", installationId, {
+    schemaVersion: "1.0",
+    id: installationId,
+    workspaceId,
+    profileId: "prerun-profile",
+    profileRevision: 1,
+    contentHash: checksum,
+    connectionId,
+    destinationId: `destination:${connectionId}:tenant-prerun`,
+    tenantId: "tenant-prerun",
+    baseUrl,
+    destinationLabel: "Prerun server",
+    agentId: "agent-prerun",
+    deployedAgentName: "Prerun profile",
+    versionId: "version-1",
+    version: 1,
+    deploymentId: "deployment-1",
+    status: "installed",
+    bindings: [
+      {
+        toolConfigId: "tc-ticket",
+        destinationToolId: "tool-ticket-1",
+        destinationFingerprint: boundFingerprint,
+        state: "verified",
+      },
+    ],
+    skippedToolConfigIds: [],
+    selectedToolIds: ["tool-ticket-1"],
+    permissions: [],
+    capabilities: { upgrade: true, rebind: true, uninstall: false, manageOnServer: true },
+    references: {
+      profileId: "prerun-profile",
+      profileRevision: 1,
+      connectionId,
+      destinationId: `destination:${connectionId}:tenant-prerun`,
+      tenantId: "tenant-prerun",
+      agentId: "agent-prerun",
+      agentName: "Prerun profile",
+      versionId: "version-1",
+      version: 1,
+      deploymentId: "deployment-1",
+    },
+    createdAt: now,
+    updatedAt: now,
+  });
+  await store.putWorkflow(workspaceId, "profile_deployments", "dep-prerun-1", {
+    id: "dep-prerun-1",
+    profileId: "prerun-profile",
+    revision: 1,
+    contentHash: checksum,
+    connectionId: `destination:${connectionId}:tenant-prerun`,
+    agentId: "agent-prerun",
+    versionId: "version-1",
+    version: 1,
+    deploymentId: "deployment-1",
+    status: "deployed",
+    deployedAt: now,
+  });
+  const target = await store.createTarget({
+    workspaceId,
+    name: "Prerun installed agent",
+    kind: "nexus",
+    config: {
+      connectionId,
+      agentId: "agent-prerun",
+      versionId: "version-1",
+      deploymentId: "deployment-1",
+      baseUrl,
+      agentName: "Prerun profile",
+      agentVersion: 1,
+    },
+    sample: false,
+  });
+  const launch = (idempotencyKey: string) =>
+    app.inject({
+      method: "POST",
+      url: `${base}/runs`,
+      headers,
+      payload: {
+        suiteId,
+        targetId: target.id,
+        installation: { id: installationId, profileRevision: 1 },
+        idempotencyKey,
+      },
+    });
+
+  // 1. Disconnected server blocks launch.
+  mock.state.identityStatus = 503;
+  const disconnected = await launch("prerun-disconnected");
+  assert.equal(disconnected.statusCode, 400, disconnected.body);
+  assert.match(disconnected.json().error.message, /disconnected|unreachable/i);
+  assert.match(disconnected.json().error.message, /without republishing/i);
+  mock.state.identityStatus = 200;
+
+  // 2. Revoked server access blocks launch.
+  mock.state.identityStatus = 401;
+  const revokedServer = await launch("prerun-revoked-server");
+  assert.equal(revokedServer.statusCode, 400, revokedServer.body);
+  assert.match(revokedServer.json().error.message, /revoked|permission/i);
+  mock.state.identityStatus = 200;
+
+  // 3. Revoked bound tool blocks launch even when another tool with the same name exists.
+  mock.state.tools = [{ ...baseTool, status: "needs_auth" }, altTool];
+  const revokedTool = await launch("prerun-revoked-tool");
+  assert.equal(revokedTool.statusCode, 400, revokedTool.body);
+  assert.match(revokedTool.json().error.message, /needs_auth|revoked/i);
+  assert.match(revokedTool.json().error.message, /different account|rebind/i);
+
+  // 4. Removed bound tool blocks launch without falling back to the alternate account.
+  mock.state.tools = [altTool];
+  const removedTool = await launch("prerun-removed-tool");
+  assert.equal(removedTool.statusCode, 400, removedTool.body);
+  assert.match(removedTool.json().error.message, /removed or revoked/i);
+  assert.match(removedTool.json().error.message, /without republishing/i);
+
+  // 5. Changed tool schema blocks launch and recommends rebinding without republishing.
+  mock.state.tools = [
+    {
+      ...baseTool,
+      schema: {
+        type: "object",
+        properties: { ticketId: { type: "string" }, tenantScope: { type: "string" } },
+        required: ["ticketId", "tenantScope"],
+      },
+    },
+    altTool,
+  ];
+  const schemaDrift = await launch("prerun-schema-drift");
+  assert.equal(schemaDrift.statusCode, 400, schemaDrift.body);
+  assert.match(schemaDrift.json().error.message, /schema or configuration changed/i);
+  assert.match(schemaDrift.json().error.message, /without republishing/i);
+
+  assert.equal((await store.listRuns(workspaceId)).length, 0);
+  const unchangedRev = await store.getWorkflow(workspaceId, "profile_revisions", "prerun-profile:1");
+  assert.equal(unchangedRev?.data.checksum, checksum);
 });
 
 test("run detail sanitizes known secret fields in tool-call evidence and reports availability explicitly", async () => {

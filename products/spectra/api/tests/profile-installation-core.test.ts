@@ -905,3 +905,67 @@ test("ephemeral destination identity uses lease and owned resources; persistent 
   assert.notEqual(persistentA, persistentDestinationId("persistent-nexus", "http://127.0.0.1:5000", "tenant-b"));
   assert.notEqual(persistentA, ephemeralA);
 });
+
+test("selected destination tool with needs_auth, revoked, or disabled status blocks preflight instead of ready", async () => {
+  for (const [label, override, expectedStatus] of [
+    ["needs_auth", { status: "needs_auth" }, "reconnect"],
+    ["revoked", { status: "revoked" }, "reconnect"],
+    ["disabled", { enabled: false }, "unsupported"],
+  ] as const) {
+    const { store, view, client } = await setup({
+      tools: [{ ...ticketTool("dest-ticket"), ...override }],
+    });
+    await publishRevision(store, PROFILE_ID, 1, baseDraft());
+    const preflight = await preflightProfileInstallation({
+      view,
+      profileId: PROFILE_ID,
+      revision: 1,
+      connectionId: CONNECTION_ID,
+      client: client as unknown as AgentServerClient,
+      selections: { "toolRef:ticket_lookup": "dest-ticket" },
+      skippedToolConfigIds: ["tool-config-docs"],
+    });
+    assert.equal(preflight.ok, false, `${label} tool must block preflight`);
+    const requirement = preflight.requirements.find((entry) => entry.requirementId === "toolRef:ticket_lookup");
+    assert.equal(requirement?.status, expectedStatus, `${label} tool status`);
+    assert.equal(requirement?.selected?.destinationToolId, "dest-ticket");
+  }
+});
+
+test("destination tool schema drift on an existing installation blocks rebind preview until explicitly selected", async () => {
+  const { store, view, client } = await setup({
+    tools: [ticketTool(), docsTool()],
+  });
+  await publishRevision(store, PROFILE_ID, 1, baseDraft());
+  const installed = await installProfile({
+    view,
+    profileId: PROFILE_ID,
+    revision: 1,
+    connectionId: CONNECTION_ID,
+    client: client as unknown as AgentServerClient,
+    selections: {
+      "toolRef:ticket_lookup": "dest-ticket",
+      "toolConfig:tool-config-docs": "dest-docs",
+    },
+  });
+  assert.equal(installed.installation.bindings.length, 1);
+
+  // Change destination schema in place without republishing the profile.
+  const mutatedDocs = client.toolsValue.find((tool) => tool.id === "dest-docs")!;
+  mutatedDocs.schema = {
+    type: "object",
+    properties: { query: { type: "string" }, scope: { type: "string" } },
+    required: ["query"],
+  };
+
+  const rebindPreview = await previewProfileInstallationRebind({
+    view,
+    installationId: installed.installation.id,
+    client: client as unknown as AgentServerClient,
+  });
+  assert.equal(rebindPreview.ok, false, "schema drift must block unchanged rebind preview");
+  const docsReq = rebindPreview.requirements.find((entry) => entry.requirementId === "toolConfig:tool-config-docs");
+  assert.equal(docsReq?.status, "choose_account");
+  assert.match(docsReq?.detail ?? "", /schema|fingerprint/i);
+  assert.equal((await store.getWorkflow(WORKSPACE, "profile_revisions", `${PROFILE_ID}:1`))?.data.checksum, "checksum-r1");
+});

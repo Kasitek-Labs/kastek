@@ -272,6 +272,31 @@ export function ProfileInstallDialog({
   const [handoffUrl, setHandoffUrl] = useState<string | null>(null);
   const action = useAction();
   const idempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const dialogBodyRef = useRef<HTMLDivElement | null>(null);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+
+  const restoreDialogFocus = (preferLast = true) => {
+    if (typeof document === "undefined") return;
+    const dialogEl = dialogBodyRef.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialogEl) return;
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active === document.documentElement;
+    if (!lost && !(preferLast && active === dialogEl)) return;
+    if (preferLast) {
+      const last = lastFocusedRef.current;
+      if (
+        last
+        && last.isConnected
+        && dialogEl.contains(last)
+        && !last.matches(":disabled")
+        && last.getAttribute("aria-disabled") !== "true"
+      ) {
+        last.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (lost) dialogEl.focus({ preventScroll: true });
+  };
 
   const destinationsQuery = useQuery(
     ["profile-install-destinations", sourceKey, epoch],
@@ -357,6 +382,10 @@ export function ProfileInstallDialog({
       destinationsQuery.reload();
       previewQuery.reload();
       setDraft((current) => (current.approvedPermissions?.length ? { ...current, approvedPermissions: [] } : current));
+      restoreDialogFocus(true);
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(() => restoreDialogFocus(true));
+      }
     };
     window.addEventListener("focus", refreshOnReturn);
     document.addEventListener("visibilitychange", refreshOnReturn);
@@ -365,6 +394,10 @@ export function ProfileInstallDialog({
       document.removeEventListener("visibilitychange", refreshOnReturn);
     };
   }, [destinationsQuery.reload, previewQuery.reload]);
+
+  useEffect(() => {
+    restoreDialogFocus(!action.busy && !previewQuery.loading);
+  }, [action.busy, previewQuery.loading, Boolean(result)]);
 
   const updateDraft = (updater: (current: InstallDraft) => InstallDraft) => {
     setHandoffMessage(null);
@@ -481,7 +514,14 @@ export function ProfileInstallDialog({
     const runHref = buildRunEvaluationHref(installed.profileId || profileId, installed.profileRevision, "", installed);
     return (
       <Modal title={dialogTitle} onClose={close} wide>
-        <div className="stack" data-testid="profile-install-result">
+        <div
+          ref={dialogBodyRef}
+          className="stack"
+          data-testid="profile-install-result"
+          onFocusCapture={(event) => {
+            if (event.target instanceof HTMLElement) lastFocusedRef.current = event.target;
+          }}
+        >
           <Notice tone="success">
             {mode === "upgrade" ? "Installation upgraded." : mode === "rebind" ? "Installation rebound." : "Profile installed on server."}
             {result.replayed ? " Existing result reused." : ""}
@@ -539,7 +579,13 @@ export function ProfileInstallDialog({
 
   return (
     <Modal title={dialogTitle} onClose={close} wide>
-      <div className="stack">
+      <div
+        ref={dialogBodyRef}
+        className="stack"
+        onFocusCapture={(event) => {
+          if (event.target instanceof HTMLElement) lastFocusedRef.current = event.target;
+        }}
+      >
         <div className="muted small">
           <strong>{profileName}</strong> · r{targetRevision}
         </div>

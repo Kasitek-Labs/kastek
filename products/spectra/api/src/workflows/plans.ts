@@ -127,7 +127,7 @@ async function normalizePlan(
   deps: WorkflowDeps,
   workspaceId: string,
   raw: Record<string, unknown>,
-  opts: { kindLocked?: "agent-change" | "platform-release"; existing?: Record<string, unknown> | null } = {},
+  opts: { kindLocked?: "agent-change" | "platform-release"; existing?: Record<string, unknown> | null; privateRunnerId?: string | null } = {},
 ): Promise<PlanValidationResult> {
   const blockers: string[] = [];
   const warnings: string[] = [];
@@ -362,8 +362,10 @@ async function normalizePlan(
             ...(environmentDefinition?.connectionRef ? { connectionRef: environmentDefinition.connectionRef } : {}),
           }
         : null,
+      privateRunnerId: opts.privateRunnerId,
     });
     for (const blocker of resolvedInstallation.blockers) blockers.push(blocker);
+    for (const warning of resolvedInstallation.warnings ?? []) warnings.push(warning);
     if (resolvedInstallation.snapshot) installationSnapshot = resolvedInstallation.snapshot;
     checks.push({
       name: "installation",
@@ -942,13 +944,6 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
       );
       if (existing) return { code: 200, payload: { execution: await enrichExecution(deps, workspaceId, existing), executionId: existing.id, id: existing.id, existing: true } };
     }
-    const validation = await normalizePlan(deps, workspaceId, asRecord(plan.config), {
-      kindLocked: plan.kind as "agent-change" | "platform-release",
-      existing: plan,
-    });
-    if (!validation.ok || !validation.plan) throw badRequest(`Plan has blockers: ${validation.blockers.join("; ")}`, "PLAN_BLOCKED");
-    const config = validation.plan.config;
-    if (!config.targetId) throw badRequest("Plan target is missing");
     let privateRunnerId: string | null = null;
     if (typeof body.runnerId === "string" && body.runnerId.trim()) {
       const runner = await getData(deps, workspaceId, "runners", body.runnerId.trim());
@@ -956,6 +951,14 @@ export function registerPlanRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
       if (runner.revokedAt || runner.status === "revoked") throw conflict("RUNNER_REVOKED", "Runner has been revoked");
       privateRunnerId = body.runnerId.trim();
     }
+    const validation = await normalizePlan(deps, workspaceId, asRecord(plan.config), {
+      kindLocked: plan.kind as "agent-change" | "platform-release",
+      existing: plan,
+      privateRunnerId,
+    });
+    if (!validation.ok || !validation.plan) throw badRequest(`Plan has blockers: ${validation.blockers.join("; ")}`, "PLAN_BLOCKED");
+    const config = validation.plan.config;
+    if (!config.targetId) throw badRequest("Plan target is missing");
     const executionId = typeof body.executionId === "string" && body.executionId.trim() ? body.executionId.trim() : newId();
     if (await getData(deps, workspaceId, "plan_executions", executionId)) throw conflict("EXECUTION_EXISTS", `Execution ${executionId} already exists`);
     const createdRuns: string[] = [];

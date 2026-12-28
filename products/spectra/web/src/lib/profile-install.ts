@@ -124,6 +124,7 @@ export interface InstallRequirement {
 }
 
 export interface InstallPermission {
+  id?: string;
   requirementId: string;
   destinationToolId?: string;
   label: string;
@@ -452,6 +453,7 @@ function normalizePermission(raw: unknown): InstallPermission | null {
   const label = firstString(source.label, source.toolLabel, destinationToolId, requirementId);
   if (!requirementId && !destinationToolId) return null;
   return {
+    ...(firstString(source.id) ? { id: firstString(source.id) } : {}),
     requirementId: requirementId || destinationToolId,
     ...(destinationToolId ? { destinationToolId } : {}),
     label: label || requirementId,
@@ -813,7 +815,7 @@ export function installRequestSelections(preview: InstallPreview | null, draft: 
 export function permissionApprovalIds(preview: InstallPreview): string[] {
   return uniqueStrings(
     preview.addedPermissions
-      .map((permission) => permission.destinationToolId ?? permission.requirementId)
+      .map((permission) => permission.id ?? permission.destinationToolId ?? permission.requirementId)
       .filter(Boolean),
   );
 }
