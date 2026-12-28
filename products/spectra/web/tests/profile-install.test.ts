@@ -362,7 +362,7 @@ test("installation references expose supported lifecycle actions and safe result
     },
   });
   assert.equal(installation.agentId, "agent-1");
-  assert.equal(installation.references.baseUrl, "https://agents.example.com");
+  assert.equal(installation.references.baseUrl, "https://agents.example.com/");
   assert.equal(installation.references.deploymentId, "deploy-1");
   assert.equal(installation.bindings[0]?.destinationToolId, "dest-lookup-1");
   assert.deepEqual(installation.skippedToolConfigIds, ["tool-search"]);
