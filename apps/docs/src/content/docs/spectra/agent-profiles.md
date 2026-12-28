@@ -23,6 +23,18 @@ You can duplicate a profile, attach or detach suites, and archive or restore it.
 
 Before launching a regression plan, use preflight to confirm the selected profile revision, target, suite, dataset, baseline and grader bindings resolve. If preflight reports a missing binding or incompatible input, fix the draft or plan inputs before launching.
 
+## Install a published revision on a server
+
+Publishing a profile and installing it are separate actions. For a published Nexus profile in a managed workspace, choose **Install on server**, select a connected server, and review its tool requirements. Select the destination tool and account explicitly when more than one is available. Required tools must be ready; optional tools can be skipped deliberately.
+
+Connections and provider credentials stay on the destination Agent Server. Spectra retains installation identifiers and approved bindings, not provider secrets. If setup is needed, use the offered connection action or **Manage on server**, then return and refresh readiness. A catalogue listing alone does not authorize a tool.
+
+Review the destination, revision, permissions and skipped tools before confirming. Installation errors preserve selections. If an attempt reports an uncertain outcome, inspect the destination agent before trying a new request; an interrupted response does not prove that nothing was installed.
+
+The installation list shows the referenced agent, version and deployment. Supported **Upgrade** and **Rebind** actions preview permission changes and require fresh approval for added access. Unsupported server lifecycle actions remain hidden. Uninstall is not currently offered by this integration; manage the agent and revoke access on its server without deleting shared provider connections.
+
+Evaluating an existing agent does not install a profile or change its tools. Direct-mode and Agno evaluation remain separate runtime paths. Agno installations reject executable declarations that the available AgentOS conversion cannot configure; register those tools on the runtime and use a supported profile rather than treating a saved HTTP declaration as execution support.
+
 ## Prompt to edit safely
 
 Editing a draft is safe; publishing changes the revision new plans use. Use the discard action or confirm before leaving a dirty form so untracked edits are not lost accidentally.
