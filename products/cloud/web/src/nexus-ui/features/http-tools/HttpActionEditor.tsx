@@ -3,6 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@kasitek-labs/ui/dialog";
 import { Notice, StatusPill } from "@kasitek-labs/ui/feedback";
 import { Field, TextField } from "@kasitek-labs/ui/fields";
 import { Icon } from "@kasitek-labs/ui/icons";
@@ -31,6 +38,7 @@ import {
   simpleActionFormFromDraft,
   validateSimpleActionForm,
   type SimpleActionForm,
+  type SimpleInputRow,
   type SimpleValueRow,
   type ValueSourceKind,
 } from "./actionHelpers";
@@ -39,6 +47,10 @@ import {
   connectionAuthSummary,
   redactSensitiveText,
 } from "./connectionHelpers";
+import {
+  HttpConnectionEditor,
+  type ConnectionEditorSubmit,
+} from "./HttpConnectionEditor";
 import type { HttpToolsApi } from "./api";
 import type {
   HttpActionDraft,
@@ -46,9 +58,84 @@ import type {
   HttpActionMethod,
   HttpActionValidationIssue,
   HttpActionValidateResponse,
+  HttpConnectionView,
   HttpContextField,
   HttpToolRisk,
 } from "./types";
+
+const PATH_IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const UNSAFE_PATH_NAMES = new Set(["__proto__", "prototype", "constructor"]);
+
+function pathTemplatePathPart(pathTemplate: string): string {
+  let rest = pathTemplate;
+  const schemeIndex = rest.indexOf("://");
+  if (schemeIndex !== -1) {
+    const pathStart = rest.indexOf("/", schemeIndex + 3);
+    if (pathStart === -1) return "";
+    rest = rest.slice(pathStart);
+  }
+  const hashIndex = rest.indexOf("#");
+  if (hashIndex !== -1) rest = rest.slice(0, hashIndex);
+  const queryIndex = rest.indexOf("?");
+  if (queryIndex !== -1) rest = rest.slice(0, queryIndex);
+  return rest;
+}
+
+export function extractPathPlaceholders(pathTemplate: string): string[] {
+  const pathPart = pathTemplatePathPart(pathTemplate);
+  const placeholders: string[] = [];
+  const seen = new Set<string>();
+  let index = 0;
+  while (index < pathPart.length) {
+    const char = pathPart[index];
+    if (char !== "{") {
+      index += 1;
+      continue;
+    }
+    const closeIndex = pathPart.indexOf("}", index + 1);
+    if (closeIndex === -1) break;
+    const name = pathPart.slice(index + 1, closeIndex);
+    if (
+      name &&
+      !name.includes("{") &&
+      PATH_IDENTIFIER_RE.test(name) &&
+      !UNSAFE_PATH_NAMES.has(name) &&
+      !seen.has(name)
+    ) {
+      seen.add(name);
+      placeholders.push(name);
+    }
+    index = closeIndex + 1;
+  }
+  return placeholders;
+}
+
+export function inferPathInputRows(
+  inputs: SimpleInputRow[],
+  pathTemplate: string,
+  excludedNames?: ReadonlySet<string>,
+): SimpleInputRow[] {
+  const existing = new Set(
+    inputs.map((row) => row.name.trim()).filter((name) => name.length > 0),
+  );
+  const additions: SimpleInputRow[] = [];
+  for (const placeholder of extractPathPlaceholders(pathTemplate)) {
+    if (existing.has(placeholder) || excludedNames?.has(placeholder)) continue;
+    existing.add(placeholder);
+    additions.push(emptyInputRow({ name: placeholder, type: "string", required: true }));
+  }
+  return additions.length === 0 ? inputs : [...inputs, ...additions];
+}
+
+function initialSimpleActionForm(initialDraft?: HttpActionDraft | null): SimpleActionForm {
+  const form = initialDraft
+    ? simpleActionFormFromDraft(initialDraft)
+    : emptySimpleActionForm();
+  return {
+    ...form,
+    inputs: inferPathInputRows(form.inputs, form.pathTemplate),
+  };
+}
 
 export interface EditingToolRef {
   id: string;
@@ -70,6 +157,7 @@ export interface HttpActionEditorProps {
   onAssign?: (tool: { id: string; name: string; version: number | null }) => void;
   onClose?: () => void;
   onTestDraft?: (draft: HttpActionDraft) => void;
+  onConnectionCreated?: (connection: HttpConnectionView) => void | Promise<void>;
 }
 
 function MappingRowsEditor({
@@ -243,9 +331,13 @@ export function HttpActionEditor({
   onAssign,
   onClose,
   onTestDraft,
+  onConnectionCreated,
 }: HttpActionEditorProps) {
   const [form, setForm] = useState<SimpleActionForm>(() =>
-    initialDraft ? simpleActionFormFromDraft(initialDraft) : emptySimpleActionForm(),
+    initialSimpleActionForm(initialDraft),
+  );
+  const knownPathPlaceholdersRef = useRef<Set<string>>(
+    new Set(extractPathPlaceholders(initialDraft?.httpAction.pathTemplate ?? "/")),
   );
   const [mode, setMode] = useState<"simple" | "advanced">(() =>
     initialMode ??
@@ -266,6 +358,11 @@ export function HttpActionEditor({
   const [busy, setBusy] = useState<"validate" | "save" | null>(null);
   const [dirty, setDirty] = useState(false);
   const [localSavedTool, setLocalSavedTool] = useState<EditingToolRef | null>(null);
+  const [localConnections, setLocalConnections] = useState<HttpConnectionView[]>([]);
+  const [connectionModalOpen, setConnectionModalOpen] = useState(false);
+  const [connectionModalKey, setConnectionModalKey] = useState(0);
+  const [connectionBusy, setConnectionBusy] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
 
@@ -275,11 +372,26 @@ export function HttpActionEditor({
     };
   }, []);
 
+  useEffect(() => {
+    const propIds = new Set(connections.map((connection) => connection.id));
+    setLocalConnections((current) => {
+      const next = current.filter((connection) => !propIds.has(connection.id));
+      return next.length === current.length ? current : next;
+    });
+  }, [connections]);
+
   const effectiveTool = localSavedTool ?? editingTool;
   const disabled = !canManage || busy !== null;
   const riskForForm = effectiveRiskForForm(form);
   const write = isWriteRisk(riskForForm);
-  const selectedConnection = connections.find(
+  const availableConnections: HttpConnectionView[] = [];
+  const seenConnectionIds = new Set<string>();
+  for (const connection of [...connections, ...localConnections]) {
+    if (seenConnectionIds.has(connection.id)) continue;
+    seenConnectionIds.add(connection.id);
+    availableConnections.push(connection);
+  }
+  const selectedConnection = availableConnections.find(
     (connection) => connection.id === form.connectionId,
   );
   const selectedConnectionDisabled =
@@ -289,6 +401,20 @@ export function HttpActionEditor({
 
   const updateForm = (patch: Partial<SimpleActionForm>) => {
     setForm((current) => ({ ...current, ...patch }));
+    setDirty(true);
+    setClientErrors({});
+    setActionError(null);
+    setSaveErrorIssues([]);
+  };
+
+  const updatePathTemplate = (pathTemplate: string) => {
+    const previousPlaceholders = knownPathPlaceholdersRef.current;
+    knownPathPlaceholdersRef.current = new Set(extractPathPlaceholders(pathTemplate));
+    setForm((current) => ({
+      ...current,
+      pathTemplate,
+      inputs: inferPathInputRows(current.inputs, pathTemplate, previousPlaceholders),
+    }));
     setDirty(true);
     setClientErrors({});
     setActionError(null);
@@ -346,9 +472,78 @@ export function HttpActionEditor({
       return;
     }
     setAdvancedError(null);
-    setForm(simpleActionFormFromDraft(parsed.draft));
+    const nextForm = simpleActionFormFromDraft(parsed.draft);
+    knownPathPlaceholdersRef.current = new Set(
+      extractPathPlaceholders(nextForm.pathTemplate),
+    );
+    setForm({
+      ...nextForm,
+      inputs: inferPathInputRows(nextForm.inputs, nextForm.pathTemplate),
+    });
     setClientErrors({});
     setMode("simple");
+  };
+
+  const openConnectionModal = () => {
+    setConnectionError(null);
+    setConnectionModalKey((value) => value + 1);
+    setConnectionModalOpen(true);
+  };
+
+  const closeConnectionModal = () => {
+    if (connectionBusy) return;
+    setConnectionModalOpen(false);
+    setConnectionError(null);
+  };
+
+  const applyCreatedConnection = (connectionId: string) => {
+    setForm((current) => ({ ...current, connectionId }));
+    setDirty(true);
+    setClientErrors((current) => {
+      if (!current.connectionId) return current;
+      const next = { ...current };
+      delete next.connectionId;
+      return next;
+    });
+    setActionError(null);
+    setSaveErrorIssues([]);
+    if (mode === "advanced") {
+      const parsed = parseActionDraftText(advancedText);
+      if (parsed.ok) {
+        setAdvancedText(serializeActionDraft({ ...parsed.draft, connectionId }));
+        setAdvancedError(null);
+      }
+    }
+  };
+
+  const handleCreateConnection = async (
+    submit: ConnectionEditorSubmit,
+  ): Promise<boolean> => {
+    if (!submit.payload) return false;
+    setConnectionBusy(true);
+    setConnectionError(null);
+    let created: HttpConnectionView;
+    try {
+      created = await api.createConnection(submit.payload);
+    } catch (cause) {
+      setConnectionError(redactSensitiveText(errorMessage(cause)));
+      setConnectionBusy(false);
+      return false;
+    }
+    setLocalConnections((current) => [
+      ...current.filter((connection) => connection.id !== created.id),
+      created,
+    ]);
+    applyCreatedConnection(created.id);
+    setConnectionModalOpen(false);
+    setConnectionBusy(false);
+    pushToast(`HTTP connection “${created.name}” created.`, "success");
+    try {
+      await onConnectionCreated?.(created);
+    } catch (cause) {
+      pushToast(redactSensitiveText(errorMessage(cause)), "danger");
+    }
+    return true;
   };
 
   const handleValidate = async () => {
@@ -713,30 +908,43 @@ export function HttpActionEditor({
 
             <div className="http-tools-grid-2">
               <Field label="Named HTTP connection" className="http-tools-field" error={clientErrors.connectionId}>
-                <select
-                  className="http-tools-select"
-                  value={form.connectionId}
-                  disabled={disabled}
-                  aria-label="Named HTTP connection"
-                  onChange={(event) => updateForm({ connectionId: event.target.value })}
-                >
-                  <option value="">No named connection (use absolute URL)</option>
-                  {connections.map((connection) => {
-                    const disabledConnection =
-                      connection.status === "disabled" ||
-                      connection.verificationState === "disabled";
-                    return (
-                      <option
-                        key={connection.id}
-                        value={connection.id}
-                        disabled={disabledConnection && connection.id !== form.connectionId}
-                      >
-                        {connection.name}
-                        {disabledConnection ? " (disabled)" : ""}
-                      </option>
-                    );
-                  })}
-                </select>
+                <div className="http-tools-row wrap">
+                  <div style={{ flex: 1, minWidth: 160 }}>
+                    <select
+                      className="http-tools-select"
+                      value={form.connectionId}
+                      disabled={disabled}
+                      aria-label="Named HTTP connection"
+                      onChange={(event) => updateForm({ connectionId: event.target.value })}
+                    >
+                      <option value="">No named connection (use absolute URL)</option>
+                      {availableConnections.map((connection) => {
+                        const disabledConnection =
+                          connection.status === "disabled" ||
+                          connection.verificationState === "disabled";
+                        return (
+                          <option
+                            key={connection.id}
+                            value={connection.id}
+                            disabled={disabledConnection && connection.id !== form.connectionId}
+                          >
+                            {connection.name}
+                            {disabledConnection ? " (disabled)" : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={openConnectionModal}
+                  >
+                    <Icon name="Plus" size={13} /> New connection
+                  </Button>
+                </div>
               </Field>
               <Field label="HTTP method" className="http-tools-field">
                 <select
@@ -767,7 +975,7 @@ export function HttpActionEditor({
               </div>
             ) : (
               <div className="http-tools-hint">
-                {connections.length === 0
+                {availableConnections.length === 0
                   ? "Create a connection or enter a full https:// URL."
                   : "Enter a full https:// URL."}
               </div>
@@ -781,7 +989,7 @@ export function HttpActionEditor({
               autoComplete="off"
               hint="Use {placeholders} for path parameters."
               error={clientErrors.pathTemplate}
-              onChange={(event) => updateForm({ pathTemplate: event.target.value })}
+              onChange={(event) => updatePathTemplate(event.target.value)}
             />
 
             <div className="http-tools-grid-3">
@@ -1423,6 +1631,34 @@ export function HttpActionEditor({
           </div>
         ) : null}
       </form>
+      <Dialog
+        open={connectionModalOpen}
+        onOpenChange={(open) => {
+          if (open) {
+            setConnectionModalOpen(true);
+            return;
+          }
+          closeConnectionModal();
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="sr-only">New HTTP connection</DialogTitle>
+            <DialogDescription className="sr-only">
+              Create a named connection for this HTTP action.
+            </DialogDescription>
+          </DialogHeader>
+          <HttpConnectionEditor
+            key={connectionModalKey}
+            mode="create"
+            connection={null}
+            busy={connectionBusy}
+            error={connectionError}
+            onCancel={closeConnectionModal}
+            onSubmit={handleCreateConnection}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
