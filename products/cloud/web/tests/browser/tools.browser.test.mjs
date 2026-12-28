@@ -154,6 +154,7 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
    const r=await fetch(config.api+path,{method,headers:{...headers,...(body!==undefined?{"content-type":"application/json"}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
    const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data;
  };
+ let publishedHttp;
  const latestTools=(await request("GET","/v1/tools")).tools;
  const mcpTool=latestTools.find(t=>t.kind==="mcp");
  assert.ok(mcpTool?.id);
@@ -170,6 +171,7 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
    }});
    await request("POST","/v1/workspace/agents/"+created.id+"/deploy",{});
    if(name==="HTTP"){
+     publishedHttp=created;
      const published=await request("GET","/v1/agents/"+created.id);
      const binding=published.versions[0].bindings.find(b=>b.toolId===saved.id);
      assert.equal(binding.version,1);
@@ -189,6 +191,30 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
    }
    assert.ok(!JSON.stringify(events).includes("fixture-one"));
  }
+ const original=(await request("GET","/v1/tools/"+saved.id)).versions[0];
+ const altered={...draft.httpAction,response:{fields:{name:"name"}}};
+ const next=await request("POST","/v1/tools/"+saved.id+"/versions",{
+   schema:original.schema,config:original.config,connectionId:connection.id,httpAction:altered,
+ });
+ assert.equal(next.version,2);
+ const exact=await request("GET","/v1/agents/"+publishedHttp.id);
+ assert.equal(exact.versions[0].bindings.find(b=>b.toolId===saved.id).version,1);
+ const fresh=await request("POST","/v1/sessions",{agentId:publishedHttp.id});
+ const oldTurn=await request("POST","/v1/sessions/"+(fresh.sessionId??fresh.id)+"/messages",{content:"Read original version"});
+ const oldEvents=(await request("GET","/v1/runs/"+oldTurn.runId+"/events")).events;
+ assert.deepEqual(oldEvents.find(e=>e.type==="tool.completed").data.result,{name:"Widget",stock:8,price:12});
+ const beforePromote=await request("GET","/v1/workspace/agents/"+publishedHttp.id);
+ await request("PUT","/v1/workspace/agents/"+publishedHttp.id+"/draft",{
+   config:beforePromote.draft.config,revision:beforePromote.draft.revision,
+ });
+ await request("POST","/v1/workspace/agents/"+publishedHttp.id+"/deploy",{});
+ const currentPublished=await request("GET","/v1/agents/"+publishedHttp.id);
+ assert.equal(currentPublished.versions[0].bindings.find(b=>b.toolId===saved.id).version,2);
+ await request("POST","/v1/workspace/agents/"+publishedHttp.id+"/rollback",{
+   toVersionId:exact.versions[0].id,
+ });
+ const restored=await request("GET","/v1/workspace/agents/"+publishedHttp.id);
+ assert.equal(restored.live.versionId,exact.versions[0].id);
  const write=await request("POST","/v1/tools",{
    name:"update_stock",kind:"http",connectionId:connection.id,
    retry:{mode:"manual"},config:{requiresApproval:true},
