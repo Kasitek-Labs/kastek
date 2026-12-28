@@ -250,6 +250,7 @@ function publicPermission(permission: InstallationPermission): JsonRecord {
     requirementId: permission.requirementId,
     kind: permission.kind,
     label: permission.label,
+    ...(permission.accountLabel ? { accountLabel: permission.accountLabel } : {}),
     ...(permission.destinationToolId ? { destinationToolId: permission.destinationToolId } : {}),
     ...(permission.requiredGrants?.length ? { requiredGrants: permission.requiredGrants } : {}),
     ...(permission.requiresApproval ? { requiresApproval: true } : {}),
@@ -261,6 +262,7 @@ function publicPermissionEndpoint(permission: InstallationPermission | undefined
   return {
     requirementId: permission.requirementId,
     label: permission.label,
+    ...(permission.accountLabel ? { accountLabel: permission.accountLabel } : {}),
     ...(permission.destinationToolId ? { destinationToolId: permission.destinationToolId } : {}),
   };
 }

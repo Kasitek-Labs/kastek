@@ -130,6 +130,7 @@ export interface InstallationPermission {
   destinationToolId?: string;
   requiredGrants?: string[];
   requiresApproval?: boolean;
+  accountLabel?: string;
 }
 
 export interface InstallationPermissionChange {
@@ -1230,6 +1231,7 @@ async function buildInstallationPlan(input: InstallationPlanInput): Promise<Inst
       kind: "tool",
       label: source?.name ?? destinationTool.facts.name ?? label,
       destinationToolId: destinationTool.facts.id,
+      ...(destinationTool.option.accountLabel ? { accountLabel: destinationTool.option.accountLabel } : {}),
       ...(destinationTool.requiredGrants.length > 0 ? { requiredGrants: destinationTool.requiredGrants } : {}),
       ...(destinationTool.requiresApproval ? { requiresApproval: true } : {}),
     }));
@@ -1300,6 +1302,7 @@ async function buildInstallationPlan(input: InstallationPlanInput): Promise<Inst
       kind: "tool",
       label: toolRef,
       destinationToolId: destinationTool.facts.id,
+      ...(destinationTool.option.accountLabel ? { accountLabel: destinationTool.option.accountLabel } : {}),
       ...(destinationTool.requiredGrants.length > 0 ? { requiredGrants: destinationTool.requiredGrants } : {}),
       ...(destinationTool.requiresApproval ? { requiresApproval: true } : {}),
     }));
