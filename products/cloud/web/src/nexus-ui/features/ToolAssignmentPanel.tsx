@@ -3,11 +3,12 @@ import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
 import { Label } from "@kasitek-labs/ui/label";
-import { errorMessage } from "../api";
+import { errorMessage, getNexusTransport } from "../api";
 import { useAgentsUi } from "../context";
 import { useTransportEpoch } from "../providerConnections";
 import {
   actionForTool,
+  BUILTIN_TOOLS,
   agentUsesTool,
   buildWorkspaceToolChoices,
   mergeToolIntoAgentConfig,
@@ -99,6 +100,10 @@ export function useToolAssignment(runtimeMode: "fixture" | "live"): ToolAssignme
           failed: [{ agentId: "", agentName: "", message: "Author access is required to assign tools." }],
         };
       }
+      const transport = getNexusTransport();
+      const checkScope = () => {
+        if (getNexusTransport() !== transport) throw new Error("Server changed. Review the tool assignment again.");
+      };
       const selected = new Set(selectedAgentIds.filter(Boolean));
       for (const agent of agents) {
         const shouldHave = selected.has(agent.id);
@@ -116,8 +121,14 @@ export function useToolAssignment(runtimeMode: "fixture" | "live"): ToolAssignme
           continue;
         }
         try {
+          checkScope();
           const detail = await loadAgentDetail(agent.id);
-          const nextTools = nextAgentToolIds(detail.tools, toolId, shouldHave);
+          checkScope();
+          const builtin = BUILTIN_TOOLS.some(entry => entry.id === toolId);
+          const nextTools = builtin ? [...detail.tools] : nextAgentToolIds(detail.tools, toolId, shouldHave);
+          const nextBuiltins = builtin
+            ? nextAgentToolIds(detail.builtinTools ?? [], toolId, shouldHave)
+            : [...(detail.builtinTools ?? [])];
           const nextConfig = mergeToolIntoAgentConfig(detail.rawConfig ?? {}, toolId, shouldHave);
           const saved = await saveAgentDraft(
             detail.id,
@@ -126,7 +137,7 @@ export function useToolAssignment(runtimeMode: "fixture" | "live"): ToolAssignme
               model: detail.model,
               connectionId: detail.connectionId ?? null,
               tools: nextTools,
-              builtinTools: [...(detail.builtinTools ?? [])],
+              builtinTools: nextBuiltins,
               knowledge: [...(detail.knowledge ?? [])],
               memoryBindingId: detail.memoryBindingId ?? null,
             },
@@ -136,6 +147,7 @@ export function useToolAssignment(runtimeMode: "fixture" | "live"): ToolAssignme
               config: nextConfig,
             },
           );
+          checkScope();
           if (!saved.ok) {
             result.failed.push({
               agentId: agent.id,
@@ -152,6 +164,7 @@ export function useToolAssignment(runtimeMode: "fixture" | "live"): ToolAssignme
             agentName: agent.name,
             message: errorMessage(error),
           });
+          if (getNexusTransport() !== transport) break;
         }
       }
       return result;

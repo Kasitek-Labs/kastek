@@ -1618,12 +1618,14 @@ export function mergeToolIntoAgentConfig(
   enabled: boolean,
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...asRecord(config) };
-  const existing = Array.isArray(next.toolIds)
-    ? next.toolIds.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+  const field = BUILTIN_TOOLS.some(entry => entry.id === toolId) ? "builtinTools" : "toolIds";
+  const values = next[field];
+  const existing = Array.isArray(values)
+    ? values.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
     : [];
   const nextIds = nextAgentToolIds(existing, toolId, enabled);
-  if (nextIds.length > 0) next.toolIds = nextIds;
-  else delete next.toolIds;
+  if (nextIds.length > 0) next[field] = nextIds;
+  else delete next[field];
   return next;
 }
 

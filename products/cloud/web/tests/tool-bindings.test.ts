@@ -699,7 +699,8 @@ test("permission diff lists added and removed tools, grants, approvals and accou
     { toolIds: ["tool_lookup"], builtinTools: ["current_time"] },
     context,
   );
-  assert.equal(reduced.expandsPermissions, false);
+  // The draft removes web_search but adds current_time, which is new access.
+  assert.equal(reduced.expandsPermissions, true);
   assert.deepEqual(reduced.removedTools.map((tool) => tool.id), ["tool_update"]);
   assert.deepEqual(reduced.removedBuiltins.map((tool) => tool.id), ["web_search"]);
   assert.deepEqual(reduced.removedGrants, ["inventory:write", "web:search"]);
@@ -754,4 +755,14 @@ test("agent tool assignment helpers preserve draft config and avoid duplicates",
     selectedAgentsForTool(agents, "tool_a").map((agent) => agent.name),
     ["Support", "Ops"],
   );
+});
+
+test("assigning a builtin preserves managed tool bindings and other configuration", () => {
+  const config = { toolIds: ["stock"], builtinTools: ["calculate"], model: {model:"fixture"}, instructions:"Keep" };
+  assert.deepEqual(mergeToolIntoAgentConfig(config, "current_time", true), {
+    ...config, builtinTools: ["calculate", "current_time"],
+  });
+  assert.deepEqual(mergeToolIntoAgentConfig(config, "calculate", false), {
+    toolIds: ["stock"], model: {model:"fixture"}, instructions:"Keep",
+  });
 });
