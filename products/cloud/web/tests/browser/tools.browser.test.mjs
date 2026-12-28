@@ -45,6 +45,9 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  // Authentication defaults to OAuth, so choose a local unauthenticated fixture explicitly.
  const auth=dialog.getByRole("combobox",{name:"Authentication",exact:true});
  await auth.click();await page.getByRole("option",{name:/^(None|No authentication)$/}).click();
+ await dialog.getByRole("button",{name:"Add header",exact:true}).click();
+ await dialog.getByLabel("Header name",{exact:true}).fill("X-Fixture-Key");
+ await dialog.getByLabel("Header value",{exact:true}).fill("mcp-private-fixture");
  await dialog.getByRole("button",{name:/^Connect$/}).click();
  await dialog.waitFor({state:"hidden"});
  const review=page.getByRole("dialog",{name:"Review tools · Inventory",exact:true});
@@ -59,6 +62,8 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  const response=await fetch(config.api+"/v1/mcp/connections",{headers:{authorization:"Bearer owner-key"}});
  const connections=(await response.json()).connections;
  assert.equal(connections.length,1);
+ assert.ok(!JSON.stringify(connections).includes("mcp-private-fixture"));
+ assert.ok(!(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).includes("mcp-private-fixture"));
  const state=await fetch(config.api+`/v1/mcp/connections/${connections[0].id}/discovery`,{headers:{authorization:"Bearer owner-key"}});
  assert.deepEqual((await state.json()).discovery.accepted.tools.map(t=>t.name).sort(),["inventory_status","stock_lookup"]);
  await page.keyboard.press("Escape");
