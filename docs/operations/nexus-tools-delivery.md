@@ -140,3 +140,31 @@ update against verified evidence.
 7. Complete the missing journeys (write approval/denial, rotation across two tools, second account,
    import parity, version retention, keyboard/mobile/server switch) and then update issue `#161`
    checkboxes and link the evidence to `Kasitek-Labs/agents#176`.
+
+## Follow-up verification at exact published bindings
+
+The audit above describes the earlier source and remains a historical record.
+The following corrections have landed locally and supersede its matching gaps.
+
+- Manual connection creation and path input inference landed in 41729f188.
+- Import connection creation, cURL credential prompts, ad-hoc GET/HEAD connection tests,
+  saved connection links and uncertain-write guidance landed in 37ccd7047.
+- Complex input constraints survive builder edits in 3c2b11d41.
+- Custom MCP headers landed in 1f3af2925, with pure helper extraction and type fixes.
+- Agent Server b6d7fa5 adds exact published tool bindings to GET /v1/agents/:id.
+  Nexus 56891f23b requires these bindings and does not infer pinned versions from timestamps.
+  Deploy both repositories together to enable the exact live baseline.
+- TypeScript passed in both repositories. Binding/discovery helper tests passed 28/28.
+  The broader tools helper suite previously passed 57/57 before the last binding/header changes.
+- Real browser fixture passed at 4a5f568d4 against local Agent Server b6d7fa5. It uses
+  the production Nexus store, disposable PostgreSQL 18 and controlled HTTP/MCP destinations.
+  Checks cover explicit later-page tool acceptance, custom header encryption/no browser storage,
+  manual/cURL/OpenAPI authoring and execution, typed cURL promotion, assignment preservation,
+  exact published binding metadata, all three tool families, denied/approved writes, rotation,
+  disable and independent account, read-only identity, 390px layout and inline-modal Escape.
+- Screenshot evidence remains local at /tmp/nexus161-tools-mobile.png.
+- A production frontend build passed before the later scoped fixes. Repeat the final affected
+  build after remaining signing support is integrated. Managed HTTP action signing remains
+  active implementation work and is not accepted as complete here.
+- Complete version rollback, cancellation and server-switch browser acceptance before closing
+  the aggregate issues. No push, deployment or production migrations were performed.
