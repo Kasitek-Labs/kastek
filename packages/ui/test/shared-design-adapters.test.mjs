@@ -548,6 +548,21 @@ test("AppearanceSettings exposes labeled shared controls and reset action", () =
   assert.match(inProvider, /Colour mode/);
   assert.match(inProvider, /Reset to defaults/);
   assert.match(inProvider, /kt-preferences/);
+
+  const tableSource = source("data-table.tsx");
+  assert.doesNotMatch(
+    tableSource,
+    /className="kt-table-columns-item"[\s\S]{0,200}onClick=/,
+    "DataTable column visibility label must rely on native Checkbox label association instead of a duplicate onClick handler",
+  );
+
+  const appearanceSource = source("appearance-settings.tsx");
+  assert.match(appearanceSource, /const controlled = value !== undefined;/);
+  assert.match(
+    appearanceSource,
+    /if \(!controlled\) \{[\s\S]*shared\.setAppearance\(normalized\);[\s\S]*setInternal\(normalized\);[\s\S]*\}\s*onChange\?\.\(normalized\);/,
+    "AppearanceSettings must update internal or provider state when uncontrolled even if onChange is supplied",
+  );
 });
 
 test("brand, icon and toast adapters use shared design exports", () => {

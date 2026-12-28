@@ -609,17 +609,6 @@ export function DataTable<Row, KeyName extends string = string>({
                           <label
                             key={column.key}
                             className="kt-table-columns-item"
-                            onClick={(event) => {
-                              if (
-                                disabled ||
-                                (event.target as HTMLElement | null)?.closest(
-                                  '[data-slot="checkbox"]',
-                                )
-                              ) {
-                                return;
-                              }
-                              toggleColumn(column);
-                            }}
                           >
                             <Checkbox
                               aria-label={column.label}

@@ -118,34 +118,33 @@ export function AppearanceSettings({
     }),
   );
 
+  const controlled = value !== undefined;
   const base = shared?.defaults ?? DEFAULT_SHARED_APPEARANCE;
-  const current: SharedDesignAppearance =
-    value !== undefined
-      ? normalizeSharedAppearance(
-          {
-            ...base,
-            ...value,
-          },
-          base,
-        )
-      : shared
-        ? shared.appearance
-        : internal;
+  const current: SharedDesignAppearance = controlled
+    ? normalizeSharedAppearance(
+        {
+          ...base,
+          ...value,
+        },
+        base,
+      )
+    : shared
+      ? shared.appearance
+      : internal;
 
   const emit = React.useCallback(
     (next: SharedDesignAppearance) => {
       const normalized = normalizeSharedAppearance(next, base);
-      if (onChange) {
-        onChange(normalized);
-        return;
+      if (!controlled) {
+        if (shared) {
+          shared.setAppearance(normalized);
+        } else {
+          setInternal(normalized);
+        }
       }
-      if (shared) {
-        shared.setAppearance(normalized);
-        return;
-      }
-      setInternal(normalized);
+      onChange?.(normalized);
     },
-    [base, onChange, shared],
+    [base, controlled, onChange, shared],
   );
 
   function stepSize(key: SizeKey, delta: -1 | 1) {
@@ -160,8 +159,9 @@ export function AppearanceSettings({
   }
 
   function reset() {
-    if (!onChange && shared && resetTo === undefined) {
+    if (!controlled && shared && resetTo === undefined) {
       shared.resetAppearance();
+      onChange?.(normalizeSharedAppearance(base, DEFAULT_SHARED_APPEARANCE));
       return;
     }
     emit(

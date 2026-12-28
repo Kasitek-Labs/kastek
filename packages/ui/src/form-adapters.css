@@ -189,7 +189,7 @@
       background-color var(--kt-motion-fast) var(--kt-motion-ease);
   }
 
-  .kt-design .kt-form-select-trigger:hover:enabled {
+  .kt-design .kt-form-select-trigger:hover:not(:disabled):not([aria-disabled="true"]):not([data-disabled]) {
     border-color: var(--kt-muted);
   }
 

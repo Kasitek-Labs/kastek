@@ -8,9 +8,7 @@
 html .kt-design[data-dashboard-root] {
   /* --overlay intentionally inherits the theme.css dark scrim token (never ink-tinted). */
 
-  /* Dashboard shell: flat design surfaces instead of the lab wallpaper/glass. */
-  --lab-glass-strength: 0;
-  --lab-page-transparency: 0;
+  /* Dashboard shell: flat design surfaces by default while inheriting ThemeProvider sliders. */
   --lab-page-rgb: 244 245 246;
   --lab-glass-rgb: 255 255 255;
   --lab-control-bg: var(--kt-surface);
@@ -18,24 +16,40 @@ html .kt-design[data-dashboard-root] {
   --lab-edge-line: var(--kt-line);
   --lab-line: var(--kt-line);
   --lab-hover: var(--kt-hover);
-  --lab-floating-bg: var(--kt-surface);
-  --lab-section-bg: var(--kt-surface);
+  --lab-floating-bg: color-mix(
+    in srgb,
+    var(--kt-surface) calc(100% - var(--lab-glass-strength, 0) * 0.6%),
+    transparent
+  );
+  --lab-section-bg: color-mix(
+    in srgb,
+    var(--kt-surface) calc(100% - var(--lab-glass-strength, 0) * 0.5%),
+    transparent
+  );
   --lab-section-border: var(--kt-line);
   --lab-section-shadow: none;
   --lab-shadow-page: none;
-  --lab-section-radius: 10px;
+}
+
+html[data-lab-accent] .kt-design[data-dashboard-root],
+html[data-lab-accent] .kt-design[data-shared-design-portal-root] {
+  --kt-accent: var(--lab-accent-override);
+  --kt-soft: var(--lab-accent-soft-override);
 }
 
 html .kt-design[data-dashboard-root]:not([data-shared-design-portal-root]) {
-  height: 100dvh;
   min-height: 100dvh;
-  overflow: hidden;
   background: var(--kt-bg);
   color: var(--kt-ink);
 }
 
+html .kt-design[data-dashboard-root]:not([data-shared-design-portal-root]):not(.kasitek-design-public) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
 /* Public auth and onboarding routes keep the shared boundary without app chrome. */
-.kt-design[data-dashboard-root].kasitek-design-public {
+html .kt-design[data-dashboard-root].kasitek-design-public:not([data-shared-design-portal-root]) {
   height: auto;
   min-height: 100dvh;
   overflow: visible;
@@ -70,7 +84,7 @@ html .kt-design[data-dashboard-root]:not([data-shared-design-portal-root]) {
   color: var(--kt-bg);
 }
 
-.kt-design[data-dashboard-root] [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+.kt-design[data-dashboard-root] [data-slot="button"][data-variant="default"]:hover:not(:disabled):not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--kt-ink) 88%, var(--kt-bg));
 }
 
