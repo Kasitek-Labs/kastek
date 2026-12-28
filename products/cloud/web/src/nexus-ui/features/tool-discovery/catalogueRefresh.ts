@@ -2,9 +2,9 @@ import { apiV1 } from "../../api";
 import { asRecord, normalizeCatalogueStatus, toolDiscoveryScopeKey } from "./helpers";
 import type { CatalogueStatus } from "./types";
 
-/** Brief status checks while a requested background sync is running. Never re-triggers sync. */
-export const CATALOGUE_SYNC_POLL_INTERVAL_MS = 2_000;
-export const CATALOGUE_SYNC_POLL_MAX_ATTEMPTS = 90;
+/** Monitor an active download for up to 30 minutes. Never re-triggers sync. */
+export const CATALOGUE_SYNC_POLL_INTERVAL_MS = 10_000;
+export const CATALOGUE_SYNC_POLL_MAX_ATTEMPTS = 180;
 
 export interface CatalogueRefreshBody {
   mode: "auto";
