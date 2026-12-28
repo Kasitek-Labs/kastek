@@ -32,6 +32,17 @@ The Nexus web client could not reach the control-plane API. If you are running t
 
 Nexus opens the server workspace directly from the Agent Server. If the workspace loads but data is missing, check the same data on the Agent Server itself and confirm the credential has the required permissions.
 
+## Tools are missing or cannot be changed
+
+- **HTTP tools unavailable / importers missing** — the Agent Server does not advertise the required `capabilities.tools` flags. Upgrade the Agent Server to a build that includes issue `#176` tool APIs. Existing connections and tool versions stay on the server.
+- **Registry search unavailable or Explore disabled** — the server is in curated-only mode or the catalogue is disabled. Use **Recommended** or a custom MCP connection.
+- **Built-in tool shows Setup required** — configure the prerequisite, such as a web search provider under **Providers → Web search**. Built-ins are selected per agent.
+- **Controls are disabled** — read-only members cannot manage connections, edit or test actions, accept discovery changes or assign tools. Confirm your workspace role and tool permissions on the active Agent Server.
+- **An MCP OAuth connection is pending** — complete sign-in in the opened tab, or use **Resume authorization** or **Cancel pending** in **Tools**. Check **Settings → OAuth apps** when a pre-registered provider requires a workspace OAuth app.
+- **A tool warning appears before deployment** — review the tool and permission diff in the agent **Deploy** dialog. Changed MCP capabilities require review before acceptance.
+
+See [Tools and connections](/nexus/tools/) for supported capabilities, managed credentials, import behavior, limits and rollback.
+
 ## A run failed
 
 Open the run from **Activity** or the Overview. Read the last recorded event to find the failing agent, tool call or provider step. Nexus does not retry or edit runs. Fix the cause on the server and start a new run.
