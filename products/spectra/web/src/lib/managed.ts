@@ -422,6 +422,61 @@ export const managedApi = {
       method: "POST",
       body: {},
     }),
+  profileInstallDestinations: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ destinations: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/profile-installations/destinations`,
+      { signal },
+    ),
+  previewProfileInstall: (workspaceId: string, profileId: string, revision: number, body: Record<string, unknown>) =>
+    request<{ preview: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/revisions/${revision}/install-preview`,
+      { method: "POST", body },
+    ),
+  createProfileInstallation: (workspaceId: string, profileId: string, body: Record<string, unknown>) =>
+    request<{ installation: Record<string, any>; replayed: boolean; deployment?: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}/installations`,
+      { method: "POST", body },
+    ),
+  profileInstallations: (
+    workspaceId: string,
+    filters: { profileId?: string; connectionId?: string; limit?: number } = {},
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.profileId) params.set("profileId", filters.profileId);
+    if (filters.connectionId) params.set("connectionId", filters.connectionId);
+    if (filters.limit) params.set("limit", String(filters.limit));
+    const query = params.toString();
+    return request<{ installations: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/profile-installations${query ? `?${query}` : ""}`,
+      { signal },
+    );
+  },
+  profileInstallationUpgradePreview: (workspaceId: string, installationId: string, body: Record<string, unknown>) =>
+    request<{ preview: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/profile-installations/${encodeURIComponent(installationId)}/upgrade-preview`,
+      { method: "POST", body },
+    ),
+  profileInstallationRebindPreview: (workspaceId: string, installationId: string, body: Record<string, unknown>) =>
+    request<{ preview: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/profile-installations/${encodeURIComponent(installationId)}/rebind-preview`,
+      { method: "POST", body },
+    ),
+  upgradeProfileInstallation: (workspaceId: string, installationId: string, body: Record<string, unknown>) =>
+    request<{ installation: Record<string, any>; replayed: boolean; deployment?: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/profile-installations/${encodeURIComponent(installationId)}/upgrade`,
+      { method: "POST", body },
+    ),
+  rebindProfileInstallation: (workspaceId: string, installationId: string, body: Record<string, unknown>) =>
+    request<{ installation: Record<string, any>; replayed: boolean; deployment?: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/profile-installations/${encodeURIComponent(installationId)}/rebind`,
+      { method: "POST", body },
+    ),
+  startProfileInstallOauth: (workspaceId: string, body: Record<string, unknown>) =>
+    request<Record<string, any>>(
+      `/api/workspaces/${workspaceId}/profile-installations/oauth/start`,
+      { method: "POST", body },
+    ),
 
   /* ------------------------------------------------- evaluation environments */
   environments: (workspaceId: string, includeArchived = false, signal?: AbortSignal) =>
@@ -675,7 +730,7 @@ export const managedApi = {
       { signal },
     ),
   connectionAgents: (workspaceId: string, connectionId: string, signal?: AbortSignal) =>
-    request<{ agents: Array<Record<string, any>> }>(
+    request<{ connection?: Record<string, any>; agents: Array<Record<string, any>> }>(
       `/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}/agents`,
       { signal },
     ),
