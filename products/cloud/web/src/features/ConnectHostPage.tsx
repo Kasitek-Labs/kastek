@@ -914,7 +914,7 @@ export function ConnectHostPage() {
       onToggle={(event) => setManualSetupOpen(event.currentTarget.open)}
       className="connect-details"
     >
-      {commands ? (
+      {manualSetupOpen && commands ? (
         <div className="cloud-form cloud-top-gap">
           {renderCommandBox("env", "1. Token (shown once)", commands.env)}
           {renderCommandBox("docker", "2a. Docker", commands.docker)}
