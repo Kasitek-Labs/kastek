@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { SharedDesignProvider, useDesignKit } from "@kasitek-labs/ui/design-provider";
@@ -285,4 +288,21 @@ test("canonical design kit hook exposes shell primitives inside the provider", (
   }
   assert.match(provider(h(Probe)), />provider</);
   assert.throws(() => render(h(Probe)), /useDesignKit must be used within/);
+});
+
+test("anchor button hover/disabled and adapter hover CSS do not rely on :enabled", () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const readCss = (name) => fs.readFileSync(path.join(__dirname, "../src", name), "utf8");
+  const sharedCss = readCss("shared-adapters.css");
+  assert.match(
+    sharedCss,
+    /\.kt-design \.kt-btn:is\(\.kt-secondary, \.kt-ghost\):not\(\.kt-link\):hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)/,
+  );
+  assert.match(
+    sharedCss,
+    /\.kt-design \.kt-btn:is\(\.kt-primary, \.kt-danger\):hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)/,
+  );
+  assert.match(sharedCss, /\.kt-design \.kt-btn\[aria-disabled="true"\]/);
+  assert.doesNotMatch(readCss("form-adapters.css"), /:hover:enabled/);
+  assert.doesNotMatch(readCss("nav-adapters.css"), /:hover:enabled/);
 });

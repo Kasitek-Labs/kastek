@@ -4,11 +4,12 @@ type ThemeStyle = Record<string, string>;
 
 /**
  * Tenant branding writes legacy tokens inline on <html>. While the dashboard
- * design provider is mounted, pilot-theme.css remaps --primary, --ring,
- * --sidebar-primary and --chart-1 to var(--kt-accent) on the design provider
- * and portal-root body, so Vessel's accent intentionally overrides
- * branding.primaryColor. The tenant values remain available to consumers
- * outside the provider.
+ * design provider is mounted, @kasitek-labs/ui/theme.css maps Tailwind color
+ * utilities (--color-primary, --color-ring, --color-sidebar-primary, etc.)
+ * directly to var(--kt-accent) and .kt-design[data-dashboard-root] owns the
+ * Vessel accent, so Vessel's accent intentionally overrides inline tenant
+ * tokens on <html>. The tenant values remain available to consumers outside
+ * the provider.
  */
 export function buildTenantThemeStyle(
   context: PublicTenantContext | null | undefined,

@@ -121,11 +121,32 @@
     font-size: var(--kt-caption);
   }
 
+  /* Mirror canonical @kasitek/design button hover/disabled styles for non-button
+     elements rendered via Button asChild (e.g. links), which never match :enabled/:disabled. */
+  .kt-design .kt-btn:is(.kt-secondary, .kt-ghost):not(.kt-link):hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--kt-hover);
+    color: var(--kt-ink);
+  }
+
+  .kt-design .kt-btn:is(.kt-primary, .kt-danger):hover:not(:disabled):not([aria-disabled="true"]) {
+    background: color-mix(in srgb, var(--kt-button-fill) 88%, var(--kt-bg));
+  }
+
+  .kt-design .kt-btn[aria-disabled="true"] {
+    opacity: 0.52;
+    cursor: not-allowed;
+  }
+
   .kt-design .kt-table-columns-item {
     display: flex;
     align-items: center;
     gap: var(--kt-space-2);
     padding: 4px 2px;
+    cursor: pointer;
+  }
+
+  .kt-design .kt-table-columns-item:has([data-slot="checkbox"]:disabled) {
+    cursor: not-allowed;
   }
 
   .kt-design .kt-table-columns-note {

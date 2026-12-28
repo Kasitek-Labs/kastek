@@ -110,7 +110,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
     sim,
     now,
   } = store;
-  const { accentPreset, reduceMotion, setReduceMotion } = useTheme();
+  const { accentPreset, hasCustomAccent, resetAccent, reduceMotion, setReduceMotion } = useTheme();
   const kit = useDesignKit();
   const { confirm } = useConfirmationDialog();
   const navigate = useNavigate();
@@ -780,15 +780,25 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
         </TabsContent>
 
         <TabsContent value="appearance">
-          <kit.Callout tone="info" className="mb-3">
-            Shared design system — surface finish and the {product === "agency" ? "Vessel" : "Ripple"} product accent are controlled by{" "}
-            <code>@kasitek/design</code>. Color scheme and Reduce motion still apply.
-          </kit.Callout>
           <ColorScheme />
           <div className="settings-accent">
-            <h2 className="settings-label">
-              Accent color <span>{accentPreset.name}</span>
-            </h2>
+            <div className="mb-1 flex items-center justify-between">
+              <h2 className="settings-label">
+                Accent color{" "}
+                <span>{hasCustomAccent ? accentPreset.name : "Product default"}</span>
+              </h2>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="px-2 text-xs text-muted-foreground"
+                aria-label="Reset accent"
+                disabled={!hasCustomAccent}
+                onClick={resetAccent}
+              >
+                Reset
+              </Button>
+            </div>
             <AccentPicker showLabel={false} className="settings-swatches" />
           </div>
           <SectionAppearance group="glass" />

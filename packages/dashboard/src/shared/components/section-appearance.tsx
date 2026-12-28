@@ -4,10 +4,7 @@ import { appearanceOptions, useTheme } from "@/shared/theme";
 import "./section-appearance.css";
 
 const groups = {
-  glass: [
-    { title: "Glass", settings: ["glass", "transparency"] },
-    { title: "Wallpaper", settings: ["blur", "overlay", "opacity"] },
-  ],
+  glass: [{ title: "Glass", settings: ["glass", "transparency"] }],
   layout: [{ title: "Layout", settings: ["gap", "radius"] }],
 } as const;
 

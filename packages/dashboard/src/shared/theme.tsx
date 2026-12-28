@@ -38,7 +38,7 @@ export const appearanceOptions = {
     label: "Glass strength",
     min: 0,
     max: 100,
-    initial: 50,
+    initial: 0,
     unit: "%",
     key: "kasitek-lab-glass",
     property: "--lab-glass-strength",
@@ -47,37 +47,10 @@ export const appearanceOptions = {
     label: "Page transparency",
     min: 0,
     max: 100,
-    initial: 56,
+    initial: 0,
     unit: "%",
     key: "kasitek-lab-page-transparency",
     property: "--lab-page-transparency",
-  },
-  blur: {
-    label: "Background blur",
-    min: 0,
-    max: 100,
-    initial: 0,
-    unit: "%",
-    key: "kasitek-lab-bg-blur",
-    property: "--lab-bg-blur",
-  },
-  overlay: {
-    label: "Background overlay",
-    min: 0,
-    max: 100,
-    initial: 0,
-    unit: "%",
-    key: "kasitek-lab-bg-overlay",
-    property: "--lab-bg-overlay",
-  },
-  opacity: {
-    label: "Background opacity",
-    min: 0,
-    max: 100,
-    initial: 100,
-    unit: "%",
-    key: "kasitek-lab-bg-opacity",
-    property: "--lab-bg-opacity",
   },
   gap: {
     label: "Section spacing",
@@ -92,7 +65,7 @@ export const appearanceOptions = {
     label: "Corner radius",
     min: 6,
     max: 22,
-    initial: 16,
+    initial: 10,
     unit: "px",
     key: "kasitek-lab-radius",
     property: "--lab-section-radius",
@@ -113,7 +86,9 @@ type ThemeValue = {
   setTheme: (theme: LabThemePreference) => void;
   toggleTheme: () => void;
   accent: LabAccentId;
+  hasCustomAccent: boolean;
   setAccent: (accent: LabAccentId) => void;
+  resetAccent: () => void;
   accentPreset: LabAccentPreset;
 };
 
@@ -188,11 +163,12 @@ export function migrateLegacyDashboardAppearance(storage?: Storage | null): void
   if (legacyMotion !== null) safeRemove(resolved, LEGACY_MOTION_STORAGE_KEY);
 }
 
-function initialAccent(): LabAccentId {
+function initialCustomAccent(): LabAccentId | null {
   try {
-    return findAccent(localStorage.getItem(ACCENT_STORAGE_KEY)).id;
+    const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
+    return LAB_ACCENTS.find((preset) => preset.id === stored)?.id ?? null;
   } catch {
-    return "blue";
+    return null;
   }
 }
 
@@ -230,7 +206,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const themePreference: LabThemePreference = sharedAppearance.theme;
   const reduceMotion = sharedAppearance.motion === "reduce";
-  const [accent, setAccentState] = React.useState<LabAccentId>(initialAccent);
+  const [customAccent, setCustomAccent] = React.useState<LabAccentId | null>(
+    initialCustomAccent,
+  );
+  const hasCustomAccent = customAccent !== null;
+  const accent: LabAccentId = customAccent ?? "blue";
   const [appearance, setAppearanceState] = React.useState(initialAppearance);
 
   const setTheme = React.useCallback(
@@ -252,13 +232,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const setAccent = React.useCallback((next: LabAccentId) => {
-    if (LAB_ACCENTS.some((preset) => preset.id === next)) setAccentState(next);
+    if (!LAB_ACCENTS.some((preset) => preset.id === next)) return;
+    setCustomAccent(next);
+    const storage = defaultStorage();
+    if (storage) safeSet(storage, ACCENT_STORAGE_KEY, next);
+  }, []);
+
+  const resetAccent = React.useCallback(() => {
+    setCustomAccent(null);
+    const storage = defaultStorage();
+    if (storage) safeRemove(storage, ACCENT_STORAGE_KEY);
   }, []);
 
   React.useLayoutEffect(() => {
     const root = document.documentElement;
-    const preset = findAccent(accent);
-    const tokens = theme === "dark" ? preset.dark : preset.light;
 
     // Document theme/attributes mirror the shared provider; html[data-accent]
     // is the provider product accent, not the dashboard-local lab palette.
@@ -272,14 +259,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       effectiveAppearance.motion === "reduce",
     );
 
-    // Dashboard-local lab accent tokens remain available to legacy CSS.
-    root.style.setProperty("--brand", tokens.base);
-    root.style.setProperty("--brand-strong", tokens.strong);
-    root.style.setProperty("--brand-soft", tokens.soft);
-    root.style.setProperty("--appearance-accent", tokens.base);
-    root.style.setProperty("--appearance-accent-strong", tokens.strong);
-    root.style.setProperty("--appearance-accent-soft", tokens.soft);
-    root.style.setProperty("--chart-1", tokens.base);
+    if (customAccent !== null) {
+      const preset = findAccent(customAccent);
+      const tokens = theme === "dark" ? preset.dark : preset.light;
+      root.dataset.labAccent = customAccent;
+      root.style.setProperty("--lab-accent-override", tokens.base);
+      root.style.setProperty("--lab-accent-soft-override", tokens.soft);
+    } else {
+      delete root.dataset.labAccent;
+      root.style.removeProperty("--lab-accent-override");
+      root.style.removeProperty("--lab-accent-soft-override");
+    }
 
     for (const setting of settings) {
       const { property, unit } = appearanceOptions[setting];
@@ -289,8 +279,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       );
     }
   }, [
-    accent,
     appearance,
+    customAccent,
     effectiveAppearance.motion,
     sharedAppearance.accent,
     theme,
@@ -299,7 +289,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     try {
-      localStorage.setItem(ACCENT_STORAGE_KEY, accent);
       for (const setting of settings) {
         localStorage.setItem(
           appearanceOptions[setting].key,
@@ -309,7 +298,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Keep live customization available when storage is blocked.
     }
-  }, [accent, appearance]);
+  }, [appearance]);
 
   const value = React.useMemo<ThemeValue>(
     () => ({
@@ -328,13 +317,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setTheme,
       toggleTheme,
       accent,
+      hasCustomAccent,
       setAccent,
+      resetAccent,
       accentPreset: findAccent(accent),
     }),
     [
       accent,
       appearance,
+      hasCustomAccent,
       reduceMotion,
+      resetAccent,
       setAccent,
       setReduceMotion,
       setTheme,

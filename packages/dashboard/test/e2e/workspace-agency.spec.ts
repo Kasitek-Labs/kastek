@@ -111,6 +111,16 @@ async function readDesignScope(page: Page) {
       probe.remove();
       return color;
     };
+    const probeTailwindPrimary = (scope: HTMLElement) => {
+      const probe = document.createElement("span");
+      probe.className = "text-primary";
+      probe.style.position = "absolute";
+      probe.style.visibility = "hidden";
+      scope.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
     const providerStyle = getComputedStyle(provider);
     const portalStyle = getComputedStyle(portal);
     const token = (style: CSSStyleDeclaration, name: string) =>
@@ -125,10 +135,7 @@ async function readDesignScope(page: Page) {
         publicClass: provider.classList.contains("kasitek-design-public"),
         accentToken: token(providerStyle, "--kt-accent"),
         accentColor: probeColor(provider, "--kt-accent"),
-        primaryColor: probeColor(provider, "--primary"),
-        ringToken: token(providerStyle, "--ring"),
-        sidebarPrimaryToken: token(providerStyle, "--sidebar-primary"),
-        chartOneToken: token(providerStyle, "--chart-1"),
+        tailwindPrimaryColor: probeTailwindPrimary(provider),
         uiToken: token(providerStyle, "--kt-ui"),
         contentToken: token(providerStyle, "--kt-content"),
         codeToken: token(providerStyle, "--kt-code"),
@@ -141,7 +148,7 @@ async function readDesignScope(page: Page) {
         mode: portal.dataset.mode,
         accentToken: token(portalStyle, "--kt-accent"),
         accentColor: probeColor(portal, "--kt-accent"),
-        primaryColor: probeColor(portal, "--primary"),
+        tailwindPrimaryColor: probeTailwindPrimary(portal),
         uiToken: token(portalStyle, "--kt-ui"),
         contentToken: token(portalStyle, "--kt-content"),
         codeToken: token(portalStyle, "--kt-code"),
@@ -154,16 +161,13 @@ function expectVesselPrecedence(scope: Awaited<ReturnType<typeof readDesignScope
   expect(scope.tenantInlinePrimary).not.toBe("");
   expect(scope.provider.accent).toBe("vessel");
   expect(scope.provider.accentToken).not.toBe("");
-  expect(scope.provider.accentColor).toBe(scope.provider.primaryColor);
-  expect(scope.provider.primaryColor).not.toBe(scope.tenantPrimaryColor);
-  expect(scope.provider.ringToken).toBe(scope.provider.accentToken);
-  expect(scope.provider.sidebarPrimaryToken).toBe(scope.provider.accentToken);
-  expect(scope.provider.chartOneToken).toBe(scope.provider.accentToken);
-  expect(scope.portal.accent).toBe(scope.provider.accent);
+  expect(scope.provider.accentColor).toBe(scope.provider.tailwindPrimaryColor);
+  expect(scope.provider.accentColor).not.toBe(scope.tenantPrimaryColor);
+  expect(scope.portal.accent).toBe("vessel");
   expect(scope.portal.mode).toBe(scope.provider.mode);
   expect(scope.portal.accentToken).toBe(scope.provider.accentToken);
   expect(scope.portal.accentColor).toBe(scope.provider.accentColor);
-  expect(scope.portal.primaryColor).toBe(scope.provider.primaryColor);
+  expect(scope.portal.tailwindPrimaryColor).toBe(scope.provider.accentColor);
   expect(scope.portal.uiToken).toBe(scope.provider.uiToken);
   expect(scope.portal.contentToken).toBe(scope.provider.contentToken);
   expect(scope.portal.codeToken).toBe(scope.provider.codeToken);
@@ -679,6 +683,27 @@ test("Agency portal slug entry stays public, captures the tenant slug and mirror
   );
   expectVesselPrecedence(scope);
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>(
+        ".kt-design[data-dashboard-root]:not([data-shared-design-portal-root])",
+      );
+      return root ? getComputedStyle(root).overflowY : null;
+    }),
+  ).toBe("visible");
+  await page.setViewportSize({ width: 390, height: 320 });
+  const scrollState = await page.evaluate(() => {
+    window.scrollTo(0, 300);
+    return {
+      scrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+      scrollY: window.scrollY,
+    };
+  });
+  expect(scrollState.scrollHeight).toBeGreaterThan(scrollState.innerHeight);
+  expect(scrollState.scrollY).toBeGreaterThan(0);
+
   expect(requests.external).toEqual([]);
   expect(requests.api.every((url) => url.startsWith(AGENCY))).toBe(true);
 });
@@ -742,7 +767,16 @@ test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and 
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
 
   await page.goto(GROWTH + "/");
-  await expect(page).toHaveURL(GROWTH + "/growth");
+  await expect(page).toHaveURL(GROWTH + "/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: /Grow your\s*business\./ }),
+  ).toBeVisible();
+  await expect(page.locator(".lab-panel-trigger")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+L");
+  await expect(page.getByRole("heading", { name: "Lab controls" })).toHaveCount(0);
+
+  await page.goto(GROWTH + "/growth/pricing");
+  await expect(page).toHaveURL(GROWTH + "/growth/pricing");
   await expect(page.locator(".lab-panel-trigger")).toHaveCount(0);
   const growthTryDemo = page.getByRole("link", { name: "Try demo" });
   await expect(growthTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
@@ -752,12 +786,27 @@ test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and 
   await page.waitForURL(NORMAL_DEMO + "/growth/campaigns");
   await expectNoLabControls(page);
   await page.goto(GROWTH + "/growth/catalog");
-  await expect(page).toHaveURL(GROWTH + "/growth");
+  await expect(page).toHaveURL(GROWTH + "/");
+  await expect(page.getByRole("heading", { name: "Catalog" })).toHaveCount(0);
   await page.goto(GROWTH + "/catalog");
-  await expect(page).toHaveURL(GROWTH + "/growth");
+  await expect(page).toHaveURL(GROWTH + "/");
+  await expect(page.getByRole("heading", { name: "Catalog" })).toHaveCount(0);
+  await page.goto(GROWTH + "/agency/catalog");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Catalog" })).toHaveCount(0);
+  await expect(page.locator(".lab-panel-trigger")).toHaveCount(0);
 
   await page.goto(AGENCY + "/");
-  await expect(page).toHaveURL(AGENCY + "/agency");
+  await expect(page).toHaveURL(AGENCY + "/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: /Give clients\s*a place of\s*their own\./ }),
+  ).toBeVisible();
+  await expect(page.locator(".lab-panel-trigger")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+L");
+  await expect(page.getByRole("heading", { name: "Lab controls" })).toHaveCount(0);
+
+  await page.goto(AGENCY + "/agency/pricing");
+  await expect(page).toHaveURL(AGENCY + "/agency/pricing");
   await expect(page.locator(".lab-panel-trigger")).toHaveCount(0);
   const agencyTryDemo = page.getByRole("link", { name: "Try demo" });
   await expect(agencyTryDemo).toHaveAttribute("href", NORMAL_DEMO + "/");
@@ -768,9 +817,11 @@ test("A14: ordinary Demo and standalone hosts hide Lab controls and Catalog and 
   await expect(page.locator(".lab-content h1")).toContainText("Vessel Overview");
   await expectNoLabControls(page);
   await page.goto(AGENCY + "/agency/catalog");
-  await expect(page).toHaveURL(AGENCY + "/agency");
+  await expect(page).toHaveURL(AGENCY + "/");
+  await expect(page.getByRole("heading", { name: "Catalog" })).toHaveCount(0);
   await page.goto(AGENCY + "/growth/catalog");
-  await expect(page).toHaveURL(AGENCY + "/agency");
+  await expect(page).toHaveURL(AGENCY + "/");
+  await expect(page.getByRole("heading", { name: "Catalog" })).toHaveCount(0);
 
   expect(requests.external).toEqual([]);
   expect(
@@ -839,7 +890,8 @@ test("A14: Demo Lab exposes scenarios, clock, injections and reset that preserve
   await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "dark" }).click();
   await page.getByRole("button", { name: "Amber accent" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "vessel");
+  await expect(page.locator("html")).toHaveAttribute("data-lab-accent", "amber");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-theme")))
     .toBe("dark");
@@ -908,6 +960,7 @@ test("A14: Demo Lab exposes scenarios, clock, injections and reset that preserve
   expect(await page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent"))).toBe("amber");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
+  await expect(page.locator("html")).toHaveAttribute("data-lab-accent", "amber");
 
   expect(requests.external).toEqual([]);
   expect(requests.api).toEqual([]);
@@ -969,15 +1022,53 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
   const scheme = page.getByRole("group", { name: "Color scheme" });
   await scheme.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "ripple");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-theme")))
     .toBe("dark");
+
+  const readAccentColors = () =>
+    page.evaluate(() => {
+      const probe = (selector: string) => {
+        const host = document.querySelector<HTMLElement>(selector);
+        if (!host) throw new Error(`Missing ${selector}`);
+        const el = document.createElement("span");
+        el.style.color = "var(--kt-accent)";
+        el.style.position = "absolute";
+        el.style.visibility = "hidden";
+        host.appendChild(el);
+        const color = getComputedStyle(el).color;
+        el.remove();
+        return color;
+      };
+      return {
+        provider: probe(".kt-design[data-dashboard-root]:not([data-shared-design-portal-root])"),
+        portal: probe("[data-shared-design-portal-root]"),
+      };
+    });
+
+  const rippleDarkAccent = await readAccentColors();
   await page.getByRole("button", { name: "Amber accent", exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "ripple");
+  await expect(page.locator("html")).toHaveAttribute("data-lab-accent", "amber");
   await expect(page.locator(".settings-accent")).toContainText("Amber");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent")))
     .toBe("amber");
+  const amberDarkAccent = await readAccentColors();
+  expect(amberDarkAccent.provider).toBe("rgb(251, 191, 36)");
+  expect(amberDarkAccent.portal).toBe(amberDarkAccent.provider);
+  expect(amberDarkAccent.provider).not.toBe(rippleDarkAccent.provider);
+
+  const initialSectionStyle = await page.evaluate(() => {
+    const section = document.querySelector<HTMLElement>(".lab-section");
+    if (!section) throw new Error("Missing .lab-section");
+    const style = getComputedStyle(section);
+    return {
+      backgroundColor: style.backgroundColor,
+      borderTopLeftRadius: style.borderTopLeftRadius,
+    };
+  });
 
   const glassLabel = page.locator("label", { hasText: "Glass strength" });
   const glassSlider = glassLabel.locator('input[type="range"]');
@@ -988,12 +1079,50 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-glass")))
     .toBe(String(initialGlass + 1));
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const provider = document.querySelector<HTMLElement>(
+          ".kt-design[data-dashboard-root]:not([data-shared-design-portal-root])",
+        );
+        return provider ? getComputedStyle(provider).getPropertyValue("--lab-glass-strength").trim() : "";
+      }),
+    )
+    .toBe(String(initialGlass + 1));
+  const updatedSectionBg = await page.evaluate(() => {
+    const section = document.querySelector<HTMLElement>(".lab-section");
+    return section ? getComputedStyle(section).backgroundColor : "";
+  });
+  expect(updatedSectionBg).not.toBe(initialSectionStyle.backgroundColor);
+
+  const radiusLabel = page.locator("label", { hasText: "Corner radius" });
+  const radiusSlider = radiusLabel.locator('input[type="range"]');
+  await radiusSlider.fill("14");
+  await expect(radiusLabel).toContainText("14px");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const section = document.querySelector<HTMLElement>(".lab-section");
+        return section ? getComputedStyle(section).borderTopLeftRadius : "";
+      }),
+    )
+    .toBe("14px");
+  expect(initialSectionStyle.borderTopLeftRadius).not.toBe("14px");
+
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "ripple");
+  await expect(page.locator("html")).toHaveAttribute("data-lab-accent", "amber");
+  expect((await readAccentColors()).provider).toBe("rgb(251, 191, 36)");
   await expect(
     page.locator("label", { hasText: "Glass strength" }).locator('input[type="range"]'),
   ).toHaveValue(String(initialGlass + 1));
+  await page.getByRole("button", { name: "Reset accent", exact: true }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-lab-accent");
+  await expect
+    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent")))
+    .toBeNull();
+  expect((await readAccentColors()).provider).toBe(rippleDarkAccent.provider);
   await page.getByRole("button", { name: "Use light theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 

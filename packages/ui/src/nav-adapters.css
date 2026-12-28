@@ -245,7 +245,7 @@
       background-color var(--kt-motion-fast) var(--kt-motion-ease);
   }
 
-  .kt-design .kt-nav-tab:hover:enabled {
+  .kt-design .kt-nav-tab:hover:not(:disabled):not([aria-disabled="true"]):not([data-disabled]) {
     background: color-mix(in srgb, var(--kt-hover) 65%, transparent);
     color: var(--kt-ink);
   }

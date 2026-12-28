@@ -1,15 +1,16 @@
-import { useEffect, type ReactNode } from "react";
-import { ConfirmationProvider } from "@kasitek-labs/ui/confirmation-provider";
+import { useState, type ReactNode } from "react";
+import { MemoryRouter, useInRouterContext } from "react-router-dom";
 import {
-  SharedDesignProvider,
-  useSharedDesignContext,
-} from "@kasitek-labs/ui/design-provider";
-import { Toaster } from "@kasitek-labs/ui/sonner";
+  NEXUS_APPEARANCE_STORAGE_KEYS,
+  NexusDesignFoundation,
+  bootstrapNexusAppearance,
+} from "../../src/app/session";
 
 /**
- * Test-fixture mirror of the production Nexus design foundation: one shared
- * provider, portal root, confirmation provider and toaster on the console
- * surface. Fixtures may pin the resolved theme through the URL.
+ * Test-fixture wrapper over the production Nexus design foundation so browser
+ * tests exercise real appearance persistence, legacy migration, portal scoping
+ * and public-route isolation. Fixtures may seed the initial theme through the
+ * optional `theme` prop.
  */
 export function FixtureFoundation({
   theme,
@@ -18,39 +19,23 @@ export function FixtureFoundation({
   theme?: "light" | "dark";
   children: ReactNode;
 }) {
-  return (
-    <SharedDesignProvider
-      className="nexus-console-root"
-      accent="nexus"
-      defaultValue={theme ? { theme } : { theme: "system" }}
-    >
-      <FixtureSurface theme={theme}>{children}</FixtureSurface>
-    </SharedDesignProvider>
-  );
-}
+  const inRouter = useInRouterContext();
+  useState(() => {
+    if (theme && typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(NEXUS_APPEARANCE_STORAGE_KEYS.theme, theme);
+      } catch {
+        // Ignore unavailable storage.
+      }
+    }
+    bootstrapNexusAppearance();
+    return true;
+  });
 
-function FixtureSurface({
-  theme,
-  children,
-}: {
-  theme?: "light" | "dark";
-  children: ReactNode;
-}) {
-  const shared = useSharedDesignContext();
-  const resolved = theme ?? shared?.resolvedTheme ?? "light";
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.surface = "console";
-    root.dataset.theme = resolved;
-    root.classList.toggle("dark", resolved === "dark");
-    root.style.colorScheme = resolved;
-  }, [resolved]);
-
-  return (
-    <ConfirmationProvider>
-      {children}
-      <Toaster />
-    </ConfirmationProvider>
+  const content = <NexusDesignFoundation>{children}</NexusDesignFoundation>;
+  return inRouter ? (
+    content
+  ) : (
+    <MemoryRouter initialEntries={["/console"]}>{content}</MemoryRouter>
   );
 }

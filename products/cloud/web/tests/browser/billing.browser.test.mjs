@@ -59,10 +59,15 @@ async function readActionStyles(locator) {
     };
   });
   await locator.hover();
-  const hoverDecoration = await locator.evaluate(
-    (element) => getComputedStyle(element).textDecorationLine,
-  );
-  return { ...rest, hoverDecoration };
+  const hover = await locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      hoverBackgroundColor: style.backgroundColor,
+      hoverColor: style.color,
+      hoverDecoration: style.textDecorationLine,
+    };
+  });
+  return { ...rest, ...hover };
 }
 
 function createBillingApi(fixtureOrigin) {
@@ -478,7 +483,111 @@ if (skip) {
             button.hoverDecoration,
             `Servers ${surface} link button hover decoration should match the native Deployments button`,
           );
+          assert.equal(
+            link.hoverBackgroundColor,
+            button.hoverBackgroundColor,
+            `Servers ${surface} link button hover background should match the native Deployments button`,
+          );
+          assert.equal(
+            link.hoverColor,
+            button.hoverColor,
+            `Servers ${surface} link button hover text color should match the native Deployments button`,
+          );
+          assert.notEqual(
+            link.hoverBackgroundColor,
+            link.backgroundColor,
+            `Servers ${surface} link button background should change on hover`,
+          );
+          assert.notEqual(
+            button.hoverBackgroundColor,
+            button.backgroundColor,
+            `Deployments ${surface} native button background should change on hover`,
+          );
         }
+        assert.deepEqual(pageErrors, []);
+      } finally {
+        await page.close();
+      }
+    });
+
+    test("production NexusDesignFoundation migrates legacy theme, persists appearance and isolates public login", async () => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const pageErrors = [];
+      page.on("pageerror", (error) => pageErrors.push(error.message));
+      const fixtureUrl = (route) =>
+        `${fixtureOrigin}/tests/fixtures/billing/index.html?route=${encodeURIComponent(route)}`;
+      try {
+        // 1. Legacy migration from kasitek-cloud:theme -> kasitek-nexus-theme.
+        await page.goto(fixtureUrl("/settings"), { waitUntil: "domcontentloaded" });
+        await page.evaluate(() => {
+          window.localStorage.clear();
+          window.localStorage.setItem("kasitek-cloud:theme", "dark");
+        });
+        await page.goto(fixtureUrl("/settings"), { waitUntil: "networkidle" });
+        await page.getByRole("heading", { name: "Settings", exact: true }).waitFor({ timeout: 15_000 });
+        assert.deepEqual(
+          await page.evaluate(() => ({
+            legacy: window.localStorage.getItem("kasitek-cloud:theme"),
+            migrated: window.localStorage.getItem("kasitek-nexus-theme"),
+            surface: document.documentElement.dataset.surface,
+            theme: document.documentElement.dataset.theme,
+            rootMode: document.querySelector(".kt-design")?.getAttribute("data-mode"),
+          })),
+          {
+            legacy: null,
+            migrated: "dark",
+            surface: "console",
+            theme: "dark",
+            rootMode: "dark",
+          },
+        );
+
+        // 2. Appearance persistence across reload.
+        await page.getByRole("button", { name: "Increase interface size", exact: true }).click();
+        assert.equal(
+          await page.evaluate(() => window.localStorage.getItem("kasitek-nexus-ui-size")),
+          "15",
+        );
+        const uiAfterClick = await page.evaluate(() => {
+          const root = document.querySelector(".kt-design");
+          return root ? getComputedStyle(root).getPropertyValue("--kt-ui").trim() : "";
+        });
+        await page.reload({ waitUntil: "networkidle" });
+        await page.getByRole("heading", { name: "Settings", exact: true }).waitFor({ timeout: 15_000 });
+        const persisted = await page.evaluate(() => {
+          const root = document.querySelector(".kt-design");
+          const outputs = Array.from(document.querySelectorAll('[data-slot="appearance-settings"] output')).map(
+            (el) => el.textContent?.trim(),
+          );
+          return {
+            uiSize: window.localStorage.getItem("kasitek-nexus-ui-size"),
+            ktUi: root ? getComputedStyle(root).getPropertyValue("--kt-ui").trim() : "",
+            outputs,
+          };
+        });
+        assert.equal(persisted.uiSize, "15");
+        assert.equal(persisted.ktUi, uiAfterClick);
+        assert.ok(persisted.outputs.includes("15 px"), `Expected persisted 15 px output, got ${persisted.outputs}`);
+
+        // 3. Public-route isolation keeps login light while preserving dark console storage.
+        await page.goto(fixtureUrl("/login"), { waitUntil: "networkidle" });
+        await page.getByRole("heading", { name: "Welcome to Nexus.", exact: true }).waitFor({ timeout: 15_000 });
+        const loginState = await page.evaluate(() => {
+          const root = document.querySelector(".kt-design.nexus-public-surface");
+          return {
+            surface: document.documentElement.dataset.surface,
+            theme: document.documentElement.dataset.theme,
+            background: root ? getComputedStyle(root).backgroundColor : null,
+            storedTheme: window.localStorage.getItem("kasitek-nexus-theme"),
+          };
+        });
+        assert.deepEqual(loginState, {
+          surface: "public",
+          theme: "light",
+          background: "rgb(248, 247, 242)",
+          storedTheme: "dark",
+        });
+
         assert.deepEqual(pageErrors, []);
       } finally {
         await page.close();

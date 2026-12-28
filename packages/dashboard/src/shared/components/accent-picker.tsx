@@ -1,5 +1,6 @@
 import { Check } from "@/shared/icons";
 
+import { Button } from "@kasitek-labs/ui/button";
 import { cn } from "@kasitek-labs/ui/utils";
 
 import { LAB_ACCENTS } from "@/shared/accent-presets";
@@ -12,12 +13,13 @@ export function AccentPicker({
   showLabel?: boolean;
   className?: string;
 }) {
-  const { accent, setAccent, accentPreset } = useTheme();
+  const { accent, hasCustomAccent, setAccent, resetAccent, accentPreset } =
+    useTheme();
 
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       {LAB_ACCENTS.map((preset) => {
-        const selected = preset.id === accent;
+        const selected = hasCustomAccent && preset.id === accent;
         return (
           <button
             key={preset.id}
@@ -45,8 +47,19 @@ export function AccentPicker({
       })}
       {showLabel ? (
         <span className="ml-1 text-xs capitalize text-muted-foreground">
-          {accentPreset.name}
+          {hasCustomAccent ? accentPreset.name : "Product default"}
         </span>
+      ) : null}
+      {showLabel && hasCustomAccent ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label="Reset accent"
+          onClick={resetAccent}
+        >
+          Reset
+        </Button>
       ) : null}
     </div>
   );

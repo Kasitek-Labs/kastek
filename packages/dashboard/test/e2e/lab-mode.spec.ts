@@ -46,7 +46,15 @@ test("Standalone Growth ignores Lab mode and hides Lab and Catalog", async ({ pa
   await page.goto(GROWTH + "/catalog");
   await expect(page).toHaveURL(GROWTH + "/growth/campaigns");
 
+  // Standalone Growth enforces a strict canonical route allowlist; foreign Agency routes
+  // stay 404 without exposing Catalog or Lab controls, and Home returns to Campaigns.
   await page.goto(GROWTH + "/agency/catalog");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Catalog" })).toHaveCount(0);
+  await expect(page.locator(".lab-panel-trigger")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+L");
+  await expect(page.getByRole("heading", { name: "Lab controls" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(GROWTH + "/growth/campaigns");
 
   await page.goto(GROWTH + "/growth/workspace/settings?section=appearance");
