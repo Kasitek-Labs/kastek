@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import {
@@ -768,6 +769,15 @@ export function ProfileInstallDialog({
                   </ul>
                 </div>
               ) : null}
+              {activePreview.warnings.length > 0 ? (
+                <Notice tone="warning">
+                  <ul className="simple-list">
+                    {activePreview.warnings.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </Notice>
+              ) : null}
               {blockers.length > 0 ? (
                 <Notice tone="warning">
                   <ul className="simple-list">
@@ -776,6 +786,21 @@ export function ProfileInstallDialog({
                     ))}
                   </ul>
                 </Notice>
+              ) : null}
+              {activePreview.checks.length > 0 ? (
+                <Disclosure summaryClassName="small muted" summary="Checks">
+                  <ul className="simple-list">
+                    {activePreview.checks.map((check, index) => (
+                      <li key={`${check.name ?? "check"}-${index}`}>
+                        <span>{check.name ?? "Check"}</span>
+                        <span className="muted small">
+                          {check.ok === undefined ? "" : check.ok ? "ok" : "failed"}
+                          {check.message ? ` · ${check.message}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </Disclosure>
               ) : null}
             </div>
           </div>

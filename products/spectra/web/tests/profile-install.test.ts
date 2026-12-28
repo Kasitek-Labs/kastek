@@ -181,7 +181,7 @@ test("destination and preview normalizers keep only sanitized contract fields", 
       { connectionId: "c", label: "C", status: "unavailable", capabilities: {} },
     ],
   });
-  assert.deepEqual(mappedStatuses.map((entry) => entry.status), ["connect", "reconnect", "unknown"]);
+  assert.deepEqual(mappedStatuses.map((entry) => entry.status), ["connect", "insufficient_permission", "unknown"]);
   assert.equal(mappedStatuses[0]?.status, "connect");
 
   const preview = normalizeInstallPreview(previewFixture);
