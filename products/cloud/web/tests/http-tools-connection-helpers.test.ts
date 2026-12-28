@@ -159,9 +159,10 @@ test("cURL detected auth guides inline named connection setup without retaining 
   assert.equal(customAuthorization.auth.headerName, "Authorization");
 });
 
-test("signing notice names the exact connection API limitation", () => {
+test("signing notice names action-level signing and the exact connection API limitation", () => {
+  assert.match(HTTP_CONNECTION_SIGNING_NOTICE, /signingSecretRef/);
   assert.match(HTTP_CONNECTION_SIGNING_NOTICE, /x-signature/i);
   assert.match(HTTP_CONNECTION_SIGNING_NOTICE, /x-timestamp/i);
-  assert.match(HTTP_CONNECTION_SIGNING_NOTICE, /legacy inline tools/i);
-  assert.match(HTTP_CONNECTION_SIGNING_NOTICE, /auth contract/i);
+  assert.match(HTTP_CONNECTION_SIGNING_NOTICE, /per HTTP action/i);
+  assert.match(HTTP_CONNECTION_SIGNING_NOTICE, /connection auth/i);
 });

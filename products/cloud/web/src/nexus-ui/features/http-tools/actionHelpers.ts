@@ -59,6 +59,7 @@ export interface SimpleActionForm {
   totalDeadlineMs: string;
   allowedHosts: string;
   idempotencyHeader: string;
+  signingSecretRef: string;
   retryMode: RetryMode;
   retryMaxAttempts: string;
   retryBackoffMs: string;
@@ -198,6 +199,7 @@ export function emptySimpleActionForm(
     totalDeadlineMs: "",
     allowedHosts: "",
     idempotencyHeader: "",
+    signingSecretRef: "",
     retryMode: "",
     retryMaxAttempts: "",
     retryBackoffMs: "",
@@ -398,6 +400,7 @@ export function simpleActionFormFromDraft(draft: HttpActionDraft): SimpleActionF
       draft.totalDeadlineMs !== undefined ? String(draft.totalDeadlineMs) : "",
     allowedHosts: draft.allowedHosts ? draft.allowedHosts.join(", ") : "",
     idempotencyHeader: draft.idempotencyHeader ?? "",
+    signingSecretRef: draft.signingSecretRef ?? "",
     retryMode,
     retryMaxAttempts:
       retry && typeof retry.maxAttempts === "number" ? String(retry.maxAttempts) : "",
@@ -547,6 +550,9 @@ export function draftFromSimpleActionForm(form: SimpleActionForm): HttpActionDra
     ...(form.idempotencyHeader.trim()
       ? { idempotencyHeader: form.idempotencyHeader.trim() }
       : {}),
+    ...(form.signingSecretRef.trim()
+      ? { signingSecretRef: form.signingSecretRef.trim() }
+      : {}),
     ...(retry ? { retry } : {}),
     httpAction,
   };
@@ -606,6 +612,19 @@ export function parseActionDraftText(text: string): ParseDraftResult {
   }
   if (typeof candidate.name !== "string" || candidate.name.trim().length === 0) {
     return { ok: false, error: "name is required." };
+  }
+  if (candidate.signingSecret !== undefined) {
+    return {
+      ok: false,
+      error: "Raw signingSecret is not accepted in drafts. Use a signingSecretRef.",
+    };
+  }
+  if (
+    candidate.signingSecretRef !== undefined &&
+    (typeof candidate.signingSecretRef !== "string" ||
+      candidate.signingSecretRef.trim().length === 0)
+  ) {
+    return { ok: false, error: "signingSecretRef must be a non-empty secret reference ID." };
   }
   return { ok: true, draft: candidate as unknown as HttpActionDraft };
 }
@@ -772,6 +791,9 @@ export function draftFromToolConfig(
   if (typeof config.idempotencyHeader === "string") {
     draft.idempotencyHeader = config.idempotencyHeader;
   }
+  if (typeof config.signingSecretRef === "string" && config.signingSecretRef.trim()) {
+    draft.signingSecretRef = config.signingSecretRef.trim();
+  }
   if (config.retry && typeof config.retry === "object" && !Array.isArray(config.retry)) {
     draft.retry = config.retry as HttpActionDraft["retry"];
   }
@@ -806,6 +828,7 @@ export function buildCreateToolPayload(
     ...(draft.url ? { url: draft.url } : {}),
     ...(draft.allowedHosts ? { allowedHosts: draft.allowedHosts } : {}),
     ...(draft.idempotencyHeader ? { idempotencyHeader: draft.idempotencyHeader } : {}),
+    ...(draft.signingSecretRef ? { signingSecretRef: draft.signingSecretRef } : {}),
   };
 }
 
@@ -827,6 +850,7 @@ export function buildNewVersionPayload(
     ...(draft.url ? { url: draft.url } : {}),
     ...(draft.allowedHosts ? { allowedHosts: draft.allowedHosts } : {}),
     ...(draft.idempotencyHeader ? { idempotencyHeader: draft.idempotencyHeader } : {}),
+    ...(draft.signingSecretRef ? { signingSecretRef: draft.signingSecretRef } : {}),
   };
 }
 

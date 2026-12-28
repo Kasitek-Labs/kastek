@@ -864,6 +864,53 @@ test("sample arguments, output flattening, and selected output helpers", () => {
   assert.equal(buildSelectedOutput(rows, new Set()), null);
 });
 
+test("action drafts preserve signingSecretRef and reject raw secrets", () => {
+  const form = emptySimpleActionForm({
+    name: "signed_call",
+    method: "POST",
+    pathTemplate: "/v1/items",
+    connectionId: "conn_1",
+    retryMode: "manual",
+    signingSecretRef: " sec_signing ",
+  });
+  const draft = draftFromSimpleActionForm(form);
+  assert.equal(draft.signingSecretRef, "sec_signing");
+  assert.equal(simpleActionFormFromDraft(draft).signingSecretRef, "sec_signing");
+  assert.equal(
+    draftFromSimpleActionForm(simpleActionFormFromDraft(draft)).signingSecretRef,
+    "sec_signing",
+  );
+
+  const hydrated = draftFromToolConfig("signed_call", {
+    signingSecretRef: "sec_signing",
+    httpAction: draft.httpAction,
+  });
+  assert.equal(hydrated.signingSecretRef, "sec_signing");
+
+  const compiled = {
+    inputSchema: { type: "object", properties: {} },
+    config: { httpAction: draft.httpAction, signingSecretRef: "sec_signing" },
+  };
+  assert.equal(buildCreateToolPayload(draft, compiled).signingSecretRef, "sec_signing");
+  assert.equal(buildNewVersionPayload(draft, compiled).signingSecretRef, "sec_signing");
+
+  const parsed = parseActionDraftText(serializeActionDraft(draft));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) assert.equal(parsed.draft.signingSecretRef, "sec_signing");
+  assert.equal(
+    parseActionDraftText(JSON.stringify({ ...draft, signingSecret: "raw-secret" })).ok,
+    false,
+  );
+  assert.equal(
+    parseActionDraftText(JSON.stringify({ ...draft, signingSecretRef: "   " })).ok,
+    false,
+  );
+  assert.equal(
+    parseActionDraftText(JSON.stringify({ ...draft, signingSecretRef: 5 })).ok,
+    false,
+  );
+});
+
 test("advanced input constraints survive builder edits without sharing nested state", () => {
   const draft: HttpActionDraft = {name:"nested",httpAction:{method:"POST",pathTemplate:"/jobs",
     inputs:[

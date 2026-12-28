@@ -206,3 +206,43 @@ test("test, validation, and import requests match server contracts", async () =>
     name: "get_item",
   });
 });
+
+test("secret reference API lists named refs and creates write-only metadata", async () => {
+  const listCall = fakeRequest({
+    secretRefs: [
+      { id: "sec_env", name: "Billing HMAC", provider: "env", reference: "BILLING_HMAC" },
+    ],
+  });
+  const refs = await createHttpToolsApi(listCall.request).listSecretRefs();
+  assert.deepEqual(listCall.calls[0], {
+    method: "GET",
+    path: "/v1/secret-refs",
+    body: undefined,
+    options: { signal: undefined },
+  });
+  assert.equal(refs.length, 1);
+  assert.equal(refs[0]?.name, "Billing HMAC");
+
+  const createCall = fakeRequest({
+    id: "sec_file",
+    name: "File HMAC",
+    provider: "file",
+    reference: "/run/secrets/hmac",
+  });
+  const created = await createHttpToolsApi(createCall.request).createSecretRef({
+    name: "File HMAC",
+    provider: "file",
+    reference: "/run/secrets/hmac",
+  });
+  assert.deepEqual(createCall.calls[0], {
+    method: "POST",
+    path: "/v1/secret-refs",
+    body: {
+      name: "File HMAC",
+      provider: "file",
+      reference: "/run/secrets/hmac",
+    },
+    options: undefined,
+  });
+  assert.equal(created.id, "sec_file");
+});

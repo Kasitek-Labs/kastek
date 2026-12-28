@@ -180,8 +180,12 @@ connection. **Disable / delete** also loads dependencies first; the server delet
 connection or disables one still referenced by tools. Rotating a `none` connection is rejected in
 the UI.
 
-Legacy inline HTTP signing (`signingSecret`) is preserved by the Agent Server for older inline
-tools, but this UI does not expose a signing option for new connections or actions.
+HTTP actions can configure request signing in the action editor's optional collapsed **Request signing**
+section by selecting an existing named workspace secret reference or creating one through
+`/v1/secret-refs`. Only the secret reference ID (`signingSecretRef`) is stored in the action draft;
+the Agent Server resolves the value at execution time and signs requests with HMAC-SHA256
+`x-signature` and `x-timestamp`. Connection authentication is unchanged and does not expose signing;
+legacy inline HTTP signing (`signingSecret`) remains preserved by the Agent Server for older tools.
 
 ### Manual HTTP actions
 
@@ -193,6 +197,9 @@ name. **New action** opens the same editor used by imports. The editor provides:
 - Risk selection (automatic default by method or explicit read/write/destructive/external/
   financial/admin), retry behavior and approval flag. Non-read actions require either manual
   reconciliation (which requires approval) or deduplicated retry with an idempotency header.
+- Optional collapsed **Request signing** control to select a named secret reference or create one
+  via `/v1/secret-refs`; only the reference ID is stored in the draft, never the secret value, and
+  live tests resolve the same signing credential as runtime execution.
 - Typed inputs: string, number, integer, boolean, array and object, with required and description
   fields.
 - Request mappings for path, query, headers, JSON body and form body. Each value comes from an

@@ -61,6 +61,8 @@ import type {
   HttpConnectionView,
   HttpContextField,
   HttpToolRisk,
+  SecretRefProvider,
+  SecretRefView,
 } from "./types";
 
 const PATH_IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -363,6 +365,16 @@ export function HttpActionEditor({
   const [connectionModalKey, setConnectionModalKey] = useState(0);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [secretRefs, setSecretRefs] = useState<SecretRefView[]>([]);
+  const [secretRefsLoaded, setSecretRefsLoaded] = useState(false);
+  const [secretRefsLoading, setSecretRefsLoading] = useState(false);
+  const [secretRefsError, setSecretRefsError] = useState<string | null>(null);
+  const [secretModalOpen, setSecretModalOpen] = useState(false);
+  const [secretName, setSecretName] = useState("");
+  const [secretProvider, setSecretProvider] = useState<SecretRefProvider>("env");
+  const [secretReference, setSecretReference] = useState("");
+  const [secretCreateBusy, setSecretCreateBusy] = useState(false);
+  const [secretCreateError, setSecretCreateError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
 
@@ -393,6 +405,9 @@ export function HttpActionEditor({
   }
   const selectedConnection = availableConnections.find(
     (connection) => connection.id === form.connectionId,
+  );
+  const selectedSecretRef = secretRefs.find(
+    (secretRef) => secretRef.id === form.signingSecretRef,
   );
   const selectedConnectionDisabled =
     selectedConnection != null &&
@@ -544,6 +559,68 @@ export function HttpActionEditor({
       pushToast(redactSensitiveText(errorMessage(cause)), "danger");
     }
     return true;
+  };
+
+  const loadSecretRefs = async () => {
+    if (secretRefsLoading) return;
+    setSecretRefsLoading(true);
+    setSecretRefsError(null);
+    try {
+      const refs = await api.listSecretRefs();
+      setSecretRefs([...refs].sort((left, right) => left.name.localeCompare(right.name)));
+      setSecretRefsLoaded(true);
+    } catch (cause) {
+      setSecretRefsError(redactSensitiveText(errorMessage(cause)));
+    } finally {
+      setSecretRefsLoading(false);
+    }
+  };
+
+  const openSecretModal = () => {
+    setSecretName("");
+    setSecretProvider("env");
+    setSecretReference("");
+    setSecretCreateError(null);
+    setSecretModalOpen(true);
+  };
+
+  const closeSecretModal = () => {
+    if (secretCreateBusy) return;
+    setSecretModalOpen(false);
+    setSecretCreateError(null);
+  };
+
+  const handleCreateSecretRef = async () => {
+    const name = secretName.trim();
+    const reference = secretReference.trim();
+    if (!name || !reference) {
+      setSecretCreateError("Name and reference are required.");
+      return;
+    }
+    setSecretCreateBusy(true);
+    setSecretCreateError(null);
+    try {
+      const created = await api.createSecretRef({
+        name,
+        provider: secretProvider,
+        reference,
+      });
+      setSecretRefs((current) =>
+        [...current.filter((entry) => entry.id !== created.id), created].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        ),
+      );
+      setSecretRefsLoaded(true);
+      updateForm({ signingSecretRef: created.id });
+      setSecretModalOpen(false);
+      setSecretName("");
+      setSecretReference("");
+      pushToast(`Secret reference “${created.name}” created.`, "success");
+    } catch (cause) {
+      setSecretCreateError(redactSensitiveText(errorMessage(cause)));
+    } finally {
+      setSecretCreateBusy(false);
+    }
   };
 
   const handleValidate = async () => {
@@ -1560,6 +1637,90 @@ export function HttpActionEditor({
                   />
                 </div>
               </details>
+
+              <details
+                className="http-tools-details"
+                onToggle={(event) => {
+                  if (
+                    event.currentTarget.open &&
+                    !secretRefsLoaded &&
+                    !secretRefsLoading
+                  ) {
+                    void loadSecretRefs();
+                  }
+                }}
+              >
+                <summary>Request signing</summary>
+                <div className="http-tools-details-body">
+                  <div className="http-tools-grid-2">
+                    <Field
+                      label="Signing secret reference"
+                      className="http-tools-field"
+                      error={clientErrors.signingSecretRef}
+                    >
+                      <select
+                        className="http-tools-select"
+                        value={form.signingSecretRef}
+                        disabled={disabled}
+                        aria-label="Signing secret reference"
+                        onChange={(event) =>
+                          updateForm({ signingSecretRef: event.target.value })
+                        }
+                      >
+                        <option value="">No request signing</option>
+                        {form.signingSecretRef && !selectedSecretRef ? (
+                          <option value={form.signingSecretRef}>
+                            {secretRefsLoaded
+                              ? "Saved secret reference (not listed)"
+                              : secretRefsError
+                                ? "Saved secret reference"
+                                : "Loading secret reference…"}
+                          </option>
+                        ) : null}
+                        {secretRefs.map((secretRef) => (
+                          <option key={secretRef.id} value={secretRef.id}>
+                            {secretRef.name} ({secretRef.provider})
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <div className="http-tools-row wrap" style={{ alignItems: "flex-end" }}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={disabled}
+                        onClick={openSecretModal}
+                      >
+                        <Icon name="Plus" size={13} /> New secret reference
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={disabled || secretRefsLoading}
+                        onClick={() => void loadSecretRefs()}
+                      >
+                        Refresh
+                      </Button>
+                    </div>
+                  </div>
+                  {secretRefsLoading ? (
+                    <div className="http-tools-hint">Loading secret references…</div>
+                  ) : null}
+                  {secretRefsError ? (
+                    <Notice tone="error" role="alert">
+                      {secretRefsError}
+                    </Notice>
+                  ) : null}
+                  <div className="http-tools-hint">
+                    Signs requests with HMAC-SHA256 <span className="mono">x-signature</span> and{" "}
+                    <span className="mono">x-timestamp</span>. Only a secret reference ID is stored in
+                    the action draft; the secret value is resolved by the Agent Server at execution.
+                    Connection authentication is unchanged.
+                  </div>
+                </div>
+              </details>
             </div>
           </>
         )}
@@ -1657,6 +1818,89 @@ export function HttpActionEditor({
             onCancel={closeConnectionModal}
             onSubmit={handleCreateConnection}
           />
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={secretModalOpen}
+        onOpenChange={(open) => {
+          if (open) {
+            setSecretModalOpen(true);
+            return;
+          }
+          closeSecretModal();
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>New secret reference</DialogTitle>
+            <DialogDescription>
+              Store a provider reference. The secret value stays in the provider and is never sent
+              to Nexus.
+            </DialogDescription>
+          </DialogHeader>
+          {secretCreateError ? (
+            <Notice tone="error" role="alert">
+              {secretCreateError}
+            </Notice>
+          ) : null}
+          <div className="stack">
+            <TextField
+              label="Name"
+              value={secretName}
+              disabled={secretCreateBusy}
+              placeholder="billing-hmac"
+              autoComplete="off"
+              onChange={(event) => setSecretName(event.target.value)}
+            />
+            <Field label="Provider" className="http-tools-field">
+              <select
+                className="http-tools-select"
+                aria-label="Secret provider"
+                value={secretProvider}
+                disabled={secretCreateBusy}
+                onChange={(event) =>
+                  setSecretProvider(event.target.value as SecretRefProvider)
+                }
+              >
+                <option value="env">Environment variable</option>
+                <option value="file">File</option>
+                <option value="vault">Vault</option>
+              </select>
+            </Field>
+            <TextField
+              label="Reference"
+              value={secretReference}
+              disabled={secretCreateBusy}
+              placeholder={
+                secretProvider === "env"
+                  ? "SIGNING_SECRET"
+                  : secretProvider === "file"
+                    ? "/run/secrets/signing-key"
+                    : "secret/data/signing"
+              }
+              autoComplete="off"
+              hint="Provider lookup path; not the secret value."
+              onChange={(event) => setSecretReference(event.target.value)}
+            />
+          </div>
+          <div className="http-tools-row wrap" style={{ justifyContent: "flex-end" }}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={secretCreateBusy}
+              onClick={closeSecretModal}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              disabled={secretCreateBusy}
+              onClick={() => void handleCreateSecretRef()}
+            >
+              {secretCreateBusy ? "Creating…" : "Create secret reference"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

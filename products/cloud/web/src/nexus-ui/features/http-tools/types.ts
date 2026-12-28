@@ -198,6 +198,7 @@ export interface HttpActionDraft {
   approvedOrigin?: string;
   allowPrivateUrls?: boolean;
   idempotencyHeader?: string;
+  signingSecretRef?: string;
   retry?: { mode?: "deduplicated" | "manual" | "none"; maxAttempts?: number; backoffMs?: number };
   httpAction: HttpActionSpec;
 }
@@ -479,6 +480,7 @@ export interface ImportCommitOperation {
   outputSchema?: Record<string, unknown>;
   url?: string;
   allowedHosts?: readonly string[];
+  signingSecretRef?: string;
 }
 
 export interface ImportCommitRequest {
@@ -492,6 +494,25 @@ export interface ImportCommitResponse {
   connectionId: string | null;
   created: Array<{ id: string; versionId: string; name: string; version: number }>;
   updated: Array<{ id: string; versionId: string; name: string; version: number }>;
+}
+
+export interface SecretRefView {
+  id: string;
+  name: string;
+  provider: string;
+  reference: string;
+  resolverId?: string | null;
+  projectId?: string | null;
+  environmentId?: string | null;
+  created_at?: string | null;
+}
+
+export type SecretRefProvider = "env" | "file" | "vault";
+
+export interface SecretRefCreatePayload {
+  name: string;
+  provider: SecretRefProvider;
+  reference: string;
 }
 
 export interface HttpToolsCapabilitiesState {

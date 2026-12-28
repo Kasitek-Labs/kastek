@@ -22,6 +22,8 @@ import type {
   ImportCommitRequest,
   ImportCommitResponse,
   OpenApiImportPreviewResponse,
+  SecretRefCreatePayload,
+  SecretRefView,
 } from "./types";
 
 export const defaultHttpToolsRequest: HttpToolsRequest = async (method, path, body, options) =>
@@ -99,6 +101,8 @@ export interface HttpToolsApi {
     id: string,
     input: Record<string, unknown>,
   ) => Promise<HttpToolVersionCreateResponse>;
+  listSecretRefs: (signal?: AbortSignal) => Promise<SecretRefView[]>;
+  createSecretRef: (payload: SecretRefCreatePayload) => Promise<SecretRefView>;
 }
 
 export function createHttpToolsApi(request: HttpToolsRequest): HttpToolsApi {
@@ -306,6 +310,24 @@ export function createHttpToolsApi(request: HttpToolsRequest): HttpToolsApi {
         `/v1/tools/${encodeURIComponent(id)}/versions`,
         input,
       );
+    },
+
+    async listSecretRefs(signal) {
+      const response = await request<{ secretRefs: SecretRefView[] }>(
+        "GET",
+        "/v1/secret-refs",
+        undefined,
+        { signal },
+      );
+      return response.secretRefs ?? [];
+    },
+
+    async createSecretRef(payload) {
+      return request<SecretRefView>("POST", "/v1/secret-refs", {
+        name: payload.name,
+        provider: payload.provider,
+        reference: payload.reference,
+      });
     },
   };
 }

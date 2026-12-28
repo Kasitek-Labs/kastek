@@ -114,3 +114,21 @@ test("HttpActionEditor source wires inline connection creation and path inferenc
   assert.match(source, /inferPathInputRows\(current\.inputs, pathTemplate, previousPlaceholders\)/);
   assert.match(source, /serializeActionDraft\(\{ \.\.\.parsed\.draft, connectionId \}\)/);
 });
+
+test("HttpActionEditor source wires collapsed action signing and secret-reference creation", () => {
+  const source = readFileSync(
+    new URL(
+      "../src/nexus-ui/features/http-tools/HttpActionEditor.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(source, /<summary>Request signing<\/summary>/);
+  assert.match(source, /aria-label="Signing secret reference"/);
+  assert.match(source, /api\.listSecretRefs\(\)/);
+  assert.match(source, /api\.createSecretRef\(\{/);
+  assert.match(source, /signingSecretRef: created\.id/);
+  assert.match(source, /provider: secretProvider/);
+  assert.match(source, /no raw secret|never sent|secret reference ID/i);
+  assert.doesNotMatch(source, /\bsigningSecret\s*:/);
+});

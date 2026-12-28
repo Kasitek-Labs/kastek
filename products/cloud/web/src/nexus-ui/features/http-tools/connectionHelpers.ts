@@ -52,7 +52,7 @@ export const AUTH_TYPE_OPTIONS: ReadonlyArray<{ value: HttpAuthType; label: stri
 ];
 
 export const HTTP_CONNECTION_SIGNING_NOTICE =
-  "HMAC request signing is unavailable for named connections: the Agent Server HTTP connection API accepts only none, bearer, API key, basic, and custom headers, and rejects x-signature and x-timestamp as protected headers. Legacy inline tools with signingSecret are preserved only by the server and cannot be configured here; supporting signing requires a new connection auth contract on Agent Server.";
+  "HMAC request signing is configured per HTTP action (signingSecretRef), not as connection authentication: the Agent Server HTTP connection API accepts only none, bearer, API key, basic, and custom headers, and rejects x-signature and x-timestamp as protected headers. Configure signing in the HTTP action editor; adding signing to connection auth requires a new connection auth contract on Agent Server.";
 
 export const CONTEXT_FIELD_LABELS: Record<string, string> = {
   tenantId: "Tenant",
