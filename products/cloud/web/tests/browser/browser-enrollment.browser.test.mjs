@@ -388,8 +388,8 @@ test(
             assertNoSecretInRequestQueries(requests, token);
 
             await popup.getByLabel("Name", { exact: true }).fill("Local Enrollment Admin");
-            await popup.getByLabel("Email", { exact: true }).fill(adminEmail);
-            await popup.getByLabel("Password", { exact: true }).fill(adminPassword);
+            await popup.locator("form:visible").getByLabel("Email", { exact: true }).fill(adminEmail);
+            await popup.locator("form:visible").getByLabel("Password", { exact: true }).fill(adminPassword);
             const registerResponsePromise = popup.waitForResponse(
               (response) =>
                 response.request().method() === "POST" &&
@@ -655,8 +655,8 @@ test(
             );
             assert.equal(hostsBeforeApproval.body.hosts.length, initialHostCount);
 
-            await popup.getByLabel("Email", { exact: true }).fill(adminEmail);
-            await popup.getByLabel("Password", { exact: true }).fill(adminPassword);
+            await popup.locator("form:visible").getByLabel("Email", { exact: true }).fill(adminEmail);
+            await popup.locator("form:visible").getByLabel("Password", { exact: true }).fill(adminPassword);
             const loginResponsePromise = popup.waitForResponse(
               (response) =>
                 response.request().method() === "POST" &&
