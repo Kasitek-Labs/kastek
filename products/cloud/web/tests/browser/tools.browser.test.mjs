@@ -118,6 +118,11 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  await page.getByLabel("Action name (optional override)",{exact:true}).fill("curl_stock");
  await page.getByRole("button",{name:"Analyze command",exact:true}).click();
  await page.getByRole("button",{name:"Import “curl_stock”",exact:true}).waitFor();
+ for(const check of await page.getByRole("checkbox",{name:/^Promote /}).all())if(await check.isChecked())await check.uncheck();
+ await page.getByRole("checkbox",{name:"Promote Path segment 1",exact:true}).check();
+ await page.getByLabel("Input name for 1",{exact:true}).fill("sku");
+ await page.getByRole("button",{name:"Promote selected 1 to inputs",exact:true}).click();
+ await page.getByText("Promoted 1 literal into declared inputs on the action draft.",{exact:false}).waitFor();
  await page.getByLabel("Destination connection",{exact:true}).and(page.locator(":visible")).selectOption(connection.id);
  const [curlCommit]=await Promise.all([
    page.waitForResponse(r=>r.url().endsWith("/v1/tools/http/import/commit") && r.request().method()==="POST"),
@@ -149,6 +154,8 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  assert.ok(mcpTool?.id);
  for(const [name,selection,fixtureToolName,fixtureArgs,expected] of [
    ["HTTP",{toolIds:[saved.id]},"stock_lookup",{sku:"widget"},{name:"Widget",stock:8,price:12}],
+   ["cURL",{toolIds:[latestTools.find(t=>t.name==="curl_stock").id]},"curl_stock",{sku:"widget"},null],
+   ["OpenAPI",{toolIds:[latestTools.find(t=>t.name==="openapi_stock").id]},"openapi_stock",{sku:"widget"},null],
    ["MCP",{toolIds:[mcpTool.id]},mcpTool.config.mcp.prefix+"stock_lookup",{}, {stock:8}],
    ["Builtin",{builtinTools:["calculate"]},"calculate",{expression:"2+3"},null],
  ]){
@@ -165,6 +172,10 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
    assert.ok(complete,JSON.stringify(events));
    assert.equal(complete.data.isError,false,JSON.stringify(complete));
    if(expected)assert.deepEqual(complete.data.result,expected);
+   if(name==="cURL"||name==="OpenAPI"){
+     const value=complete.data.result;
+     assert.equal(value.stock,8);assert.equal(value.name,"Widget");assert.equal(value.price,12);
+   }
    assert.ok(!JSON.stringify(events).includes("fixture-one"));
  }
  const write=await request("POST","/v1/tools",{
