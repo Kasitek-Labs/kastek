@@ -369,7 +369,6 @@ test("run detail sanitizes known secret fields in tool-call evidence and reports
           ],
           approvals: [],
           metrics: { latencyMs: 1, turns: 1, toolCalls: 1 },
-          atifV2: { coverage: { tools: "reported" } },
         },
       },
     },
