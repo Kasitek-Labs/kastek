@@ -798,6 +798,8 @@ test("upgrade and rebind require fresh approval for changed permissions and muta
   assert.equal(client.agentsMap.get(originalAgentId)?.version, 2);
   assert.equal((await store.getWorkflow(WORKSPACE, "profile_revisions", `${PROFILE_ID}:1`))?.data.checksum, "checksum-r1");
 
+  // The destination account must actually exist before it can be selected.
+  client.toolsValue.push(secondTicketTool());
   // Rebind changes a verified destination tool for the same revision and also requires fresh approval.
   const rebindPreview = await previewProfileInstallationRebind({
     view,
