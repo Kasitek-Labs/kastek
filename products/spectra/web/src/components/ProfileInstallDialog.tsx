@@ -485,7 +485,7 @@ export function ProfileInstallDialog({
           </Notice>
           <MetaGrid
             entries={[
-              ["Server", <span key="server">{installedDestination?.label ?? installed.connectionId}</span>],
+              ["Server", <span key="server">{installedDestination?.label ?? installed.destinationLabel ?? installed.connectionId}</span>],
               ["Workspace", <code key="workspace">{installed.workspaceId ?? "—"}</code>],
               ["Tenant", <code key="tenant">{installed.references.tenantId ?? installed.tenantId ?? "—"}</code>],
               ["Profile", <span key="profile">{installed.profileId} · r{installed.profileRevision}</span>],

@@ -927,7 +927,7 @@ export function ProfileDetailPage() {
                     return (
                       <div className="revision-row" key={installation.id} data-testid={`profile-installation-${installation.id}`}>
                         <div style={{ minWidth: 0 }}>
-                          <strong>{destination?.label ?? installation.connectionId}</strong>{" "}
+                          <strong>{destination?.label ?? installation.destinationLabel ?? installation.connectionId}</strong>{" "}
                           <StatusPill status={installation.status} />
                           <div className="muted small">
                             revision <code>r{installation.profileRevision}</code> · tenant <code>{installation.references.tenantId ?? installation.tenantId ?? "—"}</code>

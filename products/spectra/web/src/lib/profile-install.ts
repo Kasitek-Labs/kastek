@@ -185,6 +185,7 @@ export interface ProfileInstallation {
   profileRevision: number;
   contentHash?: string;
   connectionId: string;
+  destinationLabel?: string;
   tenantId?: string;
   agentId: string;
   versionId?: string;
@@ -551,8 +552,10 @@ function normalizeReferences(raw: unknown, source: JsonObject): InstallationRefe
 export function normalizeProfileInstallation(raw: unknown): ProfileInstallation {
   const envelope = rec(raw);
   const source = rec(envelope.installation ?? raw);
+  const referencesRaw = rec(source.references);
   const references = normalizeReferences(source.references, source);
-  const version = source.version === undefined || source.version === null ? undefined : Number(source.version);
+  const versionRaw = source.version ?? referencesRaw.version;
+  const version = versionRaw === undefined || versionRaw === null ? undefined : Number(versionRaw);
   return {
     id: firstString(source.id, source.installationId),
     ...(firstString(source.workspaceId, source.workspace_id) ? { workspaceId: firstString(source.workspaceId, source.workspace_id) } : {}),
@@ -560,6 +563,7 @@ export function normalizeProfileInstallation(raw: unknown): ProfileInstallation 
     profileRevision: Number(source.profileRevision ?? source.profile_revision ?? source.revision ?? 0) || 0,
     ...(firstString(source.contentHash, source.content_hash) ? { contentHash: firstString(source.contentHash, source.content_hash) } : {}),
     connectionId: firstString(source.connectionId, source.connection_id, references.connectionId),
+    ...(firstString(source.destinationLabel) ? { destinationLabel: firstString(source.destinationLabel) } : {}),
     ...(firstString(source.tenantId, references.tenantId) ? { tenantId: firstString(source.tenantId, references.tenantId) } : {}),
     agentId: firstString(source.agentId, source.agent_id, references.agentId),
     ...(firstString(source.versionId, references.versionId) ? { versionId: firstString(source.versionId, references.versionId) } : {}),
