@@ -193,3 +193,27 @@ The source remains local. Production rollout must deploy both repositories toget
 Older servers can display tools, but an exact live permissions baseline requires the
 new binding metadata. Rollback deploys the prior frontend/server versions and does not
 rewrite published tools, bindings or encrypted credentials.
+
+### Completion evidence
+
+Implementation source is committed in both repositories. Final integrated gates passed
+with Node 24, sequential execution and memory caps.
+
+- Nexus unit tests: 171/171.
+- Affected Agent Server HTTP builder/import/auth tests: 25/25, including HMAC signature checks.
+- Real browser journey: passed with production Nexus store and Agent Server, controlled destinations,
+  disposable PostgreSQL 18 and one Chromium worker.
+- Final Nexus build and both repository typechecks: passed.
+- Scoped Agent Server lint: zero errors, four existing unused-variable warnings in app.ts.
+- Product boundaries: 3,174 files passed.
+- Documentation verification: passed, including the tools operator guide and navigation.
+
+Cancellation is exposed in HTTP testing and is verified in the browser. Cancelling a live write
+retains an uncertain-outcome warning and requires reconciliation before another attempt.
+Switching the active server clears prior connection data. Published tool v1 stays pinned after
+tool v2 is created; promoting then rolling back restores the prior agent version.
+
+The no-live-provider limitation remains. Real external OAuth, live third-party credentials and
+production deployment are outside this controlled acceptance run. Existing Vite chunk-size
+warnings remain. Exact binding and action signing capabilities require the accompanying
+Agent Server updates. Existing admin restrictions on managing secret references remain enforced.
