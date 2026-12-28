@@ -513,7 +513,7 @@ async function createRequestClaim(
         "The previous installation result for this idempotency key could not be replayed safely; verify on the server before retrying with a new key.",
       );
     }
-    if (existing.status === "failed_before_deploy" || attempt?.status === "failed_before_deploy") {
+    if (attempt?.status === "failed_before_deploy") {
       await deps.store.deleteWorkflow(workspaceId, REQUEST_COLLECTION, keyHash);
     }
   }
