@@ -31,9 +31,9 @@ interface DiscoveryReviewDialogProps {
   canManage: boolean;
   busy: "accept" | "reject" | null;
   onClose: () => void;
-  onRefresh: () => void | Promise<void>;
-  onAccept: (names: string[]) => void | Promise<void>;
-  onReject: () => void | Promise<void>;
+  onRefresh: () => unknown | Promise<unknown>;
+  onAccept: (names: string[]) => unknown | Promise<unknown>;
+  onReject: () => unknown | Promise<unknown>;
 }
 
 export function DiscoveryReviewDialog({
