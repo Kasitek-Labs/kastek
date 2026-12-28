@@ -11,7 +11,8 @@ import { Textarea } from "@kasitek-labs/ui/textarea";
 import { errorMessage } from "../../api";
 import { cx } from "../../primitives";
 import { ImportCommitControls } from "./ImportCommitControls";
-import { redactSensitiveText } from "./connectionHelpers";
+import { useInlineConnectionForm } from "./InlineConnectionForm";
+import { redactSensitiveText, suggestedConnectionFromCurl } from "./connectionHelpers";
 import type { HttpToolsApi } from "./api";
 import {
   buildCurlCommitOperation,
@@ -35,6 +36,7 @@ export interface HttpCurlImportProps {
   canManage: boolean;
   pushToast: (message: string, tone?: "success" | "info" | "danger") => void;
   onChanged: () => void | Promise<void>;
+  onConnectionCreated?: (connection: HttpConnectionView) => void | Promise<void>;
   onOpenInEditor: (draft: HttpActionDraft, sourceLabel?: string) => void;
 }
 
@@ -51,6 +53,7 @@ export function HttpCurlImport({
   canManage,
   pushToast,
   onChanged,
+  onConnectionCreated,
   onOpenInEditor,
 }: HttpCurlImportProps) {
   const [command, setCommand] = useState("");
@@ -64,6 +67,8 @@ export function HttpCurlImport({
   const [selectedLiterals, setSelectedLiterals] = useState<Set<string>>(new Set());
   const [inputNameOverrides, setInputNameOverrides] = useState<Record<string, string>>({});
   const [connectionId, setConnectionId] = useState("");
+  const [connectionMode, setConnectionMode] = useState<"existing" | "inline">("existing");
+  const inlineDraft = useInlineConnectionForm();
   const [writeRetry, setWriteRetry] = useState<"manual" | "deduplicated">("manual");
   const [idempotencyHeader, setIdempotencyHeader] = useState("Idempotency-Key");
   const [commitBusy, setCommitBusy] = useState(false);
@@ -132,7 +137,7 @@ export function HttpCurlImport({
           "success",
         );
       }
-      if (!connectionId) {
+      if (connectionMode === "existing" && !connectionId) {
         try {
           const origin = new URL(response.url).origin;
           const matches = connections.filter((connection) => {
@@ -172,8 +177,43 @@ export function HttpCurlImport({
     void runPreview(promotions);
   };
 
+  const handleConnectionModeChange = (mode: "existing" | "inline") => {
+    setCommitError(null);
+    if (mode === "existing") {
+      inlineDraft.clearSecrets();
+      setConnectionMode("existing");
+      return;
+    }
+    setConnectionMode("inline");
+    if (preview) {
+      inlineDraft.setForm((current) => {
+        if (current.baseUrl.trim()) return current;
+        try {
+          return { ...current, baseUrl: new URL(preview.url).origin };
+        } catch {
+          return current;
+        }
+      });
+    }
+  };
+
+  const applyDetectedAuthSuggestion = () => {
+    if (!preview) return;
+    inlineDraft.setForm((current) =>
+      suggestedConnectionFromCurl(current, preview.detectedAuth, preview.url),
+    );
+    setConnectionMode("inline");
+    setCommitError(null);
+  };
+
   const handleCommit = async () => {
     if (!preview) return;
+    const inlineMode = connectionMode === "inline";
+    const inlinePayload = inlineMode ? inlineDraft.validate() : null;
+    if (inlineMode && !inlinePayload) {
+      setCommitError("Fix the inline connection fields before importing.");
+      return;
+    }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -184,19 +224,29 @@ export function HttpCurlImport({
       const operation = buildCurlCommitOperation(preview, {
         writeRetry,
         idempotencyHeader,
-        hasConnection: connectionId.trim().length > 0,
+        hasConnection: inlineMode || connectionId.trim().length > 0,
       });
       const result = await api.commitImport(
         {
-          ...(connectionId.trim() ? { connectionId: connectionId.trim() } : {}),
+          ...(inlinePayload
+            ? { connection: inlinePayload }
+            : connectionId.trim()
+              ? { connectionId: connectionId.trim() }
+              : {}),
           operations: [operation],
         },
         controller.signal,
       );
       if (controller.signal.aborted) return;
       setCommitResult(result);
+      if (result.connection) {
+        inlineDraft.reset();
+        setConnectionMode("existing");
+        if (result.connectionId) setConnectionId(result.connectionId);
+        await onConnectionCreated?.(result.connection);
+      }
       pushToast(
-        `Imported cURL action as “${preview.name}” (${result.created.length > 0 ? `version ${result.created[0]?.version ?? 1}` : `version ${result.updated[0]?.version ?? "new"}`}).`,
+        `Imported cURL action as “${preview.name}” (${result.created.length > 0 ? `version ${result.created[0]?.version ?? 1}` : `version ${result.updated[0]?.version ?? "new"}`})${result.connection ? ` and created connection “${result.connection.name}”` : ""}.`,
         "success",
       );
       await onChanged();
@@ -218,7 +268,7 @@ export function HttpCurlImport({
       risk: preview.risk,
       requiresApproval: preview.requiresApproval,
       httpAction: preview.draft,
-      ...(connectionId.trim()
+      ...(connectionMode === "existing" && connectionId.trim()
         ? { connectionId: connectionId.trim() }
         : { url: preview.url }),
     };
@@ -309,6 +359,8 @@ export function HttpCurlImport({
                 setPromotedCount(0);
                 setCommitError(null);
                 setCommitResult(null);
+                inlineDraft.reset();
+                setConnectionMode("existing");
               }}
             >
               Clear preview
@@ -368,9 +420,24 @@ export function HttpCurlImport({
                   ))}
                 </div>
                 <div className="http-tools-hint">
-                  Secrets are not shown and were removed from the preview. Prefer a named connection
-                  with stored credentials instead of embedding secrets in the action.
+                  Secrets are not shown and were removed from the preview. Enter the detected
+                  credential in a write-only named connection: it is sent only when committing and
+                  is never shown again or stored in browser storage. Importing without credentials
+                  leaves the action unauthenticated; a named connection also supports rotation.
                 </div>
+                {canManage ? (
+                  <div className="http-tools-row wrap" style={{ marginTop: 8 }}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={applyDetectedAuthSuggestion}
+                    >
+                      <Icon name="KeyRound" size={13} /> Set up named connection
+                    </Button>
+                  </div>
+                ) : null}
               </Notice>
             ) : null}
 
@@ -542,6 +609,13 @@ export function HttpCurlImport({
               connections={connections}
               connectionId={connectionId}
               onConnectionChange={setConnectionId}
+              connectionMode={connectionMode}
+              onConnectionModeChange={handleConnectionModeChange}
+              inlineConnection={{
+                form: inlineDraft.form,
+                errors: inlineDraft.errors,
+                onChange: inlineDraft.setForm,
+              }}
               writeRetry={writeRetry}
               onWriteRetryChange={setWriteRetry}
               idempotencyHeader={idempotencyHeader}
@@ -557,6 +631,12 @@ export function HttpCurlImport({
             {commitResult ? (
               <Notice tone="success">
                 <div className="http-tools-section-title">Import complete</div>
+                {commitResult.connection ? (
+                  <div className="http-tools-result-list">
+                    Connection: {commitResult.connection.name} —{" "}
+                    {commitResult.connection.baseUrl}
+                  </div>
+                ) : null}
                 {commitResult.created.length > 0 ? (
                   <div className="http-tools-result-list">
                     Created:{" "}

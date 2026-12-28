@@ -10,6 +10,7 @@ import { Textarea } from "@kasitek-labs/ui/textarea";
 import { errorMessage } from "../../api";
 import { cx } from "../../primitives";
 import { ImportCommitControls } from "./ImportCommitControls";
+import { useInlineConnectionForm } from "./InlineConnectionForm";
 import { redactSensitiveText } from "./connectionHelpers";
 import type { HttpToolsApi } from "./api";
 import {
@@ -40,6 +41,7 @@ export interface HttpOpenApiImportProps {
   canManage: boolean;
   pushToast: (message: string, tone?: "success" | "info" | "danger") => void;
   onChanged: () => void | Promise<void>;
+  onConnectionCreated?: (connection: HttpConnectionView) => void | Promise<void>;
   onOpenInEditor: (draft: HttpActionDraft, sourceLabel?: string) => void;
 }
 
@@ -72,6 +74,7 @@ export function HttpOpenApiImport({
   canManage,
   pushToast,
   onChanged,
+  onConnectionCreated,
   onOpenInEditor,
 }: HttpOpenApiImportProps) {
   const [sourceMode, setSourceMode] = useState<"paste" | "file" | "url">("paste");
@@ -86,6 +89,8 @@ export function HttpOpenApiImport({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState<OpenApiFilters>({ search: "", method: "", tag: "" });
   const [connectionId, setConnectionId] = useState("");
+  const [connectionMode, setConnectionMode] = useState<"existing" | "inline">("existing");
+  const inlineDraft = useInlineConnectionForm();
   const [writeRetry, setWriteRetry] = useState<"manual" | "deduplicated">("manual");
   const [idempotencyHeader, setIdempotencyHeader] = useState("Idempotency-Key");
   const [commitBusy, setCommitBusy] = useState(false);
@@ -176,7 +181,7 @@ export function HttpOpenApiImport({
           ? ""
           : current.tag,
       }));
-      if (!connectionId) {
+      if (connectionMode === "existing" && !connectionId) {
         const matched = matchConnectionForUrl(connections, response.servers[0]?.url);
         if (matched) setConnectionId(matched);
       }
@@ -219,12 +224,47 @@ export function HttpOpenApiImport({
     });
   };
 
+  const handleConnectionModeChange = (mode: "existing" | "inline") => {
+    setCommitError(null);
+    if (mode === "existing") {
+      inlineDraft.clearSecrets();
+      setConnectionMode("existing");
+      return;
+    }
+    setConnectionMode("inline");
+    inlineDraft.setForm((current) => {
+      if (current.name.trim() || current.baseUrl.trim()) return current;
+      const serverUrl = preview?.servers[0]?.url;
+      let baseUrl = "";
+      if (serverUrl) {
+        try {
+          baseUrl = new URL(serverUrl).toString().replace(/\/$/, "");
+        } catch {
+          baseUrl = "";
+        }
+      }
+      const suggestedName = preview?.title?.trim() ?? "";
+      if (!baseUrl && !suggestedName) return current;
+      return {
+        ...current,
+        ...(baseUrl ? { baseUrl } : {}),
+        ...(!current.name.trim() && suggestedName ? { name: suggestedName } : {}),
+      };
+    });
+  };
+
   const handleCommit = async () => {
     if (!preview) return;
+    const inlineMode = connectionMode === "inline";
+    const inlinePayload = inlineMode ? inlineDraft.validate() : null;
+    if (inlineMode && !inlinePayload) {
+      setCommitError("Fix the inline connection fields before importing.");
+      return;
+    }
     const operations = buildOpenApiCommitOperations(preview.operations, selected, {
       writeRetry,
       idempotencyHeader,
-      hasConnection: connectionId.trim().length > 0,
+      hasConnection: inlineMode || connectionId.trim().length > 0,
     });
     if (operations.length === 0) {
       setCommitError("Select at least one operation to import.");
@@ -239,15 +279,25 @@ export function HttpOpenApiImport({
     try {
       const result = await api.commitImport(
         {
-          ...(connectionId.trim() ? { connectionId: connectionId.trim() } : {}),
+          ...(inlinePayload
+            ? { connection: inlinePayload }
+            : connectionId.trim()
+              ? { connectionId: connectionId.trim() }
+              : {}),
           operations,
         },
         controller.signal,
       );
       if (controller.signal.aborted) return;
       setCommitResult(result);
+      if (result.connection) {
+        inlineDraft.reset();
+        setConnectionMode("existing");
+        if (result.connectionId) setConnectionId(result.connectionId);
+        await onConnectionCreated?.(result.connection);
+      }
       pushToast(
-        `Imported ${result.created.length} new tool${result.created.length === 1 ? "" : "s"} and updated ${result.updated.length} existing tool${result.updated.length === 1 ? "" : "s"}.`,
+        `Imported ${result.created.length} new tool${result.created.length === 1 ? "" : "s"} and updated ${result.updated.length} existing tool${result.updated.length === 1 ? "" : "s"}${result.connection ? ` and created connection “${result.connection.name}”` : ""}.`,
         "success",
       );
       await onChanged();
@@ -749,7 +799,7 @@ export function HttpOpenApiImport({
                                         risk: operation.risk,
                                         requiresApproval: operation.requiresApproval,
                                         httpAction: operation.draft,
-                                        ...(connectionId.trim()
+                                        ...(connectionMode === "existing" && connectionId.trim()
                                           ? { connectionId: connectionId.trim() }
                                           : { url: operation.url }),
                                       },
@@ -800,6 +850,13 @@ export function HttpOpenApiImport({
               connections={connections}
               connectionId={connectionId}
               onConnectionChange={setConnectionId}
+              connectionMode={connectionMode}
+              onConnectionModeChange={handleConnectionModeChange}
+              inlineConnection={{
+                form: inlineDraft.form,
+                errors: inlineDraft.errors,
+                onChange: inlineDraft.setForm,
+              }}
               writeRetry={writeRetry}
               onWriteRetryChange={setWriteRetry}
               idempotencyHeader={idempotencyHeader}
@@ -815,6 +872,12 @@ export function HttpOpenApiImport({
             {commitResult ? (
               <Notice tone="success">
                 <div className="http-tools-section-title">Import complete</div>
+                {commitResult.connection ? (
+                  <div className="http-tools-result-list">
+                    <strong>Connection:</strong> {commitResult.connection.name} —{" "}
+                    {commitResult.connection.baseUrl}
+                  </div>
+                ) : null}
                 {commitResult.created.length > 0 ? (
                   <div className="http-tools-result-list">
                     <strong>Created:</strong>{" "}

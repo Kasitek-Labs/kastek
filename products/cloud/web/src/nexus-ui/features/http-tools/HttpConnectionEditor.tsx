@@ -15,6 +15,7 @@ import {
   connectionFormFromView,
   emptyAuthHeaderRow,
   emptyConnectionForm,
+  HTTP_CONNECTION_SIGNING_NOTICE,
   stripConnectionFormSecrets,
   validateAuthForm,
   validateConnectionForm,
@@ -44,7 +45,7 @@ export interface HttpConnectionEditorProps {
   onSubmit: (submit: ConnectionEditorSubmit) => boolean | Promise<boolean>;
 }
 
-function AuthFields({
+export function ConnectionAuthFields({
   auth,
   errors,
   disabled,
@@ -570,7 +571,7 @@ export function HttpConnectionEditor({
                   ))}
                 </select>
               </Field>
-              <AuthFields
+              <ConnectionAuthFields
                 auth={form.auth}
                 errors={authErrors}
                 disabled={pending}
@@ -607,7 +608,7 @@ export function HttpConnectionEditor({
               </select>
             </Field>
           ) : null}
-          <AuthFields
+          <ConnectionAuthFields
             auth={form.auth}
             errors={authErrors}
             disabled={pending}
@@ -628,6 +629,11 @@ export function HttpConnectionEditor({
           ) : null}
         </div>
       )}
+
+      <Notice tone="info">
+        <div className="http-tools-section-title">Request signing</div>
+        <div className="http-tools-hint">{HTTP_CONNECTION_SIGNING_NOTICE}</div>
+      </Notice>
 
       <div className="http-tools-secret-note">
         <Icon name="ShieldCheck" size={15} />

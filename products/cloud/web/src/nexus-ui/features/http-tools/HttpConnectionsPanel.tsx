@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { ConfirmDialog } from "@kasitek-labs/ui/confirm-dialog";
 import { Notice, StatusPill } from "@kasitek-labs/ui/feedback";
+import { Field, TextField } from "@kasitek-labs/ui/fields";
 import { Icon } from "@kasitek-labs/ui/icons";
 import { EmptyState, cx } from "../../primitives";
 import { isApiError, errorMessage } from "../../api";
@@ -14,6 +15,7 @@ import {
   proofLabel,
   redactSensitiveText,
   testResultSummary,
+  validateConnectionTestPath,
   verificationLabel,
   verificationTone,
 } from "./connectionHelpers";
@@ -31,6 +33,7 @@ export interface HttpConnectionsPanelProps {
   error: string | null;
   canManage: boolean;
   initialConnectionId?: string | null;
+  onOpenConnection?: (applicationId: string) => void;
   onOpenAgent?: (agentId: string) => void;
   pushToast: (message: string, tone?: "success" | "info" | "danger") => void;
   onChanged: () => void | Promise<void>;
@@ -156,6 +159,7 @@ export function HttpConnectionsPanel({
   error,
   canManage,
   initialConnectionId,
+  onOpenConnection,
   onOpenAgent,
   pushToast,
   onChanged,
@@ -168,6 +172,10 @@ export function HttpConnectionsPanel({
   const [depsBusyId, setDepsBusyId] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, HttpConnectionTestResult>>({});
+  const [testInputs, setTestInputs] = useState<
+    Record<string, { path?: string; method?: "GET" | "HEAD" }>
+  >({});
+  const [testErrors, setTestErrors] = useState<Record<string, string>>({});
   const abortRef = useRef<AbortController | null>(null);
   const requestSeq = useRef(0);
 
@@ -212,7 +220,30 @@ export function HttpConnectionsPanel({
     setConfirm({ kind: "delete", connection, dependencies });
   };
 
+  const testInputFor = (connection: HttpConnectionView): {
+    path: string;
+    method: "GET" | "HEAD";
+  } => {
+    const current = testInputs[connection.id];
+    return {
+      path: current?.path ?? connection.healthPath ?? "",
+      method: current?.method ?? "GET",
+    };
+  };
+
   const runTest = async (connection: HttpConnectionView) => {
+    const input = testInputFor(connection);
+    const pathError = validateConnectionTestPath(input.path);
+    if (pathError) {
+      setTestErrors((current) => ({ ...current, [connection.id]: pathError }));
+      return;
+    }
+    setTestErrors((current) => {
+      if (!current[connection.id]) return current;
+      const next = { ...current };
+      delete next[connection.id];
+      return next;
+    });
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -220,13 +251,20 @@ export function HttpConnectionsPanel({
     requestSeq.current = seq;
     setTestingId(connection.id);
     try {
-      const result = await api.testConnection(connection.id, {}, controller.signal);
+      const result = await api.testConnection(
+        connection.id,
+        {
+          ...(input.path.trim() ? { path: input.path.trim() } : {}),
+          method: input.method,
+        },
+        controller.signal,
+      );
       if (controller.signal.aborted || requestSeq.current !== seq) return;
       setTestResults((current) => ({ ...current, [connection.id]: result }));
       const summary = testResultSummary(result);
       pushToast(
         `${connection.name}: ${summary.label}${result.latencyMs >= 0 ? ` (${Math.round(result.latencyMs)} ms)` : ""}.`,
-        summary.tone === "danger" ? "danger" : "success",
+        summary.tone === "danger" ? "danger" : summary.tone === "neutral" ? "info" : "success",
       );
       reloadConnections();
       await onChanged();
@@ -549,6 +587,16 @@ export function HttpConnectionsPanel({
                     <div className="http-tools-connection-url mono">{connection.baseUrl}</div>
                   </div>
                   <div className="http-tools-row wrap http-tools-connection-actions">
+                    {onOpenConnection ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onOpenConnection(`http:${connection.id}`)}
+                      >
+                        <Icon name="ExternalLink" size={14} /> Details
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       size="sm"
@@ -645,6 +693,63 @@ export function HttpConnectionsPanel({
                   </div>
                 </div>
 
+                {canManage ? (
+                  <div className="http-tools-connection-test-row">
+                    <TextField
+                      label="Ad-hoc test path (optional)"
+                      aria-label={`Test path for ${connection.name}`}
+                      value={testInputFor(connection).path}
+                      disabled={testingId === connection.id || isDisabled}
+                      placeholder={
+                        connection.healthPath
+                          ? connection.healthPath
+                          : "Read-only path, e.g. /status"
+                      }
+                      autoComplete="off"
+                      hint="Only GET and HEAD are allowed. Leave blank to use the saved health path."
+                      error={testErrors[connection.id]}
+                      onChange={(event) => {
+                        const path = event.target.value;
+                        setTestInputs((current) => ({
+                          ...current,
+                          [connection.id]: {
+                            ...current[connection.id],
+                            method: current[connection.id]?.method ?? "GET",
+                            path,
+                          },
+                        }));
+                        setTestErrors((current) => {
+                          if (!current[connection.id]) return current;
+                          const next = { ...current };
+                          delete next[connection.id];
+                          return next;
+                        });
+                      }}
+                    />
+                    <Field label="Test method" className="http-tools-field">
+                      <select
+                        className="http-tools-select"
+                        aria-label={`Test method for ${connection.name}`}
+                        value={testInputFor(connection).method}
+                        disabled={testingId === connection.id || isDisabled}
+                        onChange={(event) => {
+                          const method = event.target.value as "GET" | "HEAD";
+                          setTestInputs((current) => ({
+                            ...current,
+                            [connection.id]: {
+                              ...current[connection.id],
+                              method,
+                            },
+                          }));
+                        }}
+                      >
+                        <option value="GET">GET</option>
+                        <option value="HEAD">HEAD</option>
+                      </select>
+                    </Field>
+                  </div>
+                ) : null}
+
                 {connection.lastErrorCode ? (
                   <Notice tone="error" role="status">
                     Last error: <span className="mono">{connection.lastErrorCode}</span>
@@ -666,7 +771,9 @@ export function HttpConnectionsPanel({
                     <div className="http-tools-test-result">
                       <strong>{resultSummary.label}</strong>
                       {result.latencyMs >= 0 ? (
-                        <span className="http-tools-chip">HTTP {result.status} · {Math.round(result.latencyMs)} ms</span>
+                        <span className="http-tools-chip">
+                          {Math.round(result.latencyMs)} ms
+                        </span>
                       ) : null}
                       <span>{redactSensitiveText(resultSummary.message)}</span>
                     </div>

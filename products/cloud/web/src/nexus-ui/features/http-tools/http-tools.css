@@ -1260,3 +1260,26 @@
     justify-content: flex-start;
   }
 }
+
+.http-tools-inline-connection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--kt-line);
+  border-radius: 10px;
+  background: var(--kt-canvas);
+}
+
+.http-tools-connection-test-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(120px, 160px);
+  gap: 10px;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .http-tools-connection-test-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

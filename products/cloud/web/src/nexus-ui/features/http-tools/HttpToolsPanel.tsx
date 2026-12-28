@@ -176,6 +176,7 @@ function HttpToolsPanelLive({
   pushToast,
   onChanged,
   initialConnectionId,
+  onOpenConnection,
   request,
   onAssignTool,
   onOpenAgent,
@@ -328,6 +329,26 @@ function HttpToolsPanelLive({
     for (const connection of connections) map.set(connection.id, connection.name);
     return map;
   }, [connections]);
+
+  const mergeConnectionIntoList = useCallback((connection: HttpConnectionView) => {
+    setConnections((current) => {
+      const index = current.findIndex((item) => item.id === connection.id);
+      if (index === -1) return [...current, connection];
+      const next = [...current];
+      next[index] = connection;
+      return next;
+    });
+  }, []);
+
+  const handleActionEditorConnectionCreated = useCallback(
+    async (connection: HttpConnectionView) => {
+      mergeConnectionIntoList(connection);
+      reloadConnections();
+      notifyWorkspaceToolCatalogChanged();
+      await onChanged?.();
+    },
+    [mergeConnectionIntoList, reloadConnections, onChanged],
+  );
 
   const handleConnectionsChanged = useCallback(async () => {
     notifyWorkspaceToolCatalogChanged();
@@ -569,6 +590,7 @@ function HttpToolsPanelLive({
               error={connectionsError}
               canManage={canManage}
               initialConnectionId={initialConnectionId}
+              onOpenConnection={onOpenConnection}
               onOpenAgent={onOpenAgent}
               pushToast={pushToast}
               onChanged={handleConnectionsChanged}
@@ -607,6 +629,7 @@ function HttpToolsPanelLive({
                     onAssign={handleAssignEditorTool}
                     onClose={() => setEditor(null)}
                     onTestDraft={handleTestDraft}
+                    onConnectionCreated={handleActionEditorConnectionCreated}
                   />
                 ) : (
                   <div className="card card-pad">
@@ -639,6 +662,7 @@ function HttpToolsPanelLive({
                   onAssign={handleAssignEditorTool}
                   onClose={() => setEditor(null)}
                   onTestDraft={handleTestDraft}
+                  onConnectionCreated={handleActionEditorConnectionCreated}
                 />
               )
             ) : null}
@@ -838,6 +862,7 @@ function HttpToolsPanelLive({
                   canManage={canManage}
                   pushToast={pushToast}
                   onChanged={handleImportChanged}
+                  onConnectionCreated={mergeConnectionIntoList}
                   onOpenInEditor={openNewEditor}
                 />
               </div>
@@ -850,6 +875,7 @@ function HttpToolsPanelLive({
                   canManage={canManage}
                   pushToast={pushToast}
                   onChanged={handleImportChanged}
+                  onConnectionCreated={mergeConnectionIntoList}
                   onOpenInEditor={openNewEditor}
                 />
               </div>

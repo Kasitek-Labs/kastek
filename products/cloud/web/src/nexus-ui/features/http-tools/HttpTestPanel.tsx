@@ -16,7 +16,11 @@ import {
   formatJson,
   sampleArgsFromInputFields,
 } from "./actionHelpers";
-import { redactSensitiveText } from "./connectionHelpers";
+import {
+  redactSensitiveText,
+  testOutcomeGuidance,
+  type TestOutcomeGuidance,
+} from "./connectionHelpers";
 import type { HttpToolsApi } from "./api";
 import type {
   HttpActionDraft,
@@ -66,6 +70,8 @@ export function HttpTestPanel({
   const [validateError, setValidateError] = useState<string | null>(null);
   const [result, setResult] = useState<HttpActionTestResponse | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
+  const [outcomeGuidance, setOutcomeGuidance] = useState<TestOutcomeGuidance | null>(null);
+  const [reconcileConfirmed, setReconcileConfirmed] = useState(false);
   const [testBusy, setTestBusy] = useState<"preview" | "live" | null>(null);
   const [confirmLiveOpen, setConfirmLiveOpen] = useState(false);
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
@@ -77,6 +83,8 @@ export function HttpTestPanel({
     seqRef.current += 1;
     setResult(null);
     setTestError(null);
+    setOutcomeGuidance(null);
+    setReconcileConfirmed(false);
     setValidation(null);
     setValidateError(null);
     setArgsError(null);
@@ -109,6 +117,8 @@ export function HttpTestPanel({
     draft?.requiresApproval ??
     effectiveRisk !== "read";
   const isWrite = effectiveRisk !== "read";
+  const liveWriteBlocked =
+    isWrite && outcomeGuidance?.uncertainWrite === true && !reconcileConfirmed;
 
   const parseSampleArgs = useCallback((): Record<string, unknown> | null => {
     if (!sampleArgsText.trim()) {
@@ -166,6 +176,10 @@ export function HttpTestPanel({
     setTestError(null);
     setResult(null);
     setSelectedPaths(new Set());
+    if (executeLive) {
+      setOutcomeGuidance(null);
+      setReconcileConfirmed(false);
+    }
     try {
       const response = await api.testAction(
         draft,
@@ -174,6 +188,17 @@ export function HttpTestPanel({
       );
       if (controller.signal.aborted || seqRef.current !== seq) return;
       setResult(response);
+      if (executeLive) {
+        const guidance = testOutcomeGuidance({
+          mode: response.mode,
+          ok: response.ok,
+          risk: effectiveRisk,
+          errorCode: response.error?.code ?? null,
+          statusCode: response.statusCode,
+        });
+        setOutcomeGuidance(guidance);
+        if (guidance?.uncertainWrite) setReconcileConfirmed(false);
+      }
       if (response.mode === "live") {
         pushToast(
           response.ok
@@ -185,13 +210,23 @@ export function HttpTestPanel({
     } catch (cause) {
       if (controller.signal.aborted) return;
       setTestError(redactSensitiveText(errorMessage(cause)));
+      if (executeLive) {
+        const guidance = testOutcomeGuidance({
+          mode: "live",
+          ok: false,
+          risk: effectiveRisk,
+          errorCode: "HTTP_NETWORK_ERROR",
+        });
+        setOutcomeGuidance(guidance);
+        if (guidance?.uncertainWrite) setReconcileConfirmed(false);
+      }
     } finally {
       if (seqRef.current === seq) setTestBusy(null);
     }
   };
 
   const requestLive = () => {
-    if (!draft) return;
+    if (!draft || liveWriteBlocked) return;
     if (!parseSampleArgs()) return;
     if (isWrite) {
       setConfirmLiveOpen(true);
@@ -267,8 +302,9 @@ export function HttpTestPanel({
         {isWrite ? (
           <Notice tone="warning">
             Live testing this action sends a real <strong>{draft.httpAction.method}</strong> request
-            with side effects. You must confirm each live write explicitly, and the saved tool still
-            requires server-side approval when approval is enforced.
+            with side effects. You must confirm each live write explicitly, this panel never retries
+            a write automatically, and the saved tool still requires server-side approval when
+            approval is enforced.
           </Notice>
         ) : null}
       </div>
@@ -406,7 +442,12 @@ export function HttpTestPanel({
             <Button
               type="button"
               variant={isWrite ? "destructive" : "default"}
-              disabled={!canManage || testBusy !== null}
+              disabled={!canManage || testBusy !== null || liveWriteBlocked}
+              title={
+                liveWriteBlocked
+                  ? "Verify the destination and confirm reconciliation before sending another live write"
+                  : undefined
+              }
               onClick={requestLive}
             >
               <Icon name="Play" size={14} />
@@ -419,6 +460,23 @@ export function HttpTestPanel({
           {testError ? (
             <Notice tone="error" role="alert">
               {testError}
+            </Notice>
+          ) : null}
+          {outcomeGuidance ? (
+            <Notice tone="warning" title={outcomeGuidance.title}>
+              <div>{outcomeGuidance.message}</div>
+              {outcomeGuidance.uncertainWrite ? (
+                <div className="http-tools-checkbox-row" style={{ marginTop: 8 }}>
+                  <Checkbox
+                    id="http-tools-reconcile-write"
+                    checked={reconcileConfirmed}
+                    onCheckedChange={(checked) => setReconcileConfirmed(checked === true)}
+                  />
+                  <label htmlFor="http-tools-reconcile-write">
+                    I verified the destination state and want to explicitly send another live write.
+                  </label>
+                </div>
+              ) : null}
             </Notice>
           ) : null}
           {!result ? (
@@ -716,7 +774,9 @@ export function HttpTestPanel({
             </Notice>
             <div className="http-tools-hint">
               The server validates the request, masks credentials in the response, and records an
-              audit entry for the test.
+              audit entry for the test. If the request times out or the connection drops, do not
+              assume it failed: this panel will show reconciliation guidance and will not retry the
+              write automatically.
             </div>
           </div>
         </ConfirmDialog>

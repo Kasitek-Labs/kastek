@@ -1,4 +1,5 @@
 import type {
+  CurlDetectedAuth,
   HttpAuthType,
   HttpConnectionAuthInput,
   HttpConnectionDependencies,
@@ -6,6 +7,7 @@ import type {
   HttpConnectionTestProof,
   HttpConnectionTestResult,
   HttpConnectionView,
+  HttpToolRisk,
 } from "./types";
 
 export type AuthSecretMode = "inline" | "secret_ref";
@@ -48,6 +50,9 @@ export const AUTH_TYPE_OPTIONS: ReadonlyArray<{ value: HttpAuthType; label: stri
   { value: "basic", label: "Basic" },
   { value: "custom_headers", label: "Custom headers" },
 ];
+
+export const HTTP_CONNECTION_SIGNING_NOTICE =
+  "HMAC request signing is unavailable for named connections: the Agent Server HTTP connection API accepts only none, bearer, API key, basic, and custom headers, and rejects x-signature and x-timestamp as protected headers. Legacy inline tools with signingSecret are preserved only by the server and cannot be configured here; supporting signing requires a new connection auth contract on Agent Server.";
 
 export const CONTEXT_FIELD_LABELS: Record<string, string> = {
   tenantId: "Tenant",
@@ -366,6 +371,128 @@ export function buildConnectionPayload(
     healthPath: form.healthPath.trim() || null,
     ...(includeAuth ? { auth: buildConnectionAuthPayload(form.auth) } : {}),
   };
+}
+
+export function validateConnectionTestPath(path: string): string | null {
+  const trimmed = path.trim();
+  if (!trimmed) return null;
+  if (hasControlChars(trimmed)) return "Test path contains invalid characters.";
+  if (!trimmed.startsWith("/")) {
+    return "Test path must start with / and stay on the connection origin.";
+  }
+  if (trimmed.startsWith("//")) return "Test path must stay on the connection origin.";
+  if (/\s/.test(trimmed)) return "Test path cannot contain whitespace.";
+  return null;
+}
+
+export function suggestedConnectionFromCurl(
+  base: ConnectionFormState,
+  detectedAuth: readonly CurlDetectedAuth[],
+  previewUrl?: string | null,
+): ConnectionFormState {
+  const next = stripConnectionFormSecrets({ ...base, auth: { ...base.auth } });
+  if (!next.baseUrl.trim() && previewUrl) {
+    try {
+      next.baseUrl = new URL(previewUrl).origin;
+    } catch {
+      // Leave the base URL blank when the preview URL cannot be parsed.
+    }
+  }
+  const first = detectedAuth[0];
+  if (!first) return next;
+  if (first.type === "bearer") {
+    next.authType = "bearer";
+    next.auth = {
+      ...createAuthForm("bearer"),
+      secretMode: "inline",
+      headerName: first.name && first.name.toLowerCase() !== "authorization" ? first.name : "",
+      prefix: first.prefix ? first.prefix.trim() : "",
+    };
+  } else if (first.type === "basic") {
+    next.authType = "basic";
+    next.auth = {
+      ...createAuthForm("basic"),
+      secretMode: "inline",
+      username: first.username ?? "",
+    };
+  } else if (first.type === "api_key") {
+    const query = first.location === "query";
+    next.authType = "api_key";
+    next.auth = {
+      ...createAuthForm("api_key"),
+      secretMode: "inline",
+      location: query ? "query" : "header",
+      headerName: query ? "" : first.name,
+      paramName: query ? first.name : "",
+    };
+  } else if (first.name.toLowerCase() === "authorization") {
+    next.authType = "bearer";
+    next.auth = {
+      ...createAuthForm("bearer"),
+      secretMode: "inline",
+      headerName: "Authorization",
+      prefix: "Bearer",
+    };
+  }
+  return next;
+}
+
+export interface TestOutcomeGuidanceInput {
+  mode: "preview" | "live";
+  ok: boolean;
+  risk: HttpToolRisk;
+  errorCode?: string | null;
+  statusCode?: number | null;
+}
+
+export interface TestOutcomeGuidance {
+  uncertainWrite: boolean;
+  title: string;
+  message: string;
+}
+
+const UNCERTAIN_WRITE_ERROR_CODES = new Set([
+  "HTTP_TIMEOUT",
+  "HTTP_ABORTED",
+  "HTTP_NETWORK_ERROR",
+  "HTTP_MALFORMED_RESPONSE",
+  "HTTP_RESPONSE_TOO_LARGE",
+]);
+
+export function isUncertainWriteError(
+  code: string | null | undefined,
+  statusCode?: number | null,
+): boolean {
+  const normalized = (code ?? "").trim().toUpperCase();
+  if (UNCERTAIN_WRITE_ERROR_CODES.has(normalized)) return true;
+  if (normalized === "HTTP_408" || normalized === "HTTP_429" || /^HTTP_5\d\d$/.test(normalized)) {
+    return true;
+  }
+  return statusCode !== null && statusCode !== undefined && statusCode >= 500;
+}
+
+export function testOutcomeGuidance(
+  input: TestOutcomeGuidanceInput,
+): TestOutcomeGuidance | null {
+  if (input.mode !== "live" || input.ok) return null;
+  const code = (input.errorCode ?? "").trim().toUpperCase();
+  if (input.risk !== "read" && isUncertainWriteError(code, input.statusCode)) {
+    return {
+      uncertainWrite: true,
+      title: "Write outcome uncertain",
+      message:
+        "The request may have reached the destination before timing out or failing. Do not retry automatically: verify whether the change exists at the destination and reconcile before sending another live write.",
+    };
+  }
+  if (code === "HTTP_TIMEOUT" || code === "HTTP_ABORTED" || code === "HTTP_NETWORK_ERROR") {
+    return {
+      uncertainWrite: false,
+      title: "Request did not complete",
+      message:
+        "The live request timed out or was interrupted before a complete response was received. Review the diagnostics before running it again.",
+    };
+  }
+  return null;
 }
 
 export function buildRotateRequest(
