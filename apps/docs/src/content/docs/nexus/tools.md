@@ -32,14 +32,15 @@ release identifier; check the installed Agent Server image or commit.
 ## Roles and read-only access
 
 Changing tools, connections, MCP reviews and imports requires workspace tool-management
-permission on the active Agent Server (`tools:write` or admin). Refreshing the MCP catalogue and
-configuring workspace OAuth apps require provider-management permission. Assigning a tool writes
-agent drafts and requires agent author permission.
+permission on the active Agent Server (`tools:write` or admin). Requesting a background MCP
+catalogue refresh is available to any signed-in workspace member; configuring workspace OAuth apps
+requires provider-management permission. Assigning a tool writes agent drafts and requires agent
+author permission.
 
 Read-only members can inspect the catalogue, connected status, saved built-in and HTTP tools, and
-connection metadata. They cannot connect, edit, rotate, disable or delete connections, run HTTP
-validation or tests, accept or reject discovery changes, assign tools or save drafts. The Agent
-Server remains the authority for every request.
+connection metadata, and can request a background catalogue refresh. They cannot connect, edit,
+rotate, disable or delete connections, run HTTP validation or tests, accept or reject discovery
+changes, assign tools or save drafts. The Agent Server remains the authority for every request.
 
 ## Discover
 
@@ -77,15 +78,29 @@ MCP discovery uses one server-side search endpoint with two views:
   registry name or normalized server URL). Sorted cards show publisher, destination, authentication
   and compatibility/readiness badges, verification status and any known account.
 
+Opening a workspace against a connected Agent Server requests one background registry refresh for
+that server for the life of the page. Cached results render immediately, and the Agent Server
+coalesces overlapping requests from open clients. Remounting the workspace does not request another
+refresh for the same server; switching servers clears prior sync state and can request one refresh
+for the new server. There is no scheduled or recurring refresh timer.
+
+The **Refresh** control is always available in the **MCP servers** header while registry discovery
+is enabled, even when the catalogue is fresh. It requests the same background refresh and shows
+**Refreshing…** while a sync is active. Nexus reads sync status only while the requested refresh is
+running, with a finite bound, and reloads catalogue results when it finishes; status checks never
+trigger another sync. Failures show an error and never report the catalogue as refreshed.
+
 Nexus handles the server states explicitly:
 
-- A stale index shows the last sync time and **Refresh catalogue** for members with provider
-  management permission.
+- A stale index (more than 24 hours since the last successful sync) shows the last sync time and any
+  last error. Use **Refresh** to request an update.
 - An empty filtered result offers **Clear filters**; an empty registry offers **View Recommended**
   and a custom MCP connection.
 - A failed refresh keeps already loaded results visible with a retry action.
-- If the catalogue is disabled (`MCP_CATALOGUE_ENABLED=false`), Nexus states that the catalogue is
-  unavailable and keeps custom MCP and existing connections reachable.
+- If registry sync is disabled (`MCP_REGISTRY_SYNC_ENABLED=false`), opening the workspace does not
+  call the registry and Explore stays curated-only. If the catalogue is disabled
+  (`MCP_CATALOGUE_ENABLED=false`), Nexus states that the catalogue is unavailable and keeps custom
+  MCP and existing connections reachable.
 
 Selecting a catalogue card opens **Connect**. Review publisher, destination, transport, risk,
 authentication and setup notes before saving. The form supports:

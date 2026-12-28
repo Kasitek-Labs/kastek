@@ -335,9 +335,7 @@ export function ApplicationsScreen() {
             runtimeMode={runtimeMode}
             epoch={discovery.epoch}
             canManage={canManage}
-            canManageProviders={canManageProviders}
             canManageWebSearch={canManageWebSearch}
-            isAdmin={isAdmin}
             navigate={navigate}
             pushToast={pushToast}
             capabilities={discovery.capabilities}

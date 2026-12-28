@@ -618,7 +618,7 @@ button.shell-server:hover, .shell-server.is-open { background: var(--kt-hover); 
 
 .tool-catalogue-section { display: flex; flex-direction: column; gap: 12px; }
 
-.tool-catalogue-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tool-catalogue-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 
 .tool-catalogue-section-head .card-title { margin: 0; }
 

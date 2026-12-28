@@ -35,6 +35,7 @@ import {
   type ViewRole,
 } from "./context";
 import { computeDraftVersion } from "./agentVersions";
+import { useAppCatalogueRefresh } from "./features/tool-discovery/useAppCatalogueRefresh";
 import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
 import { toast as sharedToast } from "@kasitek-labs/ui/sonner";
 
@@ -2042,6 +2043,12 @@ export function AgentsUiRuntimeProvider({
       approve: admin || grants.has("agents:write"),
     };
   }, [runtimeMode, session, viewRole]);
+
+  useAppCatalogueRefresh({
+    runtimeMode,
+    connectionState,
+    tenantId: session?.tenantId ?? null,
+  });
 
   const value = useMemo<AgentsUiStore>(
     () => ({

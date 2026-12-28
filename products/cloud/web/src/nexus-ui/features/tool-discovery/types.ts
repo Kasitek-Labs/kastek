@@ -148,6 +148,8 @@ export interface CatalogueStatus {
   lastDurationMs: number | null;
   lastError: string | null;
   lastErrorAt: string | null;
+  /** Optional explicit in-progress flag when the server advertises one. */
+  syncing?: boolean;
   counts: {
     total: number;
     compatible: number;
