@@ -358,3 +358,12 @@ rolling back an action definition.
 For help with connection failures, permissions, discovery states or missing tools, see
 [Troubleshooting](/nexus/troubleshooting/), [Agents and runs](/nexus/agents-and-runs/),
 [Approvals and reviews](/nexus/approvals/) and [Workspaces and settings](/nexus/workspaces/).
+
+
+### Manage web search from Tools
+
+Select the Web search or Web fetch card in Discover or My tools to open the
+shared web search management dialog. Use Replace key to update credentials and
+Test connection to check the saved key or a replacement before saving.
+Both cards use the same provider settings. These actions require web search
+management permission; Providers exposes the same settings.

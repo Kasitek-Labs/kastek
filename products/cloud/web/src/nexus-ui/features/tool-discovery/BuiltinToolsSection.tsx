@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { useTransportEpoch } from "../../providerConnections";
+import { WebSearchConfigModal } from "../WebSearchSection";
 import { Button } from "@kasitek-labs/ui/button";
 import { Card, CardContent } from "@kasitek-labs/ui/card";
 import { Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
@@ -58,8 +61,10 @@ export function BuiltinToolsSection({
   includeMetadata,
   canConfigureWebSearch,
   onReload,
-  navigate,
 }: BuiltinToolsSectionProps) {
+  const epoch = useTransportEpoch();
+  const [managingWebSearch, setManagingWebSearch] = useState(false);
+  useEffect(() => setManagingWebSearch(false), [epoch, canConfigureWebSearch]);
   return (
     <section className="tool-catalogue-section" aria-label="Built-in tools">
       <div className="tool-catalogue-section-head">
@@ -94,12 +99,20 @@ export function BuiltinToolsSection({
             const status = builtinStatus(tool);
             const webSetup = tool.id === "web_search" || tool.id === "web_fetch";
             const explanation =
-              status.explanation ||
-              (includeMetadata && tool.requiresSetup && tool.prerequisites?.length
+              (webSetup && canConfigureWebSearch ? null : status.explanation) ||
+              (!webSetup && includeMetadata && tool.requiresSetup && tool.prerequisites?.length
                 ? tool.prerequisites.join(" ")
                 : null);
             return (
               <div key={tool.id} className="tool-discovery-builtin-card">
+                {webSetup && canConfigureWebSearch ? (
+                  <button
+                    type="button"
+                    className="tool-discovery-builtin-manage"
+                    aria-label={`Manage ${tool.label}`}
+                    onClick={() => setManagingWebSearch(true)}
+                  />
+                ) : null}
                 <span className="tool-catalogue-icon" aria-hidden="true">
                   <Icon name="Wrench" size={18} />
                 </span>
@@ -118,24 +131,20 @@ export function BuiltinToolsSection({
                   {explanation ? (
                     <span className="cell-sub">{explanation}</span>
                   ) : null}
-                  {webSetup && status.tone === "warning" && canConfigureWebSearch ? (
-                    <div style={{ marginTop: 4 }}>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => navigate("/providers")}
-                      >
-                        Configure web search
-                      </Button>
-                    </div>
-                  ) : null}
                 </div>
               </div>
             );
           })}
         </div>
       )}
+      {canConfigureWebSearch ? (
+        <WebSearchConfigModal
+          key={epoch}
+          open={managingWebSearch}
+          onClose={() => setManagingWebSearch(false)}
+          onSaved={() => onReload()}
+        />
+      ) : null}
     </section>
   );
 }
