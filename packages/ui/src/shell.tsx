@@ -20,6 +20,7 @@ import { useDesignKit } from "./pilot-kit.js";
 
 export type {
   AccountMenuItem,
+  AccountMenuProps,
   AccountUser,
   ApiKeyFieldProps,
   AppShellProps,

@@ -206,10 +206,6 @@
       "types": "./dist/content/index.d.ts",
       "default": "./dist/content/index.js"
     },
-    "./appearance": {
-      "types": "./dist/appearance.d.ts",
-      "default": "./dist/appearance.js"
-    },
     "./app-switcher": {
       "types": "./dist/app-switcher.d.ts",
       "default": "./dist/app-switcher.js"

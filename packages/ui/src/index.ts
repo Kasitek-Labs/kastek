@@ -25,7 +25,6 @@ export * from "./radio-group.js";
 export * from "./separator.js";
 export * from "./page-header.js";
 export * from "./motion-reveal.js";
-export * from "./appearance.js";
 export * from "./app-switcher.js";
 export * from "./sidebar.js";
 export * from "./studio/index.js";

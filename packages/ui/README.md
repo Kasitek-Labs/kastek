@@ -5,7 +5,8 @@
 ```tsx
 import { Button } from "@kasitek-labs/ui/button";
 import { Dialog, DialogContent } from "@kasitek-labs/ui/dialog";
-import { ACCENTS, WORKSPACE_PALETTE } from "@kasitek-labs/ui/appearance";
+import { AppearanceSettings } from "@kasitek-labs/ui/appearance-settings";
+import { SharedDesignProvider } from "@kasitek-labs/ui/design-provider";
 ```
 
 Import the theme after Tailwind in the consumer stylesheet, and import the design stylesheet explicitly once in any app that renders the shared design controls:
@@ -52,7 +53,7 @@ Provider props:
 
 Server and first client render use deterministic initial state: system resolves to light, reduced motion is off, and storage is not read during render. Storage, storage events and `matchMedia` synchronize in effects after hydration. The sync helpers `getSystemPrefersDark` and `getSystemPrefersReducedMotion` remain exported.
 
-Storage keys are `${prefix}theme`, `accent`, `density`, `ui-size`, `content-size`, `code-size`, `contrast`, `motion`. Prefix resolution is `storagePrefix` > `storageNamespace` > `kasitek-`. Reads validate malformed values; legacy `${prefix}pref-reduce-motion` is honoured; unavailable or throwing storage is tolerated. `useSharedDesignContext()` exposes `appearance`, `effectiveAppearance`, `resolvedTheme`, `defaults`, `portalContainer`, `updateAppearance`, `setAppearance`, and `resetAppearance`; reset clears persisted keys and returns to the provider defaults. `AppearanceSettings` wires these controls to the shared Radix `Select` stack and reset path.
+Storage keys are `${prefix}theme`, `accent`, `density`, `ui-size`, `content-size`, `code-size`, `contrast`, `motion`. Prefix resolution is `storagePrefix` > `storageNamespace` > `kasitek-`. Reads validate malformed values; legacy `${prefix}pref-reduce-motion` is honoured; unavailable or throwing storage is tolerated. `useSharedDesignContext()` exposes `appearance`, `effectiveAppearance`, `resolvedTheme`, `defaults`, `portalContainer`, `updateAppearance`, `setAppearance`, and `resetAppearance`; reset clears persisted keys and returns to the provider defaults. `AppearanceSettings` delegates directly to `@kasitek/design`'s `AppearanceSettings` (flat mode preview cards, accent swatches, layout & text, and accessibility controls) and uses `resetAppearance()` to clear persisted keys when uncontrolled.
 
 One mounted provider owns a single ref-counted body-level portal root (`div.kt-design[data-shared-design-portal-root][data-shared-design-portal="true"]`) managed by `design-portal.ts`. The topmost provider mirrors resolved appearance (`data-mode`, `data-accent`, `data-density`, optional `data-contrast`/`data-motion`, `color-scheme`), `--kt-ui`/`--kt-content`/`--kt-code`, provider `className`/`style`/custom tokens (including tenant `--kt-accent`) and safe scope attributes. Unmounting restores the previous owner or removes the root. Radix `Dialog`, `AlertDialog`, `Sheet`, `Select`, `DropdownMenu`, `Tooltip` and `Popover` portals use this container; `Toaster` derives theme and palette from shared context and portals into the same root, falling back to document theme outside a provider. Product-scoped CSS that must apply inside portals belongs on provider scope or uses canonical tokens.
 
@@ -77,7 +78,7 @@ Adapters render canonically through the provider-backed design kit; there is no 
 - `./appearance-settings` — `AppearanceSettings` provider-wired controls.
 - `./chat` — shared conversational seam: `Conversation`/`ConversationLayout`, `ConversationDivider`, `MessageBubble`, `ConversationComposer`/`ChatComposer`, `ModelPicker`, `ContextPicker`, `AttachmentList`/`AttachmentChip`, `VoiceInput`, execution activity/trace/log, tool call/approval and provider-icon adapters. The kit-backed components require a mounted `SharedDesignProvider`; see "Shared chat seam" below.
 - `./table` — table primitives; `./data-table` exports the shared `DataTable` adapter. `DataTable` uses shared Radix Select/Popover/Checkbox/Pagination rather than native dialogs or the design `DataTable`.
-- Root-level subpaths such as `./button`, `./dialog`, `./alert-dialog`, `./confirmation-provider`, `./sonner`, `./tabs`, `./select`, `./dropdown-menu`, `./sheet`, `./tooltip`, `./checkbox`, `./switch`, `./radio-group`, `./progress`, `./separator`, `./skeleton`, `./card`, `./badge`, `./avatar`, `./empty`, `./page-header`, `./motion-reveal`, `./app-switcher`, `./sidebar`, `./content`, `./studio`, `./billing-allowance`, `./appearance` and `./utils` expose the remaining shared primitives and modules.
+- Root-level subpaths such as `./button`, `./dialog`, `./alert-dialog`, `./confirmation-provider`, `./sonner`, `./tabs`, `./select`, `./dropdown-menu`, `./sheet`, `./tooltip`, `./checkbox`, `./switch`, `./radio-group`, `./progress`, `./separator`, `./skeleton`, `./card`, `./badge`, `./avatar`, `./empty`, `./page-header`, `./motion-reveal`, `./app-switcher`, `./sidebar`, `./content`, `./studio`, `./billing-allowance` and `./utils` expose the remaining shared primitives and modules.
 
 ### Shared chat seam
 
