@@ -1,4 +1,4 @@
-import type { AgentStatus } from "./types";
+import type { AgentFixture, AgentStatus } from "./types";
 
 /**
  * Compute the publishable draft version label (matching the backend's
@@ -63,4 +63,57 @@ export function chatVersionTransitions(
     if (version !== null) previous = version;
     return { version, change };
   });
+}
+
+/**
+ * Merge a freshly fetched workspace agent summary with any previously hydrated
+ * detail record so list refreshes never clobber detail-only fields (such as
+ * `liveModel`, `liveConnectionId`, `versions`, or `history`) while still
+ * clearing stale live bindings when `liveVersion` changes.
+ */
+export function mergeAgentSummaryWithExisting(
+  incoming: AgentFixture,
+  existing: AgentFixture | undefined,
+): AgentFixture {
+  if (!existing) return incoming;
+  const sameLiveVersion =
+    incoming.liveVersion !== null && incoming.liveVersion === existing.liveVersion;
+  const sameConfig =
+    incoming.configHash !== null &&
+    incoming.configHash !== undefined &&
+    incoming.configHash === existing.configHash;
+  const versions =
+    sameLiveVersion && sameConfig && incoming.versions.length === 0
+      ? existing.versions
+      : incoming.versions;
+  const versionIds =
+    sameLiveVersion &&
+    sameConfig &&
+    Object.keys(incoming.versionIds ?? {}).length === 0
+      ? existing.versionIds
+      : incoming.versionIds;
+  const history =
+    sameLiveVersion && sameConfig && (incoming.history?.length ?? 0) === 0
+      ? existing.history
+      : incoming.history;
+  const preserveLastTest = !incoming.lastTestRun && sameConfig;
+  return {
+    ...incoming,
+    liveModel: incoming.liveModel ?? (sameLiveVersion ? existing.liveModel ?? null : null),
+    liveConnectionId:
+      incoming.liveConnectionId ?? (sameLiveVersion ? existing.liveConnectionId ?? null : null),
+    versions,
+    versionIds,
+    history,
+    draftVersion:
+      sameLiveVersion && sameConfig
+        ? computeDraftVersion(incoming.liveVersion, versions, incoming.status)
+        : incoming.draftVersion,
+    ...(preserveLastTest
+      ? {
+          lastTestRun: existing.lastTestRun ?? null,
+          testStale: existing.testStale,
+        }
+      : {}),
+  };
 }

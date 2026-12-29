@@ -1,4 +1,4 @@
-import type { PlaygroundModelSelection } from "../types";
+import type { AgentStatus, PlaygroundModelSelection } from "../types";
 import {
   endpointHost,
   formatContextLength,
@@ -189,6 +189,50 @@ export function resolveEffectiveModel(
   const model = fallback.model?.trim();
   if (!model) return null;
   return { connectionId: fallback.connectionId ?? "", model };
+}
+
+export interface LiveModelBindingInput {
+  liveVersion: number | null;
+  liveModel?: string | null;
+  liveConnectionId?: string | null;
+  status?: AgentStatus;
+  draftModel?: string | null;
+  draftConnectionId?: string | null;
+  effectiveProvider?: {
+    model?: string | null;
+    actualModel?: string | null;
+    connectionId?: string | null;
+  } | null;
+  chatModel?: string | null;
+  chatConnectionId?: string | null;
+}
+
+/**
+ * Resolve the model/connection binding to show in Live chat when the deployed
+ * version summary omits `liveModel` or `liveConnectionId`. Only falls back to
+ * the draft config when `status === "live"` (no pending draft changes).
+ */
+export function resolveLiveModelBinding(
+  input: LiveModelBindingInput,
+): { connectionId: string | null; model: string | null } | null {
+  if (!input.liveVersion) return null;
+  const draftMatchesLive = input.status === "live";
+  const rawDraftModel = draftMatchesLive ? input.draftModel?.trim() ?? "" : "";
+  const normalizedDraftModel = rawDraftModel && rawDraftModel !== "—" ? rawDraftModel : null;
+  const model =
+    input.liveModel?.trim() ||
+    input.effectiveProvider?.model?.trim() ||
+    input.effectiveProvider?.actualModel?.trim() ||
+    input.chatModel?.trim() ||
+    normalizedDraftModel ||
+    null;
+  const connectionId =
+    input.liveConnectionId?.trim() ||
+    input.effectiveProvider?.connectionId?.trim() ||
+    input.chatConnectionId?.trim() ||
+    (draftMatchesLive ? input.draftConnectionId?.trim() || null : null) ||
+    null;
+  return { connectionId, model };
 }
 
 function fixturePreset(input: {

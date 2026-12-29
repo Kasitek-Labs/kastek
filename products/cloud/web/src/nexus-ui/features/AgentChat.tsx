@@ -44,6 +44,7 @@ import { openConsoleStream, type ConsoleStreamEvent, type ConsoleStreamHandle } 
 import type { AgentFixture, PlaygroundModelSelection } from "../types";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
+import { resolveLiveModelBinding } from "./playgroundModels";
 import { modelBillingAction, modelErrorMessage } from "./modelErrors";
 import {
   ActivityNoticeBanner,
@@ -2757,11 +2758,17 @@ export function AgentChat({
                   mode={mode}
                   runtimeMode={runtimeMode}
                   agentModel={{ connectionId: agent.connectionId ?? null, model: agent.model }}
-                  liveModel={
-                    agent.liveVersion
-                      ? { connectionId: agent.liveConnectionId ?? null, model: agent.liveModel ?? null }
-                      : null
-                  }
+                  liveModel={resolveLiveModelBinding({
+                    liveVersion: agent.liveVersion,
+                    liveModel: agent.liveModel,
+                    liveConnectionId: agent.liveConnectionId,
+                    status: agent.status,
+                    draftModel: agent.model,
+                    draftConnectionId: agent.connectionId,
+                    effectiveProvider: mode === "live" ? effectiveProvider : null,
+                    chatModel: mode === "live" ? activeChat?.model ?? null : null,
+                    chatConnectionId: mode === "live" ? activeChat?.modelConnectionId ?? null : null,
+                  })}
                   selection={activeModelSelection}
                   onChange={(next) => void onModelChange(next)}
                   disabled={running || composerDisabled}

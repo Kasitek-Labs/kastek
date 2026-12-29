@@ -34,7 +34,7 @@ import {
   type ToastState,
   type ViewRole,
 } from "./context";
-import { computeDraftVersion } from "./agentVersions";
+import { computeDraftVersion, mergeAgentSummaryWithExisting } from "./agentVersions";
 import { useAppCatalogueRefresh } from "./features/tool-discovery/useAppCatalogueRefresh";
 import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
 import { toast as sharedToast } from "@kasitek-labs/ui/sonner";
@@ -862,7 +862,10 @@ export function AgentsUiRuntimeProvider({
     setProjects(mappedProjects);
     const agentsPayload = fulfilled(1) as { agents?: Array<Record<string, unknown>> };
     const mappedAgents = (agentsPayload.agents ?? []).map((agent) => mapWorkspaceAgent(agent));
-    setAllAgents(mappedAgents);
+    setAllAgents((current) => {
+      const byId = new Map(current.map((agent) => [agent.id, agent]));
+      return mappedAgents.map((agent) => mergeAgentSummaryWithExisting(agent, byId.get(agent.id)));
+    });
     const connectionsPayload = fulfilled(2) as {
       connections?: Array<Record<string, unknown>>;
       applications?: Array<Record<string, unknown>>;

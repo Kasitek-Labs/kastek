@@ -10,6 +10,7 @@ import {
   modelDisplay,
   modelOptionKey,
   resolveEffectiveModel,
+  resolveLiveModelBinding,
 } from "../src/nexus-ui/features/playgroundModels.ts";
 import {
   activeThreadOf,
@@ -199,4 +200,100 @@ test("model overrides stay isolated per chat and new chats inherit the agent mod
   });
   assert.equal(activeThreadOf(state.draft).modelOverride?.model, "gpt-4.1");
   assert.equal(activeThreadOf(state.live).modelOverride, null);
+});
+
+test("resolveLiveModelBinding prefers live binding and falls back safely", () => {
+  // No live version returns null.
+  assert.equal(
+    resolveLiveModelBinding({
+      liveVersion: null,
+      liveModel: "openai/gpt-4.1-mini",
+      liveConnectionId: "pc_live",
+      status: "draft",
+      draftModel: "openrouter/free",
+      draftConnectionId: "pc_draft",
+    }),
+    null,
+  );
+
+  // Prefers deployed liveModel / liveConnectionId over provider, chat, and draft values.
+  assert.deepEqual(
+    resolveLiveModelBinding({
+      liveVersion: 2,
+      liveModel: "openai/gpt-4.1-mini",
+      liveConnectionId: "pc_live",
+      status: "live",
+      draftModel: "openrouter/free",
+      draftConnectionId: "pc_draft",
+      effectiveProvider: { model: "other/model", actualModel: "other/actual", connectionId: "pc_run" },
+      chatModel: "chat/model",
+      chatConnectionId: "pc_chat",
+    }),
+    { connectionId: "pc_live", model: "openai/gpt-4.1-mini" },
+  );
+
+  // Falls back to effectiveProvider (model, then actualModel) when live binding is missing.
+  assert.deepEqual(
+    resolveLiveModelBinding({
+      liveVersion: 2,
+      liveModel: null,
+      liveConnectionId: null,
+      status: "live_with_changes",
+      draftModel: "draft/model",
+      draftConnectionId: "pc_draft",
+      effectiveProvider: { model: "run/model", actualModel: "run/actual", connectionId: "pc_run" },
+    }),
+    { connectionId: "pc_run", model: "run/model" },
+  );
+  assert.deepEqual(
+    resolveLiveModelBinding({
+      liveVersion: 2,
+      liveModel: null,
+      liveConnectionId: null,
+      status: "live_with_changes",
+      effectiveProvider: { model: "", actualModel: "run/actual", connectionId: null },
+      chatModel: "chat/model",
+      chatConnectionId: "pc_chat",
+    }),
+    { connectionId: "pc_chat", model: "run/actual" },
+  );
+
+  // Falls back to draft model/connection when status === "live" (no pending changes).
+  assert.deepEqual(
+    resolveLiveModelBinding({
+      liveVersion: 2,
+      liveModel: null,
+      liveConnectionId: null,
+      status: "live",
+      draftModel: "openrouter/free",
+      draftConnectionId: "pc_draft",
+    }),
+    { connectionId: "pc_draft", model: "openrouter/free" },
+  );
+
+  // Does NOT fall back to draft model/connection when status === "live_with_changes".
+  assert.deepEqual(
+    resolveLiveModelBinding({
+      liveVersion: 2,
+      liveModel: null,
+      liveConnectionId: null,
+      status: "live_with_changes",
+      draftModel: "openrouter/free",
+      draftConnectionId: "pc_draft",
+    }),
+    { connectionId: null, model: null },
+  );
+
+  // Ignores placeholder "—" draft model even when status === "live".
+  assert.deepEqual(
+    resolveLiveModelBinding({
+      liveVersion: 2,
+      liveModel: null,
+      liveConnectionId: null,
+      status: "live",
+      draftModel: "—",
+      draftConnectionId: "pc_draft",
+    }),
+    { connectionId: "pc_draft", model: null },
+  );
 });
