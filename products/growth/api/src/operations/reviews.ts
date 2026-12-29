@@ -16,7 +16,7 @@ import { beginRequest, finishRequest, publicRateLimit, type RequestAuditHandle }
 import { operationDomainKey, reconcileGrowthOperationReceipt } from "./reconciliation.js";
 import { recordGrowthOperation } from "./telemetry.js";
 import { getSocialPost } from "../services/social/posts.js";
-import type { GrowthReadDetails } from "./read-access.js";
+import type { GrowthReadDetails } from "./types.js";
 import { reviewedRecipientLabel } from "./review-recipient.js";
 
 export interface OperationReviewRow {

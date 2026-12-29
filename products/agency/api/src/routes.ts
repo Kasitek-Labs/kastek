@@ -3,7 +3,6 @@ import { registerAdminCustomerRoutes } from "./controllers/admin-customers.js";
 import { registerAdminInvitesRoutes } from "./controllers/admin-invites.js";
 import { registerAdminReportingRoutes } from "./controllers/admin-reporting.js";
 import { registerAdminRoutes } from "./controllers/admin.js";
-import { registerAgentExecutionRoutes } from "./controllers/agent-execution.js";
 import { registerAgentsRoutes } from "./controllers/agents.js";
 import { registerAnalyticsRoutes } from "./controllers/analytics.js";
 import { registerAuthRoutes } from "./controllers/auth.js";
@@ -18,7 +17,6 @@ import { registerLeadsRoutes } from "./controllers/leads.js";
 import { registerMarketingUnavailableRoutes } from "./controllers/marketing-unavailable.js";
 import { registerPartnerAuthRoutes } from "./controllers/partner-auth.js";
 import { registerPartnerBusinessRoutes } from "./controllers/partner-businesses.js";
-import { registerProductCapabilityRoutes } from "./controllers/product-capabilities.js";
 import { registerSessionRoutes } from "./controllers/session.js";
 import { registerUsageRoutes } from "./controllers/usage.js";
 import { registerWorkspaceRoutes } from "./controllers/workspace.js";
@@ -49,8 +47,6 @@ export const PORTAL_ROUTES: RouteRegistrar[] = [
 
 export const OPERATIONS_ROUTES: RouteRegistrar[] = [
   registerMarketingUnavailableRoutes,
-  registerProductCapabilityRoutes,
-  registerAgentExecutionRoutes,
   registerAgentsRoutes,
 ];
 

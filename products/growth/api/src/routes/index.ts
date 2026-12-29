@@ -7,7 +7,6 @@ import { registerAdminLaunchAccessRoutes } from "./admin-launch-access.js";
 import { registerAdminOperationsRoutes } from "./admin-operations.js";
 import { registerAdminReportingRoutes } from "./admin-reporting.js";
 import { registerAnalyticsRoutes } from "./analytics.js";
-import { registerAssistantChannelRoutes } from "./assistant-channels.js";
 import { registerAuthRoutes } from "./auth.js";
 import { registerBillingRoutes } from "./billing.js";
 import { registerBookingRoutes } from "./bookings.js";
@@ -28,7 +27,6 @@ import { registerProfileRoutes } from "./profile.js";
 import { registerPublicV1Routes } from "./public-v1.js";
 import { registerRealtimeRoutes } from "./realtime.js";
 import { registerSocialRoutes } from "./social.js";
-import { registerTelegramConnectionRoutes } from "./telegram-connections.js";
 import { registerWhatsappCallRoutes } from "./whatsapp-calls.js";
 import { registerWhatsappConnectionRoutes } from "./whatsapp-connections.js";
 import { registerWhatsappInboxRoutes } from "./whatsapp-inbox.js";
@@ -43,11 +41,6 @@ import {
   createPublicDomainAdapter,
   createPublicReadPorts,
 } from "../capabilities/public-adapter.js";
-import { registerGrowthAgentRoutes } from "../agents/routes.js";
-import { registerGrowthAgentProvisioningRoutes } from "../agents/provisioning-routes.js";
-import { registerGrowthAgentChannelRoutes } from "../agents/channel-links.js";
-import { registerGrowthAgentActionRoutes } from "../agents/action-routes.js";
-import { routeGrowthManagedWhatsAppValue } from "../agents/channel-events.js";
 import { createWhatsappInboxPorts } from "../services/whatsapp/inbox.js";
 import { ingestWebhookCalls } from "../services/whatsapp/calls.js";
 import { publishInboxEvent } from "../services/realtime.js";
@@ -88,8 +81,6 @@ export async function defaultRegisterWhatsappCallbacks(
     config: context.config,
     publishEvent: (orgId, event) => publishInboxEvent(context, orgId, event),
     ingestCalls: ingestWebhookCalls,
-    routeToAgents: (value, logger) =>
-      routeGrowthManagedWhatsAppValue(context.pool, value, logger),
   });
 }
 
@@ -115,8 +106,6 @@ export const CORE_WORKSPACE_ROUTES: RouteRegistrar[] = [
 
 export const MESSAGING_ROUTES: RouteRegistrar[] = [
   registerWhatsappConnectionRoutes,
-  registerTelegramConnectionRoutes,
-  registerAssistantChannelRoutes,
   defaultRegisterUnifiedInboxRoutes,
   registerWhatsappInboxRoutes,
   registerWhatsappCallRoutes,
@@ -147,10 +136,6 @@ export const PUBLIC_AND_OPERATIONS_ROUTES: RouteRegistrar[] = [
   registerGrowthMediaTransferRoutes,
   registerGrowthMcpRoutes,
   defaultRegisterPublicRoutes,
-  registerGrowthAgentRoutes,
-  registerGrowthAgentActionRoutes,
-  registerGrowthAgentProvisioningRoutes,
-  registerGrowthAgentChannelRoutes,
 ];
 
 export function createCoreRegistrars(
@@ -167,8 +152,6 @@ export function createCoreRegistrars(
     ...IDENTITY_ROUTES,
     ...CORE_WORKSPACE_ROUTES,
     registerWhatsappConnectionRoutes,
-    registerTelegramConnectionRoutes,
-    registerAssistantChannelRoutes,
     unifiedInbox,
     registerWhatsappInboxRoutes,
     registerWhatsappCallRoutes,
@@ -182,10 +165,6 @@ export function createCoreRegistrars(
     registerGrowthMediaTransferRoutes,
     registerGrowthMcpRoutes,
     publicRoutes,
-    registerGrowthAgentRoutes,
-    registerGrowthAgentActionRoutes,
-    registerGrowthAgentProvisioningRoutes,
-    registerGrowthAgentChannelRoutes,
   ];
 }
 

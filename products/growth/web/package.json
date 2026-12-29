@@ -9,7 +9,6 @@
     "lint": "eslint",
     "check:routes": "node scripts/check-canonical-routes.mjs",
     "test:e2e:analytics": "playwright test",
-    "test:e2e:agents": "playwright test --config playwright.agents.config.ts",
     "typecheck": "pnpm --filter @kasitek-labs/ui build && react-router typegen && tsc --noEmit",
     "test:frontend": "node --test scripts/serve.test.mjs scripts/service-worker.test.mjs scripts/seo-artifact.test.mjs",
     "test:e2e:migration": "playwright test --config playwright.migration.config.ts",
