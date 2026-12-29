@@ -924,3 +924,50 @@
     color: var(--kt-ink);
   }
 }
+
+@layer components {
+  /* Chat is a workspace, so inherit the shell's remaining height instead of
+     the design demo's viewport percentage / pixel cap. Other pages still scroll. */
+  .nexus-shell-content:has(> .chat-shell) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 16px;
+    overflow: hidden;
+  }
+  .nexus-shell-content:has(> .chat-shell) > :not(.chat-shell) {
+    flex: none;
+  }
+  .nexus-shell-content > .chat-shell {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+  }
+  .nexus-shell-content > .chat-shell > .chat-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .nexus-shell-content .chat-layout > .kt-conv-layout.pg-chat,
+  .nexus-shell-content .chat-layout > .chat-sidebar {
+    height: 100%;
+    min-height: 0;
+  }
+  .nexus-shell-content .chat-layout > .pg-aside {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  @media (max-width: 1240px) {
+    .nexus-shell-content > .chat-shell > .chat-layout {
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+    .nexus-shell-content .chat-layout > .pg-aside {
+      max-height: 25dvh;
+    }
+  }
+  @media (max-width: 900px) {
+    .nexus-shell-content .chat-layout > .chat-sidebar {
+      height: 100dvh;
+    }
+  }
+}

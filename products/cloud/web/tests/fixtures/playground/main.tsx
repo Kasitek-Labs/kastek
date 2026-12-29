@@ -490,7 +490,7 @@ if (!root) throw new Error("Missing fixture root");
 createRoot(root).render(
   <FixtureFoundation theme={fixtureTheme}>
     <AgentsUiProvider value={store as unknown as AgentsUiStore}>
-      <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 16px" }}>
+      <div className="nexus-shell-content" style={{ maxWidth: 1180, margin: "0 auto", height: "100dvh", boxSizing: "border-box" }}>
         <AgentDetail agentId="fx-support" tab="chat" />
       </div>
     </AgentsUiProvider>

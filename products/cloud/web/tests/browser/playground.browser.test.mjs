@@ -127,6 +127,16 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         assert.equal(await page.locator(".pg-msg").count(), 0);
         assert.equal(await page.locator(".pg-jump").count(), 0);
 
+        const bounds = await page.evaluate(() => {
+          const host = document.querySelector(".nexus-shell-content").getBoundingClientRect();
+          const stage = document.querySelector(".chat-layout").getBoundingClientRect();
+          const chat = document.querySelector(".kt-conv-layout.pg-chat").getBoundingClientRect();
+          return { hostBottom: host.bottom, stageBottom: stage.bottom, chatBottom: chat.bottom };
+        });
+        assert.ok(Math.abs(bounds.hostBottom - 16 - bounds.stageBottom) < 2,
+          "chat grid fills the remaining shell height");
+        assert.ok(Math.abs(bounds.chatBottom - bounds.stageBottom) < 2,
+          "chat fills its grid row without a demo-height cap");
         const composer = page.getByRole("textbox", { name: "Message" });
         await composer.waitFor();
         assert.equal(await composer.getAttribute("placeholder"), "Send a message…");
