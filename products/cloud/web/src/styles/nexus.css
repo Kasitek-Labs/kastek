@@ -1229,3 +1229,10 @@
     overflow: visible;
   }
 }
+
+@layer utilities {
+  /* Legacy field class collides with Tailwind's text-input color utility. */
+  .kt-design input.text-input {
+    color: var(--kt-ink);
+  }
+}
