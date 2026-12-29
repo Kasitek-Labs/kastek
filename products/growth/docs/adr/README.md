@@ -12,4 +12,5 @@ Current decisions:
 - [0003: Direct authorized content actions](0003-direct-authorized-content-actions.md)
 
 Do not create a placeholder decision.
-Agent Platform ADRs under `agents/docs/adr/` remain in place and are not being moved by this setup.
+Agent Server ADRs remain in the independent `Kasitek-Labs/agents` repository; the former
+standalone `products/agents/` source is retired from this monorepo.

@@ -17,8 +17,10 @@ This directory contains Ripple, formerly KasiTek Growth, inside the KasiTek mono
 ## Local development
 
 Use the root Node.js 24/pnpm workspace and lockfile. Core runs natively as TypeScript.
-PostgreSQL and Redis are needed by services that use them. Agent Platform services live under
-`products/agents/` and keep their own database and authorization boundary.
+PostgreSQL and Redis are needed by services that use them. Agent Server is owned by the independent
+[`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository and keeps its own
+database and authorization boundary; the former `products/agents/` source and
+`infra/agents-runtime/` runtime were retired from this monorepo.
 
 For a local client and Core API stack, run from the repository root:
 
@@ -37,6 +39,6 @@ services required for your task.
 - Historical plans are preserved in [`docs/plans/parked/`](docs/plans/parked/README.md). They are
   reference material, not a work queue.
 - Product-level architecture decisions belong in [`docs/adr/`](docs/adr/README.md).
-- Agent-specific ADRs and implementation decisions are owned in `../agents/docs/`.
+- Agent-specific ADRs and implementation decisions are owned in the independent `Kasitek-Labs/agents` repository.
 - Growth retains the Kāsiai Agent API client and Core's authenticated Agent bridge as product-side
   integrations.

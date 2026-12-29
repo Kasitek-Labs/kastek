@@ -1,9 +1,10 @@
 # KasiTek Billing
 
-Central billing service for Growth, Agents, Agency, and Spectra. It owns payment provider
-integration, billing accounts, the plan catalog, subscriptions, one-time credit top-up packs,
-invoices, micro-USD credit balances/grants/ledger/reservations, usage records, and the signed
-entitlement snapshots products use for access.
+Central billing service for Growth, Nexus (`agents` product key), Agency and Spectra. It owns
+payment provider integration, billing accounts, the plan catalog, subscriptions, one-time credit
+top-up packs, invoices, micro-USD credit balances/grants/ledger/reservations, usage records, and
+the signed entitlement snapshots products use for access. The retired standalone Agents product no
+longer uses the `agents` product key; Nexus retains it for subscriptions and managed inference/usage.
 
 ## Boundary
 
@@ -28,8 +29,8 @@ pnpm dev:billing
 pnpm dev:billing-worker
 ```
 
-The service uses a dedicated database URL. Do not point `BILLING_DATABASE_URL` at Growth, Agents,
-Agency, Analytics, Operations, or Admin data.
+The service uses a dedicated database URL. Do not point `BILLING_DATABASE_URL` at Growth, Nexus
+(`agents`), Agency, Analytics, Operations, or Admin data.
 
 `BILLING_INTERNAL_SECRET`, `BILLING_SNAPSHOT_SECRET`, and `KASITEK_ADMIN_SERVICE_SECRET` must be
 at least 32 bytes. `PAYSTACK_MODE=live` fails closed if `PAYSTACK_LIVE_SECRET_KEY` is missing; it
@@ -107,8 +108,9 @@ Additional internal endpoints (signed product authority): `GET /internal/credit-
 
 ## Account linking and payer identity
 
-A billing account may link to one active workspace per product. Growth and Agents auto-link when
-the workspace owner's shared OIDC issuer/subject and normalized verified billing email both match.
+A billing account may link to one active workspace per product. Growth and Nexus (`agents`)
+auto-link when the workspace owner's shared OIDC issuer/subject and normalized verified billing
+email both match.
 A second workspace for an already-linked product needs a different billing email and account.
 Different identity or email stays separate; Agency workspace linking is deferred.
 
@@ -161,6 +163,7 @@ reconciliation, starter-credit idempotency and promo cap, concurrent reservation
 settlement shortfall clamping, release and expiry sweeping. It uses a local fake Paystack HTTP
 server; no real payment is made.
 
-The seeded paid agent plans (`agents-starter`, etc.) start as drafts without Paystack plan
-codes. Publish them with `apply:plans` and `BILLING_PLAN_CODES_JSON` (or the admin catalog)
-before enabling paid checkouts.
+The seeded paid Nexus plans under the `agents` product key (`agents-starter`, etc.) start as
+drafts without Paystack plan codes. Publish them with `apply:plans` and
+`BILLING_PLAN_CODES_JSON` (or the admin catalog) before enabling paid checkouts. The standalone
+Agents product is retired; no standalone Agents plan is active.

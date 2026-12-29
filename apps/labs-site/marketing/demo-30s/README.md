@@ -17,7 +17,7 @@ Output: `out/kasitek-labs-demo-16x9.mp4`
 
 ## Regenerate
 
-Requirements: Node 24, the Agents Playwright package, ffmpeg, and a running Labs site.
+Requirements: Node 24, the workspace Playwright dependency from `packages/dashboard`, ffmpeg, and a running Labs site.
 
 ```sh
 # 1. Start the Labs site (any port).

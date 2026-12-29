@@ -7,9 +7,11 @@ last_reviewed: 2026-11-01
 # Growth agent execution
 
 Growth owns the Agents workspace, the general assistant launcher, user membership, business
-permissions, attached records, and saved business results. Shared Agents execution owns its own
-tenant mapping, configured features, conversations, tasks, model calls, evidence and artifacts.
-Growth users do not need a standalone Agents account or membership.
+permissions, attached records, and saved business results. The independently deployed Agent Server
+from [`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) owns its own tenant mapping,
+configured features, conversations, tasks, model calls, evidence and artifacts. Growth users do
+not need a standalone Agents account or membership. The former `products/agents/` source and
+`infra/agents-runtime/` runtime were retired from this monorepo.
 
 The browser calls Growth's authenticated /api/agents routes. Growth signs the complete
 versioned command and calls the shared product API through agents/client.ts. The destination
@@ -26,10 +28,11 @@ The optional service values are listed in api/.env.example. Configure the shared
 Growth's signing key and issuer, and the public keys/issuer permitted for destination actions.
 Private keys never enter browser configuration. Model credentials and permitted defaults belong
 to protected execution configuration, with explicit Growth use grants and tenant usage attribution.
-The [integration setup](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/growth-integration.md) lists both signature directions,
-exact browser origins, managed-model provisioning, and tenant/model disable controls.
+The independent [`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository records
+both signature directions, exact browser origins, managed-model provisioning and tenant/model
+disable controls.
 
-Ordinary Growth startup and business APIs do not require Agents. An unavailable execution service
+Ordinary Growth startup and business APIs do not require Agent Server. An unavailable execution service
 produces an unavailable agent state. It must not start a separate local model loop or replace
 missing tasks with empty counts. Workspace summary leaves its retired agent counters null;
 the new Agents endpoints own agent activity.
@@ -62,20 +65,20 @@ Facts contain bounded feature, conversation, task, review and result identifiers
 briefs, draft contents, credentials, user identifiers and retired installation/hosting fields.
 An accepted turn is an admission outcome; it does not establish a successful model result.
 Growth engineering owns product outcome counts and `kasitek.operation.duration` for bridge latency.
-Agents engineering owns task success, queue age and native root token/cost accounting. Hosted
-alert thresholds and model quality acceptance remain operator and owner work.
+Agent Server engineering owns task success, queue age and native root token/cost accounting.
+Hosted alert thresholds and model quality acceptance remain operator and owner work.
 
 ## Customer channels
 
-Customer website and messaging automation belongs to standalone Agents deployments. Growth keeps
-its normal human Inbox, provider receipt handling, campaign opt-out and calling services. Growth
-does not forward inbound WhatsApp, Facebook or Instagram messages to a second agent responder.
-The old Telegram callback proxy, personal pairing, installation management and widget transport
-are removed.
+Customer website and messaging automation belongs to separate Nexus/Agent Server deployments
+owned outside this monorepo. Growth keeps its normal human Inbox, provider receipt handling,
+campaign opt-out and calling services. Growth does not forward inbound WhatsApp, Facebook or
+Instagram messages to a second agent responder. The old Telegram callback proxy, personal pairing,
+installation management and widget transport are removed.
 
-The Labs website uses a configured Agents publication URL and deployment UUID. Its allowed origin
-must include the actual Labs website. Missing or invalid configuration shows a contact fallback.
-Growth retains /api/quote-requests and /api/waitlist independently.
+The Labs website no longer mounts the retired Agents publication widget; its configuration was
+removed from `site-config.ts` and `.env.example`. Growth retains /api/quote-requests and
+/api/waitlist independently.
 
 ## External clients and operations
 
@@ -123,19 +126,24 @@ to its owning service; the Growth admin cannot acquire that authority through an
 
 ## Verification boundary
 
-Use isolated state for browser-to-Growth-to-Agents-to-worker checks and inspect authoritative
+Use isolated state for browser-to-Growth-to-Agent-Server-to-worker checks and inspect authoritative
 Growth records. Direct adapter tests and mocked routes do not prove that full path. Purpose
 evaluations and live provider acceptance remain owner-run. Source changes do not enable a hosted
 deployment, reset an owner database or apply the obsolete widget-table removal migration.
 
-The [shared architecture](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/architecture/agent-platform-architecture.md)
-defines execution categories and authorization responsibilities. Current shared runtime support
-is recorded in its [source boundary](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/source-boundary.md).
+The independent [`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository defines
+execution categories, authorization responsibilities and current Agent Server runtime support.
 
 
-## Shared conversation and specialist inspection
+## Conversation and specialist inspection
 
-Growth and standalone Agents render execution through `@kasitek-labs/ui/agent`. Growth route, dock and mobile hosts share `AgentConversation`; contextual content, campaign, analytics and Inbox launchers retain their existing context and use that same conversation. The shared package owns messages, safe Markdown, composer interaction, compact tool/subagent rows, chronological activity, context disclosure, reading position and the responsive subagent modal. Product adapters retain sessions, current permissions, transport, exact reviews, source resolution and execution commands.
+Growth route, dock and mobile hosts render the conversation through Growth's product agent UI;
+contextual content, campaign, analytics and Inbox launchers retain their existing context and use
+that same conversation. The UI owns messages, safe Markdown, composer interaction, compact
+tool/subagent rows, chronological activity, context disclosure, reading position and the responsive
+subagent modal. The retired shared `@kasitek-labs/ui/agent` module is not imported. Product adapters
+retain sessions, current permissions, transport, exact reviews, source resolution and execution
+commands.
 
 `GET /api/agents/tasks/:taskId/activity` and its `/live` companion read a purpose-built current-authority projection. An optional `childTaskId` must belong to the authorized root tree. A separate `operationCursor` pages safe own-task operation history independently of event replay. The browser does not use execution exports to inspect specialists. Tool detail contains authorized metadata, not arbitrary arguments/results or private reasoning. Public progress comes from retained assistant content accompanying tool calls; missing historical content remains unavailable.
 
@@ -143,4 +151,8 @@ Opening a running specialist observes its assignment, public updates, tool metad
 
 Context capacity remains separate from task completion and usage allowances. Diagnostics and history remain available on demand. Execution completion does not establish factual accuracy or delivery; business actions still require their native review and receipt. Customer histories reuse plain message content without receiving internal task visibility.
 
-Verification: shared package tests, Growth agents browser suite and focused `playwright.shared-agent-ui.config.ts` cases cover compact rendering, current-policy withdrawal, replay, operation paging, nested mobile dialogs, tool/context disclosure, keyboard behavior and scroll/focus restoration. Actual in-app model trials are distinct from deterministic fixture evidence. See [shared UI release record](../operations/shared-agent-ui-release.md).
+Verification: Growth agents browser suite and focused `playwright.shared-agent-ui.config.ts` cases
+cover compact rendering, current-policy withdrawal, replay, operation paging, nested mobile
+dialogs, tool/context disclosure, keyboard behavior and scroll/focus restoration. Actual in-app
+model trials are distinct from deterministic fixture evidence. See the historical
+[shared UI release record](../operations/shared-agent-ui-release.md).

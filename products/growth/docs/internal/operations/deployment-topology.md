@@ -6,16 +6,19 @@ last_reviewed: 2026-11-02
 
 # Service deployment ownership
 
-This monorepo contains Growth, standalone Agents, Agency, Analytics, Labs and central Admin source.
+This monorepo contains Growth, Agency, Nexus, Spectra, Analytics, Labs and central Admin source.
 Source changes do not modify hosted services or authorize deployment.
 
 Growth web/API use products/growth/web and products/growth/api. Growth's independent workers use
-the process modes listed in the API README. The optional Growth-to-Agents connection is configured
-on Growth's backend only; normal Growth startup does not require it.
+the process modes listed in the API README. The optional Growth agent execution connection targets
+an Agent Server deployment owned by the independent
+[`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository; normal Growth startup
+does not require it.
 
-Agents API/worker use products/agents/api and its current Restate runtime. Follow that product's
-README and source boundary for exact commands, worker version and database setup. Retired Temporal,
-installation gateway and old private HMAC deployment commands are not supported.
+The retired standalone Agents API/worker source, its Restate runtime and `infra/agents-runtime/`
+were removed from this monorepo. Agent Server images, worker versions and database setup are owned
+by the independent `Kasitek-Labs/agents` repository. Retired Temporal, installation gateway and old
+private HMAC deployment commands are not supported.
 
 Use separate databases, credentials, domains, service keys and telemetry destinations per
 environment. Backend calls authenticate independently. Public widget deployment/origin settings
@@ -26,10 +29,11 @@ environment ownership, configured readiness checks, current permission mappings 
 Apply source migrations only to the intended environment with a matching source cutover.
 The obsolete Growth widget-table removal must never reset Growth's business database.
 
-The repository's `infra/backend/README.md` defines explicit
-monorepo build arguments, start commands, runtime migration files and health paths for Growth,
-Agency, Analytics and Operations. Agents retains its own backend image. These packaging files
-do not establish hosted deployment readiness or change live service settings.
+The repository's `infra/backend/README.md` defines explicit monorepo build arguments, start
+commands, runtime migration files and health paths for Growth, Agency, Billing, Analytics,
+Operations and Product Telemetry. Agent Server is built and deployed from its own repository.
+These packaging files do not establish hosted deployment readiness or change live service
+settings.
 
 ## Production Identity
 
@@ -39,7 +43,7 @@ Human sign-in uses `https://auth.kasitek.co.za`. Configure the exact Hydra issue
 
 The GitHub Actions `Build and deploy` workflow updates Coolify compose services with immutable GHCR image tags. A push to `main` deploys staging only; production requires `workflow_dispatch` with `deploy_production` and the `production` environment approval.
 
-Before an API release unit starts, the Coolify compose stack runs a one-shot migration service whose successful completion gates the API and worker containers (`depends_on: condition: service_completed_successfully`). Growth uses the packaged `kastek-growth-migrate` image to run `prisma migrate deploy` with `DIRECT_URL` derived from `DATABASE_URL`; Analytics, Operations and Agents run their compiled migration or setup entrypoints from the same release image. Agency keeps its advisory-locked startup migration. Migrations must stay expand/contract compatible: rolling back images restores the previous compose configuration and containers but does not reverse applied schema changes.
+Before an API release unit starts, the Coolify compose stack runs a one-shot migration service whose successful completion gates the API and worker containers (`depends_on: condition: service_completed_successfully`). Growth uses the packaged `kastek-growth-migrate` image to run `prisma migrate deploy` with `DIRECT_URL` derived from `DATABASE_URL`; Analytics, Billing, Operations and Product Telemetry run their compiled migration entrypoints from the same release image. Agency keeps its advisory-locked startup migration. Migrations must stay expand/contract compatible: rolling back images restores the previous compose configuration and containers but does not reverse applied schema changes.
 
 After triggering Coolify, `scripts/hosting/coolify-deploy.mjs` waits for every updated application to report a fresh running state and checks the public production health endpoints. On verification failure it restores each changed service's previous `docker_compose_raw` and redeploys it. Staging endpoints are IP-restricted to the operator and staging host, so staging verification relies on Coolify application state.
 
@@ -60,8 +64,8 @@ restored database; applied schema migrations are never reversed by a backup rest
 
 ## Shared production settings
 
-Analytics ingestion and reporting URLs on Growth, Agents and Agency use direct Railway
-references to `analytics-api.RAILWAY_PUBLIC_DOMAIN`. Production shared variables `NODE_ENV`
+Analytics ingestion and reporting URLs on Growth and Agency use direct Railway references to
+`analytics-api.RAILWAY_PUBLIC_DOMAIN`. Production shared variables `NODE_ENV`
 and `KASITEK_ENVIRONMENT` centralize environment labels only. Service keys, database credentials,
 client secrets and release identities remain independently configured. The Collector endpoint
 continues to use its direct service reference. See
@@ -69,9 +73,9 @@ continues to use its direct service reference. See
 
 ## Oracle staging frontends
 
-`infra/staging-web/compose.yml` packages the nine main UIs for the Oracle staging
-network `kasitek_stage_mesh`. Growth, Agency, Agents, Console, Cloud, Spectra and
-Docs use the static Nginx image. Admin and Labs use separate Next.js server images
+`infra/staging-web/compose.yml` packages the eight main UIs for the Oracle staging
+network `kasitek_stage_mesh`. Growth, Agency, Console, Cloud, Spectra and Docs use the static
+Nginx image. Admin and Labs use separate Next.js server images
 and receive requests through the same edge. Admin must receive its own API routes
 rather than the former operations placeholder ingress. See
 `infra/staging-web/README.md` for hosts, build inputs, health checks, external API

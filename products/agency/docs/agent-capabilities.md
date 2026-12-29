@@ -3,6 +3,11 @@
 The shared execution product namespace is `agencies`; the installed operation
 namespace is `agency.workspace_agents.read`.
 
+The execution service referenced below as Agents API/worker is Agent Server, owned by the
+independent [`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository. Existing
+`AGENTS_*` environment variable names and the `agents` product namespace remain the service
+contract; the former standalone `products/agents/` source is retired from this monorepo.
+
 Agency exposes `POST /internal/agents/capabilities` for the installed
 `agency.workspace_agents.read` operation. It returns permitted workspace-agent
 IDs, names, statuses and timestamps from `workspace_agents`. It excludes agent
@@ -80,9 +85,10 @@ changed metadata fail this check. Reading metadata does not launch an Agency age
 
 ## Client assistant
 
-Staff open **Assistant** from a client detail page, at `/clients/:id/agent`. The page uses
-`@kasitek-labs/ui/agent` for messages, composer, public updates, tool activity, context, elapsed time
-and nested subagent modals. Opening a modal is observation only. The metadata-only default has no
+Staff open **Assistant** from a client detail page, at `/clients/:id/agent`. The page renders
+messages, composer, public updates, tool activity, context, elapsed time and nested subagent modals
+through the Agency agent UI; the retired shared `@kasitek-labs/ui/agent` module is not imported.
+Opening a modal is observation only. The metadata-only default has no
 specialist roster. Delegation is available only when separately selected and authorized in a
 compatible definition; the interface never invents a child to demonstrate activity.
 

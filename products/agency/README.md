@@ -107,9 +107,12 @@ tenant/client ownership, billing, approvals, delivery receipts and attribution.
 ## Shared agent execution
 
 Authorized staff can open **Assistant** from a client detail page. Agency owns the session,
-workspace/client assignment, setup mappings and metadata grant; the shared Agents runtime owns
-accepted work and context. Conversations, activity, elapsed time, subagent modals and reviewed
-memory management use the shared UI package. Memory starts disabled. Legacy voice/metadata
+workspace/client assignment, setup mappings and metadata grant; Agent Server, owned by the
+independent [`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository, owns
+accepted work and context. The former standalone `products/agents/` source and
+`infra/agents-runtime/` runtime were retired from this monorepo. Conversations, activity, elapsed
+time, subagent modals and reviewed memory management remain Agency agent capabilities using the
+portal's agent UI and shared dashboard components. Memory starts disabled. Legacy voice/metadata
 records do not become executable shared agents automatically.
 
 Configure separate private ingress/action trust and an explicit managed model profile before use.

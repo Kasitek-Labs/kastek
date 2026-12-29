@@ -38,8 +38,9 @@ Pricing remains on the individual product sites.
 
 ## Configuration
 
-- The previous Agents publication widget is not mounted on the homepage. Its configuration remains in `site-config.ts` and `.env.example` for a future live-chat
-  surface. The publication must allow the site's origin if it is remounted.
+- The retired Agents publication widget is not mounted on the homepage. Its configuration was
+  removed from `site-config.ts` and `.env.example`; the Labs landing site has no public runtime
+  configuration.
 - `NEXT_PUBLIC_KASITEK_CONTACT_EMAIL` sets the displayed contact address. It defaults to
   `hello@kasitek.co.za`.
 - `CORE_API_BASE_URL`, `NEXT_PUBLIC_API_BASE_URL`, and `NEXT_PUBLIC_KASITEK_PUBLIC_API_URL` set

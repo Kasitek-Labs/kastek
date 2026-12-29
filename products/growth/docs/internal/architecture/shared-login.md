@@ -4,14 +4,15 @@ title: Growth shared login
 
 # Growth shared login
 
-Growth and Agents use Ory, with a separate application client and fresh Agents membership
-records. Shared identity does not synchronize product permissions or workspace membership.
+Growth and Nexus use Ory, with separate application clients and product membership records.
+Shared identity does not synchronize product permissions or workspace membership.
 
-Growth keeps its own authorization. Its shared-execution integration is not implemented yet.
-Embedded features will not require an Agents-product account or subscription. The target execution
-architecture is recorded in `products/agents/docs/architecture/agent-platform-architecture.md` in
-the repository. This browser login contract does not define external MCP OAuth access or machine
-delegation.
+Growth keeps its own authorization. Embedded agent execution uses the independently deployed
+Agent Server and does not require a standalone Agents-product account or subscription. See
+[Growth agent execution](./growth-agent-execution.md) and the independent
+[`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository. The former
+`products/agents/` source is retired from this monorepo. This browser login contract does not
+define external MCP OAuth access or machine delegation.
 
 Labs operates Ory. Growth never accepts human passwords, Google authorization codes,
 OTP codes, or email-verification tokens. Passwords, Google, passkeys, optional MFA and

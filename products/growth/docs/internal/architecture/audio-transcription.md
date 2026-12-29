@@ -11,5 +11,6 @@ The retired installation-based audio upload/transcription job API is removed. Do
 ElevenLabs credentials or advertise that old audio workflow as part of Growth agent chat.
 
 Normal human Inbox media attachments and provider downloads remain Growth-owned. Their storage
-and provider permissions do not authorize a model to read them. Standalone Agents channel media
-support is documented in its [source boundary](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/source-boundary.md).
+and provider permissions do not authorize a model to read them. Agent Server channel media support
+is documented in the independent [`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents)
+repository; the former `products/agents/` source is retired from this monorepo.

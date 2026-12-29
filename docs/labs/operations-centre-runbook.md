@@ -27,14 +27,15 @@ external alerts, business recovery automation, or owner-run evals.
    | `OPS_OIDC_REDIRECT_URI` | `http://localhost:3001/api/operations-auth/callback` |
    | `OPS_SESSION_ENCRYPTION_KEY` | Independent 32-byte key encoded as 64 hex characters |
    | `OPS_ADMIN_AUTHORITY_SECRET` | API-only human assertion key matching configured product verifiers |
-   | `OPS_SOURCES_JSON` | At most four fixed source records, one per product or Analytics |
+   | `OPS_SOURCES_JSON` | Fixed source records for Growth, Agency and Analytics |
    | `OPS_NOTIFICATION_ORIGIN`, `OPS_NOTIFICATION_SECRET` | Growth origin and separate publisher key |
    | `OPS_COLLECTION_ENABLED`, `OPS_EVALUATION_ENABLED`, `OPS_NOTIFICATIONS_ENABLED` | Independent `true` or `false` flags; start with all `false` |
    | `KASITEK_RELEASE_ID`, `KASITEK_COMMIT_SHA`, `KASITEK_ARTIFACT_DIGEST` | Actual development build identities when available |
 
    Each source record contains `id`, `source`, `origin`, `secret`, `enabled`, and optional
-   `intervalSeconds`. Use source names `growth`, `agents`, `agency`, and `analytics`. Local origins
-   are the dedicated services on ports `4000`, `14100`, `8090`, and `4300`. Observer keys require
+   `intervalSeconds`. Use source names `growth`, `agency`, and `analytics`. Local origins are the
+   dedicated services on ports `4000`, `8090`, and `4300`. The retired standalone Agents source
+   and its former `14100` endpoint are no longer part of the active profile. Observer keys require
    at least 32 bytes. Put the same destination-specific key in that source's `OPS_OBSERVER_SECRET`.
    Quote the JSON as one literal value in the environment file; do not store escaped JSON text.
 
@@ -43,8 +44,8 @@ external alerts, business recovery automation, or owner-run evals.
 5. Configure the dedicated `labs-admin` identity client using the
    [Labs admin identity contract](../../infra/identity-ory/README.md#oauth2-clients).
 6. Apply reviewed product migrations through each owning runner before new source APIs start.
-   Growth owns notification receipts and its heartbeat table. Agency, Agents, and Analytics own
-   their heartbeat migrations. Keep the recorded migration checksums.
+   Growth owns notification receipts and its heartbeat table. Agency and Analytics own their
+   heartbeat migrations. Keep the recorded migration checksums.
 7. Apply Operations migrations against the dedicated database.
 
    ```sh

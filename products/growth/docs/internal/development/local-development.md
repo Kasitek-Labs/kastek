@@ -72,36 +72,30 @@ email inbox is `http://localhost:8025/`; set Core `LOCAL_MAILPIT_URL` for organi
 
 ### Fixed local ports
 
-From the repository root, `pnpm dev:ports` lists the reserved service ports. The local
-Agents + Labs profile starts with `pnpm dev:local start`; use `restart`, `status` or `stop`
-with the same command. It never searches for another port or stops an unowned process.
+Reserved local service ports live in `infra/local/ports.json` at the repository root. The root
+`pnpm dev:*` commands use each product's configured port; they never search for another port or
+stop an unowned process.
 
 | Service | Port |
 | --- | --- |
+| Growth web reservation | 3002 |
+| Growth API | 4000 |
+| Agency web | 3010 |
+| Agency API | 8090 |
+| Admin | 3001 |
 | Labs | 3050 |
-| Agents web | 3150 |
-| Agents API | 4150 |
-| Agents worker | 9150 |
-| Restate ingress / admin | 18580 / 19570 |
+| Analytics | 4300 |
+| Operations | 4400 |
+| Identity (Ory) | 8080 |
+| Mailpit | 8025 |
 
-This command starts the existing Agents + Labs workspace with the real configured model.
-Private `.runtime/local-dev/profile.json` identifies the existing organization, agent and
-website deployment; its `environmentFile` points to private JSON environment values containing
-the local database and vault settings. Both files are ignored by Git. Configure these once;
-startup reuses them and never creates or drops a database, replaces an agent, or chooses a model.
-The profile requires an owned loopback development database. It is not a production launcher.
-Other product commands remain independent; the port list reserves their addresses without
-starting them. Automated isolated test fixtures retain their own separate lifecycle.
-
-The development-only owner sign-in link is printed on startup. API, web and Labs listeners stay
-on loopback. The worker listens on the Docker bridge for Restate. Stop retains the database and
-owned Restate journal volume. Only recorded process identities are stopped. A stale process record
-cannot authorize stopping an unrelated process. Inspect `.runtime/local-dev/runtime.log` on failure.
-
-Release impact: local CLI/configuration only; production rollout, analytics events, new business
-migrations and production version changes are not applicable. Existing API/worker/model logic is
-reused. Validation covers fixed-port conflicts and the real Labs widget. To disable this local
-profile, run `pnpm dev:local stop`; keep private data and credentials for the next start.
+The retired standalone Agents profile, its ports and Restate runtime were removed with
+`products/agents/` and `infra/agents-runtime/`. Run `pnpm dev:ports` at the root to list the remaining ports.
+The root `dev:local`, `dev:agents`,
+`dev:agents-api`, `build:agents` and `test:agents` commands were removed. Their source remains in
+Git history. Agent Server is owned by the independent
+[`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository. Other product commands
+remain independent, and automated isolated test fixtures retain their own separate lifecycle.
 
 ### Facebook development tunnel
 
@@ -135,10 +129,10 @@ The launcher uses the native Node.js 24 Core. See
 [TypeScript Core commands and worker modes](typescript-core.md). Stop any Core
 process already using port 4000 before starting it.
 
-The launcher opens requested Growth processes in their own terminals. It does not start the moved
-Analytics, Agency, or Agent services. Their source and local commands are under root
-`services/analytics/`, `products/agency/` and `products/agents/`. Growth retains its product
-publishers and consumer integrations.
+The Growth launcher opens requested Growth processes in their own terminals. It does not start
+the moved Analytics, Agency, Nexus or Spectra services. Their source and local commands are under
+root `services/` and the owning `products/` directories. Growth retains its product publishers and
+consumer integrations.
 
 ```bash
 ./scripts/run_local_stack.sh core client
@@ -154,7 +148,8 @@ This launcher does not start the tenant API or portal. Their source and local co
 `products/agency/README.md`.
 
 The default no-argument invocation starts Growth-owned Core, client apps, and internal docs. The
-moved services and their migrations are maintained in their owning product packages.
+moved services and their migrations are maintained in their owning product packages. The retired
+standalone Agents source, local profile and Restate runtime were removed from this repository.
 
 For focused work, manual commands are also supported:
 
@@ -267,7 +262,9 @@ For release work, follow the internal [Feature and Platform Release Process](../
 ## Growth agent setup worker
 
 New organisations queue four managed agents and their model automatically. Configure the explicit
-model profile and independent provisioning keypair in [Growth integration](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/growth-integration.md#automatically-provision-organisation-defaults).
+model profile and independent provisioning keypair in Growth's API environment template. The
+independent [`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository owns Agent
+Server execution configuration, managed model provisioning and signing-key setup.
 When API background workers are disabled, start a dedicated API process with
 `KASITEK_PROCESS=growth-agent-setup-worker`. Run `pnpm --filter @kasitek/growth-core agents:setup status`
 to inspect setup counts, attempts, pending age and duration; use its bounded `backfill 100` command

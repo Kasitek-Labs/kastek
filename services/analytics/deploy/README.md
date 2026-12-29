@@ -39,8 +39,9 @@ application advisory lock as the existing SQLx runner and validates the existing
 ## Railway variables
 
 Configure `ANALYTICS_DATABASE_URL` with a dedicated private PostgreSQL database. Railway's `PORT`
-is used when `ANALYTICS_API_PORT` is unset; the default is `4300`. Keep Core, Agency, and Agents
-database credentials separate. Redis is optional and only caches report and rollout decisions;
+is used when `ANALYTICS_API_PORT` is unset; the default is `4300`. Keep Core, Agency and Agent
+Server database credentials separate. Agent Server is owned by the independent
+`Kasitek-Labs/agents` repository. Redis is optional and only caches report and rollout decisions;
 PostgreSQL remains authoritative.
 
 Set the required service credentials and signing keys for the integrations you enable:

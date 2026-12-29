@@ -128,8 +128,8 @@ python3 scripts/verify_otel_collector.py --endpoint http://127.0.0.1:4318
 ```
 
 Confirm the Collector output contains `kasitek-otel-smoke` and the log, metric, and span markers.
-Growth and Agents CI continue to test their own telemetry SDKs and their behavior when export is
-disabled. The production template documents generic OTLP queue and retry settings. Do not deploy
+Growth CI continues to test its own telemetry SDK and its behavior when export is disabled.
+Agent Server owns its observability tests in the independent `Kasitek-Labs/agents` repository. The production template documents generic OTLP queue and retry settings. Do not deploy
 it until a durable destination is approved.
 
 For local operational guidance and failure handling, see the

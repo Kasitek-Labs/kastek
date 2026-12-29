@@ -57,7 +57,8 @@ counts and failed jobs before increasing concurrency or hosting this stack.
 
 On 26 October 2026, all five services reached healthy state with these pinned
 images. `/v2/scrape` returned example.com Markdown, and a queued one-page crawl
-completed through the Agents adapter. The Playwright service also rendered
+completed through the then-active Agents adapter. That adapter and the standalone
+Agents runtime have since been retired from this monorepo. The Playwright service also rendered
 example.com directly (1,989 HTML characters). A loopback browser destination
 returned no content. This is a focused startup and public-page smoke check,
 not an exhaustive SSRF or anti-bot compatibility audit.
@@ -73,8 +74,8 @@ memory-constrained development machines.
 `USE_DB_AUTHENTICATION=false` is the upstream local mode: **this API is not an
 authenticated public service**. Do not change the bind address to `0.0.0.0`,
 publish backing-service ports or put it on a public Railway domain. A hosted
-installation needs a private endpoint reachable only by the Agents API and a
-separate access-control/egress review.
+installation would need a private endpoint for its consumer and a separate
+access-control/egress review. No active product integration consumes this stack today.
 
 The pinned browser artifact checks destinations and browser subrequests for
 private addresses and leaves `ALLOW_LOCAL_WEBHOOKS` disabled. These application checks
@@ -84,12 +85,10 @@ untrusted direct access disabled. Do not claim DNS-rebinding/redirect protection
 for every scraping engine without verifying the deployed artifacts and adding
 network enforcement as needed.
 
-The Agents API exposes owner-authenticated crawl admission and review through agent creation
-and Configure → General → Import website. Firecrawl itself remains loopback-only. Selected pages
-enter the current private knowledge candidate pipeline; owner approval, public visibility and
-agent attachment remain explicit. The separate exact-URL knowledge import flow is unchanged.
-Cloud and local job IDs/results remain on their originating instance; switching
-the configured endpoint affects new jobs, not queued work on another backend.
+The retired Agents API previously exposed owner-authenticated crawl admission and review through
+agent creation. Firecrawl itself remains loopback-only and standalone; the local job and storage
+behavior is unchanged. Switching the configured endpoint affects new jobs, not queued work on
+another backend.
 
 ## Upstream and pinned artifacts
 
