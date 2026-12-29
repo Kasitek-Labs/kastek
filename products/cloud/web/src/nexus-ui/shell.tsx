@@ -349,7 +349,6 @@ export function AppShell({
             <Search size={16} />
           </SharedButton>
         ) : null}
-        {headerActions}
         <SharedButton
           variant="ghost"
           size="sm"
@@ -360,6 +359,7 @@ export function AppShell({
         >
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </SharedButton>
+        {headerActions}
       </div>
     </div>
   );
