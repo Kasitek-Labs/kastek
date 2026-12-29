@@ -209,7 +209,7 @@ Credit top-ups are not self-serve in v1. Admin grants are the only purchase path
 Agent Server model-provider configuration and managed model catalogue live in the independent
 `Kasitek-Labs/agents` repository. Nexus managed inference, its allowlisted free-credit and paid
 models, and its credit reservations are documented in
-[Nexus managed inference](../../../../cloud/docs/managed-inference.md).
+[Nexus managed inference](https://github.com/Kasitek-Labs/kastek/blob/main/products/cloud/docs/managed-inference.md).
 
 Free plans keep the free managed models, and admission independently rejects paid models with
 `MODEL_PLAN_REQUIRED`. Customer-supplied provider keys are a paid-plan capability. AI usage stops
