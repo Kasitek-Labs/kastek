@@ -8,7 +8,7 @@ import { useWorkflow } from "../state/workflow";
 import { useQuery } from "../lib/useQuery";
 import type { BaselineResolution, WorkflowBaseline, WorkflowBaselineHistory, WorkflowSuite } from "../lib/types";
 import { EmptyState, ErrorBanner, formatDate, Loading, Modal, Notice } from "../components/ui";
-import { CapabilityBanner, ConfirmDialog, PageIntro, useAction } from "../components/workflow";
+import { CapabilityBanner, ConfirmDialog, useAction } from "../components/workflow";
 
 function runLink(mode: "managed" | "direct", runId: string): string {
   return mode === "direct" ? `/direct/results?bundle=${encodeURIComponent(runId)}` : `/runs/${encodeURIComponent(runId)}`;
@@ -81,8 +81,7 @@ function ResolutionPanel({
   return (
     <div className="panel stack" style={{ background: "var(--bg-elevated)" }}>
       <div className="panel-head">
-        <h3>Resolve baseline for a run</h3>
-        <span className="muted small">Check conflicts and blockers before approval</span>
+        <h3>Resolve baseline</h3>
       </div>
       <form className="run-form run-form-inline" onSubmit={resolve}>
         <div className="field field-grow">
@@ -276,7 +275,7 @@ function SuiteBaselinePanel({
           ) : null}
         </div>
       ) : (
-        <p className="muted">No active baseline for this suite yet. Approve a completed run or promote one from its run page.</p>
+        <p className="muted">No active baseline yet.</p>
       )}
 
       {baselines.length > 0 ? (
@@ -392,24 +391,24 @@ export function BaselinesPage() {
 
   return (
     <div className="page">
-      <PageIntro
-        eyebrow="Regression evidence"
-        title="Baselines"
-        actions={
-          <Button type="button" variant="outline" size="sm" onClick={suitesQuery.reload}>
-            Refresh suites
-          </Button>
-        }
-      >
-        Each suite has one active baseline. Promotion is conflict-checked and requires confirmation; rollback records a reason and keeps all prior
-        evidence readable. {mode === "direct" ? "All baseline records stay on your self-hosted server." : "All baseline records stay in this workspace."}
-      </PageIntro>
+      <header className="page-head">
+        <div>
+          <h1>Baselines</h1>
+        </div>
+      </header>
       <CapabilityBanner />
       <ErrorBanner error={suitesQuery.error} onRetry={suitesQuery.reload} />
       {suitesQuery.loading && !suitesQuery.data ? (
         <Loading />
       ) : suites.length === 0 ? (
-        <EmptyState title="No suites yet">Create a suite and complete a run before promoting or approving a baseline.</EmptyState>
+        <EmptyState
+          title="No baselines yet"
+          actions={
+            <Button asChild size="sm">
+              <Link to={mode === "direct" ? "/direct/suites" : "/suites"}>Create suite</Link>
+            </Button>
+          }
+        />
       ) : (
         <div className="stack">
           {suites.map((suite) => (
