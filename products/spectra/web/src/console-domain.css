@@ -1812,12 +1812,6 @@
     font-size: 11.5px;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trace-turn {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
   :where(.spectra-console-root:not(.spectra-public-surface)) .baseline-audit {
     display: flex;
     flex-direction: column;
@@ -2202,72 +2196,9 @@
     margin-top: 0.25rem;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-steps {
-    display: flex;
-    flex-direction: column;
-    gap: 0.65rem;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-step {
-    border: 1px solid var(--kt-line);
-    border-radius: 10px;
-    padding: 0.65rem 0.75rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-step-error {
-    border-color: color-mix(in srgb, var(--kt-red) 55%, transparent);
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-step-head {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0.4rem;
-    align-items: center;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-step-title {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    align-items: center;
-  }
-
   :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-message {
     margin: 0;
     white-space: pre-wrap;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    padding-left: 0.5rem;
-    border-left: 2px solid var(--kt-line);
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-action {
-    border: 1px solid var(--kt-line);
-    border-radius: 8px;
-    padding: 0.5rem 0.6rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-action-error {
-    border-color: color-mix(in srgb, var(--kt-red) 50%, transparent);
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-action-head {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0.35rem;
-    align-items: center;
   }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) .trial-verification {

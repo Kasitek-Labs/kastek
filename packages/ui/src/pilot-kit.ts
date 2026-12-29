@@ -9,7 +9,8 @@ export type DesignKit = typeof import("@kasitek/design") &
   typeof import("@kasitek/design/shell") &
   typeof import("@kasitek/design/editor") &
   typeof import("@kasitek/design/table") &
-  typeof import("@kasitek/design/brand");
+  typeof import("@kasitek/design/brand") &
+  typeof import("@kasitek/design/chat");
 
 /**
  * Canonical design kit context. Components read it through `useDesignKit()`.

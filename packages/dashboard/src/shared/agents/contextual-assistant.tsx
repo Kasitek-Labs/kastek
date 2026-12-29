@@ -3,6 +3,13 @@ import { Link, useLocation } from "react-router";
 import { toast } from "sonner";
 
 import { Button } from "@kasitek-labs/ui/button";
+import {
+  ChatMessageContent,
+  ConversationComposer,
+  ConversationLayout,
+  MessageBubble,
+  type ConversationSuggestion,
+} from "@kasitek-labs/ui/chat";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import {
   Sheet,
@@ -92,7 +99,8 @@ function AssistantPanel() {
   const controller = useAgentController();
   const { pathname } = useLocation();
   const { confirm } = useConfirmationDialog();
-  const [question, setQuestion] = React.useState(assistant.prompt ?? "");
+  const [question, setQuestion] = React.useState("");
+  const [askedQuestion, setAskedQuestion] = React.useState(assistant.prompt ?? "");
   const [answer, setAnswer] = React.useState<AssistantAnswer | null>(null);
   const [draft, setDraft] = React.useState("");
   const [handoffAgentId, setHandoffAgentId] = React.useState("");
@@ -159,7 +167,8 @@ function AssistantPanel() {
       toast.error("Ask a question or request a draft first.");
       return;
     }
-    setQuestion(value);
+    setAskedQuestion(value);
+    setQuestion("");
     const next = computeAnswer(value);
     setAnswer(next);
     setDraft(next.draft ?? "");
@@ -170,7 +179,8 @@ function AssistantPanel() {
   React.useEffect(() => {
     if (!assistant.open) return;
     if (promptKey) {
-      setQuestion(promptKey);
+      setAskedQuestion(promptKey);
+      setQuestion("");
       const next = computeAnswer(promptKey);
       setAnswer(next);
       setDraft(next.draft ?? "");
@@ -190,7 +200,12 @@ function AssistantPanel() {
   }
 
   function createTaskFromProposal() {
-    const text = draft.trim() || question.trim() || answer?.answer.slice(0, 120) || "Assistant follow-up";
+    const text =
+      draft.trim() ||
+      askedQuestion.trim() ||
+      question.trim() ||
+      answer?.answer.slice(0, 120) ||
+      "Assistant follow-up";
     const title = text.split("\n")[0].slice(0, 120) || "Assistant follow-up";
     work.addTask({
       title,
@@ -214,7 +229,9 @@ function AssistantPanel() {
     }
     const instruction = draft.trim()
       ? `Continue from this edited draft for ${store.scope.label}:\n\n${draft.trim()}`
-      : question.trim() || "Review what needs attention and prepare the next steps.";
+      : askedQuestion.trim() ||
+        question.trim() ||
+        "Review what needs attention and prepare the next steps.";
     const confirmed = await confirm({
       title: `Hand off to ${agent.name}?`,
       description: `Creates one explicit agent run in ${store.scope.label} using your ${draft.trim() ? "edited draft" : "request"}. The agent's permissions and approvals still apply.`,
@@ -250,14 +267,19 @@ function AssistantPanel() {
     hasCampaign: Boolean(campaign),
     isAgency: store.scope.product === "agency",
   });
+  const suggestions: ConversationSuggestion[] = prompts.map((prompt) => ({
+    id: prompt.label,
+    label: prompt.label,
+  }));
+  const promptByLabel = new Map(prompts.map((prompt) => [prompt.label, prompt.question]));
 
   return (
     <Sheet open={assistant.open} onOpenChange={(open) => (open ? undefined : assistant.closeAssistant())}>
       <SheetContent
         side="right"
-        className="w-[min(460px,96vw)] gap-0 overflow-y-auto p-0"
+        className="flex w-[min(460px,96vw)] flex-col gap-0 overflow-y-auto p-0"
       >
-        <div className="border-b px-5 py-4">
+        <div className="shrink-0 border-b px-5 py-4">
           <SheetHeader className="p-0">
             <SheetTitle className="flex items-center gap-2">
               <Sparkles className="size-4 text-[var(--kt-accent)]" />
@@ -269,95 +291,112 @@ function AssistantPanel() {
             </SheetDescription>
           </SheetHeader>
         </div>
-        <div className="agent-assistant-panel p-5">
-          <p className="agent-assistant-context">
-            <strong className="text-foreground">Context:</strong> {contextLabel}
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {prompts.map((prompt) => (
-              <button
-                key={prompt.label}
-                type="button"
-                className="rounded-full border border-[var(--lab-line)] px-2.5 py-1 text-[11px] text-muted-foreground hover:border-[var(--kt-accent)] hover:text-foreground"
-                onClick={() => ask(prompt.question)}
-              >
-                {prompt.label}
-              </button>
-            ))}
-          </div>
-          <label className="agent-field">
-            Ask, explain or draft
-            <Textarea
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-              placeholder="e.g. Why is this campaign blocked? Draft two captions. What needs attention?"
-              className="min-h-20"
-              aria-label="Assistant request"
-            />
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => ask()}>
-              <Sparkles className="size-3.5" />
-              Ask AI
-            </Button>
+        <div className="agent-assistant-panel">
+          <ConversationLayout
+            embedded
+            scrollAnchor={false}
+            active={Boolean(answer)}
+            className="agent-assistant-conversation"
+            label="Assistant conversation"
+            heading="Ask about this page"
+            description={contextLabel}
+            icon={<Sparkles className="size-5" />}
+            suggestions={suggestions}
+            onSuggestionSelect={(suggestion) => {
+              const prompt = suggestion.id ? promptByLabel.get(suggestion.id) : undefined;
+              if (prompt) ask(prompt);
+            }}
+            header={
+              answer ? (
+                <div className="space-y-2.5 px-5 pt-4">
+                  <p className="agent-assistant-context">
+                    <strong className="text-foreground">Context:</strong> {contextLabel}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Suggestions">
+                    {prompts.map((prompt) => (
+                      <button
+                        key={prompt.label}
+                        type="button"
+                        className="rounded-full border border-[var(--lab-line)] px-2.5 py-1 text-[11px] text-muted-foreground hover:border-[var(--kt-accent)] hover:text-foreground"
+                        onClick={() => ask(prompt.question)}
+                      >
+                        {prompt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : undefined
+            }
+            composer={
+              <ConversationComposer
+                variant="minimal"
+                value={question}
+                onChange={setQuestion}
+                onSend={(text) => ask(text)}
+                label="Assistant request"
+                placeholder="e.g. Why is this campaign blocked? Draft two captions. What needs attention?"
+              />
+            }
+          >
             {answer ? (
-              <Button size="sm" variant="outline" onClick={() => createTaskFromProposal()}>
-                <FileText className="size-3.5" />
-                Create task
-              </Button>
+              <>
+                {askedQuestion ? (
+                  <MessageBubble role="user" author="You">
+                    <ChatMessageContent content={askedQuestion} format="plain" />
+                  </MessageBubble>
+                ) : null}
+                <MessageBubble
+                  role="assistant"
+                  badge={<LabPill tone="info">Assistant</LabPill>}
+                >
+                  <div className="space-y-2">
+                    <ChatMessageContent content={answer.answer} format="plain" />
+                    {answer.sources.length ? (
+                      <div className="agent-assistant-sources">
+                        <strong className="block text-foreground">Sources</strong>
+                        <ul className="agent-mini-list">
+                          {answer.sources.map((source) => (
+                            <li key={`${source.label}_${source.detail}`}>
+                              {source.href ? (
+                                <Link to={source.href} className="font-medium text-primary hover:underline">
+                                  {source.label}
+                                </Link>
+                              ) : (
+                                <span className="font-medium text-foreground">{source.label}</span>
+                              )}
+                              <span> · {source.detail}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {answer.affected.length ? (
+                      <div className="agent-assistant-sources">
+                        <strong className="block text-foreground">Affected records</strong>
+                        <ul className="agent-mini-list">
+                          {answer.affected.map((item) => (
+                            <li key={`${item.label}_${item.detail}`}>
+                              {item.href ? (
+                                <Link to={item.href} className="font-medium text-primary hover:underline">
+                                  {item.label}
+                                </Link>
+                              ) : (
+                                <span className="font-medium text-foreground">{item.label}</span>
+                              )}
+                              <span> · {item.detail}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                </MessageBubble>
+              </>
             ) : null}
-          </div>
+          </ConversationLayout>
 
           {answer ? (
-            <section className="space-y-3" aria-label="Assistant answer">
-              <div className="agent-assistant-answer">
-                <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                  <LabPill tone="info">Assistant</LabPill>
-                  <span className="text-[11px] text-muted-foreground">
-                    Sources and affected records shown below
-                  </span>
-                </div>
-                <p className="whitespace-pre-wrap">{answer.answer}</p>
-                {answer.sources.length ? (
-                  <div className="agent-assistant-sources">
-                    <strong className="block text-foreground">Sources</strong>
-                    <ul className="agent-mini-list">
-                      {answer.sources.map((source) => (
-                        <li key={`${source.label}_${source.detail}`}>
-                          {source.href ? (
-                            <Link to={source.href} className="font-medium text-primary hover:underline">
-                              {source.label}
-                            </Link>
-                          ) : (
-                            <span className="font-medium text-foreground">{source.label}</span>
-                          )}
-                          <span> · {source.detail}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                {answer.affected.length ? (
-                  <div className="agent-assistant-sources">
-                    <strong className="block text-foreground">Affected records</strong>
-                    <ul className="agent-mini-list">
-                      {answer.affected.map((item) => (
-                        <li key={`${item.label}_${item.detail}`}>
-                          {item.href ? (
-                            <Link to={item.href} className="font-medium text-primary hover:underline">
-                              {item.label}
-                            </Link>
-                          ) : (
-                            <span className="font-medium text-foreground">{item.label}</span>
-                          )}
-                          <span> · {item.detail}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-              </div>
-
+            <section className="space-y-3 border-t px-5 pb-5 pt-4" aria-label="Assistant proposal and handoff">
               {draft ? (
                 <div className="space-y-2">
                   <label className="agent-field">
@@ -383,9 +422,16 @@ function AssistantPanel() {
                     </span>
                   </div>
                 </div>
-              ) : null}
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => createTaskFromProposal()}>
+                    <FileText className="size-3.5" />
+                    Create task
+                  </Button>
+                </div>
+              )}
 
-              <div className="space-y-2 border-t pt-3">
+              <div className={draft ? "space-y-2 border-t pt-3" : "space-y-2"}>
                 <strong className="flex items-center gap-1.5 text-sm text-foreground">
                   <Bot className="size-3.5" />
                   Hand off to a named agent

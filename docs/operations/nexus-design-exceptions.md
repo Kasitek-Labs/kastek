@@ -62,8 +62,8 @@ file is listed; retained exception references are in section 1.
 | `src/nexus-ui/store.tsx` | B1 | Shared appearance bridge and shared toast; no duplicate theme persistence; no UI exception. |
 | `src/nexus-ui/workspaceNav.tsx` | B1 | Navigation data only; no controls. |
 | `src/nexus-ui/features/ActivityScreen.tsx` | W1 | Shared controls/tables/dialog/disclosure/code; native forms retained. |
-| `src/nexus-ui/features/ActivityTrace.tsx` | W1 | Shared buttons/feedback; no retained native control. |
-| `src/nexus-ui/features/AgentChat.tsx` | W1 | Shared composer/buttons/dialog/tabs/Markdown; native form, backdrop button, `aside` and link retained. |
+| `src/nexus-ui/features/ActivityTrace.tsx` | W1 | Shared `@kasitek-labs/ui/chat` (`ExecutionActivity`, `ToolApproval`) plus shared `Badge`/`Button`/`Notice` via `chatAdapters.ts`; no raw tool payloads; no retained native control. |
+| `src/nexus-ui/features/AgentChat.tsx` | W1 | Shared `@kasitek-labs/ui/chat` (`ConversationLayout`, `ConversationDivider`, `MessageBubble`, `ConversationComposer`) plus buttons/dialog/tabs/Markdown; native form, backdrop button, `aside` and link retained. |
 | `src/nexus-ui/features/AgentDetail.tsx` | W1 | Shared tabs/forms/pickers/table; native checkbox labels, `aside` and link retained. |
 | `src/nexus-ui/features/AgentsDirectory.tsx` | W1 | Shared dialog/fields/table; no retained native control. |
 | `src/nexus-ui/features/ApprovalsScreen.tsx` | W1 | Shared dialog/select/checkbox; native checkbox labels retained. |
@@ -76,7 +76,7 @@ file is listed; retained exception references are in section 1.
 | `src/nexus-ui/features/OAuthAppsPanel.tsx` | W2 | Shared dialog/fields/skeleton; native docs anchor retained. |
 | `src/nexus-ui/features/OverviewScreen.tsx` | W1 | Shared cards/tables/select; native `header` landmark retained. |
 | `src/nexus-ui/features/PlatformInferenceCard.tsx` | W2 | Shared cards/checkbox/dialog/label; native link retained. |
-| `src/nexus-ui/features/PlaygroundModelPicker.tsx` | W2 | Shared popover/input/feedback; no retained native control. |
+| `src/nexus-ui/features/PlaygroundModelPicker.tsx` | W2 | Shared `@kasitek-labs/ui/chat` (`ModelPicker`) via `chatAdapters.ts`; no retained native control. |
 | `src/nexus-ui/features/ProviderConnectionDialog.tsx` | W2 | Shared dialog/fields/select; no retained native control. |
 | `src/nexus-ui/features/ProviderPickerDialog.tsx` | W2 | Shared dialog/input; no retained native control. |
 | `src/nexus-ui/features/ProvidersScreen.tsx` | W2 | Shared cards/dialog/fields/select; no retained native control. |
@@ -246,3 +246,11 @@ behavior. Log: `/tmp/opencode/nexus-final-interactions.log`. Full gate log:
 - No other source exception is pending. Browser/visual/a11y results are recorded in section 7 for
   the final integrated tree; any future change to public CSS, Markdown sanitization, transport,
   session, pairing or appearance persistence must re-run the affected checks.
+- **2026-12-29 (issue #169):** `AgentChat`, `ActivityTrace`, `HistoricalActivityTrace`, and
+  `PlaygroundModelPicker` moved onto the shared `@kasitek-labs/ui/chat` seam (`ConversationLayout`,
+  `ConversationDivider`, `MessageBubble`, `ConversationComposer`, `ExecutionActivity`,
+  `ToolApproval`, `ModelPicker`) via `src/nexus-ui/features/chatAdapters.ts` (conversational
+  activity omits raw `input`/`output`/`details`). Obsolete `.run-activity*`, `.run-approval*`,
+  `.pg-model-*`, and `.chat-version-transition` styles were trimmed from `playground-chat.css` and
+  `nexus.css`; shared `.pg-chat*`/`.pg-msg*`/`.pg-composer`/`.pg-jump` rules remain temporarily
+  for the separate `AgentDetail.tsx` playground tab.

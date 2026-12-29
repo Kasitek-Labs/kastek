@@ -1,3 +1,4 @@
+import type { ExecutionStep } from "@kasitek-labs/ui/chat";
 import type { TrialTrajectoryResponse, VerifierAssertionResult } from "./types";
 import { normalizeVerifications } from "./verification";
 
@@ -481,4 +482,130 @@ export function budgetMetrics(extensions: unknown): string[] {
     `estimated input ${estimatedInputTokens} / ${limit}`,
     `${activeTools} tools · ${toolTokens} tokens · ${evictedTools} evicted`,
   ];
+}
+
+export function formatJson(value: unknown): string {
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function numberLabel(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "unknown";
+}
+
+export interface TrajectoryExecutionStepOptions {
+  renderStepDetails?: (step: InspectionTrajectoryStep) => ExecutionStep["details"];
+  renderActionDetails?: (action: InspectionTrajectoryAction) => ExecutionStep["details"];
+}
+
+export function trajectoryToExecutionSteps(
+  steps: readonly InspectionTrajectoryStep[],
+  options?: TrajectoryExecutionStepOptions,
+): ExecutionStep[] {
+  const mapped: ExecutionStep[] = [];
+  for (const step of steps) {
+    const stepId = `step-${step.stepId}`;
+    const metrics = step.metrics ?? {};
+    const nexus = rec(step.extensions?.["com.kasitek.nexus.run-event"]);
+    const otlp = rec(step.extensions?.["com.evals.otlp"]);
+    const child = rec(step.extensions?.["com.kasitek.evals.codex.child"]);
+
+    const descriptionBits: string[] = [];
+    if (step.modelName) {
+      descriptionBits.push(`${step.modelName}${step.modelProvider ? ` (${step.modelProvider})` : ""}`);
+    }
+    if (step.stopReason) descriptionBits.push(`stop ${step.stopReason}`);
+    if (step.incomplete) descriptionBits.push("incomplete");
+    if (step.actions.length > 1) descriptionBits.push(`parallel · ${step.actions.length} actions`);
+
+    const durationMs =
+      typeof metrics.duration_ms === "number" && Number.isFinite(metrics.duration_ms)
+        ? metrics.duration_ms
+        : undefined;
+
+    const metaBits = budgetMetrics(step.extensions);
+    if (metrics.prompt_tokens !== undefined || metrics.input_tokens !== undefined) {
+      metaBits.push(`in ${numberLabel(metrics.prompt_tokens ?? metrics.input_tokens)}`);
+    }
+    if (metrics.completion_tokens !== undefined || metrics.output_tokens !== undefined) {
+      metaBits.push(`out ${numberLabel(metrics.completion_tokens ?? metrics.output_tokens)}`);
+    }
+    if (metrics.cached_tokens !== undefined || metrics.cache_read_tokens !== undefined) {
+      metaBits.push(`cached ${numberLabel(metrics.cached_tokens ?? metrics.cache_read_tokens)}`);
+    }
+    if (metrics.cost_usd !== undefined) {
+      const cost = Number(metrics.cost_usd);
+      metaBits.push(Number.isFinite(cost) ? `$${cost.toFixed(4)}` : "cost unknown");
+    }
+    if (metrics.retry_count !== undefined) {
+      metaBits.push(`retries ${numberLabel(metrics.retry_count)}`);
+    }
+    if (step.timestamp) metaBits.push(step.timestamp);
+    if (nexus.modelProvider) metaBits.push(`provider ${String(nexus.modelProvider)}`);
+    if (child.childSessionId) metaBits.push(`child session ${String(child.childSessionId).slice(0, 8)}`);
+    if (otlp.spanId) metaBits.push(`span ${String(otlp.spanId).slice(0, 8)}`);
+
+    const stepDetails = options?.renderStepDetails?.(step);
+    mapped.push({
+      id: stepId,
+      kind: "step",
+      name: `Step ${step.stepId} · ${step.source}`,
+      ...(descriptionBits.length > 0 ? { description: descriptionBits.join(" · ") } : {}),
+      status: step.errorMessage || step.incomplete ? "error" : "success",
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(step.errorMessage ? { error: step.errorMessage } : {}),
+      ...(metaBits.length > 0 ? { meta: metaBits.join(" · ") } : {}),
+      ...(stepDetails !== undefined && stepDetails !== null ? { details: stepDetails } : {}),
+    });
+
+    step.actions.forEach((action, index) => {
+      const actionOtlp = rec(action.extensions?.["com.evals.otlp"]);
+      const actionNexus = rec(action.extensions?.["com.kasitek.nexus.run-event"]);
+      const mcpServer = actionNexus.mcpServerName ?? actionOtlp.mcpServerName;
+
+      const actionDescriptionBits: string[] = [action.actionId];
+      if (mcpServer) actionDescriptionBits.push(`MCP ${String(mcpServer)}`);
+      if (action.type && action.type !== "tool") actionDescriptionBits.push(action.type);
+
+      const actionMetaBits: string[] = [];
+      if (action.startTime && action.endTime) {
+        actionMetaBits.push(`${action.startTime} → ${action.endTime}`);
+      } else if (action.startTime) {
+        actionMetaBits.push(action.startTime);
+      } else if (action.endTime) {
+        actionMetaBits.push(action.endTime);
+      }
+      if (action.eventIds.length > 0) {
+        actionMetaBits.push(`events: ${action.eventIds.join(", ")}`);
+      }
+
+      const actionStatus = action.denied
+        ? "denied"
+        : action.status === "error"
+          ? "error"
+          : action.status === "pending"
+            ? "pending"
+            : "success";
+
+      const actionDetails = options?.renderActionDetails?.(action);
+      mapped.push({
+        id: `${stepId}-action-${index}-${action.actionId}`,
+        parentId: stepId,
+        kind: "tool",
+        name: action.name,
+        ...(actionDescriptionBits.length > 0 ? { description: actionDescriptionBits.join(" · ") } : {}),
+        status: actionStatus,
+        input: formatJson(action.arguments),
+        ...(action.output !== undefined ? { output: formatJson(action.output) } : {}),
+        ...(action.errorMessage ? { error: action.errorMessage } : {}),
+        ...(actionMetaBits.length > 0 ? { meta: actionMetaBits.join(" · ") } : {}),
+        ...(actionDetails !== undefined && actionDetails !== null ? { details: actionDetails } : {}),
+      });
+    });
+  }
+  return mapped;
 }

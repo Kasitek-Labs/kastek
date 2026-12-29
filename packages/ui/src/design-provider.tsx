@@ -6,6 +6,7 @@ import * as shell from "@kasitek/design/shell";
 import * as editor from "@kasitek/design/editor";
 import * as table from "@kasitek/design/table";
 import * as brand from "@kasitek/design/brand";
+import * as chat from "@kasitek/design/chat";
 import {
   DesignKitContext,
   SharedDesignContext,
@@ -43,6 +44,7 @@ const kit: DesignKit = {
   ...editor,
   ...table,
   ...brand,
+  ...chat,
 };
 
 export { defaults } from "@kasitek/design";
@@ -450,6 +452,8 @@ export function SharedDesignProvider({
   return (
     <design.DesignProvider
       {...designProviderProps}
+      portalContainer={portalContainer}
+      floatingMode="fixed"
       tenantBrand={tenantBrand}
       mode={resolvedTheme}
       accent={current.accent}

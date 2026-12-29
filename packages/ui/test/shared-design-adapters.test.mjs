@@ -76,6 +76,7 @@ test("public export map exposes the shared Spectra adapter entries", () => {
   const entries = [
     "./design-appearance",
     "./brand",
+    "./chat",
     "./icons",
     "./shell",
     "./fields",
@@ -111,6 +112,7 @@ test("new adapters avoid direct design runtime imports and unsafe overlay stacks
     "command-palette.tsx",
     "fields.tsx",
     "code.tsx",
+    "chat.tsx",
     "sidebar.tsx",
     "feedback.tsx",
     "data-table.tsx",

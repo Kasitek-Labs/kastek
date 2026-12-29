@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ChatMessageContent, Conversation } from "@kasitek-labs/ui/chat";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import type { RunComparison, Trial } from "../lib/types";
@@ -365,17 +366,24 @@ export function TrialInspectCard({
           summaryClassName="muted small"
           summary={<>Transcript / turns ({trial.messages.length})</>}
         >
-          <div className="stack">
-            {trial.messages.map((message, index) => (
-              <div key={index} className="trace-turn">
-                <strong className="small">
-                  {message.role}
-                  {message.name ? ` · ${message.name}` : ""}
-                </strong>
-                <CodeBlock code={message.content} copyable={false} />
-              </div>
-            ))}
-          </div>
+          <Conversation
+            variant="plain"
+            header={false}
+            branches={[
+              {
+                id: "transcript",
+                label: "Transcript",
+                messages: trial.messages.map((message, index) => ({
+                  id: `${trial.id}-turn-${index}`,
+                  role: message.role === "user" ? "user" : "assistant",
+                  author: message.name ? `${message.role} · ${message.name}` : message.role,
+                  content: <ChatMessageContent content={message.content} format="plain" />,
+                })),
+              },
+            ]}
+            activeBranch="transcript"
+            messagesLabel="Transcript turns"
+          />
         </Disclosure>
       ) : null}
       {!trial.toolCallsAvailable ? (

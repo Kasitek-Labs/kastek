@@ -55,6 +55,12 @@ for (const file of files) {
   // Integration tests may exercise multiple product contracts. Runtime source may not.
   if (location.some(part => ['tests', 'test', '__tests__'].includes(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) continue;
   const source = readFileSync(file, 'utf8');
+  if (
+    relPath !== 'packages/ui/src/design-provider.tsx' &&
+    /(?:^|\n)\s*import\s+(?!type\b)[^;\n]*from\s*["']@kasitek\/design\/chat["']/.test(stripComments(source))
+  ) {
+    failures.push(`${relPath} runtime-imports @kasitek/design/chat directly instead of @kasitek-labs/ui/chat`);
+  }
   const imports = /\b(?:from\s*|(?:import|require)\s*\(\s*|import\s*)["']([^"']+)["']/g;
   for (const match of source.matchAll(imports)) {
     const specifier = match[1];
