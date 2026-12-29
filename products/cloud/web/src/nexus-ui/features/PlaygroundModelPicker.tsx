@@ -1,3 +1,4 @@
+import { providerBrandIdForConnection } from "../providerPicker";
 import {
   useCallback,
   useEffect,
@@ -432,6 +433,11 @@ export function PlaygroundModelPicker({
     saveSelection({ ...model, ...(effort !== "auto" ? { reasoningEffort: effort } : {}) });
   };
 
+  const selectedConnection = connections.find((connection) =>
+    connection.id === (selection?.connectionId || fallbackBinding.connectionId));
+  const triggerProvider = selectedConnection
+    ? providerBrandIdForConnection(selectedConnection, catalogue) : undefined;
+
   const refreshing = anyConnectionLoading;
   const loadedLabel =
     picker.loadedCount > 0
@@ -479,6 +485,8 @@ export function PlaygroundModelPicker({
       label="Model"
       searchPlaceholder="Search models"
       triggerLabel={picker.triggerLabel}
+      triggerProvider={triggerProvider}
+      triggerProviderName={selectedConnection?.brandName}
       loading={picker.loading}
       loadingText={catalogueState === "loading" || connectionsLoading ? "Loading providers…" : "Loading models…"}
       loadingMore={picker.loadingMore}
