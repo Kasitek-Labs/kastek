@@ -53,6 +53,7 @@ import {
 } from "@/shared/icons";
 import { PlaceholderPage } from "@/shared/screens/placeholder-page";
 import { AppShell } from "@/shared/shell/app-shell";
+import { resolveClientReviewerSession } from "@/shared/shell/account-menu-model";
 
 import { ClientMenu } from "./components/client-menu";
 import type { AgencyClient } from "./data/clients";
@@ -105,9 +106,17 @@ function makeClientProduct(client: AgencyClient): ProductConfig {
 export function AgencyClientShell() {
   const { clientId } = useParams();
   const store = useDemoStore();
+  const realAuth = useOptionalRealAuth();
   const client = store.sim.clients.find((item) => item.id === clientId);
 
   if (!client) return <Navigate to="/agency/clients" replace />;
+
+  const { isClientReviewer } = resolveClientReviewerSession({
+    realAuthMode: realAuth?.mode,
+    realUser: realAuth?.user,
+    memberships: store.sim.memberships,
+    accountId: store.account?.id,
+  });
 
   const product = makeClientProduct(client);
   const base = `/agency/clients/${client.id}`;
@@ -131,10 +140,12 @@ export function AgencyClientShell() {
         contextLabel={client.name}
         workspaceId={`${client.workspaceId ?? store.activeOrg.id}:client:${client.id}`}
         sidebarLeading={
-          <Link to="/agency/clients" className="lab-back-link">
-            <ClientsIcon className="size-4 shrink-0" />
-            Clients
-          </Link>
+          isClientReviewer ? undefined : (
+            <Link to="/agency/clients" className="lab-back-link">
+              <ClientsIcon className="size-4 shrink-0" />
+              Clients
+            </Link>
+          )
         }
       />
     </ClientWorkspaceContext.Provider>
@@ -204,6 +215,8 @@ const connectionFilters: { value: MarketingConnectionFilter; label: string }[] =
 export function AgencyClientSettingsPage() {
   const { client } = useClientWorkspace();
   const store = useDemoStore();
+  const realAuth = useOptionalRealAuth();
+  const isRealMode = realAuth?.mode === "real";
   const { connections } = useMarketingStore();
   const [filter, setFilter] = React.useState<MarketingConnectionFilter>("ALL");
   const [reviewerEmail, setReviewerEmail] = React.useState("");
@@ -211,6 +224,7 @@ export function AgencyClientSettingsPage() {
   const [reviewerNotice, setReviewerNotice] = React.useState("");
   const canManageTeam = store.activePermissions.manageTeam;
   const canManageSettings = store.activePermissions.manageSettings;
+  const canEditTimezone = !isRealMode && canManageSettings;
   const clientWorkspaceId = client.workspaceId ?? store.activeOrg.id;
   const savedClientTimezone = resolveTimeZone(client.timezone ?? store.activeOrg.timezone);
   const [clientTimezone, setClientTimezone] = React.useState(savedClientTimezone);
@@ -323,7 +337,7 @@ export function AgencyClientSettingsPage() {
               <Select
                 value={clientTimezone}
                 onValueChange={setClientTimezone}
-                disabled={!canManageSettings}
+                disabled={!canEditTimezone}
               >
                 <SelectTrigger id="client-timezone" className="w-full" aria-label="Client timezone">
                   <SelectValue />
@@ -337,7 +351,7 @@ export function AgencyClientSettingsPage() {
                 </SelectContent>
               </Select>
             </div>
-            {canManageSettings ? (
+            {canEditTimezone ? (
               <Button
                 size="sm"
                 onClick={saveClientTimezone}

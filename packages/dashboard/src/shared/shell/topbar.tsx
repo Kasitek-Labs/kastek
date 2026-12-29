@@ -1,13 +1,11 @@
-import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
 import { Button } from "@kasitek-labs/ui/button";
 import { useDesignKit, type DesignKit } from "@kasitek-labs/ui/design-provider";
 import { Moon, Search, Sun } from "@/shared/icons";
 
 import { useTheme } from "@/shared/theme";
-import { useDemoStore } from "@/shared/store/demo-store";
 import type { ProductConfig } from "@/shared/products";
 import { NotificationsMenu } from "@/shared/shell/notifications-menu";
-import { AccountMenu } from "@/shared/shell/account-menu";
+import { TopbarAccountButton } from "@/shared/shell/account-menu";
 import { AssistantTopbarButton } from "@/shared/agents/contextual-assistant";
 
 type TopbarProps = {
@@ -29,7 +27,6 @@ function PilotTopbar({
   contextLabel,
   onOpenCommand,
 }: TopbarProps & { kit: DesignKit }) {
-  const { state, account } = useDemoStore();
   const { theme, toggleTheme } = useTheme();
   const themeLabel = theme === "dark" ? "Use light theme" : "Use dark theme";
   const breadcrumbItems = [
@@ -110,24 +107,7 @@ function PilotTopbar({
             <Moon className="size-4" aria-hidden="true" />
           )}
         </Button>
-        <AccountMenu>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Account"
-            className="kasitek-pilot-avatar-button"
-          >
-            <Avatar className="kasitek-pilot-avatar">
-              {account?.image ? (
-                <AvatarImage src={account.image} alt="" referrerPolicy="no-referrer" />
-              ) : null}
-              <AvatarFallback className="kasitek-pilot-avatar-fallback">
-                {state.user.initials}
-              </AvatarFallback>
-            </Avatar>
-          </Button>
-        </AccountMenu>
+        <TopbarAccountButton />
       </div>
     </div>
   );

@@ -30,6 +30,21 @@ export const PUBLIC_DEFAULT_APPEARANCE: SharedDesignAppearance =
 
 const LEGACY_THEME_STORAGE_KEY = "kasitek-lab-theme";
 const LEGACY_MOTION_STORAGE_KEY = "kasitek-lab-reduce-motion";
+const RETIRED_APPEARANCE_STORAGE_KEYS = [
+  "kasitek-lab-accent",
+  "kasitek-lab-glass",
+  "kasitek-lab-page-transparency",
+  "kasitek-lab-gap",
+  "kasitek-lab-radius",
+] as const;
+const RETIRED_INLINE_CSS_VARS = [
+  "--lab-accent-override",
+  "--lab-accent-soft-override",
+  "--lab-glass-strength",
+  "--lab-page-transparency",
+  "--lab-section-gap",
+  "--lab-section-radius",
+] as const;
 
 function defaultStorage(): Storage | null {
   try {
@@ -70,31 +85,53 @@ function safeRemove(storage: Storage, key: string): void {
  * cannot import the private dashboard theme module, so the migration mirrors
  * the same mapping with shared appearance helpers.
  */
-export function migrateLegacyPublicAppearance(storage?: Storage | null): void {
+export function migrateLegacyPublicAppearance(
+  storage?: Storage | null,
+  root?: HTMLElement | null,
+): void {
   const resolved = storage !== undefined ? storage : defaultStorage();
-  if (!resolved) return;
-  const keys = PUBLIC_APPEARANCE_STORAGE_KEYS;
+  if (resolved) {
+    const keys = PUBLIC_APPEARANCE_STORAGE_KEYS;
 
-  const legacyTheme = safeGet(resolved, LEGACY_THEME_STORAGE_KEY);
-  if (
-    safeGet(resolved, keys.theme) === null &&
-    (legacyTheme === "system" || legacyTheme === "light" || legacyTheme === "dark")
-  ) {
-    safeSet(resolved, keys.theme, legacyTheme);
-  }
-  if (legacyTheme !== null) safeRemove(resolved, LEGACY_THEME_STORAGE_KEY);
+    const legacyTheme = safeGet(resolved, LEGACY_THEME_STORAGE_KEY);
+    if (
+      safeGet(resolved, keys.theme) === null &&
+      (legacyTheme === "system" || legacyTheme === "light" || legacyTheme === "dark")
+    ) {
+      safeSet(resolved, keys.theme, legacyTheme);
+    }
+    if (legacyTheme !== null) safeRemove(resolved, LEGACY_THEME_STORAGE_KEY);
 
-  const legacyMotion = safeGet(resolved, LEGACY_MOTION_STORAGE_KEY);
-  const mappedMotion =
-    legacyMotion === "1" || legacyMotion === "true" || legacyMotion === "reduce"
-      ? "reduce"
-      : legacyMotion === "0" || legacyMotion === "false" || legacyMotion === "system"
-        ? "system"
-        : undefined;
-  if (safeGet(resolved, keys.motion) === null && mappedMotion) {
-    safeSet(resolved, keys.motion, mappedMotion);
+    const legacyMotion = safeGet(resolved, LEGACY_MOTION_STORAGE_KEY);
+    const mappedMotion =
+      legacyMotion === "1" || legacyMotion === "true" || legacyMotion === "reduce"
+        ? "reduce"
+        : legacyMotion === "0" || legacyMotion === "false" || legacyMotion === "system"
+          ? "system"
+          : undefined;
+    if (safeGet(resolved, keys.motion) === null && mappedMotion) {
+      safeSet(resolved, keys.motion, mappedMotion);
+    }
+    if (legacyMotion !== null) safeRemove(resolved, LEGACY_MOTION_STORAGE_KEY);
+
+    for (const key of RETIRED_APPEARANCE_STORAGE_KEYS) {
+      safeRemove(resolved, key);
+    }
   }
-  if (legacyMotion !== null) safeRemove(resolved, LEGACY_MOTION_STORAGE_KEY);
+
+  const targetRoot =
+    root !== undefined
+      ? root
+      : typeof document !== "undefined"
+        ? document.documentElement
+        : null;
+  if (targetRoot) {
+    delete targetRoot.dataset.labAccent;
+    targetRoot.removeAttribute("data-reduce-motion");
+    for (const prop of RETIRED_INLINE_CSS_VARS) {
+      targetRoot.style.removeProperty(prop);
+    }
+  }
 }
 
 /** Mirrors the shared provider appearance onto the document root. */
@@ -109,6 +146,5 @@ export function applyPublicDocumentAppearance(
   root.dataset.accent = appearance.accent;
   root.dataset.density = appearance.density;
   root.classList.toggle("dark", resolvedTheme === "dark");
-  root.toggleAttribute("data-reduce-motion", appearance.motion === "reduce");
   root.style.colorScheme = resolvedTheme;
 }

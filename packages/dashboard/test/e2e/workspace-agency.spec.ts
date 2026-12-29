@@ -888,16 +888,17 @@ test("A14: Demo Lab exposes scenarios, clock, injections and reset that preserve
   await page.keyboard.press("Control+Shift+L");
   await expect(labHeading).toBeVisible();
   await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "dark" }).click();
-  await page.getByRole("button", { name: "Amber accent" }).click();
+  await page.getByRole("group", { name: "Accent" }).getByRole("button", { name: "Nexus accent" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "vessel");
-  await expect(page.locator("html")).toHaveAttribute("data-lab-accent", "amber");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "nexus");
+  await expect(page.locator("html")).not.toHaveAttribute("data-lab-accent");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-theme")))
     .toBe("dark");
   await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent")))
-    .toBe("amber");
+    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-accent")))
+    .toBe("nexus");
+  expect(await page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent"))).toBeNull();
 
   const clockBefore = state.clockOffsetMs;
   await page.getByRole("button", { name: "+1 day", exact: true }).click();
@@ -957,10 +958,11 @@ test("A14: Demo Lab exposes scenarios, clock, injections and reset that preserve
   );
 
   expect(await page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-theme"))).toBe("dark");
-  expect(await page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent"))).toBe("amber");
+  expect(await page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-accent"))).toBe("nexus");
+  expect(await page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent"))).toBeNull();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "teal");
-  await expect(page.locator("html")).toHaveAttribute("data-lab-accent", "amber");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "nexus");
+  await expect(page.locator("html")).not.toHaveAttribute("data-lab-accent");
 
   expect(requests.external).toEqual([]);
   expect(requests.api).toEqual([]);
@@ -1014,13 +1016,47 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
   await inbox.getByRole("button", { name: "Send message" }).click();
   await expect(inbox.locator(".lab-thread-body")).toContainText(reply);
 
-  // Settings appearance controls still apply and persist across reload.
+  // Settings appearance controls use the shared AppearanceSettings surface and persist across reload.
+  await page.evaluate(() => {
+    window.localStorage.setItem("kasitek-lab-accent", "amber");
+    window.localStorage.setItem("kasitek-lab-glass", "40");
+    window.localStorage.setItem("kasitek-lab-page-transparency", "20");
+    window.localStorage.setItem("kasitek-lab-gap", "16");
+    window.localStorage.setItem("kasitek-lab-radius", "14");
+    document.documentElement.dataset.labAccent = "amber";
+    document.documentElement.setAttribute("data-reduce-motion", "");
+    document.documentElement.style.setProperty("--lab-accent-override", "#fbbf24");
+    document.documentElement.style.setProperty("--lab-glass-strength", "40");
+  });
   await page.goto(NORMAL_DEMO + "/growth/workspace/settings");
   await expect(page.locator(".lab-content h1")).toHaveText("Settings");
   await page.getByRole("tab", { name: "Appearance" }).click();
   await expect(page).toHaveURL(/\/growth\/workspace\/settings\?section=appearance/);
-  const scheme = page.getByRole("group", { name: "Color scheme" });
-  await scheme.getByRole("button", { name: "Dark", exact: true }).click();
+
+  // Legacy keys and DOM overrides are retired on load.
+  await expect(page.locator("html")).not.toHaveAttribute("data-lab-accent");
+  await expect(page.locator("html")).not.toHaveAttribute("data-reduce-motion");
+  const legacyState = await page.evaluate(() => ({
+    accent: window.localStorage.getItem("kasitek-lab-accent"),
+    glass: window.localStorage.getItem("kasitek-lab-glass"),
+    transparency: window.localStorage.getItem("kasitek-lab-page-transparency"),
+    gap: window.localStorage.getItem("kasitek-lab-gap"),
+    radius: window.localStorage.getItem("kasitek-lab-radius"),
+    accentOverride: document.documentElement.style.getPropertyValue("--lab-accent-override"),
+    glassStrength: document.documentElement.style.getPropertyValue("--lab-glass-strength"),
+  }));
+  expect(legacyState).toEqual({
+    accent: null,
+    glass: null,
+    transparency: null,
+    gap: null,
+    radius: null,
+    accentOverride: "",
+    glassStrength: "",
+  });
+
+  const colourMode = page.getByRole("group", { name: "Colour mode" });
+  await colourMode.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-accent", "ripple");
   await expect
@@ -1048,83 +1084,54 @@ test("A15: campaign, content, inbox, appearance and agency review journeys work 
     });
 
   const rippleDarkAccent = await readAccentColors();
-  await page.getByRole("button", { name: "Amber accent", exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "ripple");
-  await expect(page.locator("html")).toHaveAttribute("data-lab-accent", "amber");
-  await expect(page.locator(".settings-accent")).toContainText("Amber");
+  await page.getByRole("group", { name: "Accent" }).getByRole("button", { name: "Nexus", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "nexus");
+  await expect(page.locator("html")).not.toHaveAttribute("data-lab-accent");
   await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent")))
-    .toBe("amber");
-  const amberDarkAccent = await readAccentColors();
-  expect(amberDarkAccent.provider).toBe("rgb(251, 191, 36)");
-  expect(amberDarkAccent.portal).toBe(amberDarkAccent.provider);
-  expect(amberDarkAccent.provider).not.toBe(rippleDarkAccent.provider);
+    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-accent")))
+    .toBe("nexus");
+  const nexusDarkAccent = await readAccentColors();
+  expect(nexusDarkAccent.portal).toBe(nexusDarkAccent.provider);
+  expect(nexusDarkAccent.provider).not.toBe(rippleDarkAccent.provider);
 
-  const initialSectionStyle = await page.evaluate(() => {
-    const section = document.querySelector<HTMLElement>(".lab-section");
-    if (!section) throw new Error("Missing .lab-section");
-    const style = getComputedStyle(section);
-    return {
-      backgroundColor: style.backgroundColor,
-      borderTopLeftRadius: style.borderTopLeftRadius,
-    };
-  });
+  await page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
+  await expect
+    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-density")))
+    .toBe("compact");
 
-  const glassLabel = page.locator("label", { hasText: "Glass strength" });
-  const glassSlider = glassLabel.locator('input[type="range"]');
-  const initialGlass = Number(await glassSlider.inputValue());
-  await glassSlider.focus();
-  await glassSlider.press("ArrowRight");
-  await expect(glassLabel).toContainText(`${initialGlass + 1}%`);
+  const textSizes = page.getByRole("group", { name: "Text size" });
+  const interfaceSizeGroup = textSizes.getByRole("group", { name: "Interface" });
+  const initialUiSize = Number.parseInt(
+    (await interfaceSizeGroup.locator("output").textContent()) ?? "",
+    10,
+  );
+  await interfaceSizeGroup.getByRole("button", { name: "Increase interface size" }).click();
+  await expect(interfaceSizeGroup.locator("output")).toHaveText(`${initialUiSize + 1} px`);
   await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-glass")))
-    .toBe(String(initialGlass + 1));
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const provider = document.querySelector<HTMLElement>(
-          ".kt-design[data-dashboard-root]:not([data-shared-design-portal-root])",
-        );
-        return provider ? getComputedStyle(provider).getPropertyValue("--lab-glass-strength").trim() : "";
-      }),
-    )
-    .toBe(String(initialGlass + 1));
-  const updatedSectionBg = await page.evaluate(() => {
-    const section = document.querySelector<HTMLElement>(".lab-section");
-    return section ? getComputedStyle(section).backgroundColor : "";
-  });
-  expect(updatedSectionBg).not.toBe(initialSectionStyle.backgroundColor);
-
-  const radiusLabel = page.locator("label", { hasText: "Corner radius" });
-  const radiusSlider = radiusLabel.locator('input[type="range"]');
-  await radiusSlider.fill("14");
-  await expect(radiusLabel).toContainText("14px");
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const section = document.querySelector<HTMLElement>(".lab-section");
-        return section ? getComputedStyle(section).borderTopLeftRadius : "";
-      }),
-    )
-    .toBe("14px");
-  expect(initialSectionStyle.borderTopLeftRadius).not.toBe("14px");
+    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-ui-size")))
+    .toBe(String(initialUiSize + 1));
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "ripple");
-  await expect(page.locator("html")).toHaveAttribute("data-lab-accent", "amber");
-  expect((await readAccentColors()).provider).toBe("rgb(251, 191, 36)");
-  await expect(
-    page.locator("label", { hasText: "Glass strength" }).locator('input[type="range"]'),
-  ).toHaveValue(String(initialGlass + 1));
-  await page.getByRole("button", { name: "Reset accent", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "nexus");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
   await expect(page.locator("html")).not.toHaveAttribute("data-lab-accent");
-  await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-lab-accent")))
-    .toBeNull();
-  expect((await readAccentColors()).provider).toBe(rippleDarkAccent.provider);
-  await page.getByRole("button", { name: "Use light theme" }).click();
+  await expect(
+    page.getByRole("group", { name: "Interface" }).locator("output"),
+  ).toHaveText(`${initialUiSize + 1} px`);
+  expect((await readAccentColors()).provider).toBe(nexusDarkAccent.provider);
+
+  await page.getByRole("button", { name: "Reset to defaults", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "ripple");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "comfortable");
+  await expect(
+    page.getByRole("group", { name: "Interface" }).locator("output"),
+  ).toHaveText(`${initialUiSize} px`);
+  await expect
+    .poll(() => page.evaluate(() => window.localStorage.getItem("kasitek-dashboard-accent")))
+    .toBeNull();
 
   // Product switch into Agency client review.
   await page.getByRole("button", { name: "Switch product, current Ripple" }).click();
