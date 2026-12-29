@@ -9,7 +9,10 @@ import {
 import {
   ApiError,
   apiV1,
+  dispatchCloudSessionExpired,
   errorMessage,
+  isCloudSessionExpiredError,
+  isProviderCredentialError,
   setCsrfToken,
   setUnauthorizedHandler,
   uiEndpoint,
@@ -40,6 +43,13 @@ import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
 import { toast as sharedToast } from "@kasitek-labs/ui/sonner";
 
 export { computeDraftVersion };
+
+export const CLOUD_SESSION_AUTH_NOTICE = "Your Nexus session expired. Sign in again to continue.";
+export const SESSION_REVOKED_AUTH_NOTICE = "Your session expired or was revoked. Sign in again.";
+
+export function isCloudSessionExpiredNotice(notice: string | null | undefined): boolean {
+  return typeof notice === "string" && notice === CLOUD_SESSION_AUTH_NOTICE;
+}
 
 import type {
   AgentFixture,
@@ -793,9 +803,28 @@ export function AgentsUiRuntimeProvider({
 
   useEffect(() => {
     if (runtimeMode !== "live") return;
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((error?: ApiError) => {
+      if (error && isProviderCredentialError(error)) return;
+      if (error && isCloudSessionExpiredError(error)) {
+        // Cloud login expiry is recovered by signing in again. The Cloud
+        // session provider revalidates before redirecting, so do not convert
+        // this into Agent Server pairing revocation.
+        if (connectionState === "authenticated") {
+          logoutLocal(CLOUD_SESSION_AUTH_NOTICE);
+        } else {
+          setAuthNotice(CLOUD_SESSION_AUTH_NOTICE);
+          setConnectionState("unauthenticated");
+        }
+        return;
+      }
+      if (error && error.status !== 401) return;
+      if (!error) {
+        // Stream transports surface a bare unauthorized signal. Ask Cloud to
+        // revalidate so an expired Cloud login is not mistaken for revocation.
+        dispatchCloudSessionExpired();
+      }
       if (connectionState === "authenticated") {
-        logoutLocal("Your session expired or was revoked. Sign in again.");
+        logoutLocal(SESSION_REVOKED_AUTH_NOTICE);
       }
     });
     return () => setUnauthorizedHandler(null);
@@ -896,12 +925,24 @@ export function AgentsUiRuntimeProvider({
     setKnowledgeBases(
       (kbPayload.knowledgeBases ?? []).map((kb) => {
         const object = asObject(kb);
+        const rawUpdated =
+          typeof object.updatedAt === "string"
+            ? object.updatedAt
+            : typeof object.updated_at === "string"
+              ? object.updated_at
+              : typeof object.createdAt === "string"
+                ? object.createdAt
+                : typeof object.created_at === "string"
+                  ? object.created_at
+                  : null;
         return {
           id: String(object.id ?? ""),
           name: String(object.name ?? "Knowledge base"),
-          documents: Number(object.documentCount ?? object.documents ?? 0),
+          description: typeof object.description === "string" ? object.description : undefined,
+          isDefault: Boolean(object.isDefault ?? object.is_default),
+          documents: Number(object.documentCount ?? object.document_count ?? object.documents ?? 0),
           status: String(object.status ?? "").toLowerCase().includes("index") ? "Indexing" : "Ready",
-          updatedAt: formatRelative(typeof object.updatedAt === "string" ? object.updatedAt : null),
+          updatedAt: formatRelative(rawUpdated),
         };
       }),
     );
@@ -1029,7 +1070,11 @@ export function AgentsUiRuntimeProvider({
         if (cancelled) return;
         if (error instanceof ApiError && error.status === 401) {
           setSession(null);
-          setAuthNotice(error.message || "Your session expired or was revoked. Sign in again or re-pair the server.");
+          setAuthNotice(
+            isCloudSessionExpiredError(error)
+              ? CLOUD_SESSION_AUTH_NOTICE
+              : error.message || SESSION_REVOKED_AUTH_NOTICE,
+          );
           setConnectionState("unauthenticated");
           return;
         }

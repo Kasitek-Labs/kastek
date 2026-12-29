@@ -43,9 +43,20 @@ export interface NexusTransport {
   fetchImpl?: typeof fetch;
 }
 
+export const CLOUD_SESSION_EXPIRED_CODE = "CLOUD_SESSION_EXPIRED";
+export const CLOUD_SESSION_EXPIRED_EVENT = "kasitek:cloud-session-expired";
+
+export interface CloudSessionExpiredDetail {
+  status: number;
+  code: string;
+  message: string;
+}
+
+export type UnauthorizedHandler = (error?: ApiError) => void;
+
 let activeTransport: NexusTransport | null = null;
 let csrfToken = "";
-let unauthorizedHandler: (() => void) | null = null;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
 const transportListeners = new Set<() => void>();
 
 /** Subscribe to connection changes so per-connection caches can be discarded. */
@@ -87,13 +98,49 @@ export function getCsrfToken(): string {
   return csrfToken;
 }
 
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
   unauthorizedHandler = handler;
 }
 
+export function isCloudSessionExpiredError(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: unknown }).code === CLOUD_SESSION_EXPIRED_CODE,
+  );
+}
+
+export function isProviderCredentialError(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("code" in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && (code === "INVALID_CREDENTIALS" || code.startsWith("PROVIDER_"));
+}
+
+/** Notify listeners that a Cloud login expired without invalidating the host pairing. */
+export function dispatchCloudSessionExpired(
+  error?: { status?: number; code?: string; message?: string },
+): void {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  const detail: CloudSessionExpiredDetail = {
+    status: typeof error?.status === "number" ? error.status : 401,
+    code: typeof error?.code === "string" ? error.code : CLOUD_SESSION_EXPIRED_CODE,
+    message:
+      typeof error?.message === "string" && error.message
+        ? error.message
+        : "Your Nexus sign-in needs refreshing.",
+  };
+  const event =
+    typeof CustomEvent === "function"
+      ? new CustomEvent<CloudSessionExpiredDetail>(CLOUD_SESSION_EXPIRED_EVENT, { detail })
+      : Object.assign(new Event(CLOUD_SESSION_EXPIRED_EVENT), { detail });
+  window.dispatchEvent(event);
+}
+
 /** Called by long-lived stream transports when a session is revoked mid-stream. */
-export function notifyUnauthorized(): void {
-  unauthorizedHandler?.();
+export function notifyUnauthorized(error?: ApiError): void {
+  if (error && isCloudSessionExpiredError(error)) dispatchCloudSessionExpired(error);
+  unauthorizedHandler?.(error);
 }
 
 export function isApiError(error: unknown): error is ApiError {
@@ -165,10 +212,17 @@ async function requestJson<T>(path: string, options: RequestOptions = {}): Promi
       ...(envelope?.requestId ? { requestId: envelope.requestId } : {}),
       ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
     });
-    // A provider rejecting its own API key is a provider error, not an expired
-    // Nexus session. Keep the user signed in so the picker can show guidance.
-    if (response.status === 401 && code !== "INVALID_CREDENTIALS" && !options.skipUnauthorizedHandler) {
-      unauthorizedHandler?.();
+    if (response.status === 401) {
+      if (isCloudSessionExpiredError(error)) {
+        // Cloud login expiry is recovered by signing in again; it must not be
+        // mistaken for Agent Server pairing revocation.
+        dispatchCloudSessionExpired(error);
+        if (!options.skipUnauthorizedHandler) unauthorizedHandler?.(error);
+      } else if (!isProviderCredentialError(error) && !options.skipUnauthorizedHandler) {
+        // A provider rejecting its own API key is a provider error, not an
+        // expired Nexus session. Keep the user signed in so the picker can show guidance.
+        unauthorizedHandler?.(error);
+      }
     }
     throw error;
   }
@@ -242,6 +296,46 @@ export async function apiV1Binary(
     });
   }
   return payload;
+}
+
+/** Binary downloads through the configured API adapter (knowledge document viewer). */
+export async function apiV1Blob(path: string): Promise<{ blob: Blob; contentType: string }> {
+  const headers: Record<string, string> = {
+    ...(activeTransport?.headers?.() ?? {}),
+  };
+  let response: Response;
+  try {
+    response = await fetcher()(apiUrl(path), {
+      method: "GET",
+      headers,
+      credentials: activeTransport?.credentials ?? "same-origin",
+    });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "Unable to reach the Nexus server. Check your connection and retry.");
+  }
+  if (!response.ok) {
+    const text = await response.text();
+    let payload: unknown = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = text;
+      }
+    }
+    const envelope =
+      payload && typeof payload === "object" && "error" in payload
+        ? (payload as { error?: ApiErrorPayload }).error
+        : undefined;
+    throw new ApiError(response.status, envelope?.code ?? `HTTP_${response.status}`, envelope?.message ?? `Request failed with HTTP ${response.status}`, {
+      ...(envelope?.details ? { details: envelope.details } : {}),
+      ...(envelope?.requestId ? { requestId: envelope.requestId } : {}),
+    });
+  }
+  return {
+    blob: await response.blob(),
+    contentType: response.headers.get("content-type") ?? "application/octet-stream",
+  };
 }
 
 export function uiEndpoint<T>(

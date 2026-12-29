@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Card } from "@kasitek-labs/ui/card";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { ConfirmDialog } from "@kasitek-labs/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, } from "@kasitek-labs/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@kasitek-labs/ui/dropdown-menu";
 import { EmptyState, Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
 import { Field, PasswordField } from "@kasitek-labs/ui/fields";
 import { Icon } from "@kasitek-labs/ui/icons";
@@ -17,7 +18,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from "
 import { Tabs, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsUi } from "../context";
-import { apiUrl, apiV1, apiV1Binary, errorMessage } from "../api";
+import { apiUrl, apiV1, apiV1Binary, apiV1Blob, errorMessage } from "../api";
+import { MarkdownContent } from "./MarkdownContent";
 const fixtureCollections = [
     {
         id: "kb_growth_playbooks",
@@ -56,12 +58,103 @@ const fixtureCollections = [
         usedBy: ["Appointment Recovery"],
     },
 ];
+function formatFileSize(bytes: number): string {
+    if (bytes < 1024)
+        return `${bytes} B`;
+    if (bytes < 1024 * 1024)
+        return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+const EXTENSION_MIME_TYPES: Record<string, string> = {
+    md: "text/markdown",
+    markdown: "text/markdown",
+    txt: "text/plain",
+    log: "text/plain",
+    yaml: "text/plain",
+    yml: "text/plain",
+    pdf: "application/pdf",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    html: "text/html",
+    htm: "text/html",
+    csv: "text/csv",
+    json: "application/json",
+    xml: "application/xml",
+    eml: "message/rfc822",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+    tif: "image/tiff",
+    tiff: "image/tiff",
+};
+function inferKnowledgeMimeType(filename: string, browserType?: string): string {
+    if (browserType && browserType !== "application/octet-stream") {
+        return browserType;
+    }
+    const ext = filename.toLowerCase().split(".").pop() ?? "";
+    return EXTENSION_MIME_TYPES[ext] ?? "application/octet-stream";
+}
+const TEXT_EDITABLE_EXTENSIONS = new Set([
+    "md",
+    "markdown",
+    "txt",
+    "log",
+    "json",
+    "csv",
+    "html",
+    "htm",
+    "xml",
+    "yaml",
+    "yml",
+    "eml",
+]);
+function isMarkdownDocument(filename: string, mimeType: string): boolean {
+    const ext = filename.toLowerCase().split(".").pop() ?? "";
+    const mime = mimeType.toLowerCase().split(";")[0]?.trim() ?? "";
+    return ext === "md" || ext === "markdown" || mime === "text/markdown" || mime === "text/x-markdown";
+}
+function isTextEditableDocument(filename: string, mimeType: string): boolean {
+    const ext = filename.toLowerCase().split(".").pop() ?? "";
+    const mime = mimeType.toLowerCase().split(";")[0]?.trim() ?? "";
+    return (TEXT_EDITABLE_EXTENSIONS.has(ext) ||
+        mime.startsWith("text/") ||
+        mime === "application/json" ||
+        mime === "application/xml" ||
+        mime === "message/rfc822");
+}
+function isPdfDocument(filename: string, mimeType: string): boolean {
+    const ext = filename.toLowerCase().split(".").pop() ?? "";
+    const mime = mimeType.toLowerCase().split(";")[0]?.trim() ?? "";
+    return ext === "pdf" || mime === "application/pdf";
+}
+function isImageDocument(filename: string, mimeType: string): boolean {
+    const mime = mimeType.toLowerCase().split(";")[0]?.trim() ?? "";
+    return mime.startsWith("image/");
+}
 export function KnowledgeScreen() {
     const { fixtureMode, navigate, runtimeMode, knowledgeBases, permissions, refresh, pushToast } = useAgentsUi();
     const [createOpen, setCreateOpen] = useState(false);
     const [newName, setNewName] = useState("");
+    const [newDescription, setNewDescription] = useState("");
     const [createError, setCreateError] = useState("");
     const [creating, setCreating] = useState(false);
+    const [editKbTarget, setEditKbTarget] = useState<{
+        id: string;
+        name: string;
+        description?: string;
+    } | null>(null);
+    const [editKbName, setEditKbName] = useState("");
+    const [editKbDescription, setEditKbDescription] = useState("");
+    const [editKbError, setEditKbError] = useState("");
+    const [editKbBusy, setEditKbBusy] = useState(false);
+    const [deleteKbTarget, setDeleteKbTarget] = useState<{
+        id: string;
+        name: string;
+        documents: number;
+    } | null>(null);
+    const [deleteKbError, setDeleteKbError] = useState<string | null>(null);
+    const [deleteKbBusy, setDeleteKbBusy] = useState(false);
     const [uploadOpen, setUploadOpen] = useState(false);
     const [targetKb, setTargetKb] = useState("");
     const [docTitle, setDocTitle] = useState("");
@@ -69,8 +162,8 @@ export function KnowledgeScreen() {
     const [uploadError, setUploadError] = useState("");
     const [uploading, setUploading] = useState(false);
     const [uploadStatus, setUploadStatus] = useState("");
-    const [uploadMode, setUploadMode] = useState<"text" | "file">("text");
-    const [uploadFile, setUploadFile] = useState<File | null>(null);
+    const [uploadMode, setUploadMode] = useState<"text" | "file">("file");
+    const [uploadFiles, setUploadFiles] = useState<File[]>([]);
     const [selectedKb, setSelectedKb] = useState<string | null>(null);
     const [documents, setDocuments] = useState<Array<Record<string, unknown>>>([]);
     const [documentsLoading, setDocumentsLoading] = useState(false);
@@ -92,6 +185,24 @@ export function KnowledgeScreen() {
         payload: unknown;
     } | null>(null);
     const [chunksError, setChunksError] = useState<string | null>(null);
+    const [viewerDoc, setViewerDoc] = useState<Record<string, unknown> | null>(null);
+    const [viewerLoading, setViewerLoading] = useState(false);
+    const [viewerError, setViewerError] = useState<string | null>(null);
+    const [viewerMode, setViewerMode] = useState<"preview" | "edit">("preview");
+    const [viewerKind, setViewerKind] = useState<"markdown" | "text" | "pdf" | "image" | "binary">("text");
+    const [viewerOriginal, setViewerOriginal] = useState("");
+    const [viewerDraft, setViewerDraft] = useState("");
+    const [viewerMimeType, setViewerMimeType] = useState("application/octet-stream");
+    const [viewerObjectUrl, setViewerObjectUrl] = useState<string | null>(null);
+    const [viewerSaving, setViewerSaving] = useState(false);
+    const [viewerSaveStatus, setViewerSaveStatus] = useState("");
+    const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
+    useEffect(() => {
+        return () => {
+            if (viewerObjectUrl)
+                URL.revokeObjectURL(viewerObjectUrl);
+        };
+    }, [viewerObjectUrl]);
     const [jobsOpen, setJobsOpen] = useState(false);
     const [jobs, setJobs] = useState<Array<Record<string, unknown>>>([]);
     const [jobsError, setJobsError] = useState<string | null>(null);
@@ -163,8 +274,8 @@ export function KnowledgeScreen() {
         setDocText("");
         setUploadError("");
         setUploadStatus("");
-        setUploadMode("text");
-        setUploadFile(null);
+        setUploadMode("file");
+        setUploadFiles([]);
         setUploadOpen(true);
     };
     const createCollection = async () => {
@@ -175,13 +286,15 @@ export function KnowledgeScreen() {
             setCreateError("Enter a collection name.");
             return;
         }
+        const description = newDescription.trim();
         setCreating(true);
         setCreateError("");
         try {
-            await apiV1("POST", "/v1/knowledge-bases", { name });
+            await apiV1("POST", "/v1/knowledge-bases", description ? { name, description } : { name });
             await refresh();
             setCreateOpen(false);
             setNewName("");
+            setNewDescription("");
             pushToast(`Collection “${name}” created.`);
         }
         catch (error) {
@@ -191,6 +304,75 @@ export function KnowledgeScreen() {
             setCreating(false);
         }
     };
+    const toggleCollection = (kbId: string) => {
+        if (selectedKb === kbId) {
+            setSelectedKb(null);
+            return;
+        }
+        void loadDocuments(kbId);
+    };
+    const openEditCollection = (collection: {
+        id: string;
+        name: string;
+        description?: string;
+    }) => {
+        setEditKbTarget(collection);
+        setEditKbName(collection.name);
+        setEditKbDescription(collection.description ?? "");
+        setEditKbError("");
+    };
+    const saveCollectionEdit = async () => {
+        if (!editKbTarget || editKbBusy)
+            return;
+        const name = editKbName.trim();
+        if (!name) {
+            setEditKbError("Enter a collection name.");
+            return;
+        }
+        setEditKbBusy(true);
+        setEditKbError("");
+        try {
+            await apiV1("PATCH", `/v1/knowledge-bases/${encodeURIComponent(editKbTarget.id)}`, {
+                name,
+                description: editKbDescription.trim(),
+            });
+            await refresh();
+            setEditKbTarget(null);
+            pushToast(`Collection “${name}” updated.`);
+        }
+        catch (error) {
+            setEditKbError(errorMessage(error));
+        }
+        finally {
+            setEditKbBusy(false);
+        }
+    };
+    const deleteCollection = async () => {
+        if (!deleteKbTarget || deleteKbBusy)
+            return;
+        setDeleteKbBusy(true);
+        setDeleteKbError(null);
+        try {
+            await apiV1("DELETE", `/v1/knowledge-bases/${encodeURIComponent(deleteKbTarget.id)}`);
+            const deletedId = deleteKbTarget.id;
+            const deletedName = deleteKbTarget.name;
+            if (selectedKb === deletedId) {
+                setSelectedKb(null);
+                setDocuments([]);
+            }
+            setDeleteKbTarget(null);
+            await refresh();
+            pushToast(`Collection “${deletedName}” deleted.`);
+        }
+        catch (error) {
+            const message = errorMessage(error);
+            setDeleteKbError(message);
+            throw new Error(message);
+        }
+        finally {
+            setDeleteKbBusy(false);
+        }
+    };
     const uploadDocument = async () => {
         if (uploading)
             return;
@@ -198,17 +380,23 @@ export function KnowledgeScreen() {
             setUploadError("Choose a collection first.");
             return;
         }
-        let bytes: Uint8Array;
-        let filename: string;
-        let mimeType: string;
+        type UploadQueueItem = {
+            filename: string;
+            mimeType: string;
+            file?: File;
+            bytes?: Uint8Array;
+        };
+        let queue: UploadQueueItem[];
         if (uploadMode === "file") {
-            if (!uploadFile) {
-                setUploadError("Choose a file to upload.");
+            if (uploadFiles.length === 0) {
+                setUploadError("Choose one or more files to upload.");
                 return;
             }
-            bytes = new Uint8Array(await uploadFile.arrayBuffer());
-            filename = uploadFile.name;
-            mimeType = uploadFile.type || "application/octet-stream";
+            queue = uploadFiles.map((file) => ({
+                filename: file.name,
+                mimeType: inferKnowledgeMimeType(file.name, file.type),
+                file,
+            }));
         }
         else {
             const text = docText.trim();
@@ -216,64 +404,134 @@ export function KnowledgeScreen() {
                 setUploadError("Paste some text to add to the collection.");
                 return;
             }
-            filename = `${(docTitle.trim() || "note").replace(/[^A-Za-z0-9._-]+/g, "-")}.txt`;
-            bytes = new TextEncoder().encode(text);
-            mimeType = "text/plain";
+            queue = [{
+                filename: `${(docTitle.trim() || "note").replace(/[^A-Za-z0-9._-]+/g, "-")}.txt`,
+                mimeType: "text/plain",
+                bytes: new TextEncoder().encode(text),
+            }];
         }
-        const partSize = 8 * 1024 * 1024;
-        const partsTotal = Math.max(1, Math.ceil(bytes.length / partSize));
+        const partSize = 512 * 1024;
         setUploading(true);
         setUploadError("");
-        setUploadStatus("Creating upload session…");
+        setUploadStatus(queue.length > 1 ? `Preparing ${queue.length} uploads…` : "Creating upload session…");
+        const failed: Array<{
+            filename: string;
+            reason: string;
+            file?: File;
+        }> = [];
+        const jobIds: Array<{
+            filename: string;
+            jobId: string;
+            file?: File;
+        }> = [];
         try {
-            const sessionResponse = await apiV1<{
-                uploadSession?: {
-                    id?: string;
-                };
-                id?: string;
-            }>("POST", `/v1/knowledge-bases/${encodeURIComponent(targetKb)}/upload-sessions`, { filename, mimeType, sizeBytes: bytes.length, partsTotal });
-            const sessionId = sessionResponse.uploadSession?.id ?? sessionResponse.id;
-            if (!sessionId)
-                throw new Error("Upload session was not created.");
-            for (let partNumber = 1; partNumber <= partsTotal; partNumber += 1) {
-                const startOffset = (partNumber - 1) * partSize;
-                const endOffset = Math.min(bytes.length, startOffset + partSize);
-                setUploadStatus(`Uploading ${filename} (${partNumber}/${partsTotal})…`);
-                await apiV1Binary("PUT", `/v1/knowledge-bases/${encodeURIComponent(targetKb)}/upload-sessions/${encodeURIComponent(sessionId)}?part=${partNumber}`, new Blob([bytes.slice(startOffset, endOffset)], { type: mimeType }), mimeType);
-            }
-            setUploadStatus("Completing upload…");
-            const completed = await apiV1<{
-                job?: {
-                    id?: string;
-                };
-            }>("POST", `/v1/knowledge-bases/${encodeURIComponent(targetKb)}/upload-sessions/${encodeURIComponent(sessionId)}/complete`, {});
-            setUploadStatus("Indexing document…");
-            let finished = false;
-            for (let attempt = 0; attempt < 20; attempt += 1) {
-                const jobs = await apiV1<{
-                    jobs?: Array<Record<string, unknown>>;
-                }>("GET", `/v1/knowledge-bases/${encodeURIComponent(targetKb)}/jobs?limit=25`);
-                const done = (jobs.jobs ?? []).find((job) => (!completed.job?.id || job.id === completed.job.id) &&
-                    ["done", "failed", "dead", "cancelled"].includes(String(job.status)));
-                if (done) {
-                    finished = true;
-                    if (String(done.status) !== "done") {
-                        throw new Error(`Ingestion ${String(done.status)}: ${String(done.error ?? "unknown error")}`);
+            let uploadsCompleted = 0;
+            for (let index = 0; index < queue.length; index += 1) {
+                const item = queue[index]!;
+                const label = queue.length > 1 ? `${item.filename} (${index + 1}/${queue.length})` : item.filename;
+                try {
+                    const bytes = item.bytes ?? new Uint8Array(await item.file!.arrayBuffer());
+                    const partsTotal = Math.max(1, Math.ceil(bytes.length / partSize));
+                    setUploadStatus(queue.length > 1 ? `Uploading ${label}…` : "Creating upload session…");
+                    const sessionResponse = await apiV1<{
+                        uploadSession?: {
+                            id?: string;
+                        };
+                        id?: string;
+                    }>("POST", `/v1/knowledge-bases/${encodeURIComponent(targetKb)}/upload-sessions`, {
+                        filename: item.filename,
+                        mimeType: item.mimeType,
+                        sizeBytes: bytes.length,
+                        partsTotal,
+                    });
+                    const sessionId = sessionResponse.uploadSession?.id ?? sessionResponse.id;
+                    if (!sessionId)
+                        throw new Error("Upload session was not created.");
+                    for (let partNumber = 1; partNumber <= partsTotal; partNumber += 1) {
+                        const startOffset = (partNumber - 1) * partSize;
+                        const endOffset = Math.min(bytes.length, startOffset + partSize);
+                        const partSuffix = partsTotal > 1 ? ` (${partNumber}/${partsTotal})` : "";
+                        setUploadStatus(`Uploading ${label}${partSuffix}…`);
+                        await apiV1Binary("PUT", `/v1/knowledge-bases/${encodeURIComponent(targetKb)}/upload-sessions/${encodeURIComponent(sessionId)}?part=${partNumber}`, new Blob([bytes.slice(startOffset, endOffset)], { type: "application/octet-stream" }), "application/octet-stream");
                     }
-                    break;
+                    setUploadStatus(queue.length > 1 ? `Completing ${label}…` : "Completing upload…");
+                    const completed = await apiV1<{
+                        job?: {
+                            id?: string;
+                        };
+                    }>("POST", `/v1/knowledge-bases/${encodeURIComponent(targetKb)}/upload-sessions/${encodeURIComponent(sessionId)}/complete`, {});
+                    uploadsCompleted += 1;
+                    if (completed.job?.id) {
+                        jobIds.push({ filename: item.filename, jobId: completed.job.id, file: item.file });
+                    }
                 }
-                await new Promise((resolve) => window.setTimeout(resolve, 400));
+                catch (error) {
+                    failed.push({ filename: item.filename, reason: errorMessage(error), file: item.file });
+                }
             }
-            await refresh();
-            await loadDocuments(targetKb);
+            let allFinished = jobIds.length === 0;
+            if (jobIds.length > 0) {
+                setUploadStatus(jobIds.length > 1 ? `Indexing ${jobIds.length} documents…` : "Indexing document…");
+                const unresolved = new Map(jobIds.map((entry) => [entry.jobId, entry]));
+                for (let attempt = 0; attempt < 20 && unresolved.size > 0; attempt += 1) {
+                    const jobs = await apiV1<{
+                        jobs?: Array<Record<string, unknown>>;
+                    }>("GET", `/v1/knowledge-bases/${encodeURIComponent(targetKb)}/jobs?limit=50`);
+                    for (const job of jobs.jobs ?? []) {
+                        const jobId = String(job.id ?? "");
+                        const entry = unresolved.get(jobId);
+                        if (!entry)
+                            continue;
+                        const status = String(job.status ?? "");
+                        if (["done", "failed", "dead", "cancelled"].includes(status)) {
+                            unresolved.delete(jobId);
+                            if (status !== "done") {
+                                failed.push({
+                                    filename: entry.filename,
+                                    reason: `Ingestion ${status}: ${String(job.error ?? "unknown error")}`,
+                                    file: entry.file,
+                                });
+                            }
+                        }
+                    }
+                    if (unresolved.size > 0) {
+                        await new Promise((resolve) => window.setTimeout(resolve, 400));
+                    }
+                }
+                allFinished = unresolved.size === 0;
+            }
+            if (uploadsCompleted > 0) {
+                await refresh();
+                await loadDocuments(targetKb);
+            }
+            if (failed.length > 0) {
+                if (uploadMode === "file") {
+                    setUploadFiles(failed.map((entry) => entry.file).filter((file): file is File => Boolean(file)));
+                }
+                const succeededCount = queue.length - failed.length;
+                if (succeededCount > 0) {
+                    pushToast(`${succeededCount} ${succeededCount === 1 ? "document" : "documents"} added; ${failed.length} failed.`);
+                }
+                setUploadError(failed.map((entry) => `${entry.filename}: ${entry.reason}`).join("; "));
+                setUploadStatus("");
+                return;
+            }
             setUploadOpen(false);
             setDocText("");
             setDocTitle("");
-            setUploadFile(null);
-            pushToast(finished ? "Document indexed and ready to attach." : "Upload accepted. Indexing continues on the server.");
+            setUploadFiles([]);
+            setUploadStatus("");
+            pushToast(queue.length > 1
+                ? (allFinished
+                    ? `${queue.length} documents indexed and ready to attach.`
+                    : `${queue.length} uploads accepted. Indexing continues on the server.`)
+                : (allFinished
+                    ? "Document indexed and ready to attach."
+                    : "Upload accepted. Indexing continues on the server."));
         }
         catch (error) {
             setUploadError(errorMessage(error));
+            setUploadStatus("");
         }
         finally {
             setUploading(false);
@@ -375,6 +633,184 @@ export function KnowledgeScreen() {
             setChunksError(errorMessage(error));
         }
     };
+    const closeDocumentViewer = () => {
+        if (viewerSaving)
+            return;
+        setViewerDoc(null);
+        setViewerLoading(false);
+        setViewerError(null);
+        setViewerSaveStatus("");
+        setViewerMode("preview");
+        setViewerOriginal("");
+        setViewerDraft("");
+        setViewerObjectUrl(null);
+    };
+    const openDocumentViewer = async (document: Record<string, unknown>) => {
+        if (!selectedKb)
+            return;
+        const id = String(document.id ?? "");
+        const filename = String(document.filename ?? document.title ?? document.name ?? id);
+        setViewerDoc(document);
+        setViewerLoading(true);
+        setViewerError(null);
+        setViewerSaveStatus("");
+        setViewerMode("preview");
+        setViewerOriginal("");
+        setViewerDraft("");
+        setViewerObjectUrl(null);
+        try {
+            const access = await apiV1<{
+                accessible?: boolean;
+                grant?: string;
+                reason?: string;
+            }>("GET", `/v1/knowledge/citations/access?documentId=${encodeURIComponent(id)}`);
+            if (!access.accessible) {
+                setViewerError(access.reason === "expired"
+                    ? "This document has expired and can no longer be viewed."
+                    : "You do not have access to view this document.");
+                return;
+            }
+            const grantQuery = access.grant ? `?grant=${encodeURIComponent(access.grant)}` : "";
+            const { blob, contentType } = await apiV1Blob(`/v1/knowledge-bases/${encodeURIComponent(selectedKb)}/documents/${encodeURIComponent(id)}/download${grantQuery}`);
+            const declaredMime = typeof document.mime_type === "string" && document.mime_type
+                ? document.mime_type
+                : typeof document.mimeType === "string" && document.mimeType
+                    ? document.mimeType
+                    : contentType.split(";")[0]?.trim() || "application/octet-stream";
+            const mimeType = inferKnowledgeMimeType(filename, declaredMime);
+            setViewerMimeType(mimeType);
+            if (isTextEditableDocument(filename, mimeType)) {
+                const text = await blob.text();
+                setViewerKind(isMarkdownDocument(filename, mimeType) ? "markdown" : "text");
+                setViewerOriginal(text);
+                setViewerDraft(text);
+            }
+            else if (isPdfDocument(filename, mimeType)) {
+                setViewerKind("pdf");
+                setViewerObjectUrl(URL.createObjectURL(blob));
+            }
+            else if (isImageDocument(filename, mimeType)) {
+                setViewerKind("image");
+                setViewerObjectUrl(URL.createObjectURL(blob));
+            }
+            else {
+                setViewerKind("binary");
+            }
+        }
+        catch (error) {
+            setViewerError(errorMessage(error));
+        }
+        finally {
+            setViewerLoading(false);
+        }
+    };
+    const uploadDocumentVersion = async (documentId: string, filename: string, mimeType: string, bytes: Uint8Array): Promise<boolean> => {
+        if (!selectedKb)
+            throw new Error("No collection selected.");
+        const partSize = 512 * 1024;
+        const partsTotal = Math.max(1, Math.ceil(bytes.length / partSize));
+        setViewerSaveStatus("Creating new version…");
+        const sessionResponse = await apiV1<{
+            uploadSession?: {
+                id?: string;
+            };
+            id?: string;
+        }>("POST", `/v1/knowledge-bases/${encodeURIComponent(selectedKb)}/upload-sessions`, {
+            documentId,
+            filename,
+            mimeType,
+            sizeBytes: bytes.length,
+            partsTotal,
+        });
+        const sessionId = sessionResponse.uploadSession?.id ?? sessionResponse.id;
+        if (!sessionId)
+            throw new Error("Upload session was not created.");
+        for (let partNumber = 1; partNumber <= partsTotal; partNumber += 1) {
+            const startOffset = (partNumber - 1) * partSize;
+            const endOffset = Math.min(bytes.length, startOffset + partSize);
+            setViewerSaveStatus(partsTotal > 1 ? `Uploading version (${partNumber}/${partsTotal})…` : "Uploading version…");
+            await apiV1Binary("PUT", `/v1/knowledge-bases/${encodeURIComponent(selectedKb)}/upload-sessions/${encodeURIComponent(sessionId)}?part=${partNumber}`, new Blob([bytes.slice(startOffset, endOffset)], { type: "application/octet-stream" }), "application/octet-stream");
+        }
+        setViewerSaveStatus("Saving…");
+        const completed = await apiV1<{
+            document?: Record<string, unknown>;
+            job?: {
+                id?: string;
+            };
+        }>("POST", `/v1/knowledge-bases/${encodeURIComponent(selectedKb)}/upload-sessions/${encodeURIComponent(sessionId)}/complete`, {});
+        if (completed.document) {
+            setViewerDoc(completed.document);
+        }
+        let finished = false;
+        setViewerSaveStatus("Saving…");
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+            const jobs = await apiV1<{
+                jobs?: Array<Record<string, unknown>>;
+            }>("GET", `/v1/knowledge-bases/${encodeURIComponent(selectedKb)}/jobs?limit=25`);
+            const done = (jobs.jobs ?? []).find((job) => (!completed.job?.id || job.id === completed.job.id) &&
+                ["done", "failed", "dead", "cancelled"].includes(String(job.status)));
+            if (done) {
+                finished = true;
+                if (String(done.status) !== "done") {
+                    throw new Error(`Ingestion ${String(done.status)}: ${String(done.error ?? "unknown error")}`);
+                }
+                break;
+            }
+            await new Promise((resolve) => window.setTimeout(resolve, 400));
+        }
+        await loadDocuments(selectedKb);
+        await refresh();
+        return finished;
+    };
+    const saveViewerEdits = async () => {
+        if (!viewerDoc || viewerSaving || viewerDraft === viewerOriginal)
+            return;
+        const id = String(viewerDoc.id ?? "");
+        const filename = String(viewerDoc.filename ?? viewerDoc.title ?? viewerDoc.name ?? id);
+        const bytes = new TextEncoder().encode(viewerDraft);
+        if (bytes.length === 0) {
+            setViewerError("Document content cannot be empty.");
+            return;
+        }
+        setViewerSaving(true);
+        setViewerError(null);
+        try {
+            await uploadDocumentVersion(id, filename, viewerMimeType, bytes);
+            setViewerOriginal(viewerDraft);
+            setViewerMode("preview");
+            setViewerSaveStatus("");
+            pushToast("Document saved.");
+        }
+        catch (error) {
+            setViewerError(errorMessage(error));
+            setViewerSaveStatus("");
+        }
+        finally {
+            setViewerSaving(false);
+        }
+    };
+    const replaceViewerFile = async (file: File) => {
+        if (!viewerDoc || viewerSaving)
+            return;
+        const id = String(viewerDoc.id ?? "");
+        setViewerSaving(true);
+        setViewerError(null);
+        try {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const mimeType = inferKnowledgeMimeType(file.name, file.type);
+            await uploadDocumentVersion(id, file.name, mimeType, bytes);
+            setViewerSaveStatus("");
+            pushToast("Document replaced.");
+            await openDocumentViewer({ ...viewerDoc, filename: file.name, mime_type: mimeType });
+        }
+        catch (error) {
+            setViewerError(errorMessage(error));
+            setViewerSaveStatus("");
+        }
+        finally {
+            setViewerSaving(false);
+        }
+    };
     const loadJobs = async () => {
         if (!selectedKb)
             return;
@@ -424,13 +860,14 @@ export function KnowledgeScreen() {
           <PageHeaderActions>
             <Button type="button" variant="outline" disabled={!canManage} title={!canManage ? "Author access is required to create collections" : undefined} onClick={() => {
                 setNewName("");
+                setNewDescription("");
                 setCreateError("");
                 setCreateOpen(true);
             }}>
               New collection
             </Button>
             <Button type="button" disabled={!canManage || knowledgeBases.length === 0} title={!canManage ? "Author access is required to upload documents" : undefined} onClick={() => openUpload()}>
-              Add text
+              Add document
             </Button>
           </PageHeaderActions>
         </PageHeader>
@@ -448,32 +885,63 @@ export function KnowledgeScreen() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {knowledgeBases.map((collection) => (<TableRow key={collection.id}>
+                {knowledgeBases.map((collection) => {
+                    const isSelected = selectedKb === collection.id;
+                    return (<TableRow key={collection.id} className={isSelected ? "cursor-pointer bg-muted/40" : "cursor-pointer"} onClick={() => toggleCollection(collection.id)}>
                     <TableCell>
                       <div className="flex items-center gap-2">
+                        <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground" aria-hidden="true">
+                          <Icon name={isSelected ? "ChevronDown" : "ChevronRight"} size={14}/>
+                        </span>
                         <span className="flex size-7 shrink-0 items-center justify-center rounded-md border bg-muted" aria-hidden="true">
                           <Icon name="BookOpen" size={14}/>
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-sm font-medium">{collection.name}</div>
+                          {collection.description ? (<div className="max-w-md truncate text-xs text-muted-foreground">{collection.description}</div>) : null}
                           <div className="font-mono text-xs text-muted-foreground">{collection.id}</div>
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell>{collection.documents} documents</TableCell>
+                    <TableCell>{collection.documents} {collection.documents === 1 ? "document" : "documents"}</TableCell>
                     <TableCell>
                       <StatusPill status={collection.status === "Ready" ? "success" : "warning"} tone={collection.status === "Ready" ? "success" : "warning"} label={<>{collection.status === "Ready" ? <Icon name="CheckCircle2" size={11}/> : <Icon name="Clock3" size={11}/>}{collection.status}</>}/>
                     </TableCell>
                     <TableCell>{collection.updatedAt}</TableCell>
-                    <TableCell style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                      <Button type="button" size="sm" variant="ghost" onClick={() => void loadDocuments(collection.id)}>
-                        Documents
-                      </Button>
-                      <Button type="button" size="sm" variant="outline" disabled={!canManage} onClick={() => openUpload(collection.id)}>
-                        Add
-                      </Button>
+                    <TableCell style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={(event) => event.stopPropagation()}>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <Button type="button" size="sm" variant="outline" disabled={!canManage} onClick={() => openUpload(collection.id)}>
+                          Add
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button type="button" size="icon-sm" variant="ghost" className="kt-icon" aria-label={`Actions for ${collection.name}`}>
+                              <Icon name="EllipsisVertical" size={14}/>
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onSelect={() => void loadDocuments(collection.id)}>
+                              View documents
+                            </DropdownMenuItem>
+                            <DropdownMenuItem disabled={!canManage} onSelect={() => openUpload(collection.id)}>
+                              Add documents
+                            </DropdownMenuItem>
+                            <DropdownMenuItem disabled={!canManage} onSelect={() => openEditCollection(collection)}>
+                              Edit collection
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem variant="destructive" disabled={!canManage || Boolean(collection.isDefault)} onSelect={() => {
+                                setDeleteKbError(null);
+                                setDeleteKbTarget(collection);
+                            }}>
+                              Delete collection
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     </TableCell>
-                  </TableRow>))}
+                  </TableRow>);
+                })}
               </TableBody>
             </Table>
           </div>)}
@@ -508,6 +976,7 @@ export function KnowledgeScreen() {
                     {documents.map((document) => {
                         const id = String(document.id ?? "");
                         const status = String(document.status ?? "unknown");
+                        const chunkCount = document.chunk_count ?? document.chunkCount ?? document.chunks ?? (document.metadata && typeof document.metadata === "object" ? ((document.metadata as Record<string, unknown>).chunkCount ?? (document.metadata as Record<string, unknown>).chunks) : undefined);
                         const expiresAt = typeof document.expires_at === "string" ? document.expires_at : null;
                         const expired = Boolean(expiresAt && new Date(expiresAt).getTime() <= Date.now());
                         const acl = (document.acl ?? {}) as Record<string, unknown>;
@@ -523,7 +992,10 @@ export function KnowledgeScreen() {
                             ]
                                 .filter(Boolean)
                                 .join(" · ") || "Restricted";
-                        return (<TableRow key={id}>
+                        return (<TableRow key={id} className={expired ? undefined : "cursor-pointer"} onClick={() => {
+                                if (!expired)
+                                    void openDocumentViewer(document);
+                            }}>
                           <TableCell>
                             <div className="text-sm font-medium">{String(document.filename ?? document.title ?? document.name ?? id)}</div>
                             <div className="font-mono text-xs text-muted-foreground">{id.slice(0, 18)} · {aclSummary}</div>
@@ -531,38 +1003,57 @@ export function KnowledgeScreen() {
                           <TableCell>
                             <StatusPill status={status === "ready" || status === "indexed" ? "success" : status === "failed" || status === "error" || status === "quarantined" ? "danger" : "warning"} tone={status === "ready" || status === "indexed" ? "success" : status === "failed" || status === "error" || status === "quarantined" ? "danger" : "warning"} label={status}/>
                           </TableCell>
-                          <TableCell>{String(document.chunkCount ?? document.chunks ?? "—")}</TableCell>
+                          <TableCell>{status === "ready" || status === "indexed" ? String(chunkCount ?? 0) : "—"}</TableCell>
                           <TableCell>
                             {expired ? (<StatusPill status={"danger"} tone={"danger"} label={<>Expired</>}/>) : expiresAt ? (<span className="text-xs text-muted-foreground">{new Date(expiresAt).toLocaleDateString()}</span>) : (<span className="text-xs text-muted-foreground">No expiry</span>)}
                           </TableCell>
-                          <TableCell>{String(document.updatedAt ?? document.createdAt ?? "—")}</TableCell>
-                          <TableCell style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                            <Button type="button" size="sm" variant="ghost" disabled={expired} onClick={() => void downloadDocument(id)}>
-                              Download
-                            </Button>
-                            <Button type="button" size="sm" variant="ghost" onClick={() => void openChunks(document)}>
-                              Chunks
-                            </Button>
-                            <Button type="button" size="sm" variant="ghost" disabled={!canManage || docActionBusy} onClick={() => {
-                                setRetentionTarget(document);
-                                setRetentionDate(expiresAt ? new Date(expiresAt).toISOString().slice(0, 10) : "");
-                                setRetentionError(null);
-                            }}>
-                              Expiry
-                            </Button>
-                            <Button type="button" size="sm" variant="ghost" disabled={!canManage || docActionBusy} onClick={() => {
-                                setAclTarget(document);
-                                setAclText(JSON.stringify(document.acl ?? {}, null, 2));
-                                setAclError(null);
-                            }}>
-                              ACL
-                            </Button>
-                            <Button type="button" size="sm" variant="ghost" disabled={!canManage || docActionBusy} onClick={() => void reindexDocument(id)}>
-                              Reindex
-                            </Button>
-                            <Button type="button" size="sm" variant="ghost" disabled={!canManage || docActionBusy} onClick={() => setDeleteDocTarget(document)}>
-                              Delete
-                            </Button>
+                          <TableCell>{(() => {
+                              const rawUpdated = document.updatedAt ?? document.updated_at ?? document.createdAt ?? document.created_at;
+                              if (typeof rawUpdated !== "string" && typeof rawUpdated !== "number")
+                                  return "—";
+                              const date = new Date(rawUpdated);
+                              return Number.isNaN(date.getTime()) ? String(rawUpdated) : date.toLocaleString();
+                          })()}</TableCell>
+                          <TableCell style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={(event) => event.stopPropagation()}>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button type="button" size="icon-sm" variant="ghost" className="kt-icon" aria-label={`More actions for ${String(document.filename ?? document.title ?? document.name ?? id)}`}>
+                                  <Icon name="EllipsisVertical" size={14}/>
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem disabled={expired} onSelect={() => void openDocumentViewer(document)}>
+                                  Open
+                                </DropdownMenuItem>
+                                <DropdownMenuItem disabled={expired} onSelect={() => void downloadDocument(id)}>
+                                  Download
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => void openChunks(document)}>
+                                  View chunks
+                                </DropdownMenuItem>
+                                <DropdownMenuItem disabled={!canManage || docActionBusy} onSelect={() => void reindexDocument(id)}>
+                                  Reindex
+                                </DropdownMenuItem>
+                                <DropdownMenuItem disabled={!canManage || docActionBusy} onSelect={() => {
+                                    setRetentionTarget(document);
+                                    setRetentionDate(expiresAt ? new Date(expiresAt).toISOString().slice(0, 10) : "");
+                                    setRetentionError(null);
+                                }}>
+                                  Set expiry
+                                </DropdownMenuItem>
+                                <DropdownMenuItem disabled={!canManage || docActionBusy} onSelect={() => {
+                                    setAclTarget(document);
+                                    setAclText(JSON.stringify(document.acl ?? {}, null, 2));
+                                    setAclError(null);
+                                }}>
+                                  Access control (ACL)
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem variant="destructive" disabled={!canManage || docActionBusy} onSelect={() => setDeleteDocTarget(document)}>
+                                  Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </TableCell>
                         </TableRow>);
                     })}
@@ -579,6 +1070,9 @@ export function KnowledgeScreen() {
           {createError ? (<Notice tone="error" style={{ marginBottom: 12 }}><div>{createError}</div></Notice>) : null}
           <Field label="Collection name">
             <Input aria-label="Collection name" value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="e.g. Renewal playbooks" autoFocus/>
+          </Field>
+          <Field label="Description (optional)">
+            <Input aria-label="Description (optional)" value={newDescription} onChange={(event) => setNewDescription(event.target.value)} placeholder="e.g. FAQ and policy docs for customer support"/>
           </Field>
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>
@@ -608,8 +1102,8 @@ export function KnowledgeScreen() {
           </Field>
           <Tabs value={uploadMode} onValueChange={(value) => setUploadMode(value as "text" | "file")}>
             <TabsList aria-label="Upload source">
+              <TabsTrigger value="file" disabled={uploading}>Upload files</TabsTrigger>
               <TabsTrigger value="text" disabled={uploading}>Paste text</TabsTrigger>
-              <TabsTrigger value="file" disabled={uploading}>Upload file</TabsTrigger>
             </TabsList>
           </Tabs>
           {uploadMode === "text" ? (<>
@@ -619,15 +1113,58 @@ export function KnowledgeScreen() {
               <Field label="Text">
                 <Textarea aria-label="Text" value={docText} onChange={(event) => setDocText(event.target.value)} rows={8} disabled={uploading} placeholder="Paste the approved policy content…"/>
               </Field>
-            </>) : (<Field label="File" hint="Supported types follow server config.">
-              <Input type="file" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} disabled={uploading} aria-label="Knowledge file"/>
-            </Field>)}
+            </>) : (<>
+              <Field label="Files" hint="Select one or more files. Supported types follow server config.">
+                <Input type="file" multiple onChange={(event) => {
+                    const incoming = Array.from(event.target.files ?? []);
+                    if (incoming.length > 0) {
+                        setUploadFiles((prev) => {
+                            const seen = new Set(prev.map((file) => `${file.name}:${file.size}:${file.lastModified}`));
+                            const merged = [...prev];
+                            for (const file of incoming) {
+                                const key = `${file.name}:${file.size}:${file.lastModified}`;
+                                if (!seen.has(key)) {
+                                    seen.add(key);
+                                    merged.push(file);
+                                }
+                            }
+                            return merged;
+                        });
+                        if (uploadError)
+                            setUploadError("");
+                    }
+                    event.target.value = "";
+                }} disabled={uploading} aria-label="Knowledge files"/>
+              </Field>
+              {uploadFiles.length > 0 ? (<div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>{uploadFiles.length} {uploadFiles.length === 1 ? "file" : "files"} selected</span>
+                    {uploadFiles.length > 1 ? (<Button type="button" size="sm" variant="ghost" disabled={uploading} onClick={() => setUploadFiles([])}>
+                        Clear all
+                      </Button>) : null}
+                  </div>
+                  <div className="max-h-40 divide-y overflow-y-auto rounded-md border bg-muted/30">
+                    {uploadFiles.map((file) => {
+                        const fileKey = `${file.name}:${file.size}:${file.lastModified}`;
+                        return (<div key={fileKey} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{file.name}</div>
+                            <div className="text-muted-foreground">{formatFileSize(file.size)}</div>
+                          </div>
+                          <Button type="button" size="sm" variant="ghost" disabled={uploading} onClick={() => setUploadFiles((prev) => prev.filter((item) => `${item.name}:${item.size}:${item.lastModified}` !== fileKey))}>
+                            Remove
+                          </Button>
+                        </div>);
+                    })}
+                  </div>
+                </div>) : null}
+            </>)}
         <DialogFooter>{<>
               <Button type="button" variant="outline" onClick={() => setUploadOpen(false)} disabled={uploading}>
                 Cancel
               </Button>
-              <Button type="button" onClick={() => void uploadDocument()} disabled={uploading || !targetKb}>
-                {uploading ? "Adding…" : "Add document"}
+              <Button type="button" onClick={() => void uploadDocument()} disabled={uploading || !targetKb || (uploadMode === "file" && uploadFiles.length === 0)}>
+                {uploading ? "Adding…" : uploadMode === "file" && uploadFiles.length > 1 ? `Add ${uploadFiles.length} documents` : "Add document"}
               </Button>
             </>}</DialogFooter></DialogContent></Dialog>
 
@@ -752,6 +1289,122 @@ export function KnowledgeScreen() {
             </div>
           </div>
         </ConfirmDialog>
+
+        <Dialog open={editKbTarget !== null} onOpenChange={(open) => {
+                if (!open && !editKbBusy)
+                    setEditKbTarget(null);
+            }}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>{"Edit collection"}</DialogTitle><DialogDescription>{"Update collection name and description."}</DialogDescription></DialogHeader>
+          {editKbError ? (<Notice tone="error" style={{ marginBottom: 12 }}><div>{editKbError}</div></Notice>) : null}
+          <Field label="Collection name">
+            <Input aria-label="Collection name" value={editKbName} onChange={(event) => setEditKbName(event.target.value)} disabled={editKbBusy} autoFocus/>
+          </Field>
+          <Field label="Description (optional)">
+            <Input aria-label="Description (optional)" value={editKbDescription} onChange={(event) => setEditKbDescription(event.target.value)} placeholder="e.g. FAQ and policy docs for customer support" disabled={editKbBusy}/>
+          </Field>
+        <DialogFooter>{<>
+              <Button type="button" variant="outline" onClick={() => setEditKbTarget(null)} disabled={editKbBusy}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => void saveCollectionEdit()} disabled={editKbBusy}>
+                {editKbBusy ? "Saving…" : "Save changes"}
+              </Button>
+            </>}</DialogFooter></DialogContent></Dialog>
+
+        <ConfirmDialog open={deleteKbTarget !== null} onOpenChange={(open) => {
+                if (!open && !deleteKbBusy) {
+                    setDeleteKbTarget(null);
+                    setDeleteKbError(null);
+                }
+            }} title="Delete collection?" description="Permanently removes this collection and all of its documents and chunks." confirmLabel="Delete collection" busyLabel="Deleting…" danger busy={deleteKbBusy} onConfirm={deleteCollection}>
+          {deleteKbError ? (<Notice tone="error" style={{ marginBottom: 12 }}><div>{deleteKbError}</div></Notice>) : null}
+          <div className="rounded-md border bg-muted/40 p-3">
+            <div className="text-sm font-medium">{deleteKbTarget?.name}</div>
+            <div className="text-xs text-muted-foreground">
+              {deleteKbTarget ? `${deleteKbTarget.documents} ${deleteKbTarget.documents === 1 ? "document" : "documents"}` : ""}
+            </div>
+          </div>
+        </ConfirmDialog>
+
+        <Dialog open={viewerDoc !== null} onOpenChange={(open) => {
+                if (!open)
+                    closeDocumentViewer();
+            }}>
+          <DialogContent className="sm:max-w-4xl">
+            {(() => {
+                const doc = viewerDoc ?? {};
+                const id = String(doc.id ?? "");
+                const filename = String(doc.filename ?? doc.title ?? doc.name ?? id);
+                const version = doc.current_version ?? doc.currentVersion;
+                const status = String(doc.status ?? "");
+                const canEditText = (viewerKind === "markdown" || viewerKind === "text") && canManage && !viewerLoading && !viewerError;
+                const metaParts = [
+                    version !== undefined && version !== null ? `v${String(version)}` : "",
+                    viewerMimeType,
+                    status,
+                ].filter(Boolean);
+                return (<>
+                  <DialogHeader>
+                    <DialogTitle>{filename || "Document"}</DialogTitle>
+                    <DialogDescription>{metaParts.join(" · ") || "Knowledge document"}</DialogDescription>
+                  </DialogHeader>
+                  {canEditText ? (<Tabs value={viewerMode} onValueChange={(value) => setViewerMode(value as "preview" | "edit")}>
+                      <TabsList aria-label="Document view mode">
+                        <TabsTrigger value="preview" disabled={viewerSaving}>Preview</TabsTrigger>
+                        <TabsTrigger value="edit" disabled={viewerSaving}>Edit</TabsTrigger>
+                      </TabsList>
+                    </Tabs>) : null}
+                  {viewerError ? (<Notice tone="error"><div>{viewerError}</div></Notice>) : null}
+                  {viewerSaveStatus ? (<p className="text-xs text-muted-foreground" role="status">{viewerSaveStatus}</p>) : null}
+                  {viewerLoading ? (<Loading label="Loading document…"/>) : !viewerError || viewerOriginal ? (viewerKind === "markdown" ? (viewerMode === "edit" ? (<Textarea aria-label="Document content" className="min-h-[55vh] font-mono text-xs leading-relaxed" value={viewerDraft} onChange={(event) => setViewerDraft(event.target.value)} disabled={viewerSaving} spellCheck={false}/>) : (<div className="max-h-[60vh] overflow-y-auto rounded-md border bg-background p-4">
+                        <MarkdownContent content={viewerDraft}/>
+                      </div>)) : viewerKind === "text" ? (viewerMode === "edit" ? (<Textarea aria-label="Document content" className="min-h-[55vh] font-mono text-xs leading-relaxed" value={viewerDraft} onChange={(event) => setViewerDraft(event.target.value)} disabled={viewerSaving} spellCheck={false}/>) : (<pre className="max-h-[60vh] overflow-auto rounded-md border bg-muted/30 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">{viewerDraft}</pre>)) : viewerKind === "pdf" && viewerObjectUrl ? (<iframe title={filename} src={viewerObjectUrl} className="h-[65vh] w-full rounded-md border bg-background"/>) : viewerKind === "image" && viewerObjectUrl ? (<div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-md border bg-muted/20 p-4">
+                      <img src={viewerObjectUrl} alt={filename} className="max-h-[60vh] max-w-full object-contain"/>
+                    </div>) : viewerKind === "binary" ? (<div className="flex flex-col items-start gap-3 rounded-md border bg-muted/30 p-4">
+                      <p className="text-sm text-muted-foreground">
+                        In-browser preview isn&apos;t available for this file type. Download the file, inspect extracted chunks, or upload a replacement version.
+                      </p>
+                      <Button type="button" size="sm" variant="outline" onClick={() => void openChunks(doc)}>
+                        View chunks
+                      </Button>
+                    </div>) : null) : null}
+                  <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {id ? (<Button type="button" variant="outline" disabled={viewerSaving} onClick={() => void downloadDocument(id)}>
+                          Download
+                        </Button>) : null}
+                      {canManage && viewerKind !== "markdown" && viewerKind !== "text" ? (<>
+                          <input ref={replaceFileInputRef} type="file" className="hidden" onChange={(event) => {
+                              const file = event.target.files?.[0];
+                              event.target.value = "";
+                              if (file)
+                                  void replaceViewerFile(file);
+                          }}/>
+                          <Button type="button" variant="outline" disabled={viewerSaving || viewerLoading} onClick={() => replaceFileInputRef.current?.click()}>
+                            Replace file
+                          </Button>
+                        </>) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {viewerMode === "edit" ? (<>
+                          <Button type="button" variant="outline" disabled={viewerSaving} onClick={() => {
+                              setViewerDraft(viewerOriginal);
+                              setViewerMode("preview");
+                              setViewerError(null);
+                          }}>
+                            Cancel
+                          </Button>
+                          <Button type="button" disabled={viewerSaving || viewerDraft === viewerOriginal} onClick={() => void saveViewerEdits()}>
+                            {viewerSaving ? "Saving…" : "Save"}
+                          </Button>
+                        </>) : (<Button type="button" variant="outline" disabled={viewerSaving} onClick={closeDocumentViewer}>
+                          Close
+                        </Button>)}
+                    </div>
+                  </DialogFooter>
+                </>);
+            })()}
+          </DialogContent>
+        </Dialog>
       </>);
     }
     return (<>

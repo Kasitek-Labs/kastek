@@ -766,6 +766,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 1px;
     padding: 7px 7px;
     border: 0;

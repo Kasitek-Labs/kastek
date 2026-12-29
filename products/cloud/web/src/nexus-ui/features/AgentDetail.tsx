@@ -13,7 +13,7 @@ import {
 } from "@kasitek-labs/ui/dialog";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { EmptyState, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
-import { Field } from "@kasitek-labs/ui/fields";
+import { Field, FieldGroup } from "@kasitek-labs/ui/fields";
 import { Icon, type IconName } from "@kasitek-labs/ui/icons";
 import {
   PageHeader,
@@ -840,7 +840,7 @@ function AgentConfigure({
           )}
         </div>
       </div>
-      <div className="section-grid" style={{ gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 0.85fr)" }}>
+      <div className="section-grid">
         <Card className="card card-pad">
           <h3 className="card-title" style={{ marginBottom: 12 }}>Role and model</h3>
           <Field
@@ -950,25 +950,14 @@ function AgentConfigure({
               </Select>
             </div>
           </Field>
-        </Card>
-        <div className="stack">
-          <Card className="card card-pad">
-            <h3 className="card-title" style={{ marginBottom: 10 }}>Tools</h3>
-            <ToolBindingPicker
-              toolIds={draft.tools}
-              builtinTools={draft.builtinTools}
-              onChange={({ toolIds, builtinTools }) => onChange({ tools: toolIds, builtinTools })}
-              disabled={!canEdit}
-              runtimeMode={runtimeMode}
-              onNavigate={onNavigate}
-            />
-          </Card>
-          <Card className="card card-pad">
-            <h3 className="card-title" style={{ marginBottom: 10 }}>Knowledge</h3>
+          <FieldGroup label="Knowledge binding" style={{ marginTop: 12 }}>
             {knowledgeOptions.length === 0 ? (
-              <p className="muted" style={{ fontSize: 12.5 }}>
-                No collections yet.
-              </p>
+              <div className="row wrap">
+                <span className="muted" style={{ fontSize: 12.5 }}>No collections yet.</span>
+                <Button type="button" size="sm" variant="outline" onClick={() => onNavigate("/knowledge")}>
+                  Open Knowledge
+                </Button>
+              </div>
             ) : (
               knowledgeOptions.map((collection, index) => {
                 const checkboxId = `agent-knowledge-${index}`;
@@ -992,6 +981,19 @@ function AgentConfigure({
                 );
               })
             )}
+          </FieldGroup>
+        </Card>
+        <div className="stack">
+          <Card className="card card-pad">
+            <h3 className="card-title" style={{ marginBottom: 10 }}>Tools</h3>
+            <ToolBindingPicker
+              toolIds={draft.tools}
+              builtinTools={draft.builtinTools}
+              onChange={({ toolIds, builtinTools }) => onChange({ tools: toolIds, builtinTools })}
+              disabled={!canEdit}
+              runtimeMode={runtimeMode}
+              onNavigate={onNavigate}
+            />
           </Card>
         </div>
       </div>
