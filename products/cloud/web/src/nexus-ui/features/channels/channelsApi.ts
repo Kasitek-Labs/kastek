@@ -9,13 +9,56 @@ import type {
   AgentChannel,
   ChannelCatalogue,
   ChannelCreateInput,
+  ChannelCreateResult,
   ChannelFieldError,
   ChannelUpdateInput,
+  ChannelWebhookSecretRotation,
   DeleteChannelResponse,
 } from "./types";
 
 export interface ChannelRequestOptions {
   signal?: AbortSignal;
+}
+
+type RawChannel = AgentChannel & { webhookVerifyToken?: unknown };
+
+interface RawChannelResponse {
+  channel: RawChannel;
+  webhookVerifyToken?: unknown;
+}
+
+/** Remove one-time tokens from any channel object before it enters UI state. */
+export function sanitizeChannel(raw: RawChannel): AgentChannel {
+  if (!("webhookVerifyToken" in raw)) return raw;
+  const { webhookVerifyToken: _token, ...channel } = raw;
+  return channel;
+}
+
+function oneTimeToken(topLevel: unknown, nested: unknown): string | undefined {
+  if (typeof topLevel === "string" && topLevel) return topLevel;
+  if (typeof nested === "string" && nested) return nested;
+  return undefined;
+}
+
+export function channelCreateResult(response: RawChannelResponse): ChannelCreateResult {
+  const token = oneTimeToken(response.webhookVerifyToken, response.channel.webhookVerifyToken);
+  return {
+    channel: sanitizeChannel(response.channel),
+    ...(token ? { webhookVerifyToken: token } : {}),
+  };
+}
+
+export function channelRotationResult(
+  response: RawChannelResponse,
+): ChannelWebhookSecretRotation {
+  const token = oneTimeToken(response.webhookVerifyToken, response.channel.webhookVerifyToken);
+  if (!token) {
+    throw new ApiError(502, "WEBHOOK_SECRET_MISSING", "Server did not return a verify token.");
+  }
+  return {
+    channel: sanitizeChannel(response.channel),
+    webhookVerifyToken: token,
+  };
 }
 
 export const channelsApi = {
@@ -24,37 +67,39 @@ export const channelsApi = {
   },
 
   async list(agentId: string, signal?: AbortSignal): Promise<AgentChannel[]> {
-    const response = await apiV1<{ channels: AgentChannel[] }>(
+    const response = await apiV1<{ channels: RawChannel[] }>(
       "GET",
       `/v1/agents/${encodeURIComponent(agentId)}/channels`,
       undefined,
       { signal },
     );
-    return Array.isArray(response.channels) ? response.channels : [];
+    return Array.isArray(response.channels)
+      ? response.channels.map(sanitizeChannel)
+      : [];
   },
 
   async create(
     agentId: string,
     input: ChannelCreateInput,
     signal?: AbortSignal,
-  ): Promise<AgentChannel> {
-    const response = await apiV1<{ channel: AgentChannel }>(
+  ): Promise<ChannelCreateResult> {
+    const response = await apiV1<RawChannelResponse>(
       "POST",
       `/v1/agents/${encodeURIComponent(agentId)}/channels`,
       input,
       { signal },
     );
-    return response.channel;
+    return channelCreateResult(response);
   },
 
   async get(channelId: string, signal?: AbortSignal): Promise<AgentChannel> {
-    const response = await apiV1<{ channel: AgentChannel }>(
+    const response = await apiV1<{ channel: RawChannel }>(
       "GET",
       `/v1/channels/${encodeURIComponent(channelId)}`,
       undefined,
       { signal },
     );
-    return response.channel;
+    return sanitizeChannel(response.channel);
   },
 
   async update(
@@ -63,13 +108,27 @@ export const channelsApi = {
     revision: number,
     signal?: AbortSignal,
   ): Promise<AgentChannel> {
-    const response = await apiV1<{ channel: AgentChannel }>(
+    const response = await apiV1<{ channel: RawChannel }>(
       "PATCH",
       `/v1/channels/${encodeURIComponent(channelId)}`,
       input,
       { signal, headers: { "if-match": `"${revision}"` } },
     );
-    return response.channel;
+    return sanitizeChannel(response.channel);
+  },
+
+  async rotateWebhookSecret(
+    channelId: string,
+    revision: number,
+    signal?: AbortSignal,
+  ): Promise<ChannelWebhookSecretRotation> {
+    const response = await apiV1<RawChannelResponse>(
+      "POST",
+      `/v1/channels/${encodeURIComponent(channelId)}/rotate-webhook-secret`,
+      { revision },
+      { signal, headers: { "if-match": `"${revision}"` } },
+    );
+    return channelRotationResult(response);
   },
 
   async delete(channelId: string, signal?: AbortSignal): Promise<DeleteChannelResponse> {

@@ -1,7 +1,8 @@
-/** Typed surface for Agent Server Phase 1 channel management responses. */
+/** Typed surface for Agent Server channel management responses. */
 
 export type ChannelKind = "website" | "whatsapp" | "facebook" | "instagram" | "telegram";
-export type ImplementedChannelKind = "website";
+export type ImplementedChannelKind = ChannelKind;
+export type MessagingChannelKind = "whatsapp" | "facebook" | "instagram" | "telegram";
 export type ChannelStatus = "active" | "paused";
 
 export type ChannelReadinessReason =
@@ -62,6 +63,26 @@ export interface ChannelCapabilities {
   callbacks: boolean;
 }
 
+export interface MessagingCredentialField {
+  key: string;
+  label: string;
+  required: boolean;
+  secret: boolean;
+  aliases?: string[];
+}
+
+export type MessagingRoutingConfig =
+  | { kind: "whatsapp"; phoneNumberId: string; apiVersion?: string }
+  | { kind: "facebook"; pageId: string; mode?: "meta"; apiVersion?: string }
+  | {
+      kind: "instagram";
+      accountId: string;
+      mode?: "meta" | "instagram_login";
+      pageId?: string;
+      apiVersion?: string;
+    }
+  | { kind: "telegram"; botId: string };
+
 export interface ChannelCatalogueEntry {
   kind: ImplementedChannelKind;
   name: string;
@@ -76,6 +97,8 @@ export interface ChannelCatalogueEntry {
   capabilities: ChannelCapabilities;
   restrictions: string[];
   configurableLimits: Record<keyof ChannelUsageLimits, ChannelUsageLimitBound>;
+  credentialFields: MessagingCredentialField[];
+  requiresRouting: boolean;
 }
 
 export interface ChannelCatalogue {
@@ -98,6 +121,7 @@ export interface ChannelConfig {
   appearance?: WebsiteAppearance;
   allowedOrigins: string[];
   limits: ChannelUsageLimits;
+  routing?: MessagingRoutingConfig;
 }
 
 export interface AgentChannel {
@@ -114,6 +138,8 @@ export interface AgentChannel {
   config: ChannelConfig;
   credentialsConfigured: boolean;
   webhookSecretConfigured: boolean;
+  /** Masked hints for stored credentials; raw values never reach the client. */
+  credentialHints: Record<string, string>;
   lastEventAt: string | null;
   readiness: ChannelReadiness;
   scriptUrl?: string;
@@ -130,6 +156,8 @@ export interface ChannelCreateInput {
   appearance?: WebsiteAppearance;
   allowedOrigins?: string[];
   limits?: ChannelUsageLimits;
+  routing?: MessagingRoutingConfig;
+  credentials?: Record<string, string>;
 }
 
 export interface ChannelUpdateInput {
@@ -138,6 +166,21 @@ export interface ChannelUpdateInput {
   appearance?: WebsiteAppearance;
   allowedOrigins?: string[];
   limits?: ChannelUsageLimits;
+  routing?: MessagingRoutingConfig;
+  credentials?: Record<string, string | null> | null;
+  rotateWebhookSecret?: boolean;
+}
+
+export interface ChannelCreateResult {
+  channel: AgentChannel;
+  /** Present only when the server generated a new verify token. Never persisted. */
+  webhookVerifyToken?: string;
+}
+
+export interface ChannelWebhookSecretRotation {
+  channel: AgentChannel;
+  /** Present only in the rotation response. Never persisted. */
+  webhookVerifyToken: string;
 }
 
 export interface ChannelFieldError {

@@ -69,6 +69,32 @@ Author access is required to create or change a channel. Read access can still v
 copy the install snippet and use the preview. A revision conflict asks you to reload the latest
 channel before saving again.
 
+## Connect a messaging channel
+
+Select **Add channel** and choose a messaging provider from the catalogue: **WhatsApp Cloud API**,
+**Facebook Messenger**, **Instagram DM**, or **Telegram Bot**. The Agent Server owns the available
+providers, credential fields and routing requirements.
+
+Enter the provider routing IDs for that channel. Routing fields follow the Agent Server contract:
+phone number ID for WhatsApp, Page ID for Facebook, account and Page IDs plus login mode for
+Instagram, and bot ID for Telegram. Author access is required to save routing or credentials.
+
+Credentials are write-only. Enter the app secret, access token or bot token to store it; saved
+values are never returned to the browser. After a read, saved credential fields show the masked
+hint returned by the Agent Server, and blank inputs keep the stored value unchanged.
+
+Each messaging channel shows a server-generated webhook URL to copy into the provider. Leave the
+verify token field blank on create to generate a token, or enter your own. A generated verify
+token is displayed only once after create or rotate; copy it before dismissing the panel. It is
+not stored in browser storage and cannot be viewed again. **Rotate verify token** invalidates the
+previous token and shows the new one once. Update the provider webhook configuration after
+rotating.
+
+Messaging settings also cover the channel name, active or paused status, usage limits, delete
+confirmation, readiness and the last webhook event. Readiness comes from the Agent Server and
+reports **Missing credentials** until the required credentials and verify token are stored.
+Create and save actions check the channel revision and ask you to reload after a conflict.
+
 ## Open a run
 
 1. From the server workspace, open **Activity**.
