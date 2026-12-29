@@ -17,13 +17,20 @@
  */
 
 @layer components {
-  /* Card compound layout: the design card provides the surface; compound
-     header/content/footer own their padding so direct Card children stay flush. */
+  /* Ordinary cards retain the design inset. Only compound cards delegate
+     spacing to their header/content/footer sections. Utility overrides remain
+     in the higher-priority utilities layer. */
   .kt-design .kt-card.kt-surface-card[data-slot="card"] {
-    padding: 0;
+    padding: var(--kt-pad);
     gap: var(--kt-inset);
     color: var(--kt-ink);
     background-image: none;
+  }
+
+  .kt-design .kt-card.kt-surface-card[data-slot="card"]:has(
+    > :is([data-slot="card-header"], [data-slot="card-content"], [data-slot="card-footer"])
+  ) {
+    padding: 0;
   }
 
   .kt-design .kt-surface-card[data-slot="card"] > [data-slot="card-header"] {

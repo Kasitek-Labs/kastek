@@ -97,3 +97,12 @@ import {
 Product code owns session loading, persistence, transport and permission states, mapping its data into these generic props. `ConversationComposer` exposes attachment and voice props, but they stay hidden until a product supplies real handlers; there is no shared upload or transcription API in this package. Do not treat those controls as product support until the consuming product wires uploads/transcription, errors and retry behavior.
 
 `Modal`, `Drawer`, `ConfirmationDialog`, and `CommandPalette` from `@kasitek/design` render native `<dialog>` top-layer surfaces and must not be mixed with the Radix stack; the shared adapters above keep one Radix-compatible floating stack.
+
+
+## Card spacing
+
+`@kasitek-labs/ui/card` keeps the shared design inset for content placed directly
+inside a Card. Cards with direct CardHeader, CardContent or CardFooter sections
+delegate padding to those sections. Nested compound cards do not remove their
+parent's inset. Explicit padding utilities such as `p-0` and `p-4` retain
+priority over these defaults.
