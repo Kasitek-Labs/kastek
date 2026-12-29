@@ -11,7 +11,7 @@ test("shared cards keep ordinary padding, compound insets and explicit overrides
   const port = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
   const root = fileURLToPath(new URL("../../", import.meta.url));
-  const server = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], { cwd: root, stdio: "ignore" });
+  const server = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", String(port), "--strictPort", "--force"], { cwd: root, stdio: "ignore" });
   let browser;
   try {
     const origin = `http://127.0.0.1:${port}`;
@@ -41,6 +41,13 @@ test("shared cards keep ordinary padding, compound insets and explicit overrides
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(viewport);
       const padding = await measure();
+      const frame = await page.evaluate(() => ({
+        documentHeight: document.documentElement.scrollHeight,
+        viewportHeight: innerHeight,
+        portalHeight: document.querySelector("[data-shared-design-portal-root]").getBoundingClientRect().height,
+      }));
+      assert.equal(frame.portalHeight, 0, "the themed popup host must not create a second app-height box");
+      assert.equal(frame.documentHeight, frame.viewportHeight, "app chrome must not scroll with the document");
       assert.ok(padding.ordinary > 0, "ordinary cards must have an inset");
       assert.equal(padding.compound, 0);
       for (const section of ["content", "header", "footer"]) assert.equal(padding[section], padding.expected, section);
