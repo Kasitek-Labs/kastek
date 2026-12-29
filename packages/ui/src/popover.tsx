@@ -317,6 +317,8 @@ export function Popover({
     typeof children === "function" ? children({ close: () => setOpen(false) }) : children;
 
   const container =
+    // Keep nested controls inside the modal's focus scope and pointer boundary.
+    anchorRef.current?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]') ??
     portalContainer ?? (typeof document !== "undefined" ? document.body : null);
   const {
     className: contentClassName,
