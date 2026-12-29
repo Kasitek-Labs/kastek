@@ -13,6 +13,7 @@ import {
   modelOptionKey,
 } from "../src/nexus-ui/features/playgroundModels.ts";
 import {
+  applyReplay,
   applyRunEvent,
   applyRunStatus,
   createRunActivity,
@@ -94,17 +95,17 @@ test("runActivityToExecutionProps omits raw payloads and maps statuses, attempts
   assert.equal(serialized.includes("SECRET_ARG"), false);
   assert.equal(serialized.includes("SECRET_OUTPUT"), false);
 
-  assert.equal(mapped.steps[0]!.name, "Calling lookup_alpha");
+  assert.equal(mapped.steps[0]!.name, "Lookup alpha");
   assert.equal(mapped.steps[0]!.status, "running");
-  assert.equal(mapped.steps[0]!.description, "running");
+  assert.match(String(mapped.steps[0]!.description), /lookup_alpha · running/);
   assert.equal(mapped.steps[0]!.durationMs, 1000);
 
-  assert.equal(mapped.steps[1]!.name, "Requested lookup_beta");
+  assert.equal(mapped.steps[1]!.name, "Lookup beta");
   assert.equal(mapped.steps[1]!.status, "pending");
-  assert.equal(mapped.steps[1]!.description, "requested");
+  assert.match(String(mapped.steps[1]!.description), /lookup_beta · requested/);
   assert.equal(mapped.steps[1]!.durationMs, undefined);
 
-  assert.equal(mapped.steps[2]!.name, "Called fetch");
+  assert.equal(mapped.steps[2]!.name, "Fetch");
   assert.equal(mapped.steps[2]!.status, "success");
   assert.match(String(mapped.steps[2]!.description), /2 attempts · failed → done/);
 
@@ -147,16 +148,22 @@ test("runActivityToExecutionProps bounds steps and maps Draft simulation and app
     updatedAt: now,
   };
   const bounded = runActivityToExecutionProps(boundedActivity, { now, bound: 8, showEarlier: false });
-  assert.equal(bounded.hiddenCount, 3);
+  assert.equal(bounded.hiddenCount, 4);
+  assert.equal(bounded.hiddenGroupCount, 4);
   assert.equal(bounded.simulated, true);
-  assert.ok(bounded.steps.some((step) => step.name === "Denied delete"));
+  assert.equal(bounded.steps.some((step) => step.name === "Denied delete"), false);
   assert.ok(bounded.steps.some((step) => step.name === "Called tool 11"));
   assert.equal(bounded.steps.some((step) => step.name === "Called tool 3"), false);
-  assert.match(String(bounded.steps[0]!.description), /simulated/);
+  assert.equal(bounded.groups.length, 8);
 
   const expanded = runActivityToExecutionProps(boundedActivity, { now, bound: 8, showEarlier: true });
   assert.equal(expanded.hiddenCount, 0);
+  assert.equal(expanded.hiddenGroupCount, 0);
   assert.equal(expanded.steps.length, 12);
+  assert.match(
+    String(expanded.steps.find((step) => step.name === "Called tool 0")?.description),
+    /simulated/,
+  );
 
   const expiresFuture = new Date(now + 60_000).toISOString();
   const expiresPast = new Date(now - 5_000).toISOString();
@@ -214,6 +221,109 @@ test("runActivityToExecutionProps bounds steps and maps Draft simulation and app
     ["req-ok", true],
     ["req-ok", false],
   ]);
+});
+
+test("groups alternate commentary and actions, keep repeated tools separate, and deduplicate replay", () => {
+  const now = Date.now();
+  const events = [
+    event("run.started", { timestampMs: now - 1000 }),
+    event("reasoning.delta", { delta: "PRIVATE_REASONING" }),
+    event("text.delta", { messageId: "m1", turn: 1, delta: "Checking issues." }),
+    event("message.completed", {
+      messageId: "m1",
+      turn: 1,
+      content: "Checking issues.",
+      hasToolCalls: true,
+      toolCallIds: ["a1", "a2"],
+    }),
+    event("tool.requested", { callId: "a1", turn: 1, toolName: "lookup_alpha" }),
+    event("tool.requested", { callId: "a2", turn: 1, toolName: "lookup_beta" }),
+    event("tool.started", { callId: "a1", turn: 1, toolName: "lookup_alpha", attempt: 1 }),
+    event("tool.retried", { callId: "a1", turn: 1, toolName: "lookup_alpha", attempt: 1 }),
+    event("tool.started", { callId: "a1", turn: 1, toolName: "lookup_alpha", attempt: 2 }),
+    event("tool.completed", { callId: "a1", turn: 1, toolName: "lookup_alpha", isError: false }),
+    event("tool.completed", { callId: "a2", turn: 1, toolName: "lookup_beta", isError: false }),
+    event("message.completed", {
+      messageId: "m2",
+      turn: 2,
+      content: "Checking dates.",
+      hasToolCalls: true,
+      toolCallIds: ["b1"],
+    }),
+    event("tool.requested", { callId: "b1", turn: 2, toolName: "lookup_alpha" }),
+    event("tool.completed", { callId: "b1", turn: 2, toolName: "lookup_alpha", isError: false }),
+    event("message.completed", {
+      messageId: "m3",
+      turn: 3,
+      content: "FINAL_ANSWER",
+      hasToolCalls: false,
+      toolCallIds: [],
+    }),
+  ];
+
+  const activity = build(events);
+  const mapped = runActivityToExecutionProps(activity, { now });
+  assert.equal(mapped.groups.length, 2);
+  assert.equal(mapped.groups[0]!.text, "Checking issues.");
+  assert.deepEqual(
+    mapped.groups[0]!.steps.map((step) => step.name),
+    ["Lookup alpha", "Lookup beta"],
+  );
+  assert.match(String(mapped.groups[0]!.steps[0]!.description), /2 attempts/);
+  assert.equal(mapped.groups[1]!.text, "Checking dates.");
+  assert.deepEqual(
+    mapped.groups[1]!.steps.map((step) => step.name),
+    ["Lookup alpha"],
+  );
+  assert.equal(JSON.stringify(mapped).includes("FINAL_ANSWER"), false);
+  assert.equal(JSON.stringify(mapped).includes("PRIVATE_REASONING"), false);
+  // Stable first-occurrence order and ids survive updates.
+  assert.deepEqual(mapped.groups.map((group) => group.id), ["message:m1", "message:m2"]);
+
+  const replayed = applyReplay(activity, [...events, ...events]);
+  assert.deepEqual(replayed.groups, activity.groups);
+  assert.equal(replayed.steps.length, 3);
+  const mappedReplay = runActivityToExecutionProps(replayed, { now });
+  assert.deepEqual(mappedReplay.groups, mapped.groups);
+
+  // Bounds fold complete groups rather than splitting a group's actions.
+  const bounded = runActivityToExecutionProps(activity, { now, bound: 1, showEarlier: false });
+  assert.equal(bounded.groups.length, 1);
+  assert.equal(bounded.groups[0]!.id, "message:m2");
+  assert.equal(bounded.hiddenGroupCount, 1);
+  const expanded = runActivityToExecutionProps(activity, { now, bound: 1, showEarlier: true });
+  assert.equal(expanded.groups.length, 2);
+  assert.equal(expanded.hiddenGroupCount, 0);
+});
+
+test("legacy actions without message boundaries form action-only groups and action-first updates stay in place", () => {
+  const now = Date.now();
+  const activity = build([
+    event("tool.requested", { callId: "c1", turn: 1, toolName: "lookup" }),
+    event("message.completed", {
+      messageId: "late-message",
+      turn: 1,
+      content: "Late commentary.",
+      hasToolCalls: true,
+      toolCallIds: ["c1"],
+    }),
+    event("tool.completed", { callId: "c1", turn: 1, toolName: "lookup", isError: false }),
+  ]);
+  assert.equal(activity.groups.length, 1);
+  assert.equal(activity.groups[0]!.text, "Late commentary.");
+  assert.deepEqual(activity.groups[0]!.stepIds, ["tool:c1"]);
+  const mapped = runActivityToExecutionProps(activity, { now });
+  assert.deepEqual(mapped.groups.map((group) => group.text), ["Late commentary."]);
+  assert.deepEqual(mapped.groups[0]!.steps.map((step) => step.name), ["Lookup"]);
+
+  const legacy = build([
+    event("tool.requested", { callId: "x", toolName: "search" }),
+    event("tool.completed", { callId: "x", toolName: "search", isError: false }),
+  ]);
+  const legacyMapped = runActivityToExecutionProps(legacy, { now });
+  assert.equal(legacyMapped.groups.length, 1);
+  assert.equal(legacyMapped.groups[0]!.text, undefined);
+  assert.deepEqual(legacyMapped.groups[0]!.steps.map((step) => step.name), ["Search"]);
 });
 
 test("playgroundModelsToPickerProps and parseModelOptionKey map groups, metadata, loading, and errors", () => {

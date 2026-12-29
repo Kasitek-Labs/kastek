@@ -10,6 +10,8 @@ import {
   formatDuration,
   formatToolLabel,
   isActivityTerminal,
+  isPinnedStepState,
+  isSubstantiveStep,
   simulatedLabel,
   stepAttemptHistory,
   stepDuration,
@@ -50,9 +52,20 @@ export interface RunActivityApprovalItem {
   props: ToolApprovalProps;
 }
 
+export interface RunActivityExecutionGroup {
+  id: string;
+  /** Public assistant commentary associated with this group's actions. */
+  text?: string;
+  steps: ExecutionStep[];
+}
+
 export interface RunActivityExecutionProps {
+  /** Legacy flat action list retained for compatibility. */
   steps: ExecutionStep[];
   hiddenCount: number;
+  /** Ordered public message/action groups; groups never merge repeated tools. */
+  groups: RunActivityExecutionGroup[];
+  hiddenGroupCount: number;
   elapsedMs: number | undefined;
   simulated: boolean;
   approvals: RunActivityApprovalItem[];
@@ -245,6 +258,113 @@ function projectVisibleSteps(
   return result;
 }
 
+function projectGroupStep(
+  step: ActivityStep,
+  activity: RunActivity,
+  now: number,
+): ExecutionStep {
+  const status = mapStepStatus(step);
+  const durationMs = stepDuration(step, now);
+  const formatted =
+    step.kind === "tool"
+      ? formatToolLabel(step.toolName, step.mcpServerName, step.mcpToolName)
+      : undefined;
+  const isInternal = Boolean(formatted?.internal);
+  const description = stepDescription(step, activity, 1, !isInternal);
+  return {
+    id: step.id,
+    name: step.label,
+    kind: mapStepKind(step.kind),
+    status,
+    ...(description ? { description } : {}),
+    ...(durationMs !== undefined ? { durationMs, duration: formatDuration(durationMs) } : {}),
+    ...(step.error ? { error: step.error } : {}),
+  };
+}
+
+interface ResolvedActivityGroup {
+  id: string;
+  text?: string;
+  steps: ActivityStep[];
+}
+
+function resolveActivityGroups(activity: RunActivity): ResolvedActivityGroup[] {
+  const stored = activity.groups ?? [];
+  const stepById = new Map(activity.steps.map((step) => [step.id, step]));
+  const assigned = new Set<string>();
+  const resolved: ResolvedActivityGroup[] = [];
+  for (const group of stored) {
+    const steps: ActivityStep[] = [];
+    for (const stepId of group.stepIds) {
+      if (assigned.has(stepId)) continue;
+      assigned.add(stepId);
+      const step = stepById.get(stepId);
+      if (step) steps.push(step);
+    }
+    resolved.push({
+      id: group.id,
+      ...(group.text ? { text: group.text } : {}),
+      steps,
+    });
+  }
+  // Synthetic/legacy states without stored group metadata become action-only groups.
+  for (const step of activity.steps) {
+    if (assigned.has(step.id)) continue;
+    assigned.add(step.id);
+    resolved.push({
+      id: `action:${step.callId ?? step.id}`,
+      steps: [step],
+    });
+  }
+  return resolved;
+}
+
+function projectActivityGroups(
+  activity: RunActivity,
+  now: number,
+  options: { bound: number; showEarlier: boolean },
+): { groups: RunActivityExecutionGroup[]; hiddenGroupCount: number } {
+  const prepared = resolveActivityGroups(activity)
+    .map((group) => {
+      const substantive = group.steps.filter(isSubstantiveStep);
+      return {
+        id: group.id,
+        ...(group.text ? { text: group.text } : {}),
+        substantive,
+        steps: substantive.map((step) => projectGroupStep(step, activity, now)),
+      };
+    })
+    .filter((group) => group.text !== undefined || group.steps.length > 0);
+
+  const strip = (group: (typeof prepared)[number]): RunActivityExecutionGroup => ({
+    id: group.id,
+    ...(group.text ? { text: group.text } : {}),
+    steps: group.steps,
+  });
+
+  const bound = Math.max(1, options.bound);
+  if (options.showEarlier || prepared.length <= bound) {
+    return { groups: prepared.map(strip), hiddenGroupCount: 0 };
+  }
+
+  const selected = new Set<number>();
+  for (let index = prepared.length - bound; index < prepared.length; index += 1) {
+    selected.add(index);
+  }
+  if (activity.phase !== "completed") {
+    prepared.forEach((group, index) => {
+      if (group.substantive.some((step) => isPinnedStepState(step.state))) {
+        selected.add(index);
+      }
+    });
+  }
+  const indexes = [...selected].sort((a, b) => a - b);
+  return {
+    groups: indexes.map((index) => strip(prepared[index]!)).filter(Boolean),
+    hiddenGroupCount: prepared.length - indexes.length,
+  };
+}
+
 function elapsedForRun(activity: RunActivity, now: number, startedAtMs?: number): number | undefined {
   const measured = elapsedSince(activity, now);
   if (measured !== undefined) return measured;
@@ -286,12 +406,11 @@ export function runActivityToExecutionProps(
   const bound = opts.bound ?? 8;
   const showEarlier = opts.showEarlier ?? false;
   const visible = visibleActivitySteps(activity, { bound, showEarlier });
+  const groupProjection = projectActivityGroups(activity, now, { bound, showEarlier });
 
   const steps: ExecutionStep[] =
     activity.steps.length === 0
-      ? activity.reasoningText && !isActivityTerminal(activity)
-        ? []
-        : [fallbackStepForPhase(activity)]
+      ? [fallbackStepForPhase(activity)]
       : projectVisibleSteps(visible.steps, activity, now);
 
   const busyIds = new Set([
@@ -344,6 +463,8 @@ export function runActivityToExecutionProps(
   return {
     steps,
     hiddenCount: activity.steps.length === 0 ? 0 : visible.hiddenCount,
+    groups: groupProjection.groups,
+    hiddenGroupCount: groupProjection.hiddenGroupCount,
     elapsedMs: elapsedForRun(activity, now, opts.startedAtMs),
     simulated: simulatedLabel(activity) || activity.steps.some((step) => step.simulated),
     approvals,

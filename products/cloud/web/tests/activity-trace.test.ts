@@ -54,6 +54,24 @@ function build(
 
 const noop = () => undefined;
 
+test("renders public updates beside their own actions and keeps the answer separate", () => {
+  const activity = build([
+    event("reasoning.delta", { delta: "PRIVATE_REASONING" }),
+    event("message.completed", { messageId: "m1", turn: 1, content: "Checking issues.", hasToolCalls: true, toolCallIds: ["a"] }),
+    event("tool.requested", { callId: "a", turn: 1, toolName: "lookup_alpha" }),
+    event("tool.completed", { callId: "a", turn: 1, toolName: "lookup_alpha", isError: false }),
+    event("message.completed", { messageId: "m2", turn: 2, content: "Checking dates.", hasToolCalls: true, toolCallIds: ["b"] }),
+    event("tool.requested", { callId: "b", turn: 2, toolName: "lookup_beta" }),
+    event("message.completed", { messageId: "m3", turn: 3, content: "FINAL_ANSWER", hasToolCalls: false, toolCallIds: [] }),
+  ]);
+  const html = render(createElement(ActivityTrace, { activity, canDecide: false, onDecide: noop }));
+  assert.ok(html.indexOf("Checking issues.") < html.indexOf("Lookup alpha"));
+  assert.ok(html.indexOf("Lookup alpha") < html.indexOf("Checking dates."));
+  assert.ok(html.indexOf("Checking dates.") < html.indexOf("Lookup beta"));
+  assert.equal(html.includes("PRIVATE_REASONING"), false);
+  assert.equal(html.includes("FINAL_ANSWER"), false);
+});
+
 test("renders a compact expandable activity block with requested vs confirmed-start rows", () => {
   const now = Date.now();
   const activity = build([
@@ -73,7 +91,7 @@ test("renders a compact expandable activity block with requested vs confirmed-st
   assert.match(html, /class="kt-exec-activity /);
   assert.match(html, /data-run-id="run-1"/);
   assert.match(html, /aria-label="Run activity"/);
-  assert.match(html, /aria-expanded="true"/);
+  assert.match(html, /data-live="true"/);
   assert.match(html, /Lookup alpha/);
   assert.match(html, /Lookup beta/);
   assert.match(html, /class="kt-exec-step-desc">lookup_alpha · running</);
@@ -128,7 +146,7 @@ test("keeps completed runs clean and collapsed even when tool calls failed or re
       onDecide: noop,
     }),
   );
-  assert.match(html, /Completed · 5 steps/);
+  assert.match(html, /Completed/);
   assert.equal(html.includes("Completed with errors"), false);
   assert.equal(html.includes("Thought:"), false);
   assert.match(html, /aria-expanded="false"/);
@@ -172,7 +190,7 @@ test("collapses clean successes by default and hides short text-only runs", () =
   const collapsed = render(
     createElement(ActivityTrace, { activity: clean, canDecide: true, onDecide: noop }),
   );
-  assert.match(collapsed, /Completed · 1 step/);
+  assert.match(collapsed, /Completed/);
   assert.match(collapsed, /aria-expanded="false"/);
   assert.equal(collapsed.includes("kt-activity-completed"), false);
   assert.equal(collapsed.includes("Lookup"), false);
@@ -369,7 +387,7 @@ test("bounds long lists while offering earlier steps and keeping pinned failures
   const html = render(
     createElement(ActivityTrace, { activity, canDecide: true, onDecide: noop }),
   );
-  assert.match(html, /Show 3 earlier steps/);
+  assert.match(html, /Show 3 earlier groups/);
   assert.match(html, /Delete/);
   assert.match(html, /Tool 11/);
   assert.equal(html.includes("Tool 3"), false);
@@ -385,8 +403,8 @@ test("historical summaries collapse, lazy-load only after expansion, and show un
     }),
   );
   assert.match(html, /data-run-id="hist-1"/);
-  assert.match(html, /Completed · 4 steps/);
-  assert.match(html, /8\.4s/);
+  assert.match(html, /Completed/);
+  assert.equal(html.includes("8.4s"), false);
   assert.match(html, /aria-expanded="false"/);
   assert.equal(html.includes("kt-activity-completed"), false);
   assert.equal(html.includes("Loading run details"), false);
@@ -407,7 +425,7 @@ test("historical summaries collapse, lazy-load only after expansion, and show un
       summary: { stepCount: 2, durationMs: 1200, status: "completed", hasErrors: true },
     }),
   );
-  assert.match(errors, /Completed · 2 steps/);
+  assert.match(errors, /Completed/);
   assert.equal(errors.includes("Completed with errors"), false);
 
   const failed = render(

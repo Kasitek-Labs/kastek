@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@kasitek-labs/ui/button";
+import { ContextUsageIndicator } from "./ContextUsageIndicator";
 import { Card } from "@kasitek-labs/ui/card";
 import {
   ConversationComposer,
@@ -885,7 +886,7 @@ export function AgentChat({
         setMessages((current) =>
           current.map((message) => {
             if (message.id !== targetMessageId) return message;
-            const merged = mergeRecoveredText(message.content, baseline);
+            const merged = snapshot.hasMessageBoundaries ? baseline : mergeRecoveredText(message.content, baseline);
             if (merged === message.content) return message;
             return {
               ...message,
@@ -1021,6 +1022,16 @@ export function AgentChat({
       setRunActivity(next);
       const data = normalized.data;
       const type = normalized.type;
+
+      if (type === "message.completed") {
+        // Public commentary belongs beside its actions; only the terminal
+        // assistant message remains in the answer bubble.
+        const content = data.hasToolCalls === true ? "" : typeof data.content === "string" ? data.content : "";
+        setMessages((messages) => messages.map((message) => message.id === assistantId
+          ? { ...message, content, status: "streaming" }
+          : message));
+        return;
+      }
 
       if (type === "closed") {
         if (data.reason === "authorization_lost") {
@@ -2769,6 +2780,8 @@ export function AgentChat({
               }
               textareaRef={composerRef}
               trailingTools={
+                <>
+                <ContextUsageIndicator usage={runActivity?.contextUsage ?? contextInfo?.usage} />
                 <PlaygroundModelPicker
                   mode={mode}
                   runtimeMode={runtimeMode}
@@ -2788,6 +2801,7 @@ export function AgentChat({
                   onChange={onModelChange}
                   disabled={running || composerDisabled}
                 />
+                </>
               }
             />
           );

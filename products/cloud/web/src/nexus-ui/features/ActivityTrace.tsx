@@ -235,9 +235,9 @@ export function ActivityTrace({
   ) : undefined;
 
   const showEarlierButton =
-    execution.hiddenCount > 0 && !showEarlier ? (
+    execution.hiddenGroupCount > 0 && !showEarlier ? (
       <Button type="button" variant="ghost" size="sm" onClick={() => setShowEarlier(true)}>
-        Show {execution.hiddenCount} earlier step{execution.hiddenCount === 1 ? "" : "s"}
+        Show {execution.hiddenGroupCount} earlier group{execution.hiddenGroupCount === 1 ? "" : "s"}
       </Button>
     ) : null;
 
@@ -287,15 +287,16 @@ export function ActivityTrace({
       <ExecutionActivity
         label="Run activity"
         steps={displayedSteps}
-        thinking={activity.reasoningText || undefined}
+        groups={execution.groups.length ? execution.groups : undefined}
+        title={active && activity.phase === "waiting" ? headline.title : undefined}
         pinErrors={activity.phase !== "completed"}
         live={active}
         actions={actions}
         open={open}
         onOpenChange={handleOpenChange}
-        approval={open ? renderApprovals(execution.approvals) : undefined}
+        approval={renderApprovals(execution.approvals)}
         summaryContent={summaryContent}
-        completedSummary={() => summaryHeadlineLabel(headline.title, execution.elapsedMs)}
+        completedSummary={() => activity.phase === "completed" ? "Completed" : summaryHeadlineLabel(headline.title, execution.elapsedMs)}
       />
     </div>
   );
@@ -423,9 +424,9 @@ export function HistoricalActivityTrace({
           Retry
         </Button>
       </Notice>
-    ) : execution && execution.hiddenCount > 0 && !showEarlier ? (
+    ) : execution && execution.hiddenGroupCount > 0 && !showEarlier ? (
       <Button type="button" variant="ghost" size="sm" onClick={() => setShowEarlier(true)}>
-        Show {execution.hiddenCount} earlier step{execution.hiddenCount === 1 ? "" : "s"}
+        Show {execution.hiddenGroupCount} earlier group{execution.hiddenGroupCount === 1 ? "" : "s"}
       </Button>
     ) : undefined;
 
@@ -441,7 +442,7 @@ export function HistoricalActivityTrace({
       <ExecutionActivity
         label="Run activity summary"
         steps={open && execution ? execution.steps : []}
-        thinking={open && detailActivity?.reasoningText ? detailActivity.reasoningText : undefined}
+        groups={open && execution ? execution.groups : undefined}
         pinErrors={headerActivity?.phase !== "completed"}
         actions={actions}
         open={open}
@@ -450,7 +451,7 @@ export function HistoricalActivityTrace({
         loadingText="Loading run details…"
         summaryContent={summaryContent}
         approval={open && execution ? renderApprovals(execution.approvals) : undefined}
-        completedSummary={() => summaryHeadlineLabel(headline.title, elapsed)}
+        completedSummary={() => headerActivity?.phase === "completed" ? "Completed" : summaryHeadlineLabel(headline.title, elapsed)}
       />
     </div>
   );

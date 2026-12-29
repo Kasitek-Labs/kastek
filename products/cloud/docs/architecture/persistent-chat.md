@@ -4,6 +4,10 @@ Owner: Nexus web platform. Status: implemented behind the Chat UI rollback flag;
 
 ## UX contract
 
+- **Ordered activity.** Public assistant commentary appears directly above its associated actions, grouped by message and tool-call IDs. Parallel calls remain together and retries update their original action; repeated tools never merge across message groups. Completed runs collapse to “Completed”. Earlier activity folds by complete groups. Live and reopened traces use the same public message boundaries; private provider reasoning is not rendered. The final answer remains separate from commentary, and pending approvals remain available.
+
+- **Context usage.** A circular meter beside the composer shows the latest session context estimate as a percentage of the model context window. Hover or keyboard focus exposes estimated tokens and capacity. It updates on runtime `context.usage` events, including after compaction, and reload restores the last reported session usage. Missing telemetry displays an unavailable state rather than a fabricated estimate. This is active model input, not cumulative billing usage.
+
 - **Chat is the first agent tab.** Configure, Activity and Versions remain. `/agents/{id}/chat` is canonical; old `/agents/{id}/playground` links redirect to Chat. Debugging stays available on demand through Activity links (header button and side panel).
 - **Mode default and labels.** Deployed agents default to Live; Draft-only agents default to Draft. The last mode per agent is remembered per identity. Switching mode is explicit and starts a new chat context; mode is never changed silently while a chat is open. Live actions and Draft sandbox are labelled with distinct callouts.
 - **History sidebar.** Collapsible on desktop and a drawer on mobile, with New chat, search, Active/Archived filter, recency groups (Today/Yesterday/Previous 7 days/Older), active selection, inline rename, archive/restore and confirmed delete. Composer remains visible; messages get the main area.

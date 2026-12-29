@@ -20,6 +20,22 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+test("message boundaries keep pre-action commentary out of the recovered final answer", () => {
+  const events = [
+    { id: "1", type: "text.delta", data: { messageId: "m1", delta: "Checking issues." } },
+    { id: "2", type: "message.completed", data: { messageId: "m1", turn: 1, content: "Checking issues.", hasToolCalls: true, toolCallIds: ["c1"] } },
+    { id: "3", type: "tool.completed", data: { callId: "c1", toolName: "lookup", isError: false } },
+    { id: "4", type: "text.delta", data: { messageId: "m2", delta: "Found three." } },
+    { id: "5", type: "message.completed", data: { messageId: "m2", turn: 2, content: "Found three.", hasToolCalls: false, toolCallIds: [] } },
+  ];
+  const duringTools = buildActivitySnapshot(events.slice(0, 3), "r1");
+  assert.equal(duringTools.hasMessageBoundaries, true);
+  assert.equal(duringTools.baselineText, "");
+  const reopened = buildActivitySnapshot([...events, events[4]], "r1");
+  assert.equal(reopened.baselineText, "Found three.");
+  assert.equal(reopened.hasMessageBoundaries, true);
+});
+
 function installFetch(
   handler: (url: string, init?: RequestInit) => Promise<Response> | Response,
 ): { urls: string[]; restore: () => void } {
@@ -56,7 +72,7 @@ test("buildActivitySnapshot replays safe events once and reconstructs text", () 
   assert.equal(snapshot.lastEventId, "6");
   assert.equal(snapshot.activity.scope.runId, "run-42");
   assert.equal(snapshot.activity.steps.length, 1);
-  assert.equal(snapshot.activity.steps[0]!.label, "Called lookup");
+  assert.equal(snapshot.activity.steps[0]!.label, "Lookup");
   assert.equal(snapshot.activity.steps[0]!.state, "done");
   assert.equal(snapshot.activity.replayComplete, true);
   assert.equal(snapshot.activity.seenEventIds.length, 6);
