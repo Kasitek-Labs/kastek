@@ -60,7 +60,8 @@ test("Standalone Growth ignores Lab mode and hides Lab and Catalog", async ({ pa
   await page.goto(GROWTH + "/growth/workspace/settings?section=appearance");
   await expect(page.locator(".lab-content h1")).toHaveText("Settings");
   await expect(page.locator(".lab-content")).toContainText("Appearance");
-  await expect(page.locator(".lab-content")).toContainText("Accent color");
+  await expect(page.locator(".lab-content")).toContainText("Colour mode");
+  await expect(page.locator(".lab-content")).toContainText("Accent");
   await expect(page.getByRole("heading", { name: "Lab controls" })).toHaveCount(0);
 });
 
@@ -101,7 +102,8 @@ test("Normal combined demo hides Lab controls and Catalog including direct URLs"
   await expect(page).toHaveURL(NORMAL_DEMO + "/growth/campaigns");
 
   await page.goto(NORMAL_DEMO + "/growth/workspace/settings?section=appearance");
-  await expect(page.locator(".lab-content")).toContainText("Accent color");
+  await expect(page.locator(".lab-content")).toContainText("Colour mode");
+  await expect(page.locator(".lab-content")).toContainText("Accent");
 });
 
 test("Demo Lab mode exposes intact catalog only through Lab panel for both products", async ({ page }) => {

@@ -71,6 +71,22 @@ export const agencyApi = {
         method: "POST",
         body: input,
       }),
+    updateBusinessBranding: (
+      id: string,
+      input: {
+        displayName?: string;
+        primaryColor?: string | null;
+        secondaryColor?: string | null;
+        logoUrl?: string | null;
+      },
+    ) =>
+      agencyApiRequest<{ business: PartnerBusinessDto }>(
+        agencyApiRoutes.partner.updateBusinessBranding(id),
+        {
+          method: "PATCH",
+          body: input,
+        },
+      ),
   },
   clients: {
     list: (signal?: AbortSignal) =>
