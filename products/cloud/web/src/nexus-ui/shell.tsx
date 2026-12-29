@@ -14,7 +14,6 @@ import {
   Moon,
   Search,
   Sun,
-  SunMoon,
   X,
 } from "@kasitek-labs/ui/icons";
 import { BrandMark } from "@kasitek-labs/ui/brand";
@@ -260,16 +259,6 @@ export function AppShell({
 
   const sidebarFooter = (
     <div className="shell-sidebar-foot nexus-sidebar-foot">
-      <SharedButton
-        variant="ghost"
-        size="sm"
-        className="shell-theme-row"
-        onClick={onToggleTheme}
-        title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-      >
-        <SunMoon size={15} aria-hidden="true" />
-        <span className="shell-theme-label">Switch theme</span>
-      </SharedButton>
       <div className="shell-account">
         <Popover
           placement="top-start"

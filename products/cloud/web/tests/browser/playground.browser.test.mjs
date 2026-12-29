@@ -127,6 +127,23 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
         assert.equal(await page.locator(".pg-msg").count(), 0);
         assert.equal(await page.locator(".pg-jump").count(), 0);
 
+        assert.equal(await page.getByText("Switch theme", { exact: true }).count(), 0);
+        const alignment = await page.evaluate(() => {
+          const main = document.querySelector(".nexus-shell-content");
+          const children = [...main.children].filter((child) =>
+            child.matches(".breadcrumbs, .page-head, .kt-nav-tabs, .chat-shell"));
+          const header = document.querySelector(".kt-app-header").getBoundingClientRect();
+          const theme = document.querySelector('.shell-toolbar-actions button[title$="theme"]').getBoundingClientRect();
+          const account = document.querySelector(".shell-account-btn");
+          return { edges: children.map((child) => child.getBoundingClientRect().left),
+            accountAlignment: getComputedStyle(account).justifyContent,
+            headerRight: header.right, themeRight: theme.right };
+        });
+        assert.ok(Math.max(...alignment.edges) - Math.min(...alignment.edges) < 2,
+          "breadcrumbs, title, tabs and chat share the same left edge");
+        assert.equal(alignment.accountAlignment, "flex-start");
+        assert.ok(alignment.themeRight <= alignment.headerRight - 8,
+          "theme control stays inside the header");
         const bounds = await page.evaluate(() => {
           const host = document.querySelector(".nexus-shell-content").getBoundingClientRect();
           const stage = document.querySelector(".chat-layout").getBoundingClientRect();
@@ -164,6 +181,12 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
       });
       try {
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+        const themeInside = await page.evaluate(() => {
+          const header = document.querySelector(".kt-app-header").getBoundingClientRect();
+          const theme = document.querySelector('.shell-toolbar-actions button[title$="theme"]').getBoundingClientRect();
+          return theme.right <= header.right - 8 && theme.left >= header.left;
+        });
+        assert.ok(themeInside, "mobile theme control remains inside header padding");
         const trigger = page.locator(".kt-model-trigger");
         const composer = page.getByRole("textbox", { name: "Message" });
         await composer.waitFor();
