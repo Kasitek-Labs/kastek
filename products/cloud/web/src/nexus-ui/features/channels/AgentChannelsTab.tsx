@@ -1,10 +1,9 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Card } from "@kasitek-labs/ui/card";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { CopyField } from "@kasitek-labs/ui/copy-field";
 import { EmptyState, Loading, Notice, StatusPill } from "@kasitek-labs/ui/feedback";
-import { Field } from "@kasitek-labs/ui/fields";
 import { Icon } from "@kasitek-labs/ui/icons";
 import {
   Select,
@@ -14,22 +13,20 @@ import {
   SelectValue,
 } from "@kasitek-labs/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
-import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsUi } from "../../context";
 import { useTransportEpoch } from "../../providerConnections";
-import {
-  channelErrorMessage,
-  channelFieldErrorMap,
-  channelsApi,
-} from "./channelsApi";
+import { channelErrorMessage, channelsApi } from "./channelsApi";
 import { readinessLabel, readinessTone } from "./channelUtils";
+import { ChannelCreateForm } from "./ChannelCreateForm";
 import { ChannelSettingsEditor } from "./ChannelSettingsEditor";
+import { MessagingChannelEditor } from "./MessagingChannelEditor";
 import { WebsiteAppearanceEditor } from "./WebsiteAppearanceEditor";
 import { WebsiteDomainsEditor } from "./WebsiteDomainsEditor";
 import type {
   AgentChannel,
   ChannelCatalogue,
-  ChannelCatalogueEntry,
+  ChannelCreateResult,
+  ChannelKind,
 } from "./types";
 import type { AgentFixture } from "../../types";
 
@@ -42,102 +39,9 @@ const channelTabs: Array<{ id: ChannelSubTab; label: string; icon: "Palette" | "
   { id: "settings", label: "Settings", icon: "Settings" },
 ];
 
-function originsFromText(value: string): string[] {
-  return value
-    .split(/[\n,]+/)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
-
-function ChannelCreateForm({
-  agentId,
-  entry,
-  catalogue,
-  canEdit,
-  onCreated,
-  notify,
-}: {
-  agentId: string;
-  entry: ChannelCatalogueEntry;
-  catalogue: ChannelCatalogue;
-  canEdit: boolean;
-  onCreated: (channel: AgentChannel) => void;
-  notify: (message: string, tone?: "success" | "info" | "danger") => void;
-}) {
-  const idPrefix = useId();
-  const [originsText, setOriginsText] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const originErrors = Object.entries(errors)
-    .filter(([path]) => path === "allowedOrigins" || path.startsWith("allowedOrigins["))
-    .map(([, message]) => message);
-
-  const createChannel = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!canEdit || busy) return;
-    setBusy(true);
-    setErrors({});
-    setFormError(null);
-    try {
-      const created = await channelsApi.create(agentId, {
-        kind: entry.kind,
-        allowedOrigins: originsFromText(originsText),
-      });
-      onCreated(created);
-      notify("Channel created.");
-    } catch (error) {
-      setErrors(channelFieldErrorMap(error));
-      setFormError(channelErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Card className="card card-pad">
-      <h3 className="card-title">{entry.label}</h3>
-      <p className="card-subtitle" style={{ marginBottom: 14 }}>
-        {entry.description}
-      </p>
-
-      {formError ? (
-        <Notice tone="error" style={{ marginBottom: 12 }}>
-          {formError}
-        </Notice>
-      ) : null}
-
-      {!canEdit ? (
-        <Notice tone="info">Author access is required to create channels.</Notice>
-      ) : (
-        <form onSubmit={(event) => void createChannel(event)} noValidate>
-          <Field
-            label="Allowed origins"
-            htmlFor={`${idPrefix}-create-origins`}
-            hint={`One per line. Up to ${catalogue.allowedOrigins.max}.`}
-            error={originErrors.length > 0 ? originErrors.join(" ") : undefined}
-          >
-            <Textarea
-              id={`${idPrefix}-create-origins`}
-              value={originsText}
-              onChange={(event) => {
-                setOriginsText(event.target.value);
-                setErrors({});
-                setFormError(null);
-              }}
-              placeholder="https://example.com"
-              rows={3}
-              disabled={busy}
-            />
-          </Field>
-          <Button type="submit" loading={busy} loadingLabel="Creating…">
-            Create channel
-          </Button>
-        </form>
-      )}
-    </Card>
-  );
-}
+const messagingTabs: Array<{ id: ChannelSubTab; label: string; icon: "Settings" }> = [
+  { id: "settings", label: "Settings", icon: "Settings" },
+];
 
 function ChannelInstallPanel({ channel }: { channel: AgentChannel }) {
   const hasSnippet = Boolean(channel.embedSnippet) && Boolean(channel.scriptUrl);
@@ -186,6 +90,29 @@ function ChannelInstallPanel({ channel }: { channel: AgentChannel }) {
   );
 }
 
+function VerifyTokenPanel({
+  token,
+  onDismiss,
+}: {
+  token: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <Card className="card card-pad">
+      <div className="row-between wrap" style={{ marginBottom: 10 }}>
+        <div>
+          <h3 className="card-title">Verify token</h3>
+          <p className="card-subtitle">Shown once. Copy before leaving.</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </div>
+      <CopyField value={token} label="verify token" copyLabel="Copy token" />
+    </Card>
+  );
+}
+
 export function AgentChannelsTab({
   agent,
   canEdit,
@@ -204,6 +131,12 @@ export function AgentChannelsTab({
   const [channels, setChannels] = useState<AgentChannel[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [subTab, setSubTab] = useState<ChannelSubTab>("appearance");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createKind, setCreateKind] = useState<ChannelKind>("website");
+  const [oneTimeVerifyToken, setOneTimeVerifyToken] = useState<{
+    channelId: string;
+    token: string;
+  } | null>(null);
 
   useEffect(() => {
     if (runtimeMode !== "live") {
@@ -241,6 +174,13 @@ export function AgentChannelsTab({
       setSelectedId(channels[0]!.id);
     }
   }, [channels, selectedId]);
+
+  useEffect(() => {
+    if (!oneTimeVerifyToken) return;
+    if (!channels.some((channel) => channel.id === oneTimeVerifyToken.channelId)) {
+      setOneTimeVerifyToken(null);
+    }
+  }, [channels, oneTimeVerifyToken]);
 
   if (runtimeMode !== "live") {
     return (
@@ -288,9 +228,7 @@ export function AgentChannelsTab({
     );
   }
 
-  const websiteEntry = catalogue.kinds.find(
-    (entry) => entry.kind === "website" && entry.implemented,
-  );
+  const entries = catalogue.kinds.filter((entry) => entry.implemented);
   const selectedChannel =
     channels.find((channel) => channel.id === selectedId) ?? channels[0] ?? null;
 
@@ -306,8 +244,33 @@ export function AgentChannelsTab({
     updateChannel(updated);
   };
 
+  const selectChannel = (channelId: string) => {
+    setSelectedId(channelId);
+    setOneTimeVerifyToken((current) =>
+      current && current.channelId === channelId ? current : null,
+    );
+  };
+
+  const handleCreated = (result: ChannelCreateResult) => {
+    const { channel, webhookVerifyToken } = result;
+    setChannels((current) => [...current, channel]);
+    setCreateOpen(false);
+    setSelectedId(channel.id);
+    setSubTab(channel.kind === "website" ? "appearance" : "settings");
+    setOneTimeVerifyToken(
+      webhookVerifyToken ? { channelId: channel.id, token: webhookVerifyToken } : null,
+    );
+  };
+
+  const startCreate = () => {
+    setCreateKind(entries[0]?.kind ?? "website");
+    setCreateOpen(true);
+  };
+
   if (channels.length === 0) {
-    if (!websiteEntry) {
+    const createEntry =
+      entries.find((entry) => entry.kind === createKind) ?? entries[0] ?? null;
+    if (!createEntry) {
       return (
         <Card className="card card-pad">
           <EmptyState title="No channels available" description="No implemented channel kinds were returned." />
@@ -327,22 +290,31 @@ export function AgentChannelsTab({
           </Notice>
         ) : null}
         <ChannelCreateForm
+          key={createEntry.kind}
           agentId={agent.id}
-          entry={websiteEntry}
+          entry={createEntry}
+          entries={entries}
           catalogue={catalogue}
           canEdit={canEdit}
+          onKindChange={setCreateKind}
+          onCreated={handleCreated}
           notify={pushToast}
-          onCreated={(created) => {
-            setChannels((current) => [...current, created]);
-            setSelectedId(created.id);
-            setSubTab("appearance");
-          }}
         />
       </div>
     );
   }
 
   if (!selectedChannel) return null;
+
+  const selectedEntry =
+    catalogue.kinds.find((entry) => entry.kind === selectedChannel.kind) ?? null;
+  const isWebsite = selectedChannel.kind === "website";
+  const availableTabs = isWebsite ? channelTabs : messagingTabs;
+  const currentSubTab = availableTabs.some((tab) => tab.id === subTab)
+    ? subTab
+    : availableTabs[0]!.id;
+  const createEntry =
+    entries.find((entry) => entry.kind === createKind) ?? entries[0] ?? null;
 
   return (
     <div className="stack">
@@ -358,7 +330,7 @@ export function AgentChannelsTab({
       ) : null}
 
       <Card className="card card-pad">
-        <div className="row-between wrap">
+        <div className="row-between wrap" style={{ gap: 10 }}>
           <div>
             <div className="row wrap" style={{ gap: 8 }}>
               <h3 className="card-title">{selectedChannel.name}</h3>
@@ -376,20 +348,27 @@ export function AgentChannelsTab({
               </span>
             </div>
           </div>
-          {channels.length > 1 ? (
-            <Select value={selectedChannel.id} onValueChange={setSelectedId}>
-              <SelectTrigger className="select-input" aria-label="Channel" style={{ minWidth: 190 }}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {channels.map((channel) => (
-                  <SelectItem key={channel.id} value={channel.id}>
-                    {channel.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
+          <div className="row wrap" style={{ gap: 8 }}>
+            {channels.length > 1 ? (
+              <Select value={selectedChannel.id} onValueChange={selectChannel}>
+                <SelectTrigger className="select-input" aria-label="Channel" style={{ minWidth: 190 }}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {channels.map((channel) => (
+                    <SelectItem key={channel.id} value={channel.id}>
+                      {channel.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            {!createOpen ? (
+              <Button type="button" size="sm" variant="outline" onClick={startCreate}>
+                Add channel
+              </Button>
+            ) : null}
+          </div>
         </div>
         {!selectedChannel.readiness.ready && selectedChannel.readiness.reason ? (
           <Notice tone="warning" style={{ marginTop: 10 }}>
@@ -398,55 +377,104 @@ export function AgentChannelsTab({
         ) : null}
       </Card>
 
-      <Tabs value={subTab} onValueChange={(value) => setSubTab(value as ChannelSubTab)}>
-        <TabsList className="tabs" aria-label="Channel sections">
-          {channelTabs.map((item) => (
-            <TabsTrigger key={item.id} value={item.id} className={`tab ${subTab === item.id ? "active" : ""}`}>
-              <Icon name={item.icon} size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
-              {item.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      {oneTimeVerifyToken && oneTimeVerifyToken.channelId === selectedChannel.id ? (
+        <VerifyTokenPanel
+          token={oneTimeVerifyToken.token}
+          onDismiss={() => setOneTimeVerifyToken(null)}
+        />
+      ) : null}
 
-      {subTab === "appearance" ? (
-        <WebsiteAppearanceEditor
-          key={selectedChannel.id}
-          channel={selectedChannel}
+      {createOpen && createEntry ? (
+        <ChannelCreateForm
+          key={createEntry.kind}
+          agentId={agent.id}
+          entry={createEntry}
+          entries={entries}
           catalogue={catalogue}
           canEdit={canEdit}
-          onUpdated={updateChannel}
-          onReload={reloadChannel}
+          onKindChange={setCreateKind}
+          onCreated={handleCreated}
+          onCancel={() => setCreateOpen(false)}
           notify={pushToast}
         />
-      ) : null}
-      {subTab === "install" ? <ChannelInstallPanel channel={selectedChannel} /> : null}
-      {subTab === "domains" ? (
-        <WebsiteDomainsEditor
-          key={selectedChannel.id}
-          channel={selectedChannel}
-          catalogue={catalogue}
-          canEdit={canEdit}
-          onUpdated={updateChannel}
-          onReload={reloadChannel}
-          notify={pushToast}
-        />
-      ) : null}
-      {subTab === "settings" ? (
-        <ChannelSettingsEditor
-          key={selectedChannel.id}
-          channel={selectedChannel}
-          catalogue={catalogue}
-          canEdit={canEdit}
-          onUpdated={updateChannel}
-          onDeleted={(channelId) => {
-            setChannels((current) => current.filter((channel) => channel.id !== channelId));
-            setSubTab("appearance");
-          }}
-          onReload={reloadChannel}
-          notify={pushToast}
-        />
-      ) : null}
+      ) : (
+        <>
+          {availableTabs.length > 1 ? (
+            <Tabs value={currentSubTab} onValueChange={(value) => setSubTab(value as ChannelSubTab)}>
+              <TabsList className="tabs" aria-label="Channel sections">
+                {availableTabs.map((item) => (
+                  <TabsTrigger
+                    key={item.id}
+                    value={item.id}
+                    className={`tab ${currentSubTab === item.id ? "active" : ""}`}
+                  >
+                    <Icon name={item.icon} size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
+                    {item.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          ) : null}
+
+          {currentSubTab === "appearance" ? (
+            <WebsiteAppearanceEditor
+              key={selectedChannel.id}
+              channel={selectedChannel}
+              catalogue={catalogue}
+              canEdit={canEdit}
+              onUpdated={updateChannel}
+              onReload={reloadChannel}
+              notify={pushToast}
+            />
+          ) : null}
+          {currentSubTab === "install" ? <ChannelInstallPanel channel={selectedChannel} /> : null}
+          {currentSubTab === "domains" ? (
+            <WebsiteDomainsEditor
+              key={selectedChannel.id}
+              channel={selectedChannel}
+              catalogue={catalogue}
+              canEdit={canEdit}
+              onUpdated={updateChannel}
+              onReload={reloadChannel}
+              notify={pushToast}
+            />
+          ) : null}
+          {currentSubTab === "settings" ? (
+            <>
+              {!isWebsite && selectedEntry ? (
+                <MessagingChannelEditor
+                  key={selectedChannel.id}
+                  channel={selectedChannel}
+                  entry={selectedEntry}
+                  canEdit={canEdit}
+                  onUpdated={updateChannel}
+                  onReload={reloadChannel}
+                  onVerifyToken={(token) =>
+                    setOneTimeVerifyToken({ channelId: selectedChannel.id, token })
+                  }
+                  notify={pushToast}
+                />
+              ) : null}
+              <ChannelSettingsEditor
+                key={selectedChannel.id}
+                channel={selectedChannel}
+                catalogue={catalogue}
+                canEdit={canEdit}
+                onUpdated={updateChannel}
+                onDeleted={(channelId) => {
+                  setChannels((current) => current.filter((channel) => channel.id !== channelId));
+                  setOneTimeVerifyToken((current) =>
+                    current?.channelId === channelId ? null : current,
+                  );
+                  setSubTab("appearance");
+                }}
+                onReload={reloadChannel}
+                notify={pushToast}
+              />
+            </>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
