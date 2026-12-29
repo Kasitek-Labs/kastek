@@ -139,6 +139,12 @@ export function AgentChannelsTab({
   } | null>(null);
 
   useEffect(() => {
+    // Drop connection-specific data and one-time secrets before loading another scope.
+    setOneTimeVerifyToken(null);
+    setCatalogue(null);
+    setChannels([]);
+    setSelectedId("");
+    setCreateOpen(false);
     if (runtimeMode !== "live") {
       setLoading(false);
       return;
