@@ -270,7 +270,7 @@ test("GET /capabilities advertises interactiveChat and GET /chat/subjects classi
     assert.ok(sAgno, "agno profile present");
     assert.equal(sAgno.supported, true);
     assert.equal(sAgno.runtimeKind, "agno");
-    assert.equal(sAgno.capabilities.streaming, true);
+    assert.equal(sAgno.capabilities.streaming, false);
     assert.equal(sAgno.capabilities.approvals, false);
 
     const sFixture = byKey.get(`target:${fixtureTarget.id}`);

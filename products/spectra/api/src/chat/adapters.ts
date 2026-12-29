@@ -228,7 +228,7 @@ const NEXUS_CAPABILITIES: ChatCapabilities = {
 };
 
 const AGNO_CAPABILITIES: ChatCapabilities = {
-  streaming: true,
+  streaming: false,
   approvals: false,
   cancel: true,
   trace: true,

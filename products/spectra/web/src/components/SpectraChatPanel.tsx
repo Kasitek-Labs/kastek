@@ -470,7 +470,7 @@ export function SpectraChatPanel({
   }, [isManagedSupported, workspaceId, subject, abortActiveStream]);
 
   const handleNewChat = useCallback(async () => {
-    if (!subject || !isManagedSupported || !workspaceId || resetting) return;
+    if (!canRun || !subject || !isManagedSupported || !workspaceId || resetting) return;
     const generation = generationRef.current;
     const existingSession = sessionRef.current;
     setResetting(true);
@@ -493,7 +493,7 @@ export function SpectraChatPanel({
     }
     if (generation !== generationRef.current) return;
     resetLocalState();
-  }, [subject, isManagedSupported, workspaceId, resetting, streaming, abortActiveStream, resetLocalState]);
+  }, [canRun, subject, isManagedSupported, workspaceId, resetting, streaming, abortActiveStream, resetLocalState]);
 
   const handleApprovalDecision = useCallback(
     async (turnId: string, requestId: string, decision: "approve" | "deny") => {
@@ -674,7 +674,7 @@ export function SpectraChatPanel({
         type="button"
         variant="outline"
         size="sm"
-        disabled={resetting || (!session && turns.length === 0)}
+        disabled={!canRun || resetting || (!session && turns.length === 0)}
         onClick={() => void handleNewChat()}
       >
         {resetting ? "Starting…" : "New chat"}
