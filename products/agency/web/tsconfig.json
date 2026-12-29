@@ -17,7 +17,7 @@
     "paths": {
       "@kasitek-labs/ui/button": ["../../../packages/ui/dist/button.d.ts"],
       "@kasitek-labs/ui/dialog": ["../../../packages/ui/dist/dialog.d.ts"],
-      "@kasitek/product-lab/mount": ["../../../packages/dashboard/src/mount.tsx"],
+      "@kasitek-labs/dashboard/mount": ["../../../packages/dashboard/src/mount.tsx"],
       "@/*": ["../../../packages/dashboard/src/*"]
     }
   },

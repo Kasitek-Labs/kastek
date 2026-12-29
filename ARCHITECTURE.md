@@ -10,9 +10,9 @@ membership, database access or permission to call internal operations.
 
 | Path | Responsibility |
 | --- | --- |
-| [`packages/dashboard/`](packages/dashboard/README.md) | Shared Ripple (Growth), Vessel (Agency) and Demo dashboard (`@kasitek/product-lab`), including centralized API clients, local real auth/inbox/Growth Phase 5 marketing wiring and Demo simulation. |
-| `apps/demo/` | Standalone Demo and Demo Lab host (`@kasitek/demo`) mounting `@kasitek/product-lab` with synthetic browser data. |
-| `products/growth/web/` | Ripple web app (`client`): Vite/React Router v7 host mounting `@kasitek/product-lab` with preserved prerendered public landing, server-coupled OAuth/review/early-access/pricing routes, and same-origin API proxy |
+| [`packages/dashboard/`](packages/dashboard/README.md) | Shared Ripple (Growth), Vessel (Agency) and Demo dashboard (`@kasitek-labs/dashboard`), including centralized API clients, local real auth/inbox/Growth Phase 5 marketing wiring and Demo simulation. |
+| `apps/demo/` | Standalone Demo and Demo Lab host (`@kasitek/demo`) mounting `@kasitek-labs/dashboard` with synthetic browser data. |
+| `products/growth/web/` | Ripple web app (`client`): Vite/React Router v7 host mounting `@kasitek-labs/dashboard` with preserved prerendered public landing, server-coupled OAuth/review/early-access/pricing routes, and same-origin API proxy |
 | `products/growth/database/` | Growth Prisma database package |
 | `products/growth/api/` | Growth API, provider callbacks and workers |
 | `products/cloud/api/` | Nexus control plane: accounts, workspaces, Agent Server hosts, deployments and entitlements |

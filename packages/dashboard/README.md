@@ -1,4 +1,4 @@
-# Product Lab
+# KasiTek Dashboard
 
 Shared Ripple (Growth), Vessel (Agency) and Demo dashboard. Ripple and Vessel share the same dashboard, shell, providers and marketing screens; each origin keeps its own local browser data. Routes, folders and API names keep the `growth` and `agency` identifiers. Demo remains browser simulation; standalone Growth and Agency use their local product APIs for auth, and standalone Growth uses the Growth API for Inbox and Phase 5 marketing records (`/api/marketing/*`). For standalone Growth live marketing, the Phase 5 adapter/store persists campaigns, briefs, links, reviews, audience snapshots, occurrences/jobs, outcomes and insights through local Growth APIs; live errors show error states without seeded fallback. Agency live marketing routes show the explicit unavailable state and never call Growth or seeded marketing records. Other workspace data remains browser simulation, and there is no production deployment or live ad spend.
 
@@ -12,12 +12,12 @@ pnpm dev:demo          # Demo (3032)
 pnpm dev:lab           # Demo Lab (3033)
 pnpm dev:growth        # Ripple (products/growth/web)
 pnpm dev:agency        # Vessel (products/agency/web, 3010)
-pnpm --filter @kasitek/product-lab typecheck
-pnpm --filter @kasitek/product-lab test
-pnpm --filter @kasitek/product-lab build
+pnpm --filter @kasitek-labs/dashboard typecheck
+pnpm --filter @kasitek-labs/dashboard test
+pnpm --filter @kasitek-labs/dashboard build
 pnpm --filter @kasitek/demo build
-pnpm --filter @kasitek/product-lab test:e2e
-pnpm --filter @kasitek/product-lab test:e2e:real-stack
+pnpm --filter @kasitek-labs/dashboard test:e2e
+pnpm --filter @kasitek-labs/dashboard test:e2e:real-stack
 pnpm verify:boundaries
 ```
 

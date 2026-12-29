@@ -2,7 +2,7 @@ import * as React from "react";
 import { Outlet } from "react-router";
 
 const LazyDashboardContent = React.lazy(() =>
-  import("@kasitek/product-lab/mount").then((m) => ({
+  import("@kasitek-labs/dashboard/mount").then((m) => ({
     default: m.DashboardContent,
   })),
 );

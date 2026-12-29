@@ -16,7 +16,7 @@ Every Nexus surface renders inside one `SharedDesignProvider` from `@kasitek-lab
 
 Console styles load through the layered `src/styles/nexus.css` entry (`theme, base, nexus-legacy, nexus-domain, components, utilities`), with `cloud.css` and `playground-chat.css` scoped to `nexus-domain`. Live Nexus layout rules in `src/nexus-ui/styles/app.css` are in `nexus-legacy` and resolve shared `--kt-*` tokens; there are no local token declarations, console `@font-face` rules or legacy primitive styles. Public landing/auth/preview CSS stays unlayered, scoped and light-only, with its approved cream/ink canvas, Geist Cloud typography and `--nx-*` preview variables.
 
-Controls, overlays, icons and brand marks come from public `@kasitek-labs/ui` exports; product code does not import `@kasitek/design`, `@kasitek/product-lab` or `lucide-react` directly. Retained native semantics, trusted static provider/tool SVG assets and the public boundary are recorded in [`docs/operations/nexus-design-exceptions.md`](../../../docs/operations/nexus-design-exceptions.md). Test fixtures share the same foundation through `tests/fixtures/foundation.tsx`.
+Controls, overlays, icons and brand marks come from public `@kasitek-labs/ui` exports; product code does not import `@kasitek/design`, `@kasitek-labs/dashboard` or `lucide-react` directly. Retained native semantics, trusted static provider/tool SVG assets and the public boundary are recorded in [`docs/operations/nexus-design-exceptions.md`](../../../docs/operations/nexus-design-exceptions.md). Test fixtures share the same foundation through `tests/fixtures/foundation.tsx`.
 
 ## Run
 

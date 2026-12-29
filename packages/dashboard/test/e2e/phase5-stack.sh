@@ -97,7 +97,7 @@ run_suite() {
   (
     cd "$FRONT_DIR"
     env PHASE5_REAL_STACK=1 \
-      pnpm --filter @kasitek/product-lab exec playwright test \
+      pnpm --filter @kasitek-labs/dashboard exec playwright test \
         -c playwright.real-stack.config.ts "$@"
   )
 }

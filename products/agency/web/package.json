@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@kasitek-labs/docs-help": "workspace:*",
-    "@kasitek/product-lab": "workspace:*",
+    "@kasitek-labs/dashboard": "workspace:*",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-router": "7.18.5"

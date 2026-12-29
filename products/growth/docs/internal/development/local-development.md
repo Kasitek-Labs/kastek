@@ -240,7 +240,7 @@ The shared `packages/dashboard` dashboard has a committed local-only Phase 5 rea
 Run the fully self-contained real-stack check from the repository root:
 
 ```bash
-pnpm --filter @kasitek/product-lab test:e2e:real-stack
+pnpm --filter @kasitek-labs/dashboard test:e2e:real-stack
 ```
 
 The runner drops/recreates only `phase5_accept` on the local PostgreSQL server, applies all
