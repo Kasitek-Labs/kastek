@@ -168,7 +168,7 @@ test("new adapters avoid direct design runtime imports and unsafe overlay stacks
   assert.match(source("command-palette.tsx"), /role="listbox"/);
   assert.match(source("data-table.tsx"), /<Pagination/);
   assert.match(source("data-table.tsx"), /<Popover/);
-  assert.match(source("appearance-settings.tsx"), /role="group"/);
+  assert.match(source("appearance-settings.tsx"), /kit\.AppearanceSettings/);
   assert.match(source("appearance-settings.tsx"), /resetAppearance/);
   assert.match(source("shell.tsx"), /useKeyboardShortcut/);
   assert.match(source("shell.tsx"), /kit\.AppShell/);
@@ -533,22 +533,61 @@ test("DataTable uses shared semantic table and pagination adapters", () => {
   assert.match(selectedTable, /aria-label="Select all rows"/);
 });
 
-test("AppearanceSettings exposes labeled shared controls and reset action", () => {
-  const settings = render(h(AppearanceSettings));
-  assert.match(settings, /data-slot="appearance-settings"/);
-  assert.match(settings, /Colour mode/);
-  assert.match(settings, /Text size/);
-  assert.match(settings, /role="group"/);
-  assert.match(settings, /aria-label="Decrease interface size"/);
-  assert.match(settings, /Reset to defaults/);
-
+test("AppearanceSettings delegates to @kasitek/design and AccountMenu exposes trigger variants", async () => {
+  const { AccountMenu } = await import("../dist/shell.js");
   const inProvider = provider(h(AppearanceSettings), {
     theme: "dark",
     accent: "spectra",
   });
-  assert.match(inProvider, /Colour mode/);
-  assert.match(inProvider, /Reset to defaults/);
+  assert.match(inProvider, /data-slot="appearance-settings"/);
   assert.match(inProvider, /kt-preferences/);
+  assert.match(inProvider, /kt-mode-cards/);
+  assert.match(inProvider, /Colour mode/);
+  assert.match(inProvider, /System/);
+  assert.match(inProvider, /Light/);
+  assert.match(inProvider, /Dark/);
+  assert.match(inProvider, /kt-accent-swatches/);
+  for (const label of ["Teal", "Nexus", "Spectra", "Ripple", "Vessel"]) {
+    assert.match(inProvider, new RegExp(`>${label}<`));
+  }
+  assert.match(inProvider, /Layout &amp; text/);
+  assert.match(inProvider, /Density/);
+  assert.match(inProvider, /Text size/);
+  assert.match(inProvider, /aria-label="Decrease interface size"/);
+  assert.match(inProvider, /Accessibility/);
+  assert.match(inProvider, /Contrast/);
+  assert.match(inProvider, /Motion/);
+  assert.match(inProvider, /Reset to defaults/);
+
+  const detailed = provider(
+    h(AccountMenu, {
+      user: {
+        name: "Lerato Kgosi",
+        email: "lerato@example.com",
+        avatarUrl: "https://example.com/avatar.png",
+      },
+      triggerVariant: "detailed",
+      triggerLabel: "Workspace account",
+      items: [{ id: "sign-out", label: "Sign out", tone: "danger", separatorBefore: true }],
+    }),
+  );
+  assert.match(detailed, /data-slot="account-menu"/);
+  assert.match(detailed, /data-variant="detailed"/);
+  assert.match(detailed, /aria-label="Workspace account"/);
+  assert.match(detailed, /lerato@example\.com/);
+  assert.match(detailed, /kt-account-avatar-img/);
+
+  const avatar = provider(
+    h(AccountMenu, {
+      user: { name: "Ari Smith", email: "ari@example.com" },
+      triggerVariant: "avatar",
+      triggerLabel: "Account",
+      align: "end",
+    }),
+  );
+  assert.match(avatar, /data-variant="avatar"/);
+  assert.match(avatar, /aria-label="Account"/);
+  assert.doesNotMatch(avatar, /kt-account-meta/);
 
   const tableSource = source("data-table.tsx");
   assert.doesNotMatch(
@@ -558,11 +597,17 @@ test("AppearanceSettings exposes labeled shared controls and reset action", () =
   );
 
   const appearanceSource = source("appearance-settings.tsx");
+  assert.match(appearanceSource, /kit\.AppearanceSettings/);
   assert.match(appearanceSource, /const controlled = value !== undefined;/);
   assert.match(
     appearanceSource,
     /if \(!controlled\) \{[\s\S]*shared\.setAppearance\(normalized\);[\s\S]*setInternal\(normalized\);[\s\S]*\}\s*onChange\?\.\(normalized\);/,
     "AppearanceSettings must update internal or provider state when uncontrolled even if onChange is supplied",
+  );
+  assert.match(
+    appearanceSource,
+    /shared\.resetAppearance\(\)/,
+    "AppearanceSettings must call shared.resetAppearance() to clear persisted keys when uncontrolled",
   );
 });
 
