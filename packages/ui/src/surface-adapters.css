@@ -110,7 +110,7 @@
     pointer-events: none;
   }
 
-  .kt-design .kt-empty-desc a {
+  .kt-design .kt-empty-desc a:where(:not([data-slot="button"]):not(.kt-btn)) {
     color: var(--kt-accent);
     text-decoration: underline;
     text-underline-offset: 4px;

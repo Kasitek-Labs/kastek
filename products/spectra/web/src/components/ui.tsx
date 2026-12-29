@@ -56,12 +56,21 @@ export function Notice({
   );
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+export function EmptyState({
+  title,
+  actions,
+  children,
+}: {
+  title: string;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <SharedEmptyState
       className="empty"
       title={<strong>{title}</strong>}
       description={children}
+      actions={actions}
     />
   );
 }

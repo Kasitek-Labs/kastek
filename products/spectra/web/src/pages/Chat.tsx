@@ -92,18 +92,21 @@ export function ChatPage() {
       {query.loading && !query.data ? (
         <Loading />
       ) : subjects.length === 0 && !query.error ? (
-        <EmptyState title="No agents ready for chat">
-          <div className="toolbar" style={{ justifyContent: "center", marginTop: 8 }}>
-            <Button asChild size="sm">
-              <Link to={mode === "direct" ? "/direct/targets" : "/targets/new"}>Add target</Link>
-            </Button>
-            {mode === "managed" ? (
-              <Button asChild variant="outline" size="sm">
-                <Link to="/connections">Connect server</Link>
+        <EmptyState
+          title="No agents ready for chat"
+          actions={
+            <>
+              <Button asChild size="sm">
+                <Link to={mode === "direct" ? "/direct/targets" : "/targets/new"}>Add target</Link>
               </Button>
-            ) : null}
-          </div>
-        </EmptyState>
+              {mode === "managed" ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/connections">Connect server</Link>
+                </Button>
+              ) : null}
+            </>
+          }
+        />
       ) : (
         <div className="spectra-chat-shell">
           <aside className="spectra-chat-sidebar" aria-label="Chat subjects">
