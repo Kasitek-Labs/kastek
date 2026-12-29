@@ -14,6 +14,7 @@ import { agentServerRequest, liveWorkspace, requireActivePairedHost } from "../p
 const FORWARD_REQUEST_HEADERS = [
   "content-type",
   "accept",
+  "prefer",
   "x-project-id",
   "x-environment-id",
   "x-workspace-tenant-id",
@@ -58,7 +59,11 @@ export function resolveUpstreamTarget(rest: string, search: string, searchParams
   if (clean === "ui/run-events/stream") {
     const runId = searchParams.get("runId");
     if (!runId) throw new CloudHttpError(400, "INVALID_RUN", "runId is required");
-    return { path: `v1/runs/${encodeURIComponent(runId)}/events/stream`, search: "" };
+    const view = searchParams.get("view");
+    return {
+      path: `v1/runs/${encodeURIComponent(runId)}/events/stream`,
+      search: view === "activity" ? "?view=activity" : "",
+    };
   }
   const timeline = /^ui\/run-timelines\/([^/]+)\/stream$/.exec(clean);
   if (timeline?.[1]) {

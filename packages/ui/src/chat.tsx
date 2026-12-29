@@ -157,6 +157,255 @@ export function VoiceInput(props: VoiceInputProps) {
   return <kit.VoiceInput {...props} />;
 }
 
+interface SpeechRecognitionAlternativeLike {
+  readonly transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  readonly isFinal: boolean;
+  readonly length: number;
+  readonly [index: number]: SpeechRecognitionAlternativeLike | undefined;
+}
+
+interface SpeechRecognitionResultListLike {
+  readonly length: number;
+  readonly [index: number]: SpeechRecognitionResultLike | undefined;
+}
+
+interface SpeechRecognitionEventLike {
+  readonly resultIndex: number;
+  readonly results: SpeechRecognitionResultListLike;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  readonly error: string;
+}
+
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructorLike = new () => SpeechRecognitionLike;
+
+type SpeechRecognitionWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionConstructorLike;
+  webkitSpeechRecognition?: SpeechRecognitionConstructorLike;
+};
+
+function getSpeechRecognitionConstructor(): SpeechRecognitionConstructorLike | null {
+  if (typeof window === "undefined") return null;
+  const win = window as SpeechRecognitionWindow;
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+export interface UseBrowserVoiceInputOptions {
+  onTranscript: (text: string) => void;
+  disabled?: boolean;
+}
+
+export function useBrowserVoiceInput({
+  onTranscript,
+  disabled = false,
+}: UseBrowserVoiceInputOptions): ComposerVoice | undefined {
+  const [supported, setSupported] = React.useState(false);
+  const [state, setState] = React.useState<VoiceState>("idle");
+  const [seconds, setSeconds] = React.useState(0);
+
+  const onTranscriptRef = React.useRef(onTranscript);
+  const recognitionRef = React.useRef<SpeechRecognitionLike | null>(null);
+  const finalTranscriptRef = React.useRef("");
+  const interimTranscriptRef = React.useRef("");
+  const cancelledRef = React.useRef(false);
+  const erroredRef = React.useRef(false);
+
+  onTranscriptRef.current = onTranscript;
+
+  React.useEffect(() => {
+    setSupported(getSpeechRecognitionConstructor() !== null);
+  }, []);
+
+  const clearTranscripts = React.useCallback(() => {
+    finalTranscriptRef.current = "";
+    interimTranscriptRef.current = "";
+  }, []);
+
+  const abortRecognition = React.useCallback(() => {
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    if (!recognition) return;
+    recognition.onstart = null;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    recognition.onend = null;
+    try {
+      recognition.abort();
+    } catch {
+      // Ignore abort errors from already-ended recognition sessions.
+    }
+  }, []);
+
+  const cancelAndReset = React.useCallback(() => {
+    cancelledRef.current = true;
+    erroredRef.current = false;
+    abortRecognition();
+    clearTranscripts();
+    setSeconds(0);
+    setState("idle");
+  }, [abortRecognition, clearTranscripts]);
+
+  React.useEffect(() => {
+    if (disabled) {
+      cancelAndReset();
+    }
+  }, [disabled, cancelAndReset]);
+
+  React.useEffect(() => {
+    return () => {
+      cancelledRef.current = true;
+      abortRecognition();
+      clearTranscripts();
+    };
+  }, [abortRecognition, clearTranscripts]);
+
+  React.useEffect(() => {
+    if (state !== "recording") return;
+    const timerId = window.setInterval(() => {
+      setSeconds((current) => current + 1);
+    }, 1000);
+    return () => window.clearInterval(timerId);
+  }, [state]);
+
+  const onStart = React.useCallback(() => {
+    if (disabled) return;
+    const Recognition = getSpeechRecognitionConstructor();
+    if (!Recognition) return;
+
+    abortRecognition();
+    cancelledRef.current = false;
+    erroredRef.current = false;
+    clearTranscripts();
+    setSeconds(0);
+
+    const recognition = new Recognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onstart = () => {
+      if (recognitionRef.current !== recognition || cancelledRef.current) return;
+      setState("recording");
+    };
+
+    recognition.onresult = (event) => {
+      if (recognitionRef.current !== recognition || cancelledRef.current) return;
+      const finalParts: string[] = [];
+      const interimParts: string[] = [];
+      for (let index = 0; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        const chunk = result?.[0]?.transcript?.trim();
+        if (!chunk) continue;
+        if (result?.isFinal) {
+          finalParts.push(chunk);
+        } else {
+          interimParts.push(chunk);
+        }
+      }
+      finalTranscriptRef.current = finalParts.join(" ");
+      interimTranscriptRef.current = interimParts.join(" ");
+    };
+
+    recognition.onerror = (event) => {
+      if (recognitionRef.current !== recognition || cancelledRef.current) return;
+      if (event.error === "aborted") return;
+      erroredRef.current = true;
+      clearTranscripts();
+      setState(
+        event.error === "not-allowed" || event.error === "service-not-allowed"
+          ? "denied"
+          : "failed",
+      );
+    };
+
+    recognition.onend = () => {
+      if (recognitionRef.current !== recognition) return;
+      recognitionRef.current = null;
+      if (cancelledRef.current) {
+        clearTranscripts();
+        setSeconds(0);
+        setState("idle");
+        return;
+      }
+      if (erroredRef.current) {
+        clearTranscripts();
+        setSeconds(0);
+        return;
+      }
+      const transcript = [finalTranscriptRef.current, interimTranscriptRef.current]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      clearTranscripts();
+      setSeconds(0);
+      setState("idle");
+      if (transcript) {
+        onTranscriptRef.current(transcript);
+      }
+    };
+
+    recognitionRef.current = recognition;
+    setState("permission-pending");
+    try {
+      recognition.start();
+    } catch {
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+      }
+      erroredRef.current = true;
+      clearTranscripts();
+      setState("failed");
+    }
+  }, [abortRecognition, clearTranscripts, disabled]);
+
+  const stopRecognition = React.useCallback(() => {
+    const recognition = recognitionRef.current;
+    if (!recognition) return;
+    setState("processing");
+    try {
+      recognition.stop();
+    } catch {
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+      }
+      erroredRef.current = true;
+      clearTranscripts();
+      setSeconds(0);
+      setState("failed");
+    }
+  }, [clearTranscripts]);
+
+  return React.useMemo<ComposerVoice | undefined>(() => {
+    if (!supported) return undefined;
+    return {
+      state,
+      recording: state === "recording",
+      seconds,
+      onStart,
+      onStop: stopRecognition,
+      onCancel: cancelAndReset,
+      onInsert: stopRecognition,
+      onRetry: onStart,
+      onDismiss: cancelAndReset,
+    };
+  }, [supported, state, seconds, onStart, stopRecognition, cancelAndReset]);
+}
+
 export function ExecutionActivity(props: ExecutionActivityProps) {
   const kit = useDesignKit();
   return <kit.ExecutionActivity {...props} />;

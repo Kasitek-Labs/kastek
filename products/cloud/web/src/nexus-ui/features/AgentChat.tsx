@@ -14,6 +14,7 @@ import {
   ConversationDivider,
   ConversationLayout,
   MessageBubble,
+  useBrowserVoiceInput,
 } from "@kasitek-labs/ui/chat";
 import {
   DescriptionList,
@@ -1598,6 +1599,13 @@ export function AgentChat({
     mode === "live"
       ? !canInvoke
       : !canTest;
+  const appendVoiceTranscript = useCallback((transcript: string) => {
+    setInput((current) => (current.trim() ? `${current.trimEnd()} ${transcript}` : transcript));
+  }, []);
+  const voice = useBrowserVoiceInput({
+    onTranscript: appendVoiceTranscript,
+    disabled: running || composerDisabled || loadingChat,
+  });
   const retryAllowed = mode === "live" ? canInvoke : canTest;
   const resumableMessageId = useMemo(() => {
     if (running || sending || loadingChat || composerDisabled) return null;
@@ -1680,6 +1688,7 @@ export function AgentChat({
           ...(mode === "draft" && agent.draftId ? { draftId: agent.draftId } : {}),
           message: text,
           clientRequestId,
+          async: true,
           ...(model ? { model } : {}),
         }, { skipUnauthorizedHandler: true });
         const createdId = String(response.sessionId ?? response.id ?? "");
@@ -1693,7 +1702,7 @@ export function AgentChat({
         response = await apiV1<Record<string, any>>(
           "POST",
           `/v1/sessions/${encodeURIComponent(chatIdAtStart)}/messages`,
-          { content: text, clientRequestId },
+          { content: text, clientRequestId, async: true },
           { skipUnauthorizedHandler: true },
         );
       }
@@ -1728,6 +1737,7 @@ export function AgentChat({
         Boolean(runId) &&
         (status === undefined || (isActiveStatus(status) && !["completed", "failed", "cancelled"].includes(status)));
       if (runId && activeRun) {
+        setSending(false);
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantId ? { ...message, runId } : message,
@@ -1819,7 +1829,7 @@ export function AgentChat({
       const response = await apiV1<Record<string, any>>(
         "POST",
         `/v1/sessions/${encodeURIComponent(chatId)}/retry`,
-        { clientRequestId: newClientRequestId() },
+        { clientRequestId: newClientRequestId(), async: true },
         { skipUnauthorizedHandler: true },
       );
       if (typeof response.version === "number") {
@@ -1845,6 +1855,7 @@ export function AgentChat({
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
       if (runId && (status === undefined || isActiveStatus(status))) {
+        setSending(false);
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantId ? { ...message, runId } : message,
@@ -1892,12 +1903,13 @@ export function AgentChat({
       const response = await apiV1<Record<string, any>>(
         "POST",
         `/v1/sessions/${encodeURIComponent(chatId)}/continue`,
-        { clientRequestId: newClientRequestId() },
+        { clientRequestId: newClientRequestId(), async: true },
         { skipUnauthorizedHandler: true },
       );
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
       if (runId && (status === undefined || isActiveStatus(status))) {
+        setSending(false);
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantId ? { ...message, runId } : message,
@@ -2581,7 +2593,9 @@ export function AgentChat({
               ? "Offline"
               : isChatNotFound
                 ? "Chat unavailable"
-                : null;
+                : mode === "draft"
+                  ? `Test ${agent.name}`
+                  : agent.name || "What can I help with?";
           const heroDescription = isAccessBlocked
             ? "You do not have access to saved chats."
             : isListOffline
@@ -2744,6 +2758,7 @@ export function AgentChat({
               sending={sending}
               stopping={running && sending && !streamState}
               disabled={composerDisabled || loadingChat}
+              voice={voice}
               label="Message"
               placeholder={
                 composerDisabled
@@ -2803,6 +2818,11 @@ export function AgentChat({
                     (message.id === activityMessageId ||
                       (message.runId && message.runId === runActivity.scope.runId)),
                 );
+                const hasLiveActivity = Boolean(liveActivityMatches && runActivity);
+                const showStreamingFallback =
+                  (message.status === "pending" || message.status === "streaming") &&
+                  !message.content &&
+                  !hasLiveActivity;
                 const activityElement =
                   message.role === "assistant" ? (
                     liveActivityMatches && runActivity ? (
@@ -2837,10 +2857,6 @@ export function AgentChat({
                         decidingRequestIds={decidingRequestIds}
                         decideError={decideError}
                       />
-                    ) : message.content &&
-                      message.status !== "streaming" &&
-                      message.status !== "pending" ? (
-                      <div className="nexus-activity-unavailable">Activity unavailable</div>
                     ) : null
                   ) : undefined;
                 const legacyTrace =
@@ -2857,13 +2873,6 @@ export function AgentChat({
                       <div className="pg-trace-body">{message.trace}</div>
                     </Disclosure>
                   ) : null;
-                const toolsSlot =
-                  activityElement || legacyTrace ? (
-                    <>
-                      {activityElement}
-                      {legacyTrace}
-                    </>
-                  ) : undefined;
 
                 return (
                   <Fragment key={message.id}>
@@ -2874,15 +2883,14 @@ export function AgentChat({
                       </ConversationDivider>
                     ) : null}
                     {message.role === "user" ? (
-                      <MessageBubble role="user" author="You">
+                      <MessageBubble role="user">
                         {message.content}
                       </MessageBubble>
                     ) : (
                       <MessageBubble
                         role="assistant"
-                        author="Assistant"
                         activity={
-                          message.status === "pending" || message.status === "streaming"
+                          showStreamingFallback
                             ? "streaming"
                             : message.status === "stopped"
                               ? "cancelled"
@@ -2891,16 +2899,17 @@ export function AgentChat({
                                 : undefined
                         }
                         activityLabel={
-                          message.status === "stopped"
-                            ? "Stopped"
-                            : message.status === "failed"
-                              ? "Reply failed"
-                              : message.status === "pending" || message.status === "streaming"
-                                ? "Responding…"
+                          showStreamingFallback
+                            ? "Responding…"
+                            : message.status === "stopped"
+                              ? "Stopped"
+                              : message.status === "failed"
+                                ? "Reply failed"
                                 : undefined
                         }
-                        tools={toolsSlot}
+                        tools={legacyTrace ?? undefined}
                       >
+                        {activityElement}
                         {message.content ? <MarkdownContent content={message.content} /> : null}
                         {message.id === resumableMessageId ? (
                           <div className="pg-msg-actions">

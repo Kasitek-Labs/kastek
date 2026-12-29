@@ -19,7 +19,6 @@ import {
   SheetTitle,
 } from "@kasitek-labs/ui/sheet";
 import { Textarea } from "@kasitek-labs/ui/textarea";
-import { LabPill } from "@/shared/components/lab-page";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { useMarketingStore } from "@/shared/marketing/marketing-store";
 import { useWorkStore } from "@/shared/store/work-store";
@@ -341,14 +340,11 @@ function AssistantPanel() {
             {answer ? (
               <>
                 {askedQuestion ? (
-                  <MessageBubble role="user" author="You">
+                  <MessageBubble role="user">
                     <ChatMessageContent content={askedQuestion} format="plain" />
                   </MessageBubble>
                 ) : null}
-                <MessageBubble
-                  role="assistant"
-                  badge={<LabPill tone="info">Assistant</LabPill>}
-                >
+                <MessageBubble role="assistant">
                   <div className="space-y-2">
                     <ChatMessageContent content={answer.answer} format="plain" />
                     {answer.sources.length ? (

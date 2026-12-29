@@ -19,19 +19,17 @@
   background: var(--kt-surface);
   border: 1px solid var(--kt-line);
   border-radius: var(--kt-radius);
-  box-shadow: var(--kt-shadow-1);
 }
 
 .pg-chat-head {
   position: relative;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 11px 14px;
-  border-bottom: 1px solid var(--kt-line);
-  background: var(--kt-surface);
+  min-width: 0;
 }
 
 .pg-head-main {
@@ -443,10 +441,6 @@
     height: min(74dvh, 640px);
     min-height: 460px;
     border-radius: var(--kt-radius);
-  }
-
-  .pg-chat-head {
-    padding: 10px 11px;
   }
 
   .pg-head-actions {

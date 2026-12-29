@@ -9,6 +9,7 @@ import {
   ExecutionTrace,
   MessageBubble,
   ToolApproval,
+  useBrowserVoiceInput,
   type ApprovalStatus,
   type ConversationSuggestion,
   type MessageActivity,
@@ -599,6 +600,14 @@ export function SpectraChatPanel({
     [canRun, sending, streaming, sendMessage],
   );
 
+  const appendVoiceTranscript = useCallback((transcript: string) => {
+    setDraft((current) => (current.trim() ? `${current.trimEnd()} ${transcript}` : transcript));
+  }, []);
+  const voice = useBrowserVoiceInput({
+    onTranscript: appendVoiceTranscript,
+    disabled: !canRun || loadingSession || resetting || streaming,
+  });
+
   const resetKey = `${sourceKey}:${subject?.key ?? "none"}:${session?.id ?? "new"}`;
 
   if (!subject) {
@@ -697,6 +706,7 @@ export function SpectraChatPanel({
           sending={sending}
           stopping={stopping}
           disabled={!canRun || loadingSession || resetting}
+          voice={voice}
           placeholder={canRun ? `Message ${subject.label}…` : "Read-only role"}
           readOnlyModelLabel={`${subject.runtimeKind}${subject.model ? ` · ${subject.model}` : ""}`}
           error={streamError}
@@ -711,7 +721,7 @@ export function SpectraChatPanel({
       {turns.map((turn) => {
         if (turn.role === "user") {
           return (
-            <MessageBubble key={turn.id} role="user" author="You">
+            <MessageBubble key={turn.id} role="user">
               <ChatMessageContent content={turn.content} format="plain" />
             </MessageBubble>
           );
@@ -720,6 +730,12 @@ export function SpectraChatPanel({
         const activitySteps = turn.activitySteps ?? [];
         const approvals = turn.approvals ?? [];
         const hasTools = activitySteps.length > 0 || approvals.length > 0;
+        const turnActivity =
+          turn.status === "streaming"
+            ? !turn.content && activitySteps.length === 0
+              ? "streaming"
+              : undefined
+            : turnStatusToActivity(turn.status);
         const trace = traces[turn.id] ?? turn.trace ?? null;
         const canInspectTrace = turn.status !== "streaming" && (subject.capabilities.trace || Boolean(trace));
         const traceOpen = Boolean(openTraces[turn.id]);
@@ -728,58 +744,55 @@ export function SpectraChatPanel({
           <div key={turn.id} className="stack" style={{ gap: 8 }}>
             <MessageBubble
               role="assistant"
-              author={subject.label}
-              activity={turnStatusToActivity(turn.status)}
+              activity={turnActivity}
               error={turn.status === "failed" ? turn.error : undefined}
-              tools={
-                hasTools ? (
-                  <div className="stack" style={{ gap: 8 }}>
-                    {activitySteps.length > 0 ? (
-                      <ExecutionActivity
-                        title="Activity"
-                        live={turn.status === "streaming"}
-                        steps={chatActivityToExecutionSteps(activitySteps)}
-                      />
-                    ) : null}
-                    {approvals.map((approval) => {
-                      const isPending = approval.status === "pending";
-                      const canApprove = Boolean(isPending && approval.canDecide && canRun && session);
-                      const busy = Boolean(approvalBusy[approval.requestId]);
-                      const err = approvalErrors[approval.requestId];
-                      return (
-                        <div key={approval.requestId} className="stack" style={{ gap: 4 }}>
-                          <ToolApproval
-                            title={approval.toolName}
-                            detail={approval.summary}
-                            meta={approval.expiresAt ? `Expires ${approval.expiresAt}` : undefined}
-                            status={approval.status as ApprovalStatus}
-                            readOnlyReason={
-                              isPending && !canApprove
-                                ? !canRun
-                                  ? "Your workspace role cannot approve or deny tool calls."
-                                  : "Approval is read-only for this session."
-                                : undefined
-                            }
-                            pendingText={busy ? "Submitting decision…" : undefined}
-                            onApprove={
-                              canApprove
-                                ? () => void handleApprovalDecision(turn.id, approval.requestId, "approve")
-                                : undefined
-                            }
-                            onDeny={
-                              canApprove
-                                ? () => void handleApprovalDecision(turn.id, approval.requestId, "deny")
-                                : undefined
-                            }
-                          />
-                          {err ? <Notice tone="error">{err}</Notice> : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : undefined
-              }
             >
+              {hasTools ? (
+                <div className="stack" style={{ gap: 8 }}>
+                  {activitySteps.length > 0 ? (
+                    <ExecutionActivity
+                      title="Activity"
+                      live={turn.status === "streaming"}
+                      steps={chatActivityToExecutionSteps(activitySteps)}
+                    />
+                  ) : null}
+                  {approvals.map((approval) => {
+                    const isPending = approval.status === "pending";
+                    const canApprove = Boolean(isPending && approval.canDecide && canRun && session);
+                    const busy = Boolean(approvalBusy[approval.requestId]);
+                    const err = approvalErrors[approval.requestId];
+                    return (
+                      <div key={approval.requestId} className="stack" style={{ gap: 4 }}>
+                        <ToolApproval
+                          title={approval.toolName}
+                          detail={approval.summary}
+                          meta={approval.expiresAt ? `Expires ${approval.expiresAt}` : undefined}
+                          status={approval.status as ApprovalStatus}
+                          readOnlyReason={
+                            isPending && !canApprove
+                              ? !canRun
+                                ? "Your workspace role cannot approve or deny tool calls."
+                                : "Approval is read-only for this session."
+                              : undefined
+                          }
+                          pendingText={busy ? "Submitting decision…" : undefined}
+                          onApprove={
+                            canApprove
+                              ? () => void handleApprovalDecision(turn.id, approval.requestId, "approve")
+                              : undefined
+                          }
+                          onDeny={
+                            canApprove
+                              ? () => void handleApprovalDecision(turn.id, approval.requestId, "deny")
+                              : undefined
+                          }
+                        />
+                        {err ? <Notice tone="error">{err}</Notice> : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
               <ChatMessageContent content={turn.content} format="markdown" />
             </MessageBubble>
             {canInspectTrace ? (
