@@ -798,7 +798,7 @@ export function PlanDetailPage() {
           ) : null}
           {parsedEditor.ok ? (
             <section className="panel stack" style={{ background: "transparent", padding: 0, border: 0 }}>
-              <Disclosure open summary={<strong>Structured plan builder</strong>}>
+              <Disclosure open summary="Structured plan builder">
                 <div style={{ marginTop: 12 }}>
                   <PlanBuilder
                     mode={mode}

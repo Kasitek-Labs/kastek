@@ -93,6 +93,10 @@
     font-size: 14px;
   }
 
+  :where(.spectra-console-root:not(.spectra-public-surface)) :is(strong, b) {
+    font-weight: 550;
+  }
+
   :where(.spectra-console-root:not(.spectra-public-surface)) :is(code, .mono, pre) {
     font-family: var(--kt-mono);
   }
@@ -299,7 +303,6 @@
     font-size: 13.5px;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .empty strong,
   :where(.spectra-console-root:not(.spectra-public-surface)) .empty h3 {
     display: block;
     margin-bottom: 5px;

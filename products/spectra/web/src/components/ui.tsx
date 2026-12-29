@@ -68,7 +68,7 @@ export function EmptyState({
   return (
     <SharedEmptyState
       className="empty"
-      title={<strong>{title}</strong>}
+      title={title}
       description={children}
       actions={actions}
     />
