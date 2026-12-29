@@ -394,6 +394,7 @@ export function BaselinesPage() {
       <header className="page-head">
         <div>
           <h1>Baselines</h1>
+          <p>Approved reference runs per suite.</p>
         </div>
       </header>
       <CapabilityBanner />
@@ -408,7 +409,9 @@ export function BaselinesPage() {
               <Link to={mode === "direct" ? "/direct/suites" : "/suites"}>Create suite</Link>
             </Button>
           }
-        />
+        >
+          Run a suite to promote its first baseline.
+        </EmptyState>
       ) : (
         <div className="stack">
           {suites.map((suite) => (
