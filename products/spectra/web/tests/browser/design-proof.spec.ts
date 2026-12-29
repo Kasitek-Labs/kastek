@@ -3,7 +3,6 @@ import { apiJson, shot } from "./artifacts";
 import { signIn } from "./auth";
 import { startDirectFixture } from "./direct-fixture";
 import { pairFixture } from "./direct-pairing";
-import { selectSharedOption } from "./shared-controls";
 import {
   expectDialogFitsViewport,
   expectNoBrowserErrors,
@@ -655,10 +654,10 @@ test("Settings Appearance persists shared preferences, resets, tolerates corrupt
     htmlSurface: "console",
   });
 
-  await selectSharedOption(page, "Colour mode", { label: "Light", exact: true });
-  await selectSharedOption(page, "Density", { label: "Compact", exact: true });
-  await selectSharedOption(page, "Contrast", { label: "High", exact: true });
-  await selectSharedOption(page, "Motion", { label: "Reduced", exact: true });
+  await page.getByRole("group", { name: "Colour mode" }).getByRole("button", { name: "Light", exact: true }).click();
+  await page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact", exact: true }).click();
+  await page.getByRole("group", { name: "Contrast" }).getByRole("button", { name: "High", exact: true }).click();
+  await page.getByRole("group", { name: "Motion" }).getByRole("button", { name: "Reduced", exact: true }).click();
   await page.getByRole("button", { name: "Increase interface size" }).click();
   await expect.poll(async () => (await readState()).mode).toBe("light");
   state = await readState();
@@ -677,13 +676,14 @@ test("Settings Appearance persists shared preferences, resets, tolerates corrupt
   expect(state.stored["kasitek-spectra-motion"]).toBe("reduce");
   expect(state.stored["kasitek-spectra-ui-size"]).toBe("15");
 
-  await page.getByRole("combobox", { name: "Colour mode" }).click();
+  await page.getByRole("button", { name: /^Account menu:/ }).click();
+  await page.getByRole("menu", { name: "Account menu" }).waitFor();
   const portal = await page.evaluate(() => {
     const host = document.querySelector<HTMLElement>(
       ".kt-design[data-shared-design-portal-root]",
     );
-    const content = document.querySelector<HTMLElement>('[data-slot="select-content"]');
-    return host
+    const content = document.querySelector<HTMLElement>(".kt-menu.kt-account-menu");
+    return host && content
       ? {
           mode: host.dataset.mode,
           accent: host.dataset.accent,
@@ -691,7 +691,13 @@ test("Settings Appearance persists shared preferences, resets, tolerates corrupt
           contrast: host.dataset.contrast,
           motion: host.dataset.motion,
           ui: host.style.getPropertyValue("--kt-ui").trim(),
-          font: content ? getComputedStyle(content).fontFamily : "",
+          menuMode: content.dataset.mode,
+          menuAccent: content.dataset.accent,
+          menuDensity: content.dataset.density,
+          menuContrast: content.dataset.contrast,
+          menuMotion: content.dataset.motion,
+          menuUi: content.style.getPropertyValue("--kt-ui").trim(),
+          font: getComputedStyle(content).fontFamily,
         }
       : null;
   });
@@ -702,6 +708,12 @@ test("Settings Appearance persists shared preferences, resets, tolerates corrupt
     contrast: "high",
     motion: "reduce",
     ui: "0.9375rem",
+    menuMode: "light",
+    menuAccent: "spectra",
+    menuDensity: "compact",
+    menuContrast: "high",
+    menuMotion: "reduce",
+    menuUi: "0.9375rem",
   });
   expect(portal?.font).toContain("KTGeist");
   await page.keyboard.press("Escape");
@@ -761,7 +773,8 @@ test("Settings Appearance persists shared preferences, resets, tolerates corrupt
     localStorage.setItem("kasitek-spectra-theme", "light");
   });
   await page.reload();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: /^Account menu:/ }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
   for (const path of ["/", "/login"]) {
     await page.goto(path);

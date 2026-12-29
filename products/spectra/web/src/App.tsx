@@ -3,7 +3,7 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 
 import { BrandLockup, BrandMark } from "@kasitek-labs/ui/brand";
 import { Button } from "@kasitek-labs/ui/button";
 import { Icon, type IconName } from "@kasitek-labs/ui/icons";
-import { WorkspaceSwitcher } from "@kasitek-labs/ui/shell";
+import { AccountMenu, WorkspaceSwitcher, type AccountMenuItem } from "@kasitek-labs/ui/shell";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@kasitek-labs/ui/sheet";
 import { Sidebar, type SidebarSection } from "@kasitek-labs/ui/sidebar";
 import { useSpectra } from "./state/session";
@@ -274,31 +274,57 @@ function ManagedShellContent() {
     />
   );
 
+  const consoleUrl = import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za";
+  const accountItems: AccountMenuItem[] = [
+    { id: "account", label: "Account", icon: <Icon name="UserRound" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    { id: "workspace", label: "Workspace", icon: <Icon name="Settings" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    { id: "members", label: "Members", icon: <Icon name="Users" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    { id: "appearance", label: "Appearance", icon: <Icon name="Palette" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    { id: "billing", label: "Billing & plan", icon: <Icon name="Wallet" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    {
+      id: "sign-out",
+      label: "Sign out",
+      icon: <Icon name="LogOut" size={16} strokeWidth={1.7} aria-hidden="true" />,
+      separatorBefore: true,
+      tone: "danger",
+    },
+  ];
+
   const sidebarFooter = (
-    <>
-      <div className="account-chip">
-        <span className="avatar-dot" aria-hidden="true">
-          {(account?.displayName ?? account?.email ?? "?").slice(0, 1).toUpperCase()}
-        </span>
-        <div>
-          <strong>{account?.displayName}</strong>
-          <small>{account?.email}</small>
-        </div>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="sign-out"
-        onClick={() => {
-          if (isMobile) setNavOpen(false);
-          if (dirty) setPendingNav("__logout__");
-          else signOut();
-        }}
-      >
-        Sign out
-      </Button>
-    </>
+    <AccountMenu
+      triggerVariant="detailed"
+      align="start"
+      user={{
+        name: account?.displayName || account?.email || "Account",
+        email: account?.displayName ? account?.email : undefined,
+      }}
+      items={accountItems}
+      onAction={(id) => {
+        switch (id) {
+          case "account":
+            guardedNavigate("/settings?tab=account");
+            return;
+          case "workspace":
+            guardedNavigate("/settings?tab=workspace");
+            return;
+          case "members":
+            guardedNavigate("/settings?tab=members");
+            return;
+          case "appearance":
+            guardedNavigate("/settings?tab=appearance");
+            return;
+          case "billing":
+            if (isMobile) setNavOpen(false);
+            window.open(`${consoleUrl}/#subscriptions`, "_blank", "noopener,noreferrer");
+            return;
+          case "sign-out":
+            if (isMobile) setNavOpen(false);
+            if (dirty) setPendingNav("__logout__");
+            else signOut();
+            return;
+        }
+      }}
+    />
   );
 
   const openSearch = () => {
@@ -323,7 +349,16 @@ function ManagedShellContent() {
       ) : null}
       {isMobile ? (
         <Sheet open={navOpen} onOpenChange={setNavOpen}>
-          <SheetContent side="left" className="w-80 max-w-[88vw] p-0">
+          <SheetContent
+            side="left"
+            className="w-80 max-w-[88vw] p-0"
+            onPointerDownOutside={(event) => {
+              if ((event.target as Element | null)?.closest?.(".kt-menu")) event.preventDefault();
+            }}
+            onInteractOutside={(event) => {
+              if ((event.target as Element | null)?.closest?.(".kt-menu")) event.preventDefault();
+            }}
+          >
             <SheetHeader className="sr-only">
               <SheetTitle>Navigation</SheetTitle>
               <SheetDescription>Spectra workspace navigation</SheetDescription>
@@ -498,7 +533,7 @@ function DirectShell() {
       <Button
         type="button"
         size="sm"
-        className="sign-out"
+        className="direct-disconnect"
         onClick={() => {
           if (isMobile) setNavOpen(false);
           if (dirty) setPendingNav("__disconnect__");

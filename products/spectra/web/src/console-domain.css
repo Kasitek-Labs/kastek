@@ -605,56 +605,24 @@
     margin-left: auto;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    min-width: 0;
-    padding: 4px 4px 0;
+  :where(.spectra-console-root:not(.spectra-public-surface)) .kt-sidebar-nav {
+    padding-bottom: 12px;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip div {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.25;
+  :where(.spectra-console-root:not(.spectra-public-surface)) .kt-sidebar-footer {
+    border-top: 1px solid var(--kt-line);
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip strong {
-    font-size: 13px;
-    font-weight: 550;
-    color: var(--kt-ink);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip small {
-    font-size: 11.5px;
-    color: var(--kt-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .avatar-dot {
-    width: 27px;
-    height: 27px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--kt-ink) 7%, transparent);
-    color: var(--kt-ink);
-    display: grid;
-    place-items: center;
-    font-size: 11.5px;
-    font-weight: 550;
-    flex: none;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .sign-out {
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-disconnect {
     justify-content: flex-start;
     gap: 8px;
     font-size: 13px;
     padding: 5px 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .appearance-panel {
+    width: 100%;
+    max-width: calc(44rem + 36px);
   }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) .direct-chip {

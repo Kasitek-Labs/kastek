@@ -15,7 +15,7 @@ export function artifactPath(name: string): string {
  */
 export async function shot(page: Page, name: string, extraMask?: string): Promise<void> {
   const selector = [
-    ".account-chip",
+    ".kt-account-wrap",
     ".copy-field",
     'input[type="password"]',
     ...(extraMask ? [extraMask] : []),

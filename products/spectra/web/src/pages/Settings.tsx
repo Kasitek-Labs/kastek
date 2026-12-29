@@ -888,7 +888,7 @@ function AuditTab({ workspaceId, epoch }: { workspaceId: string; epoch: number }
 function AppearanceTab() {
   return (
     <div className="stack">
-      <section className="panel">
+      <section className="panel appearance-panel">
         <div className="panel-head">
           <h2>Appearance</h2>
         </div>

@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { apiJson, artifactPath, shot } from "./artifacts";
 import { signIn } from "./auth";
+import { startDirectFixture } from "./direct-fixture";
+import { pairFixture } from "./direct-pairing";
 import { readSharedOptions, selectSharedOption } from "./shared-controls";
 
 interface ManagedContext {
@@ -1163,4 +1165,98 @@ test("managed run stream reconnects from the last event cursor without duplicate
   expect(streamCursors[0]).toBe(0);
   expect(streamCursors.some((after) => after === Number(firstEvent.seq))).toBe(true);
   await shot(page, "managed-16-stream-reconnect");
+});
+
+test("AccountMenu guards dirty edits on navigation and sign out while direct mode keeps Disconnect guard", async ({ page }) => {
+  const stamp = Date.now();
+  await signIn(page, `account.menu.${stamp}@example.com`, "Account Menu Browser");
+  await page.waitForURL("**/overview");
+  const context = await managedContext(page);
+
+  await test.step("AccountMenu guards Account navigation and Sign out when a suite has unsaved edits", async () => {
+    await page.goto(`/suites/${context.suiteId}`);
+    const nameInput = page.getByLabel("Suite name");
+    await nameInput.waitFor();
+    const originalName = await nameInput.inputValue();
+    await nameInput.fill(`${originalName} (unsaved)`);
+
+    await page.getByRole("button", { name: /^Account menu:/ }).click();
+    const menu = page.getByRole("menu", { name: "Account menu" });
+    await menu.waitFor();
+    await menu.getByRole("menuitem", { name: "Account" }).click();
+
+    const navGuard = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
+    await navGuard.waitFor();
+    await navGuard.getByRole("button", { name: "Cancel" }).click();
+    expect(page.url()).toContain(`/suites/${context.suiteId}`);
+    expect(await nameInput.inputValue()).toBe(`${originalName} (unsaved)`);
+
+    await page.getByRole("button", { name: /^Account menu:/ }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    const logoutGuard = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
+    await logoutGuard.waitFor();
+    await logoutGuard.getByRole("button", { name: "Cancel" }).click();
+    expect(page.url()).toContain(`/suites/${context.suiteId}`);
+    expect(await nameInput.inputValue()).toBe(`${originalName} (unsaved)`);
+
+    await page.getByRole("button", { name: /^Account menu:/ }).click();
+    await page.getByRole("menuitem", { name: "Account" }).click();
+    const confirmAccount = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
+    await confirmAccount.waitFor();
+    await confirmAccount.getByRole("button", { name: "Discard and leave" }).click();
+    await page.waitForURL(/\/settings\?tab=account/);
+    await page.getByRole("heading", { name: "Account" }).waitFor();
+  });
+
+  await test.step("mobile Sheet AccountMenu navigates to Appearance and closes the Sheet", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/overview");
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    const navSheet = page.getByRole("dialog", { name: "Navigation" });
+    await navSheet.waitFor();
+    await navSheet.getByRole("button", { name: /^Account menu:/ }).click();
+    const mobileMenu = page.getByRole("menu", { name: "Account menu" });
+    await mobileMenu.waitFor();
+    await mobileMenu.getByRole("menuitem", { name: "Appearance" }).click();
+    await page.waitForURL(/\/settings\?tab=appearance/);
+    await expect(navSheet).toHaveCount(0);
+    await page.getByRole("heading", { name: "Appearance" }).waitFor();
+    await page.setViewportSize({ width: 1360, height: 900 });
+  });
+
+  await test.step("DirectShell keeps Disconnect button with dirty guard instead of Sign out", async () => {
+    const fixture = await startDirectFixture({ workspaceName: "Direct guard workspace", token: "direct-guard-token" });
+    try {
+      await pairFixture(page, fixture, { name: "Direct guard server", workspaceId: context.workspaceId });
+      await page.waitForURL("**/direct");
+      await expect(page.getByText("Workspace data stays on your server.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Disconnect", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Account menu:/ })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+
+      await page.getByRole("link", { name: "Suites", exact: true }).click();
+      await page.waitForURL("**/direct/suites");
+      await page.getByRole("link", { name: /Sample: support replies/ }).click();
+      await page.waitForURL("**/direct/suites/support");
+      const nameInput = page.getByLabel("Suite name");
+      await nameInput.waitFor();
+      const originalName = await nameInput.inputValue();
+      await nameInput.fill(`${originalName} (unsaved)`);
+
+      await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+      const guard = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
+      await guard.waitFor();
+      await guard.getByRole("button", { name: "Cancel" }).click();
+      expect(page.url()).toContain("/direct/suites/");
+      expect(await nameInput.inputValue()).toBe(`${originalName} (unsaved)`);
+
+      await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+      const confirmDisconnect = page.getByRole("alertdialog", { name: "Discard unsaved edits?" });
+      await confirmDisconnect.waitFor();
+      await confirmDisconnect.getByRole("button", { name: "Discard and continue" }).click();
+      await page.waitForURL("**/servers");
+    } finally {
+      await fixture.close();
+    }
+  });
 });
