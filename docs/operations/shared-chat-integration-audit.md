@@ -29,8 +29,10 @@ dependency.
   54 tests passed. Three database tests were skipped.
 - Spectra `ac792cdfc` gates New chat for viewers and advertises Agno's current
   adapter as non-streaming. Six chat API tests and the web typecheck passed.
-- Agent Server/Runtime reasoning execution and removal of Nexus's old fallback
-  are still being implemented. The fixes above do not establish full completion
+- Nexus's old chat fallback was removed in `7ea14f32c`. Focused typecheck,
+  19 unit tests and two shared-chat browser tests passed. Dead fallback CSS and
+  outdated rollout documentation were cleaned up in `79eccee3a`.
+- Agent Server/Runtime reasoning execution is still being implemented. The fixes above do not establish full completion
   of #169 or #170.
 
 ## Verdict summary
@@ -54,7 +56,7 @@ dependency.
 
 ## Confirmed gaps — #169
 
-### 1. Nexus legacy chat is still a live, bespoke surface
+### 1. Nexus bespoke fallback — resolved after the baseline audit
 - Evidence: `products/cloud/web/src/nexus-ui/features/AgentDetail.tsx:321-330`
   selects `AgentPlayground` when `?legacyChat=1` or localStorage
   `nexus.chat.ui === "off"`; `:558-566` renders `<AgentPlayground>` instead of
@@ -256,7 +258,7 @@ dependency.
 
 ## Actionable checks before claiming completion
 
-- [ ] Remove/retire `AgentDetail.tsx` legacy chat branch and `.pg-chat*` CSS, or
+- [x] Remove/retire `AgentDetail.tsx` legacy chat branch and `.pg-chat*` CSS, or
       document it as supported with shared-seam tests; stop relying on
       `?legacyChat=1` browser coverage for playground flows.
 - [ ] Decide `ModelBindingPicker` scope; if in scope migrate it to shared
