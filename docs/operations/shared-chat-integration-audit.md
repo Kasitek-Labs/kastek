@@ -1,32 +1,53 @@
 # Shared chat integration audit (#169 / #170)
 
 Date: 2026-12-29. Read-only code audit against the checklists in
-`Kasitek-Labs/kastek#169` and `#170`. Baseline: `main` at `ae18d5166`, plus
-uncommitted working-tree edits for the parent-owned reasoning-effort picker
-integration (see caveat below). No live/browser run was executed for this audit;
-findings are from source, tests present in the tree, and issue checklists. Do not
-treat unit tests alone as proof of completion.
+`Kasitek-Labs/kastek#169` and `#170`. Baseline branch: `feat/shared-chat-ui` at
+`951cdbea4` (includes `ae18d5166`, `9913830c4`, `74147f401`; parent reasoning
+picker committed in `951cdbea4`). Design baseline: `5b3d7d4` plus `8d24b13`. No
+live/browser run was executed for this audit. Findings are from source, tests
+present in the tree, and issue checklists. Do not treat unit tests alone as proof
+of completion.
 
-Working-tree caveat: the current uncommitted tree adds reasoning-effort props in
-`AgentChat.tsx` / `PlaygroundModelPicker.tsx` / `chatAdapters.ts` and pins
-`@kasitek/design` to `file:/home/enoch/aworkspace/design/packages/design` in root
-`package.json:92` and `pnpm-lock.yaml:12,2571,10349`. Those edits are not part of
-this audit commit. The `file:` override violates the #169 guardrail and must not
-be committed; keep the published semver dependency.
+Local design override: root `package.json:92` and `pnpm-lock.yaml:12,2571,10349`
+currently pin `@kasitek/design` to
+`file:/home/enoch/aworkspace/design/packages/design`. That override is explicitly
+authorized by the user for visual polish and intentionally uncommitted until the
+design publish is approved; it is not a guardrail violation. Release status
+remains pending: `@kasitek/design` publication/bump per #169 Phase 2.1 has not
+been approved/performed, and the override must not be committed as the release
+dependency.
+
+## Verified corrections after the baseline audit
+
+- Nexus picker effort controls and session payloads are wired in `951cdbea4`.
+  All 187 Nexus unit tests passed, plus a focused real-browser picker test with
+  asynchronous saves, effort restoration, unsupported-model reset and Auto.
+- Design fixes `5b3d7d4` and `8d24b13` preserve labels for paginated selections
+  and keep the effort chooser open during saves. All nine chat-seam checks passed.
+- Managed inference `1ff5b74df` preserves explicitly advertised effort levels
+  and validates and forwards selections to OpenRouter. Cloud API typecheck and
+  54 tests passed. Three database tests were skipped.
+- Spectra `ac792cdfc` gates New chat for viewers and advertises Agno's current
+  adapter as non-streaming. Six chat API tests and the web typecheck passed.
+- Agent Server/Runtime reasoning execution and removal of Nexus's old fallback
+  are still being implemented. The fixes above do not establish full completion
+  of #169 or #170.
 
 ## Verdict summary
 
-- **#169 is partial.** Nexus `AgentChat` / `ActivityTrace` and Dashboard
-  `contextual-assistant.tsx`, plus Spectra trial trace/transcript, use
-  `@kasitek-labs/ui/chat`. But Nexus still has a selectable legacy chat surface,
-  another model-picker surface remains bespoke, the chat seam is undocumented in
-  `packages/ui/README.md`, and the required live chat browser test is skipped in
-  this environment.
+- **#169 is partial; release pending.** Nexus `AgentChat` / `ActivityTrace` and
+  Dashboard `contextual-assistant.tsx`, plus Spectra trial trace/transcript, use
+  `@kasitek-labs/ui/chat`. But Nexus still has a selectable legacy chat surface
+  (root is delegating its removal; not resolved until edits/tests land), another
+  model-picker surface remains bespoke, the chat seam is undocumented in
+  `packages/ui/README.md`, the Design publish/bump is pending approval, and the
+  required live chat browser test is skipped in this environment.
 - **#170 is partial.** Managed Nexus/Agno/http-json chat routes, session
   persistence, SSE framing, approvals/trace inspection, and unavailable states
   exist. Direct mode is explicitly not implemented, stale streaming turns are not
-  recovered after restart, Agno's streaming capability flag is overstated, and
-  the required Spectra browser chat tests are absent.
+  recovered after restart, the required Spectra browser chat tests are absent,
+  and root is fixing Spectra viewer New chat and the false Agno streaming flag
+  (not resolved until edits/tests land).
 - **Activity payload visibility is correct in shared chat surfaces.** Details
   below; the separate developer Activity/inspection screens are not the shared
   conversational activity component.
@@ -61,8 +82,8 @@ be committed; keep the published semver dependency.
 - Scope: #169 names only `PlaygroundModelPicker.tsx`, so this is a scope decision
   rather than a checklist miss; if "all Nexus model picker surfaces" is intended
   to converge, `ModelBindingPicker` remains unfinished integration.
-- Reasoning picker: parent-owned working-tree change; the committed baseline has
-  no `effort` wiring. Not counted as an additional gap here.
+- Reasoning picker frontend is committed. See the verified corrections above for
+  remaining Agent Server/Runtime work.
 
 ### 3. Shared composer attachments/voice are not wired to any product API
 - Evidence: `packages/ui/src/chat.tsx` exports `ConversationComposer`,
