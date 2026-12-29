@@ -23,12 +23,9 @@ Delete removes chats from history, search, context and streams immediately; Agen
 
 ## Feature flag and rollback
 
-The new Chat UI is enabled by default. Roll back per browser without dropping saved data:
-
-- `localStorage.setItem("nexus.chat.ui", "off")`, or
-- append `?legacyChat=1` to the agent page.
-
-The legacy in-memory Playground renders behind this switch and the saved chat rows/transcripts remain on Agent Server for compatible reads. `/playground` routes still redirect to `/chat`.
+AgentChat is the shared chat surface. The former browser overrides
+`nexus.chat.ui` and `?legacyChat=1` have been removed.
+`/playground` routes redirect to `/chat`.
 
 ## Pilot and measurement
 
@@ -38,4 +35,4 @@ Pilot locally with Lina and an isolated second account on isolated Agent Server/
 
 - `pnpm --filter @kasitek/cloud-web typecheck`, `test`, `build`.
 - Real browser E2E: `products/cloud/web/tests/browser/chat.browser.test.mjs` (isolated Vite fixture + real isolated Agent Server/Postgres + Playwright; requires `CHAT_E2E_DATABASE_URL`). Covers desktop/mobile, reload, two chats with different models, history actions, Draft, reload mid-stream/reconnect, Stop, Retry, ownership isolation/identity reset/revoked access, long transcript pagination/scroll preservation, and Live deploy/rollback with inline version transitions, pinned-chat header and in-flight version retention.
-- Legacy rollback regression: `products/cloud/web/tests/browser/playground.browser.test.mjs`.
+- Shared chat and ignored legacy-override regression: `products/cloud/web/tests/browser/playground.browser.test.mjs`.

@@ -73,4 +73,9 @@ pnpm --filter @kasitek/cloud-web build
 
 Workspace admins/owners configure the official pre-registered MCP provider families (Google shared by Gmail, Calendar and Drive, Slack, GitHub, Asana, PayPal and Box) in **Settings → OAuth apps**. The panel shows workspace/deployment status, masked client ID with reveal/copy, read-only callback URL and scopes, write-only secret configure/replace flows and remove confirmation with reconnect guidance. The Tools Connect modal no longer asks for per-connection OAuth client credentials; missing apps show setup guidance and members see status without client IDs. Automatic providers such as Linear keep using DCR/CIMD with no app setup. See [Nexus MCP OAuth apps](../docs/mcp-oauth-apps.md).
 
-`test:browser` includes an isolated Playwright fixture under `tests/fixtures/playground/` that verifies Markdown rendering, XSS handling, click-to-load images, IME/keyboard behavior, draft context isolation, per-thread Live sessions, stop/retry, autoscroll, model picking/filtering/pagination/keyboard selection, per-chat model isolation and reset, Live session model overrides, and a small dark viewport without using live workspace services.
+`tests/browser/playground.browser.test.mjs` exercises the shared AgentChat surface,
+verifies removed browser overrides cannot select the old UI, and checks the model picker
+in a compact dark viewport. `model-picker.browser.test.mjs` checks effort saves,
+restoration, Auto and switching to a model without effort support.
+The full persistent-chat journeys in `chat.browser.test.mjs` require
+`CHAT_E2E_DATABASE_URL`; they are skipped when that database is unavailable.
