@@ -167,9 +167,16 @@ export function Popover({
       if (!anchor) return;
       const anchorRect = anchor.getBoundingClientRect();
       const layerRect = layerRef.current?.getBoundingClientRect() ?? null;
-      setPosition(
-        computePopoverPosition(anchorRect, layerRect, placement, offset, matchWidth),
-      );
+      const next = computePopoverPosition(anchorRect, layerRect, placement, offset, matchWidth);
+      // A transformed dialog establishes the containing block for fixed children.
+      // Convert viewport coordinates into that block after portalling inside it.
+      const containingBlock = layerRef.current?.offsetParent;
+      if (containingBlock instanceof HTMLElement) {
+        const rect = containingBlock.getBoundingClientRect();
+        next.top += containingBlock.scrollTop - rect.top - containingBlock.clientTop;
+        next.left += containingBlock.scrollLeft - rect.left - containingBlock.clientLeft;
+      }
+      setPosition(next);
     };
     updatePosition();
     const frame = typeof requestAnimationFrame === "function"
