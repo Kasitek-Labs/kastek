@@ -227,6 +227,26 @@ export function SpectraChatPanel({
       return;
     }
 
+    if (event.type === "reasoning.delta") {
+      const previousId = activeAssistantIdRef.current;
+      const targetId = event.turnId || previousId;
+      if (!targetId) return;
+      setSending(false);
+      setStreaming(true);
+      setTurns((current) =>
+        current.map((turn) => {
+          if (turn.id !== targetId && (previousId === null || turn.id !== previousId)) return turn;
+          const combined = (turn.reasoning ?? "") + event.delta;
+          return {
+            ...turn,
+            reasoning: combined.length <= 16_000 ? combined : combined.slice(0, 16_000),
+            status: "streaming",
+          };
+        }),
+      );
+      return;
+    }
+
     if (event.type === "text.delta") {
       const previousId = activeAssistantIdRef.current;
       const targetId = event.turnId || previousId;
@@ -729,10 +749,11 @@ export function SpectraChatPanel({
 
         const activitySteps = turn.activitySteps ?? [];
         const approvals = turn.approvals ?? [];
-        const hasTools = activitySteps.length > 0 || approvals.length > 0;
+        const hasReasoning = Boolean(turn.reasoning);
+        const hasTools = activitySteps.length > 0 || approvals.length > 0 || hasReasoning;
         const turnActivity =
           turn.status === "streaming"
-            ? !turn.content && activitySteps.length === 0
+            ? !turn.content && activitySteps.length === 0 && !hasReasoning
               ? "streaming"
               : undefined
             : turnStatusToActivity(turn.status);
@@ -749,10 +770,11 @@ export function SpectraChatPanel({
             >
               {hasTools ? (
                 <div className="stack" style={{ gap: 8 }}>
-                  {activitySteps.length > 0 ? (
+                  {activitySteps.length > 0 || hasReasoning ? (
                     <ExecutionActivity
                       title="Activity"
                       live={turn.status === "streaming"}
+                      thinking={turn.reasoning || undefined}
                       steps={chatActivityToExecutionSteps(activitySteps)}
                     />
                   ) : null}

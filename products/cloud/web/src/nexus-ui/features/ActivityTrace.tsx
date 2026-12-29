@@ -118,9 +118,7 @@ function useAnnouncement(activity: RunActivity): string {
             : activity.phase === "cancelled"
               ? "Run stopped."
               : activity.phase === "completed"
-                ? activity.hasErrors
-                  ? "Run completed with errors."
-                  : "Run completed."
+                ? "Run completed."
                 : activity.retrying
                   ? "Retrying."
                   : activity.phase === "paused"
@@ -289,6 +287,8 @@ export function ActivityTrace({
       <ExecutionActivity
         label="Run activity"
         steps={displayedSteps}
+        thinking={activity.reasoningText || undefined}
+        pinErrors={activity.phase !== "completed"}
         live={active}
         actions={actions}
         open={open}
@@ -441,6 +441,8 @@ export function HistoricalActivityTrace({
       <ExecutionActivity
         label="Run activity summary"
         steps={open && execution ? execution.steps : []}
+        thinking={open && detailActivity?.reasoningText ? detailActivity.reasoningText : undefined}
+        pinErrors={headerActivity?.phase !== "completed"}
         actions={actions}
         open={open}
         onOpenChange={handleOpenChange}

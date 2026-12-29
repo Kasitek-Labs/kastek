@@ -8,6 +8,7 @@ import {
   attemptStateLabel,
   elapsedSince,
   formatDuration,
+  formatToolLabel,
   isActivityTerminal,
   simulatedLabel,
   stepAttemptHistory,
@@ -133,8 +134,29 @@ const DESCRIPTIVE_STATE_LABELS = new Set([
   "working",
 ]);
 
-function stepDescription(step: ActivityStep, activity: RunActivity): string | undefined {
+const SETTLED_STEP_STATUSES = new Set<ExecutionStepStatus>([
+  "success",
+  "error",
+  "denied",
+  "cancelled",
+]);
+
+function stepDescription(
+  step: ActivityStep,
+  activity: RunActivity,
+  count = 1,
+  includeRawToolId = true,
+): string | undefined {
   const parts: string[] = [];
+  if (includeRawToolId && step.kind === "tool" && step.toolName) {
+    const formatted = formatToolLabel(step.toolName, step.mcpServerName, step.mcpToolName);
+    if (formatted.rawToolName && formatted.rawToolName.toLowerCase() !== step.label.toLowerCase()) {
+      parts.push(formatted.rawToolName);
+    }
+  }
+  if (count > 1) {
+    parts.push(`×${count}`);
+  }
   const attemptSummary = stepAttemptSummary(step);
   if (attemptSummary) parts.push(attemptSummary);
   if (step.simulated || (activity.mode === "draft" && step.kind === "tool")) {
@@ -145,6 +167,82 @@ function stepDescription(step: ActivityStep, activity: RunActivity): string | un
     parts.push(stateLabel);
   }
   return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+function projectVisibleSteps(
+  visibleSteps: readonly ActivityStep[],
+  activity: RunActivity,
+  now: number,
+): ExecutionStep[] {
+  const result: ExecutionStep[] = [];
+  const groupedIndex = new Map<string, { index: number; count: number; totalDurationMs: number; hasDuration: boolean; step: ActivityStep; status: ExecutionStepStatus; isInternal: boolean }>();
+
+  for (const step of visibleSteps) {
+    const status = mapStepStatus(step);
+    const durationMs = stepDuration(step, now);
+    const formatted =
+      step.kind === "tool"
+        ? formatToolLabel(step.toolName, step.mcpServerName, step.mcpToolName)
+        : undefined;
+    const isInternal = Boolean(formatted?.internal);
+    const canGroup = step.kind === "tool" && SETTLED_STEP_STATUSES.has(status) && (isInternal || Boolean(step.toolName));
+    const groupKey = canGroup
+      ? isInternal
+        ? `internal:${step.label}:${status}`
+        : `tool:${step.toolName}:${status}`
+      : null;
+
+    if (groupKey && groupedIndex.has(groupKey)) {
+      const entry = groupedIndex.get(groupKey)!;
+      entry.count += 1;
+      if (durationMs !== undefined) {
+        entry.totalDurationMs += durationMs;
+        entry.hasDuration = true;
+      }
+      const description = stepDescription(entry.step, activity, entry.count, !entry.isInternal);
+      const existing = result[entry.index]!;
+      const nextStep: ExecutionStep = {
+        ...existing,
+        ...(description ? { description } : {}),
+        ...(entry.hasDuration
+          ? {
+              durationMs: entry.totalDurationMs,
+              duration: formatDuration(entry.totalDurationMs),
+            }
+          : {}),
+      };
+      if (!description) delete nextStep.description;
+      if (!existing.error && step.error) nextStep.error = step.error;
+      result[entry.index] = nextStep;
+      continue;
+    }
+
+    const description = stepDescription(step, activity, 1, !isInternal);
+    const projected: ExecutionStep = {
+      id: step.id,
+      name: step.label,
+      kind: mapStepKind(step.kind),
+      status,
+      ...(description ? { description } : {}),
+      ...(durationMs !== undefined ? { durationMs, duration: formatDuration(durationMs) } : {}),
+      ...(step.error ? { error: step.error } : {}),
+    };
+    const index = result.length;
+    result.push(projected);
+    if (groupKey) {
+      groupedIndex.set(groupKey, {
+        index,
+        count: 1,
+        totalDurationMs: durationMs ?? 0,
+        hasDuration: durationMs !== undefined,
+        step,
+        status,
+        isInternal,
+      });
+    }
+  }
+
+  return result;
 }
 
 function elapsedForRun(activity: RunActivity, now: number, startedAtMs?: number): number | undefined {
@@ -191,20 +289,10 @@ export function runActivityToExecutionProps(
 
   const steps: ExecutionStep[] =
     activity.steps.length === 0
-      ? [fallbackStepForPhase(activity)]
-      : visible.steps.map((step) => {
-          const durationMs = stepDuration(step, now);
-          const description = stepDescription(step, activity);
-          return {
-            id: step.id,
-            name: step.label,
-            kind: mapStepKind(step.kind),
-            status: mapStepStatus(step),
-            ...(description ? { description } : {}),
-            ...(durationMs !== undefined ? { durationMs, duration: formatDuration(durationMs) } : {}),
-            ...(step.error ? { error: step.error } : {}),
-          };
-        });
+      ? activity.reasoningText && !isActivityTerminal(activity)
+        ? []
+        : [fallbackStepForPhase(activity)]
+      : projectVisibleSteps(visible.steps, activity, now);
 
   const busyIds = new Set([
     ...(opts.decidingRequestIds ?? []),

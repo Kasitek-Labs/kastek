@@ -56,6 +56,8 @@ export interface ActivityStep {
   kind: "tool" | "knowledge" | "model" | "child" | "run";
   callId?: string;
   toolName?: string;
+  mcpServerName?: string;
+  mcpToolName?: string;
   label: string;
   state: StepState | "progress";
   attempt: number;
@@ -92,6 +94,10 @@ export interface RunActivity {
   seenEventIds: string[];
   /** Event IDs whose text deltas were applied, so replay can skip them. */
   textEventIds: string[];
+  /** Streamed reasoning text (capped), rendered muted without a heading. */
+  reasoningText?: string;
+  /** Event IDs whose reasoning deltas were applied. */
+  reasoningEventIds: string[];
   replayComplete: boolean;
   updatedAt: number;
   /** Compact summary returned with a transcript page. */
@@ -148,6 +154,7 @@ export function createRunActivity(scope: RunScope, mode: RunActivityMode = "live
     terminal: false,
     seenEventIds: [],
     textEventIds: [],
+    reasoningEventIds: [],
     replayComplete: false,
     updatedAt: 0,
   };
@@ -511,6 +518,7 @@ function cloneActivity(activity: RunActivity): RunActivity {
     approvals: activity.approvals.map((approval) => ({ ...approval })),
     seenEventIds: [...activity.seenEventIds],
     textEventIds: [...activity.textEventIds],
+    reasoningEventIds: [...activity.reasoningEventIds],
     ...(activity.retrying ? { retrying: { ...activity.retrying } } : {}),
   };
 }
@@ -521,30 +529,143 @@ function toolStepId(callId?: string, toolName?: string, fallbackId?: string): st
   return `tool:approval:${fallbackId ?? "unknown"}`;
 }
 
-function toolActionLabel(toolName: string | undefined, state: string): string {
-  const name = toolName || "tool";
-  switch (state) {
-    case "requested":
-      return `Requested ${name}`;
-    case "waiting":
-      return `Requested ${name}`;
-    case "running":
-      return `Calling ${name}`;
-    case "done":
-      return `Called ${name}`;
-    case "failed":
-      return `Failed ${name}`;
-    case "denied":
-      return `Denied ${name}`;
-    case "timed_out":
-      return `Timed out ${name}`;
-    case "expired":
-      return `Requested ${name}`;
-    case "cancelled":
-      return `Cancelled ${name}`;
-    default:
-      return `Requested ${name}`;
+const INTERNAL_DISCOVERY_TOOLS = new Set([
+  "search_tools",
+  "list_tools",
+  "describe_tools",
+  "load_tools",
+]);
+
+const KNOWN_MCP_SERVERS: Readonly<Record<string, string>> = {
+  linear: "Linear",
+  github: "GitHub",
+  gitlab: "GitLab",
+  slack: "Slack",
+  notion: "Notion",
+  jira: "Jira",
+  asana: "Asana",
+  gmail: "Gmail",
+  gdrive: "Google Drive",
+  hubspot: "HubSpot",
+  salesforce: "Salesforce",
+  zendesk: "Zendesk",
+  figma: "Figma",
+  postgres: "Postgres",
+  supabase: "Supabase",
+  stripe: "Stripe",
+  sentry: "Sentry",
+  datadog: "Datadog",
+};
+
+const LABEL_ACRONYMS: Readonly<Record<string, string>> = {
+  url: "URL",
+  uri: "URI",
+  id: "ID",
+  ids: "IDs",
+  api: "API",
+  sql: "SQL",
+  mcp: "MCP",
+  http: "HTTP",
+  json: "JSON",
+  html: "HTML",
+  pdf: "PDF",
+  csv: "CSV",
+  pr: "PR",
+  prs: "PRs",
+  ui: "UI",
+};
+
+function splitToolWords(raw: string): string[] {
+  return raw
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[_.\-\/]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function formatServerName(raw: string): string {
+  const lower = raw.trim().toLowerCase();
+  if (KNOWN_MCP_SERVERS[lower]) return KNOWN_MCP_SERVERS[lower]!;
+  return splitToolWords(raw)
+    .map((word) => {
+      const w = word.toLowerCase();
+      return LABEL_ACRONYMS[w] ?? `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`;
+    })
+    .join(" ");
+}
+
+function formatSentenceWords(raw: string): string {
+  const words = splitToolWords(raw);
+  if (words.length === 0) return raw;
+  return words
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      if (LABEL_ACRONYMS[lower]) return LABEL_ACRONYMS[lower]!;
+      return index === 0
+        ? `${lower.charAt(0).toUpperCase()}${lower.slice(1)}`
+        : lower;
+    })
+    .join(" ");
+}
+
+export interface FormattedToolLabel {
+  label: string;
+  rawToolName?: string;
+  internal?: boolean;
+}
+
+/**
+ * Format a raw tool identifier into a concise, builder-friendly label while
+ * retaining the raw identifier as subtle secondary metadata when it differs.
+ */
+export function formatToolLabel(
+  toolName?: string,
+  mcpServerName?: string,
+  mcpToolName?: string,
+): FormattedToolLabel {
+  const raw = toolName?.trim() || "";
+  if (raw && INTERNAL_DISCOVERY_TOOLS.has(raw.toLowerCase())) {
+    return { label: "Loaded tools", rawToolName: raw, internal: true };
   }
+  let server = mcpServerName?.trim();
+  let action = mcpToolName?.trim();
+  if ((!server || !action) && raw.startsWith("mcp_")) {
+    const remainder = raw.slice(4);
+    const sep = remainder.indexOf("__");
+    if (sep > 0 && sep + 2 < remainder.length) {
+      server = server || remainder.slice(0, sep);
+      action = action || remainder.slice(sep + 2);
+    }
+  }
+  if (server && action) {
+    return {
+      label: `${formatServerName(server)} · ${formatSentenceWords(action)}`,
+      ...(raw ? { rawToolName: raw } : {}),
+    };
+  }
+  if (!raw) return { label: "Tool" };
+  const label = formatSentenceWords(raw);
+  const differs = label.toLowerCase() !== raw.toLowerCase();
+  return {
+    label,
+    ...(differs ? { rawToolName: raw } : {}),
+  };
+}
+
+function toolActionLabel(
+  toolName: string | undefined,
+  state: string,
+  provenance?: { mcpServerName?: string; mcpToolName?: string },
+): string {
+  const formatted = formatToolLabel(toolName, provenance?.mcpServerName, provenance?.mcpToolName);
+  if (formatted.internal) {
+    return state === "running" || state === "requested" || state === "pending" || state === "waiting"
+      ? "Finding tools"
+      : "Loaded tools";
+  }
+  return formatted.label;
 }
 
 interface StepMatch {
@@ -552,6 +673,8 @@ interface StepMatch {
   kind: ActivityStep["kind"];
   callId?: string;
   toolName?: string;
+  mcpServerName?: string;
+  mcpToolName?: string;
   label?: string;
   simulated?: boolean;
 }
@@ -562,6 +685,8 @@ function createStep(match: StepMatch): ActivityStep {
     kind: match.kind,
     ...(match.callId ? { callId: match.callId } : {}),
     ...(match.toolName ? { toolName: match.toolName } : {}),
+    ...(match.mcpServerName ? { mcpServerName: match.mcpServerName } : {}),
+    ...(match.mcpToolName ? { mcpToolName: match.mcpToolName } : {}),
     label: match.label ?? "Working",
     state: "pending",
     attempt: 0,
@@ -580,6 +705,8 @@ function upsertStep(steps: ActivityStep[], match: StepMatch, eventType?: string)
   } else {
     if (match.callId && !step.callId) step.callId = match.callId;
     if (match.toolName && !step.toolName) step.toolName = match.toolName;
+    if (match.mcpServerName && !step.mcpServerName) step.mcpServerName = match.mcpServerName;
+    if (match.mcpToolName && !step.mcpToolName) step.mcpToolName = match.mcpToolName;
     if (match.simulated) step.simulated = true;
     if (match.label && (step.label === "Working" || !step.label)) step.label = match.label;
   }
@@ -756,10 +883,25 @@ function closeOpenSteps(activity: RunActivity, outcome: StepState, at: number | 
   }
 }
 
+const REASONING_TEXT_MAX_CHARS = 16_000;
+
 function markTextEvent(activity: RunActivity, event: NormalizedRunEvent) {
   if (event.type !== "text.delta") return;
   if (textDeltaOf(event.data) === undefined) return;
   if (!activity.textEventIds.includes(event.id)) activity.textEventIds.push(event.id);
+}
+
+function markReasoningEvent(activity: RunActivity, event: NormalizedRunEvent) {
+  if (event.type !== "reasoning.delta") return;
+  const delta = textDeltaOf(event.data);
+  if (delta === undefined || !delta) return;
+  if (activity.reasoningEventIds.includes(event.id)) return;
+  activity.reasoningEventIds.push(event.id);
+  const combined = `${activity.reasoningText ?? ""}${delta}`;
+  activity.reasoningText =
+    combined.length <= REASONING_TEXT_MAX_CHARS
+      ? combined
+      : combined.slice(0, REASONING_TEXT_MAX_CHARS);
 }
 
 /** Apply the server's authoritative run status without regressing live terminal state. */
@@ -918,6 +1060,12 @@ export function applyRunEvent(
   }
 
   const toolName = str(data.toolName) ?? str(data.tool) ?? "tool";
+  const mcpServerName = str(data.mcpServerName);
+  const mcpToolName = str(data.mcpToolName);
+  const provenance = {
+    ...(mcpServerName ? { mcpServerName } : {}),
+    ...(mcpToolName ? { mcpToolName } : {}),
+  };
   const callId = str(data.callId) ?? str(data.opId) ?? str(data.toolCallId);
   const simulated =
     /simulat|sandbox/i.test(str(data.effect) ?? "") || data.simulated === true;
@@ -926,11 +1074,18 @@ export function applyRunEvent(
     kind: "tool",
     ...(callId ? { callId } : {}),
     toolName,
+    ...provenance,
     label,
     simulated,
   });
 
   switch (type) {
+    case "reasoning.delta":
+      next.phase =
+        next.phase === "queued" || next.phase === "waiting" ? "working" : next.phase;
+      delete next.retrying;
+      markReasoningEvent(next, event);
+      break;
     case "text.delta":
       next.phase =
         next.phase === "queued" || next.phase === "waiting" ? "working" : next.phase;
@@ -1132,14 +1287,20 @@ export function applyRunEvent(
     case "provider.served":
       break;
     case "tool.requested": {
-      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "requested")), type);
+      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "requested", provenance)), type);
       noteStepSeen(step, event.timestampMs);
       if (!TERMINAL_STEP_STATES.has(step.state)) {
         if (step.state !== "running" && step.state !== "waiting" && step.state !== "pending") {
           step.state = "pending";
-          step.label = toolActionLabel(toolName, "requested");
+          step.label = toolActionLabel(toolName, "requested", {
+            mcpServerName: step.mcpServerName,
+            mcpToolName: step.mcpToolName,
+          });
         } else if (step.state === "pending") {
-          step.label = toolActionLabel(toolName, "requested");
+          step.label = toolActionLabel(toolName, "requested", {
+            mcpServerName: step.mcpServerName,
+            mcpToolName: step.mcpToolName,
+          });
         }
       }
       if (next.phase === "queued") setPhase(next, "working");
@@ -1151,7 +1312,7 @@ export function applyRunEvent(
         (candidate) => candidate.id === toolStepId(callId, toolName),
       )?.attempt;
       const attempt = Math.max(1, explicitAttempt ?? Math.max(1, previousAttempt ?? 0));
-      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "running")), type);
+      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "running", provenance)), type);
       // Out-of-order or overlapping deliveries must not regress a terminal
       // outcome; only a newer server-confirmed attempt may start again.
       const existingTerminal =
@@ -1161,7 +1322,10 @@ export function applyRunEvent(
         step.state = "running";
         delete step.approved;
         delete step.error;
-        step.label = toolActionLabel(toolName, "running");
+        step.label = toolActionLabel(toolName, "running", {
+          mcpServerName: step.mcpServerName,
+          mcpToolName: step.mcpToolName,
+        });
         if (event.timestampMs !== undefined) {
           if (step.startedAt === undefined || attempt > 1) step.startedAt = event.timestampMs;
         }
@@ -1176,12 +1340,15 @@ export function applyRunEvent(
     }
     case "tool.retried": {
       const explicitAttempt = integer(data.attempt);
-      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "requested")), type);
+      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "requested", provenance)), type);
       if (TERMINAL_STEP_STATES.has(step.state) && step.attempt > (explicitAttempt ?? 0)) break;
       const attempt = Math.max(1, explicitAttempt ?? step.attempt ?? 1);
       step.approved = false;
       step.state = "pending";
-      step.label = `Retrying ${toolName}`;
+      step.label = toolActionLabel(toolName, "requested", {
+        mcpServerName: step.mcpServerName,
+        mcpToolName: step.mcpToolName,
+      });
       step.error = undefined;
       const reason = str(data.reason);
       markAttemptEnd(step, attempt, event.timestampMs, "failed", reason);
@@ -1190,7 +1357,7 @@ export function applyRunEvent(
     }
     case "tool.completed":
     case "tool.failed": {
-      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "done")), type);
+      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "done", provenance)), type);
       const failed = type === "tool.failed" || data.isError === true;
       const specific =
         step.state === "denied" ||
@@ -1208,7 +1375,10 @@ export function applyRunEvent(
       if (!specific && !regressive) {
         if (!TERMINAL_STEP_STATES.has(step.state) || newerAttempt) {
           step.state = failed ? "failed" : "done";
-          step.label = toolActionLabel(toolName, failed ? "failed" : "done");
+          step.label = toolActionLabel(toolName, failed ? "failed" : "done", {
+            mcpServerName: step.mcpServerName,
+            mcpToolName: step.mcpToolName,
+          });
           delete step.approved;
           if (failed) {
             next.hasErrors = true;
@@ -1230,11 +1400,14 @@ export function applyRunEvent(
       break;
     }
     case "tool.denied": {
-      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "denied")), type);
+      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "denied", provenance)), type);
       step.started = false;
       step.approved = false;
       step.state = "denied";
-      step.label = toolActionLabel(toolName, "denied");
+      step.label = toolActionLabel(toolName, "denied", {
+        mcpServerName: step.mcpServerName,
+        mcpToolName: step.mcpToolName,
+      });
       step.error = str(data.reason);
       next.hasErrors = true;
       if (event.timestampMs !== undefined) step.endedAt = event.timestampMs;
@@ -1242,9 +1415,12 @@ export function applyRunEvent(
       break;
     }
     case "tool.timed_out": {
-      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "timed_out")), type);
+      const step = upsertStep(next.steps, toolMatch(toolActionLabel(toolName, "timed_out", provenance)), type);
       step.state = "timed_out";
-      step.label = toolActionLabel(toolName, "timed_out");
+      step.label = toolActionLabel(toolName, "timed_out", {
+        mcpServerName: step.mcpServerName,
+        mcpToolName: step.mcpToolName,
+      });
       step.error = str(data.reason) ?? str(data.message) ?? "Timed out";
       next.hasErrors = true;
       if (event.timestampMs !== undefined) step.endedAt = event.timestampMs;
@@ -1519,7 +1695,6 @@ export function activityHeadline(activity: RunActivity): ActivityHeadline {
   if (activity.phase === "failed") return { title: "Run failed", tone: "danger" };
   if (activity.phase === "cancelled") return { title: "Stopped", tone: "neutral" };
   if (activity.phase === "completed") {
-    if (activity.hasErrors) return { title: "Completed with errors", tone: "warning" };
     const count = activityStepCount(activity);
     return {
       title: count > 0 ? `Completed · ${count} step${count === 1 ? "" : "s"}` : "Completed",
@@ -1538,6 +1713,7 @@ export function activityHeadline(activity: RunActivity): ActivityHeadline {
   }
   const waiting = activity.steps.find((step) => step.state === "waiting");
   if (waiting) return { title: waiting.label, tone: "warning" };
+  if (activity.reasoningText) return { title: "Thinking", tone: "neutral" };
   if (activity.phase === "queued") return { title: "Queued", tone: "neutral" };
   return { title: "Working", tone: "neutral" };
 }
@@ -1637,21 +1813,26 @@ export function evaluateActivityDisclosure(
   activity: RunActivity,
   options: { deferUntilMs?: number; now: number; startedAtMs?: number },
 ): ActivityDisclosure {
-  const pinnedStepIds = activity.steps
-    .filter((step) => PINNED_STATES.has(step.state))
-    .map((step) => step.id);
+  const completedRun = activity.phase === "completed";
+  const pinnedStepIds = completedRun
+    ? []
+    : activity.steps
+        .filter((step) => PINNED_STATES.has(step.state))
+        .map((step) => step.id);
   const summaryCount = Math.max(0, activity.summaryStepCount ?? 0);
+  const hasReasoning = Boolean(activity.reasoningText && activity.reasoningText.length > 0);
   const hasSubstantiveDetail =
-    activity.steps.some(isSubstantiveStep) || activity.approvals.length > 0;
+    activity.steps.some(isSubstantiveStep) || activity.approvals.length > 0 || hasReasoning;
   const hasActivity = hasSubstantiveDetail || summaryCount > 0;
   const summaryOnly =
     !activity.steps.some(isSubstantiveStep) &&
     activity.approvals.length === 0 &&
+    !hasReasoning &&
     summaryCount > 0;
   const terminal = isActivityTerminal(activity);
   const hasPinned = pinnedStepIds.length > 0 || activity.approvals.length > 0;
 
-  if (terminal && !hasActivity && !activity.hasErrors) {
+  if (terminal && !hasActivity && (completedRun || !activity.hasErrors)) {
     return { kind: "hidden", defaultExpanded: false, bound: RAIL_BOUND, pinnedStepIds };
   }
   const startedAt = activity.startedAt ?? options.startedAtMs;
@@ -1677,13 +1858,13 @@ export function evaluateActivityDisclosure(
   }
   return {
     kind: "full",
-    defaultExpanded: hasPinned || activity.hasErrors,
+    defaultExpanded: completedRun ? false : hasPinned || activity.hasErrors,
     bound: RAIL_BOUND,
     pinnedStepIds,
   };
 }
 
-/** Bound long lists while always retaining pinned failures/waits. Routine model calls stay out of Chat rows. */
+/** Bound long lists while always retaining pinned failures/waits on non-completed runs. Routine model calls stay out of Chat rows. */
 export function visibleActivitySteps(
   activity: RunActivity,
   options: { bound?: number; showEarlier?: boolean } = {},
@@ -1696,11 +1877,14 @@ export function visibleActivitySteps(
   if (options.showEarlier || steps.length <= bound) {
     return { steps: [...steps], hiddenCount: 0, hiddenIds: [] };
   }
+  const pinFailures = activity.phase !== "completed";
   const selected = new Set<number>();
   for (let index = steps.length - bound; index < steps.length; index += 1) selected.add(index);
-  steps.forEach((step, index) => {
-    if (PINNED_STATES.has(step.state)) selected.add(index);
-  });
+  if (pinFailures) {
+    steps.forEach((step, index) => {
+      if (PINNED_STATES.has(step.state)) selected.add(index);
+    });
+  }
   const indexes = [...selected].sort((a, b) => a - b);
   const hiddenIds: string[] = [];
   steps.forEach((step, index) => {

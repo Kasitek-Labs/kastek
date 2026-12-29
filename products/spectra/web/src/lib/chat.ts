@@ -80,6 +80,7 @@ export interface ChatTurn {
   id: string;
   role: "user" | "assistant";
   content: string;
+  reasoning?: string;
   status: "done" | "streaming" | "stopped" | "failed";
   createdAt: string;
   error?: string;
@@ -112,6 +113,7 @@ export type ChatStreamEvent =
       capabilities: ChatCapabilities;
     }
   | { type: "text.delta"; turnId: string; delta: string }
+  | { type: "reasoning.delta"; turnId: string; delta: string }
   | { type: "activity.step"; turnId: string; step: ChatActivityStep }
   | { type: "approval.requested"; turnId: string; approval: ChatApproval }
   | {
@@ -126,6 +128,7 @@ export type ChatStreamEvent =
 const KNOWN_CHAT_EVENT_TYPES = new Set<ChatStreamEvent["type"]>([
   "session.ready",
   "text.delta",
+  "reasoning.delta",
   "activity.step",
   "approval.requested",
   "approval.resolved",

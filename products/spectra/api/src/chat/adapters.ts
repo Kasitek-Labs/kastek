@@ -118,6 +118,7 @@ export interface ChatTurn {
   id: string;
   role: "user" | "assistant";
   content: string;
+  reasoning?: string;
   status: "done" | "streaming" | "stopped" | "failed";
   createdAt: string;
   error?: string;
@@ -150,6 +151,7 @@ export type ChatSseEvent =
       capabilities: ChatCapabilities;
     }
   | { type: "text.delta"; turnId: string; delta: string }
+  | { type: "reasoning.delta"; turnId: string; delta: string }
   | { type: "activity.step"; turnId: string; step: ChatActivityStep }
   | { type: "approval.requested"; turnId: string; approval: ChatApproval }
   | {
@@ -177,6 +179,7 @@ export interface ChatAdapterSendInput {
 
 export interface ChatAdapterSendResult {
   content: string;
+  reasoning?: string;
   status: "done" | "stopped" | "failed";
   error?: string;
   activitySteps: ChatActivityStep[];
@@ -505,6 +508,7 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
     let upstreamSessionId = input.upstreamSessionId;
     let upstreamRunId: string | undefined;
     let content = "";
+    let reasoning = "";
     let status: "done" | "stopped" | "failed" = "done";
     let errorMessage: string | undefined;
     let costUsd: number | undefined;
@@ -623,6 +627,14 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
       input.emit({ type: "text.delta", turnId: input.turnId, delta: safe });
     };
 
+    const appendReasoning = (rawDelta: string) => {
+      if (!rawDelta || reasoning.length >= 16_000) return;
+      const safe = redactText(rawDelta, secrets).slice(0, 16_000 - reasoning.length);
+      if (!safe) return;
+      reasoning += safe;
+      input.emit({ type: "reasoning.delta", turnId: input.turnId, delta: safe });
+    };
+
     const buildResult = (): ChatAdapterSendResult => {
       const traceSteps = [...stepsMap.values()];
       const latencyMs = reportedLatencyMs ?? Math.max(0, Date.now() - started);
@@ -644,6 +656,7 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
       };
       return {
         content,
+        ...(reasoning ? { reasoning } : {}),
         status,
         ...(errorMessage ? { error: redactText(errorMessage, secrets) } : {}),
         activitySteps: traceSteps.map(toPublicActivityStep),
@@ -751,6 +764,17 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
       const handleEvent = (eventName: string, payload: Record<string, unknown>): "continue" | "done" | "failed" | "stopped" => {
         const data = Object.keys(asRecord(payload.data)).length > 0 ? asRecord(payload.data) : payload;
         const type = nonEmptyString(eventName) || nonEmptyString(payload.type) || "";
+
+        if (type === "reasoning.delta") {
+          const delta =
+            typeof payload.delta === "string"
+              ? payload.delta
+              : typeof data.delta === "string"
+                ? data.delta
+                : "";
+          appendReasoning(delta);
+          return "continue";
+        }
 
         if (type === "message.delta" || type === "assistant.delta" || type === "text.delta") {
           const delta =

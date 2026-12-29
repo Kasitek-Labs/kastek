@@ -354,6 +354,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
       content: string,
       opts: {
         error?: string;
+        reasoning?: string;
         activitySteps?: ChatTurn["activitySteps"];
         approvals?: ChatApproval[];
         trace?: ChatTurnTrace;
@@ -367,6 +368,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
       const updatedTurn: ChatTurn = {
         ...assistantTurn,
         content,
+        ...(opts.reasoning ? { reasoning: opts.reasoning } : {}),
         status,
         ...(opts.error ? { error: opts.error } : {}),
         ...(opts.activitySteps ? { activitySteps: opts.activitySteps } : {}),
@@ -433,6 +435,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
 
         const updatedTurn = await finalizeTurn(result.status, result.content, {
           ...(result.error ? { error: result.error } : {}),
+          ...(result.reasoning ? { reasoning: result.reasoning } : {}),
           activitySteps: result.activitySteps,
           approvals: result.approvals,
           trace: result.trace,
@@ -521,6 +524,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: WorkflowDeps): vo
       const finalStatus = runState.stopRequested ? "stopped" : result.status;
       const updatedTurn = await finalizeTurn(finalStatus, result.content, {
         ...(result.error ? { error: result.error } : {}),
+        ...(result.reasoning ? { reasoning: result.reasoning } : {}),
         activitySteps: result.activitySteps,
         approvals: result.approvals,
         trace: result.trace,
