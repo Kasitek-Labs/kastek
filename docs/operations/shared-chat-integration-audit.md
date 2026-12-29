@@ -32,8 +32,15 @@ dependency.
 - Nexus's old chat fallback was removed in `7ea14f32c`. Focused typecheck,
   19 unit tests and two shared-chat browser tests passed. Dead fallback CSS and
   outdated rollout documentation were cleaned up in `79eccee3a`.
-- Agent Server/Runtime reasoning execution is still being implemented. The fixes above do not establish full completion
-  of #169 or #170.
+- Reasoning execution is committed in Runtime `54d25b4` and Agent Server
+  `798dc9f`. Provider metadata, model validation, draft/live session persistence,
+  runtime requests and Nexus Default now use the agreed fields.
+- The local session migration was applied and services restarted. Live OpenRouter
+  discovery returned advertised levels for `moonshotai/kimi-k3.2-flash`; an
+  empty verification session saved/reloaded `max` and cleared it with Auto.
+  The session was deleted afterward. No inference call was made.
+- These verified fixes complete the picker reasoning path. They do not establish
+  full completion of the separate #169/#170 audit checklist.
 
 ## Verdict summary
 
