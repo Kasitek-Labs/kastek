@@ -711,8 +711,8 @@ if (!adminDatabaseUrl) {
       });
 
       await t.test("logout clears memory and returning sign-in restores the saved server link", async () => {
-        await page.locator("button.shell-account-btn").click();
-        await page.locator(".nexus-profile").getByRole("button", { name: "Sign out" }).click();
+        await page.getByRole("button", { name: /Account menu/ }).click();
+        await page.getByRole("menuitem", { name: "Sign out" }).click();
         await page.waitForURL(/\/login\?returnTo=/, { timeout: 15_000 });
         assert.equal((await page.request.get(`${webBase}/api/v1/session`)).status(), 401);
         const storageAfterLogout = await storageSnapshot(page);

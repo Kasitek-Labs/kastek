@@ -315,7 +315,9 @@ function WorkspaceFallback({
         name: displayName,
         detail: cloud.account?.email,
         title: cloud.account?.email,
+        onAccount: () => navigate("/settings?section=account"),
         onSelect: () => navigate("/settings"),
+        onAppearance: () => navigate("/settings?section=appearance"),
         onBilling: () => navigate("/usage"),
       }}
       theme={cloud.theme}
@@ -498,7 +500,9 @@ function HostWorkspaceBody({
         name: displayName,
         detail: cloud.account?.email,
         title: cloud.account?.email,
+        onAccount: () => reactNavigate("/settings?section=account"),
         onSelect: () => reactNavigate("/settings"),
+        onAppearance: () => reactNavigate("/settings?section=appearance"),
         onBilling: () => reactNavigate("/usage"),
       }}
       theme={cloud.theme}
