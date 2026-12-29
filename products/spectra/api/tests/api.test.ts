@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { FileEvidenceStore } from "../src/evidence.js";
 import { runWorkerOnce, startWorkerLoop } from "../src/worker.js";
 import { decodeSecretKey } from "../src/config.js";
-import { as, createTestApp, session, TEST_ORY_ISSUER, TEST_SECRET_KEY } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session, TEST_ORY_ISSUER, TEST_SECRET_KEY } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
-test("first login provisions a personal workspace with an editable sample suite, good and broken targets", async () => {
+test("first login provisions an empty personal workspace isolated per identity", async () => {
   const { app, store } = await createTestApp();
   const { body, workspaceId } = await session(app, "first@example.com", "First User");
   assert.equal(body.workspaces.length, 1);
@@ -17,14 +17,11 @@ test("first login provisions a personal workspace with an editable sample suite,
   const suites = await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers: as("first@example.com") });
   assert.equal(suites.statusCode, 200);
   const suiteList = suites.json().suites as any[];
-  assert.equal(suiteList.length, 1);
-  assert.equal(suiteList[0].sample, true);
-  assert.equal(suiteList[0].cases.length, 3);
+  assert.equal(suiteList.length, 0);
 
   const targets = await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers: as("first@example.com") });
   const targetList = targets.json().targets as any[];
-  assert.equal(targetList.length, 2);
-  assert.deepEqual(targetList.map((target) => target.config.variant).sort(), ["broken", "good"]);
+  assert.equal(targetList.length, 0);
 
   // A second session for the same identity resolves the same personal workspace.
   const again = await session(app, "first@example.com", "First User");
@@ -47,8 +44,7 @@ test("sample run, baseline promotion, broken variant comparison and evidence exp
   const { app, store, config, evidenceStore } = await createTestApp();
   const { workspaceId } = await session(app, "owner@example.com");
   const headers = as("owner@example.com");
-  const suites = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers })).json().suites as any[];
-  const targets = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers })).json().targets as any[];
+  const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
   const suiteId = suites[0].id;
   const goodId = targets.find((t) => t.config.variant === "good").id;
   const brokenId = targets.find((t) => t.config.variant === "broken").id;
@@ -181,6 +177,7 @@ test("incomplete runs are flagged and only completed runs can become baselines",
   const { app, store } = await createTestApp();
   const { workspaceId } = await session(app, "owner@example.com");
   const headers = as("owner@example.com");
+  await seedTestCatalog(app, workspaceId, headers);
   const suiteId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers })).json().suites[0].id;
   const goodId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers })).json().targets[0].id;
   const run = (await app.inject({ method: "POST", url: `/api/workspaces/${workspaceId}/runs`, headers, payload: { suiteId, targetId: goodId } })).json().run;
@@ -203,7 +200,7 @@ test("roles, invitations, membership revocation and last-owner protection", asyn
   const owner = await session(app, "owner@example.com", "Owner");
   const workspaceId = owner.workspaceId;
   const ownerHeaders = as("owner@example.com", "Owner");
-
+  await seedTestCatalog(app, workspaceId, ownerHeaders);
   const suiteId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers: ownerHeaders })).json().suites[0].id;
   const goodId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers: ownerHeaders })).json().targets[0].id;
 
@@ -337,6 +334,7 @@ test("idempotent run submission and workspace quotas", async () => {
   const { app } = await createTestApp();
   const { workspaceId } = await session(app, "owner@example.com");
   const headers = { ...as("owner@example.com"), "idempotency-key": "submit-001" };
+  await seedTestCatalog(app, workspaceId, as("owner@example.com"));
   const suiteId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers })).json().suites[0].id;
   const goodId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers })).json().targets.find((t: any) => t.config.variant === "good").id;
   const first = await app.inject({ method: "POST", url: `/api/workspaces/${workspaceId}/runs`, headers, payload: { suiteId, targetId: goodId } });
@@ -404,6 +402,7 @@ test("secrets are write-only, encrypted at rest and used by HTTP targets without
   });
   const { workspaceId } = await session(app, "owner@example.com");
   const headers = as("owner@example.com");
+  await seedTestCatalog(app, workspaceId, headers);
   const suiteId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers })).json().suites[0].id;
 
   const secretPut = await app.inject({
@@ -515,6 +514,7 @@ test("durable leases: requeue before dispatch, fail closed after uncertain dispa
   const { app, store } = await createTestApp();
   const { workspaceId } = await session(app, "owner@example.com");
   const headers = as("owner@example.com");
+  await seedTestCatalog(app, workspaceId, headers);
   const suiteId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers })).json().suites[0].id;
   const goodId = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers })).json().targets[0].id;
   const run = (await app.inject({ method: "POST", url: `/api/workspaces/${workspaceId}/runs`, headers, payload: { suiteId, targetId: goodId } })).json().run;

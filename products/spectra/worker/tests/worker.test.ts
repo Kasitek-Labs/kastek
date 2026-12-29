@@ -6,6 +6,9 @@ import { join } from "node:path";
 import {
   FileEvidenceStore,
   MemorySpectraStore,
+  SAMPLE_CASES,
+  SAMPLE_SUITE_NAME,
+  SAMPLE_TARGETS,
   startWorkerLoop,
   type SpectraStore,
 } from "@kasitek/spectra-api";
@@ -15,8 +18,20 @@ test("worker loop drains queued fixture trials and stops cleanly with an empty q
   const dir = await mkdtemp(join(tmpdir(), "spectra-worker-test-"));
   const account = await store.ensureAccount({ issuer: "test", subject: "worker@example.com", email: "worker@example.com", displayName: "Worker Test" });
   const workspace = await store.ensurePersonalWorkspace(account.id);
-  const suite = (await store.listSuites(workspace.id))[0]!;
-  const target = (await store.listTargets(workspace.id)).find((item) => (item.config as any).variant === "broken")!;
+  const suite = await store.createSuite({
+    workspaceId: workspace.id,
+    name: SAMPLE_SUITE_NAME,
+    cases: SAMPLE_CASES,
+    createdBy: account.id,
+  });
+  const brokenSample = SAMPLE_TARGETS.find((item) => item.key === "broken")!;
+  const target = await store.createTarget({
+    workspaceId: workspace.id,
+    name: brokenSample.name,
+    kind: "fixture",
+    config: brokenSample.config,
+    createdBy: account.id,
+  });
   const { run } = await store.createRun({
     workspaceId: workspace.id,
     suiteId: suite.id,

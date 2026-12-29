@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { OtlpTraceIngestor } from "@kasitek/evals-core";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, createTestApp, session, TEST_SECRET_KEY } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session, TEST_SECRET_KEY } from "./helpers.js";
 
 const DIGEST = "sha256:" + "c".repeat(64);
 const POSTGRES_DIGEST = "sha256:" + "b".repeat(64);
@@ -14,7 +14,9 @@ const PROVIDER_SECRET = "sk-provider-secret-value-1234567890";
 
 async function workspaceBase(app: any, email: string) {
   const { workspaceId } = await session(app, email);
-  return { workspaceId, headers: as(email), base: `/api/workspaces/${workspaceId}` };
+  const headers = as(email);
+  await seedTestCatalog(app, workspaceId, headers);
+  return { workspaceId, headers, base: `/api/workspaces/${workspaceId}` };
 }
 
 test("ephemeral Agno environment deploys the pinned Agno profile through AgentOS, injects per-trial OTLP env, executes and cleans up", async () => {

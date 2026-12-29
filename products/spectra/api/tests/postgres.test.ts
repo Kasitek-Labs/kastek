@@ -11,7 +11,7 @@ import { FileEvidenceStore } from "../src/evidence.js";
 import { schemaDirectory } from "../src/store/index.js";
 import { PostgresSpectraStore } from "../src/store/postgres.js";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
+import { as, seedTestCatalog, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const databaseUrl = process.env.SPECTRA_TEST_DATABASE_URL;
 const skip = !databaseUrl;
@@ -44,17 +44,18 @@ test("PostgreSQL store runs the managed lifecycle with durable claims, isolation
     const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
     const headersFor = (email: string, name = "Test User") => as(email, name);
 
-    // First session provisions sample suite/targets exactly once, even on repeated requests.
+    // First session provisions an empty personal workspace exactly once, even on repeated requests.
     const sessionA = await app.inject({ method: "GET", url: "/api/session", headers: headersFor("pg-owner@example.com") });
     assert.equal(sessionA.statusCode, 200);
     const workspaceId = sessionA.json().workspaces[0].id;
     const repeated = await app.inject({ method: "GET", url: "/api/session", headers: headersFor("pg-owner@example.com") });
     assert.equal(repeated.json().workspaces.length, 1);
-    const suites = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers: headersFor("pg-owner@example.com") })).json().suites;
-    assert.equal(suites.length, 1);
-    assert.equal(suites[0].cases.length, 3);
+    const initialSuites = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers: headersFor("pg-owner@example.com") })).json().suites;
+    assert.equal(initialSuites.length, 0);
+    const initialTargets = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers: headersFor("pg-owner@example.com") })).json().targets;
+    assert.equal(initialTargets.length, 0);
+    const { suites, targets } = await seedTestCatalog(app, workspaceId, headersFor("pg-owner@example.com"));
     const suiteId = suites[0].id;
-    const targets = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers: headersFor("pg-owner@example.com") })).json().targets;
     const goodId = targets.find((target: any) => target.config.variant === "good").id;
     const brokenId = targets.find((target: any) => target.config.variant === "broken").id;
 

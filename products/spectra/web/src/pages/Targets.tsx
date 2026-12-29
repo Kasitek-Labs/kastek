@@ -134,7 +134,7 @@ export function TargetsPage() {
         <EmptyState title="No targets yet">
           {mode === "direct"
             ? "Create a fixture, HTTP JSON, agent-server, model, or explicitly trusted local process target in your self-hosted workspace."
-            : "Connect an HTTP JSON agent or add a deterministic fixture target."}
+            : "Connect a Nexus agent, HTTP JSON endpoint, or Codex/OpenCode runtime."}
         </EmptyState>
       ) : (
         <div className="card-grid">
@@ -601,7 +601,7 @@ function TargetForm({
                 <SelectContent>
                   <SelectItem value="http-json">HTTP JSON endpoint</SelectItem>
                   {mode === "managed" ? <SelectItem value="nexus">Nexus agent (connected server)</SelectItem> : null}
-                  <SelectItem value="fixture">Deterministic fixture</SelectItem>
+                  {mode === "direct" ? <SelectItem value="fixture">Deterministic fixture</SelectItem> : null}
                   <SelectItem value="codex">Codex CLI runtime</SelectItem>
                   <SelectItem value="opencode">OpenCode CLI runtime</SelectItem>
                   {mode === "direct" ? (

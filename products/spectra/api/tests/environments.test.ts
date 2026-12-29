@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { as, createTestApp, session } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session } from "./helpers.js";
 
 const RUNTIME_REF = "ghcr.io/kasitek/evals-runtime:agent";
 const RUNTIME_DIGEST = "sha256:" + "1".repeat(64);
@@ -27,7 +27,9 @@ function ephemeralDefinition(overrides: Record<string, unknown> = {}): Record<st
 
 async function workspaceBase(app: any, email: string) {
   const { workspaceId } = await session(app, email);
-  return { workspaceId, headers: as(email), base: `/api/workspaces/${workspaceId}` };
+  const headers = as(email);
+  await seedTestCatalog(app, workspaceId, headers);
+  return { workspaceId, headers, base: `/api/workspaces/${workspaceId}` };
 }
 
 test("evaluation environments: CRUD revisions, archive, secret rejection and validation", async () => {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { runWorkerOnce } from "../src/worker.js";
 import { resolveSpectraOtlpSecret } from "../src/otlp.js";
 import type { SpectraConfig } from "../src/config.js";
-import { as, createTestApp, session } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session } from "./helpers.js";
 
 function attr(key: string, value: unknown): Record<string, unknown> {
   if (typeof value === "string") return { key, value: { stringValue: value } };
@@ -17,8 +17,7 @@ test("OTLP scope tokens are trial-scoped and ingested spans attach to the trial 
   const { workspaceId } = await session(app, "otlp-owner@example.com");
   const headers = as("otlp-owner@example.com");
   const base = `/api/workspaces/${workspaceId}`;
-  const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites as any[];
-  const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets as any[];
+  const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
   const suiteId = suites[0].id;
   const targetId = targets.find((target) => target.config.variant === "good").id;
   const submitted = await app.inject({

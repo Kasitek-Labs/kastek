@@ -12,7 +12,7 @@ import { decodeSecretKey, loadSpectraConfig } from "../src/config.js";
 import { createEvidenceStore, S3EvidenceStore } from "../src/evidence.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
+import { as, seedTestCatalog, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
@@ -195,8 +195,7 @@ test("private S3 evidence storage works over local HTTPS with certificate trust,
     const headers = as("https-s3@example.com");
     const { workspaceId } = await session(app, "https-s3@example.com");
     const base = `/api/workspaces/${workspaceId}`;
-    const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites;
-    const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets;
+    const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
     const goodId = targets.find((target: any) => target.config.variant === "good").id;
     const run = (await app.inject({ method: "POST", url: `${base}/runs`, headers, payload: { suiteId: suites[0].id, targetId: goodId } })).json().run;
     while (await runWorkerOnce({ store, policy, evidenceStore })) {

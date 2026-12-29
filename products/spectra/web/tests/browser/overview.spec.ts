@@ -16,4 +16,7 @@ test("overview keeps run setup behind New run", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "New run" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "New run" })).toHaveCount(0);
+  await page.goto("/chat");
+  await expect(page.getByText("No chat subjects available", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Sample agent/)).toHaveCount(0);
 });

@@ -8,6 +8,7 @@ import { loadSpectraConfig } from "../src/config.js";
 import { buildSpectraApp } from "../src/app.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
 import { parseCoreOrganisations } from "../src/accounts/core.js";
+import { seedTestCatalog } from "./helpers.js";
 
 function cookieFrom(setCookie: string | string[] | undefined, name: string): string | null {
   const values = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
@@ -229,6 +230,7 @@ test("Ory + Core identity maps org memberships and entitlements, handles concurr
   const wrongEmailInvite = await app.inject({ method: "POST", url: `/api/workspaces/${alicePersonal.id}/invitations`, headers: { cookie: aliceCookie }, payload: { email: "carol@example.com", role: "viewer" } });
   const wrongAccept = await app.inject({ method: "POST", url: "/api/invitations/accept", headers: { cookie: bobCookie }, payload: { token: wrongEmailInvite.json().token } });
   assert.equal(wrongAccept.statusCode, 403);
+  await seedTestCatalog(app, alicePersonal.id, { cookie: aliceCookie });
   const aliceSuites = (await app.inject({ method: "GET", url: `/api/workspaces/${alicePersonal.id}/suites`, headers: { cookie: aliceCookie } })).json().suites;
   const aliceTargets = (await app.inject({ method: "GET", url: `/api/workspaces/${alicePersonal.id}/targets`, headers: { cookie: aliceCookie } })).json().targets;
   const bobRun = await app.inject({
@@ -251,6 +253,7 @@ test("Ory + Core identity maps org memberships and entitlements, handles concurr
   assert.equal(bobAfterRemoval.statusCode, 404);
 
   // Core revocation during an active session removes workspace access and cancels in-flight runs immediately.
+  await seedTestCatalog(app, aliceOrg1.id, { cookie: aliceCookie });
   const orgTargets = (await app.inject({ method: "GET", url: `/api/workspaces/${aliceOrg1.id}/targets`, headers: { cookie: aliceCookie } })).json().targets;
   const orgRun = await app.inject({ method: "POST", url: `/api/workspaces/${aliceOrg1.id}/runs`, headers: { cookie: aliceCookie }, payload: { suiteId: orgSuite.id, targetId: orgTargets[0].id } });
   assert.equal(orgRun.statusCode, 201);

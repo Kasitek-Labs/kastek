@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { badRequest, conflict, notFound, quotaExceeded } from "../errors.js";
-import { SAMPLE_CASES, SAMPLE_SUITE_DESCRIPTION, SAMPLE_SUITE_NAME, SAMPLE_TARGETS } from "../seed.js";
 import { estimateTrialCostUsd } from "../engine.js";
 import type {
   ArtifactRecord,
@@ -151,38 +150,7 @@ export class MemorySpectraStore implements SpectraStore {
     };
     this.workspaces.set(id, workspace);
     this.members.set(this.memberKey(id, accountId), { workspaceId: id, accountId, role: "owner", createdAt: nowIso() });
-    this.seedSampleWorkspace(id, accountId);
     return this.workspaceView(workspace, "owner");
-  }
-
-  private seedSampleWorkspace(workspaceId: string, accountId: string): void {
-    const suiteId = randomUUID();
-    const createdAt = nowIso();
-    this.suites.set(suiteId, {
-      id: suiteId,
-      workspaceId,
-      name: SAMPLE_SUITE_NAME,
-      description: SAMPLE_SUITE_DESCRIPTION,
-      version: 1,
-      cases: clone(SAMPLE_CASES),
-      sample: true,
-      createdAt,
-      updatedAt: createdAt,
-    });
-    for (const sample of SAMPLE_TARGETS) {
-      const id = randomUUID();
-      this.targets.set(id, {
-        id,
-        workspaceId,
-        name: sample.name,
-        kind: "fixture",
-        config: clone(sample.config),
-        sample: true,
-        createdAt,
-        updatedAt: createdAt,
-      });
-    }
-    void accountId;
   }
 
   async createWorkspace(accountId: string, name: string): Promise<SpectraWorkspace> {
@@ -280,7 +248,6 @@ export class MemorySpectraStore implements SpectraStore {
           createdAt: nowIso(),
         };
         this.workspaces.set(id, workspace);
-        this.seedSampleWorkspace(id, accountId);
         mapping = { workspaceId: id };
         this.coreOrgs.set(membership.orgId, mapping);
       }

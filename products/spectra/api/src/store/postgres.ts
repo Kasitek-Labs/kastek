@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { badRequest, conflict, notFound, quotaExceeded } from "../errors.js";
 import { estimateTrialCostUsd } from "../engine.js";
-import { SAMPLE_CASES, SAMPLE_SUITE_DESCRIPTION, SAMPLE_SUITE_NAME, SAMPLE_TARGETS } from "../seed.js";
 import type {
   ArtifactRecord,
   AuditInput,
@@ -391,22 +390,6 @@ export class PostgresSpectraStore implements SpectraStore {
     return row ? mapAccount(row) : null;
   }
 
-  private async seedSampleWorkspaceTx(client: PoolClient, workspaceId: string, accountId: string): Promise<void> {
-    const suiteId = randomUUID();
-    await client.query(
-      `INSERT INTO spectra.suites (id, workspace_id, name, description, cases, sample, created_by)
-       VALUES ($1, $2, $3, $4, $5::jsonb, true, $6)`,
-      [suiteId, workspaceId, SAMPLE_SUITE_NAME, SAMPLE_SUITE_DESCRIPTION, JSON.stringify(SAMPLE_CASES), accountId],
-    );
-    for (const sample of SAMPLE_TARGETS) {
-      await client.query(
-        `INSERT INTO spectra.targets (id, workspace_id, name, kind, config, sample, created_by)
-         VALUES ($1, $2, $3, 'fixture', $4::jsonb, true, $5)`,
-        [randomUUID(), workspaceId, sample.name, JSON.stringify(sample.config), accountId],
-      );
-    }
-  }
-
   async ensurePersonalWorkspace(accountId: string): Promise<SpectraWorkspace> {
     return transaction(this.pool, async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [accountId]);
@@ -431,7 +414,6 @@ export class PostgresSpectraStore implements SpectraStore {
         "INSERT INTO spectra.workspace_members (workspace_id, account_id, role) VALUES ($1, $2, 'owner')",
         [id, accountId],
       );
-      await this.seedSampleWorkspaceTx(client, id, accountId);
       const row = (
         await client.query<Row>(
           `SELECT w.*, 'owner'::text AS role FROM spectra.workspaces w WHERE w.id = $1`,

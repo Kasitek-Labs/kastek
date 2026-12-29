@@ -8,6 +8,7 @@ import { buildSpectraApp } from "../src/app.js";
 import { FileEvidenceStore } from "../src/evidence.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
 import type { SpectraStore } from "../src/store/types.js";
+import { SAMPLE_CASES, SAMPLE_SUITE_DESCRIPTION, SAMPLE_SUITE_NAME, SAMPLE_TARGETS } from "../src/seed.js";
 
 export const TEST_SECRET_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 export const TEST_SESSION_SECRET = "session-secret-value-that-is-long-enough-1234";
@@ -80,4 +81,46 @@ export async function session(app: FastifyInstance, email: string, name = "Test 
   if (response.statusCode !== 200) throw new Error(`session failed: ${response.statusCode} ${response.body}`);
   const body = response.json() as { account: { id: string; email: string }; workspaces: Array<Record<string, any>> };
   return { body, workspaceId: body.workspaces[0]!.id as string };
+}
+
+/** Explicitly seed a starter suite and good/broken fixture targets for tests that need them. */
+export async function seedTestCatalog(
+  app: FastifyInstance,
+  workspaceId: string,
+  headers: Record<string, string>,
+) {
+  const suiteRes = await app.inject({
+    method: "POST",
+    url: `/api/workspaces/${workspaceId}/suites`,
+    headers,
+    payload: {
+      name: SAMPLE_SUITE_NAME,
+      description: SAMPLE_SUITE_DESCRIPTION,
+      cases: SAMPLE_CASES,
+    },
+  });
+  if (suiteRes.statusCode !== 201) {
+    throw new Error(`seedTestCatalog suite failed: ${suiteRes.statusCode} ${suiteRes.body}`);
+  }
+  const suite = suiteRes.json().suite as Record<string, any>;
+  const targets: Array<Record<string, any>> = [];
+  for (const sample of SAMPLE_TARGETS) {
+    const targetRes = await app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/targets`,
+      headers,
+      payload: {
+        name: sample.name,
+        kind: "fixture",
+        config: sample.config,
+      },
+    });
+    if (targetRes.statusCode !== 201) {
+      throw new Error(`seedTestCatalog target failed: ${targetRes.statusCode} ${targetRes.body}`);
+    }
+    targets.push(targetRes.json().target as Record<string, any>);
+  }
+  const goodTarget = targets.find((t) => t.config?.variant === "good")!;
+  const brokenTarget = targets.find((t) => t.config?.variant === "broken")!;
+  return { suite, goodTarget, brokenTarget, suites: [suite], targets };
 }

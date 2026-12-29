@@ -11,7 +11,7 @@ import {
 import { FileEvidenceStore } from "../src/evidence.js";
 import { runWorkerOnce } from "../src/worker.js";
 import { decodeSecretKey } from "../src/config.js";
-import { as, createTestApp, session, TEST_SECRET_KEY } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session, TEST_SECRET_KEY } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
@@ -31,8 +31,7 @@ test("managed worker consumes the canonical engine and preserves provenance and 
   const { app, store, evidenceStore } = await createTestApp();
   const { workspaceId } = await session(app, "parity@example.com");
   const headers = as("parity@example.com");
-  const suites = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers })).json().suites as any[];
-  const targets = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers })).json().targets as any[];
+  const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
   const suiteId = suites[0].id;
   const goodId = targets.find((target) => target.config.variant === "good").id;
   const brokenId = targets.find((target) => target.config.variant === "broken").id;
