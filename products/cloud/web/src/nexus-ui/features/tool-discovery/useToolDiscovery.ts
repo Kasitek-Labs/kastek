@@ -1,3 +1,4 @@
+import { finishToolConnection } from "./finishConnection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiV1, errorMessage, getNexusTransport } from "../../api";
 import { useTransportEpoch } from "../../providerConnections";
@@ -72,6 +73,7 @@ export interface ToolDiscoveryController {
   removeConnection: (
     connectionId: string,
   ) => Promise<DiscoveryActionResult<{ deleted: boolean; disabled: boolean; references: number }>>;
+  finishConnection: (connection: DiscoveryConnection) => Promise<void>;
   openDiscoveryReview: (
     connection: DiscoveryConnection,
     options?: { discover?: boolean },
@@ -603,6 +605,35 @@ export function useToolDiscovery({
     [runtimeMode, canManage, epoch, scopeKey, loadConnections],
   );
 
+  const finishConnection = useCallback(async (connection: DiscoveryConnection) => {
+    const requestEpoch = epoch;
+    const requestScope = scopeKey;
+    const current = () => isCurrent(requestEpoch, requestScope);
+    if (!current() || !canManage) return;
+    setOauthNotice(`Connecting tools for ${connection.name}…`);
+    try {
+      const count = await finishToolConnection(
+        async () => {
+          const result = await discoverConnection(connection.id);
+          if (!result.ok) throw new Error(result.error.message);
+          return result.value.state;
+        },
+        async (snapshotId, names) => {
+          const result = await acceptDiscovery(connection.id, snapshotId, names);
+          if (!result.ok) throw new Error(result.error.message);
+        },
+        current,
+      );
+      if (count === null || !current()) return;
+      setOauthNotice(null);
+      pushToast(`${connection.name} connected · ${count} tool${count === 1 ? "" : "s"} available.`, "success");
+    } catch (cause) {
+      if (!current()) return;
+      setOauthNotice(`${connection.name} authorized, but tools could not be connected: ${cause instanceof Error ? cause.message : "Try reconnecting."}`);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [epoch, scopeKey, canManage, discoverConnection, acceptDiscovery, pushToast]);
+
   const rejectDiscovery = useCallback(
     async (
       connectionId: string,
@@ -891,10 +922,10 @@ export function useToolDiscovery({
       awaitingOAuthRef.current = false;
       oauthPopupRef.current = null;
       setOauthNotice(null);
-      if (connection.toolCount === 0 && canManage) {
-        void openDiscoveryReview(connection, { discover: true });
+      if (canManage) {
+        void finishConnection(connection);
       } else {
-        pushToast(`“${connection.name}” connected.`);
+        pushToast(`${connection.name} connected · ${connection.toolCount} tools available.`);
       }
       return;
     }
@@ -916,7 +947,7 @@ export function useToolDiscovery({
     runtimeMode,
     canManage,
     scopeKey,
-    openDiscoveryReview,
+    finishConnection,
     pushToast,
   ]);
 
@@ -974,6 +1005,7 @@ export function useToolDiscovery({
     startOAuth,
     disconnectOAuth,
     removeConnection,
+    finishConnection,
     openDiscoveryReview,
     refreshDiscoveryReview,
     acceptDiscoveryReview,

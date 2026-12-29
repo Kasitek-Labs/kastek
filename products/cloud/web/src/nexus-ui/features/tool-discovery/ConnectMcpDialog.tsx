@@ -60,7 +60,7 @@ interface ConnectMcpDialogProps {
   pushToast: (message: string, tone?: "success" | "info" | "danger") => void;
   createConnection: ToolDiscoveryController["createConnection"];
   startOAuth: ToolDiscoveryController["startOAuth"];
-  openDiscoveryReview: ToolDiscoveryController["openDiscoveryReview"];
+  finishConnection: ToolDiscoveryController["finishConnection"];
 }
 
 function authOptionLabel(value: McpAuthType): string {
@@ -85,7 +85,7 @@ export function ConnectMcpDialog({
   pushToast,
   createConnection,
   startOAuth,
-  openDiscoveryReview,
+  finishConnection,
 }: ConnectMcpDialogProps) {
   const epochRef = useRef(epoch);
   epochRef.current = epoch;
@@ -367,8 +367,7 @@ export function ConnectMcpDialog({
         pushToast(oauthErrorWithCallback(result.error), "danger");
       }
     } else {
-      pushToast(`“${connection.name}” created.`);
-      void openDiscoveryReview(connection, { discover: true });
+      void finishConnection(connection);
     }
   };
 
@@ -437,8 +436,7 @@ export function ConnectMcpDialog({
         pushToast(oauthErrorWithCallback(result.error), "danger");
       }
     } else {
-      pushToast(`“${connection.name}” created.`);
-      void openDiscoveryReview(connection, { discover: true });
+      void finishConnection(connection);
     }
   };
 

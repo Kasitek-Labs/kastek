@@ -18,7 +18,7 @@ async function until(fn,child){
   await new Promise(r=>setTimeout(r,75));
  }throw Error("Fixture startup timeout");
 }
-test("Tools author and assign HTTP actions, import APIs and review paginated MCP tools",{
+test("Tools author and assign HTTP actions, import APIs and connect paginated MCP tools automatically",{
  skip:!process.env.TOOLS_E2E_DATABASE_URL && "Set TOOLS_E2E_DATABASE_URL to a disposable database",
  timeout:90000,
 },async()=>{
@@ -50,15 +50,8 @@ test("Tools author and assign HTTP actions, import APIs and review paginated MCP
  await dialog.getByLabel("Header value",{exact:true}).fill("mcp-private-fixture");
  await dialog.getByRole("button",{name:/^Connect$/}).click();
  await dialog.waitFor({state:"hidden"});
- const review=page.getByRole("dialog",{name:"Review tools · Inventory",exact:true});
- await review.waitFor();
- await review.getByText("stock_lookup",{exact:true}).waitFor();
- await review.getByRole("checkbox").first().check();
- // Select all visible actions through the review, including the later-page tool.
- for(const checkbox of await review.getByRole("checkbox").all()){
-   if(await checkbox.isEnabled() && !await checkbox.isChecked()) await checkbox.check();
- }
- await review.getByRole("button",{name:/^Accept selected/}).click();
+ await page.getByText(/Inventory connected · \d+ tools available\./).waitFor();
+ assert.equal(await page.getByRole("dialog",{name:"Review tools · Inventory",exact:true}).count(),0);
  const response=await fetch(config.api+"/v1/mcp/connections",{headers:{authorization:"Bearer owner-key"}});
  const connections=(await response.json()).connections;
  assert.equal(connections.length,1);

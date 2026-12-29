@@ -119,8 +119,13 @@ OAuth authentication. For OAuth, an optional scope hint is available when the se
 advertise scopes. The custom form does not expose arbitrary custom headers; use a catalogue entry's
 required-header fields or a bearer token when a server needs a static header.
 
-After connecting, Nexus opens **Review tools** when the connection has no accepted tools. OAuth
-connections can require a callback: Nexus keeps a non-secret pending record (connection ID, name,
+After authorization, Nexus discovers and connects the server's tools automatically.
+A confirmation shows the number of tools available. No additional selection or
+approval is required to finish connecting. The same flow applies to token and
+unauthenticated connections. If discovery fails, Nexus reports the error rather
+than claiming that tools are connected.
+
+OAuth connections can require a callback: Nexus keeps a non-secret pending record (connection ID, name,
 catalogue ID and start time) in tab session storage keyed to the active server and workspace.
 After returning from authorization:
 
@@ -130,9 +135,9 @@ After returning from authorization:
 - Reconnect from **Connected**; **Disconnect** clears stored tokens after confirmation. Insufficient
   permission disables management controls and shows the server error if an action is attempted.
 
-### Review discovered MCP tools
+### Optional tool review in connection settings
 
-Discovery review shows the connection account, host and connection risk in the header and each
+The optional review action shows the connection account and each
 tool's name, description and effect/risk pill. All tools from every discovery page are included.
 Select the tools to accept and use **Accept selected**, or use **Reject pending**.
 

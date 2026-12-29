@@ -546,7 +546,7 @@ export function ApplicationsScreen() {
         pushToast={pushToast}
         createConnection={discovery.createConnection}
         startOAuth={discovery.startOAuth}
-        openDiscoveryReview={discovery.openDiscoveryReview}
+        finishConnection={discovery.finishConnection}
       />
 
       <DiscoveryReviewDialog
