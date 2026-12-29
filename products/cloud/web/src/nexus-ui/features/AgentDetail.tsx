@@ -1788,7 +1788,6 @@ function AgentPlayground({
               selection={activeThread.modelOverride}
               onChange={(next) => {
                 updateActive((thread) => ({ ...thread, modelOverride: next }));
-                window.requestAnimationFrame(() => composerRef.current?.focus());
               }}
               disabled={
                 running ||

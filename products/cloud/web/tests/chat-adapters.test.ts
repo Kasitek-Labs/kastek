@@ -223,11 +223,12 @@ test("playgroundModelsToPickerProps and parseModelOptionKey map groups, metadata
       {
         id: "gpt-4.1-mini",
         name: "GPT-4.1 mini",
+        reasoningEfforts: ["low", "high"],
         contextLength: 128_000,
         tier: "free_credit" as const,
         pricing: { inputMicroUsdPerMillion: 23_000, outputMicroUsdPerMillion: 115_000 },
       },
-      { id: "gpt-4.1", name: "Frontier Flagship", contextLength: 1_047_576, tier: "paid" as const },
+      { id: "gpt-4.1", name: "Frontier Flagship", contextLength: 1_047_576, tier: "paid" as const, available: false },
     ],
   };
   const groups = buildPlaygroundModelGroups({
@@ -301,9 +302,13 @@ test("playgroundModelsToPickerProps and parseModelOptionKey map groups, metadata
   assert.equal(parseModelOptionKey("missing-model:"), null);
 
   const mini = mapped.models.find((m) => m.name === "gpt-4.1-mini")!;
+  assert.deepEqual(mini.efforts?.map((effort) => effort.id), ["auto", "low", "high"]);
+  assert.equal(mini.defaultEffort, "auto");
+  assert.equal(llama.efforts, undefined);
   assert.equal(mini.meta, "Starter credit · $0.023 / $0.115 per 1M · 128k");
 
   const flagship = mapped.models.find((m) => m.name === "gpt-4.1")!;
+  assert.equal(flagship.unavailable, true);
   assert.equal(flagship.meta, "Frontier Flagship · Starter+ · 1M");
 
   const errored = playgroundModelsToPickerProps({

@@ -415,6 +415,14 @@ export function playgroundModelsToPickerProps(
           name: model.id,
           provider: group.brandId,
           providerName: group.brandName,
+          ...(model.available === false ? { unavailable: true, unavailableReason: "Unavailable on this connection" } : {}),
+          ...(model.reasoningEfforts?.length ? {
+            efforts: [
+              { id: "auto", label: "Auto" },
+              ...model.reasoningEfforts.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) })),
+            ],
+            defaultEffort: "auto",
+          } : {}),
           ...(accountText ? { account: accountText } : {}),
           ...(meta ? { meta } : {}),
           ...(keywords ? { keywords } : {}),

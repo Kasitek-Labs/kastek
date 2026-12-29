@@ -79,7 +79,7 @@ export function PlaygroundModelPicker({
   agentModel: { connectionId?: string | null; model: string };
   liveModel?: { connectionId?: string | null; model?: string | null } | null;
   selection: PlaygroundModelSelection | null;
-  onChange: (next: PlaygroundModelSelection | null) => void;
+  onChange: (next: PlaygroundModelSelection | null) => void | Promise<void>;
   disabled?: boolean;
 }) {
   const epoch = useTransportEpoch();
@@ -396,12 +396,40 @@ export function PlaygroundModelPicker({
     if (!retried) refreshAll();
   };
 
+  // Both callbacks can fire for a model change. Keep their shared selection
+  // synchronous so a default-effort callback cannot save a second revision.
+  const selectedRef = useRef<PlaygroundModelSelection | null>(selection);
+  selectedRef.current = selection;
+  const [saving, setSaving] = useState(false);
+  const saveSelection = (next: PlaygroundModelSelection) => {
+    const current = selectedRef.current;
+    if (current?.connectionId === next.connectionId && current.model === next.model &&
+        current.reasoningEffort === next.reasoningEffort) return;
+    selectedRef.current = next;
+    setSaving(true);
+    void Promise.resolve(onChange(next)).catch(() => { selectedRef.current = selection; }).finally(() => setSaving(false));
+  };
   const handleChange = (optionId: string) => {
     const parsed = parseModelOptionKey(optionId);
     if (!parsed) return;
-    if (selection?.connectionId !== parsed.connectionId || selection?.model !== parsed.model) {
-      onChange(parsed);
-    }
+    const option = picker.models.find((model) => model.id === optionId);
+    if (option?.unavailable) return;
+    const effort = selectedRef.current?.reasoningEffort;
+    saveSelection({
+      ...parsed,
+      ...(effort && option?.efforts?.some((choice) => choice.id === effort)
+        ? { reasoningEffort: effort } : {}),
+    });
+  };
+  const handleEffortChange = (effort: string) => {
+    const current = selectedRef.current ?? (fallbackBinding.model && fallbackBinding.connectionId
+      ? { model: fallbackBinding.model, connectionId: fallbackBinding.connectionId } : null);
+    if (!current) return;
+    const option = picker.models.find((model) =>
+      model.id === `${current.connectionId}:${current.model}`);
+    if (!option?.efforts?.some((choice) => choice.id === effort && !choice.disabled)) return;
+    const model = { connectionId: current.connectionId, model: current.model };
+    saveSelection({ ...model, ...(effort !== "auto" ? { reasoningEffort: effort } : {}) });
   };
 
   const refreshing = anyConnectionLoading;
@@ -445,6 +473,9 @@ export function PlaygroundModelPicker({
       value={picker.value}
       onChange={handleChange}
       disabled={disabled}
+      saving={saving}
+      effort={selection?.reasoningEffort ?? "auto"}
+      onEffortChange={handleEffortChange}
       label="Model"
       searchPlaceholder="Search models"
       triggerLabel={picker.triggerLabel}

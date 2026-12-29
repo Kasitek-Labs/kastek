@@ -60,6 +60,7 @@ export interface AgentFixture {
 }
 
 export interface PlaygroundModelSelection {
+  reasoningEffort?: string;
   connectionId: string;
   model: string;
 }

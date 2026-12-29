@@ -88,6 +88,7 @@ interface ChatSummary {
   messageCount?: number;
   model?: string | null;
   modelConnectionId?: string | null;
+  reasoningEffort?: string | null;
   draftId?: string | null;
   draftRevision?: number | null;
   draftConfigHash?: string | null;
@@ -1565,7 +1566,7 @@ export function AgentChat({
   const versionTransitions = useMemo(() => chatVersionTransitions(messages), [messages]);
   const activeModelSelection: PlaygroundModelSelection | null = activeChat
     ? activeChat.model && activeChat.modelConnectionId
-      ? { connectionId: activeChat.modelConnectionId, model: activeChat.model }
+      ? { connectionId: activeChat.modelConnectionId, model: activeChat.model, ...(activeChat.reasoningEffort ? { reasoningEffort: activeChat.reasoningEffort } : {}) }
       : pendingModel
     : pendingModel;
   const effectiveProvider = pendingProvider
@@ -1614,7 +1615,7 @@ export function AgentChat({
 
   const modelSelectionForSend = activeChat
     ? activeChat.model
-      ? { connectionId: activeChat.modelConnectionId ?? "", model: activeChat.model }
+      ? { connectionId: activeChat.modelConnectionId ?? "", model: activeChat.model, ...(activeChat.reasoningEffort ? { reasoningEffort: activeChat.reasoningEffort } : {}) }
       : pendingModel
     : pendingModel;
 
@@ -2144,7 +2145,7 @@ export function AgentChat({
     setPendingModel(next);
     try {
       await apiV1("PATCH", `/v1/sessions/${encodeURIComponent(activeChat.id)}`, {
-        model: next ? { connectionId: next.connectionId, model: next.model } : null,
+        model: next,
         ...(activeChat.revision !== undefined ? { expectedRevision: activeChat.revision } : {}),
       });
       setDetail((current) =>
@@ -2155,6 +2156,7 @@ export function AgentChat({
                 ...current.session,
                 model: next?.model ?? null,
                 modelConnectionId: next?.connectionId ?? null,
+                reasoningEffort: next?.reasoningEffort ?? null,
                 revision: current.session.revision !== undefined ? current.session.revision + 1 : undefined,
               },
             }
@@ -2164,8 +2166,6 @@ export function AgentChat({
     } catch (error) {
       setPendingModel(previous);
       pushToast(errorMessage(error), "danger");
-    } finally {
-      window.requestAnimationFrame(() => composerRef.current?.focus());
     }
   };
 
@@ -2770,7 +2770,7 @@ export function AgentChat({
                     chatConnectionId: mode === "live" ? activeChat?.modelConnectionId ?? null : null,
                   })}
                   selection={activeModelSelection}
-                  onChange={(next) => void onModelChange(next)}
+                  onChange={onModelChange}
                   disabled={running || composerDisabled}
                 />
               }
