@@ -41,6 +41,18 @@ test("shared cards keep ordinary padding, compound insets and explicit overrides
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(viewport);
       const padding = await measure();
+      const tabMetrics = await page.getByRole("tab", { name: "Connected 1" }).evaluate((tab) => {
+        const label = document.createRange();
+        label.selectNodeContents(tab.firstChild);
+        const rects = [...label.getClientRects()];
+        const count = tab.querySelector("span").getBoundingClientRect();
+        return { lines: rects.length, labelTop: rects[0].top, countTop: count.top,
+          overflowWrap: getComputedStyle(tab).overflowWrap };
+      });
+      assert.equal(tabMetrics.lines, 1, "tab text must never break inside words");
+      assert.ok(Math.abs(tabMetrics.labelTop - tabMetrics.countTop) < 2,
+        "tab count stays on the same line");
+      assert.equal(tabMetrics.overflowWrap, "normal");
       const frame = await page.evaluate(() => ({
         documentHeight: document.documentElement.scrollHeight,
         viewportHeight: innerHeight,
