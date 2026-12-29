@@ -603,6 +603,9 @@ export function ProfileDetailPage() {
         title={detail.name}
         actions={
           <>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`${base}/chat?profile=${encodeURIComponent(detail.id)}`}>Chat</Link>
+            </Button>
             <Button variant="outline" size="sm" type="button" onClick={exportProfile} disabled={action.busy}>
               Export
             </Button>
@@ -982,6 +985,11 @@ export function ProfileDetailPage() {
                           ) : null}
                           <Button asChild variant="ghost" size="sm">
                             <Link to={runHref}>Run evaluation</Link>
+                          </Button>
+                          <Button asChild variant="ghost" size="sm">
+                            <Link to={`${base}/chat?profile=${encodeURIComponent(detail.id)}&installation=${encodeURIComponent(installation.id)}`}>
+                              Chat
+                            </Link>
                           </Button>
                           {installation.capabilities.manageOnServer && manageUrl ? (
                             <Button asChild variant="outline" size="sm">

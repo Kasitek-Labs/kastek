@@ -18,6 +18,7 @@ import { SuitesPage, SuiteDetailPage } from "./pages/Suites";
 import { TargetsPage, TargetEditorPage } from "./pages/Targets";
 import { RunsPage, RunDetailPage } from "./pages/Runs";
 import { BaselinesPage } from "./pages/Baselines";
+import { ChatPage } from "./pages/Chat";
 import { SettingsPage } from "./pages/Settings";
 import { ServersEmbeddedContext, ServersPage } from "./pages/Servers";
 import { DirectPage, DirectResultsPage, DirectConnectionPage } from "./pages/Direct";
@@ -208,6 +209,7 @@ function ManagedShellContent() {
       label: "Evaluate",
       items: [
         { to: "/overview", label: "Overview", icon: "House" },
+        { to: "/chat", label: "Chat", icon: "MessageSquare" },
         { to: "/runs", label: "Runs", icon: "Play" },
         { to: "/baselines", label: "Baselines", icon: "Archive" },
         { to: "/triage", label: "Regressions & triage", icon: "GitBranch" },
@@ -438,6 +440,7 @@ function DirectShell() {
       label: "Evaluate",
       items: [
         { to: "/direct", label: "Workspace", icon: "House", end: true },
+        { to: "/direct/chat", label: "Chat", icon: "MessageSquare" },
         { to: "/direct/results", label: "Results & compare", icon: "GitCompare" },
         { to: "/direct/baselines", label: "Baselines", icon: "Archive" },
         { to: "/direct/triage", label: "Regressions & triage", icon: "GitBranch" },
@@ -676,6 +679,7 @@ export function App() {
         }
       >
         <Route path="/overview" element={<OverviewPage />} />
+        <Route path="/chat" element={<ChatPage />} />
         <Route path="/suites" element={<SuitesPage />} />
         <Route path="/suites/:suiteId" element={<SuiteDetailPage />} />
         <Route path="/targets" element={<TargetsPage />} />
@@ -704,6 +708,7 @@ export function App() {
         }
       >
         <Route path="/direct" element={<DirectPage />} />
+        <Route path="/direct/chat" element={<ChatPage />} />
         <Route path="/direct/results" element={<DirectResultsPage />} />
         <Route path="/direct/baselines" element={<BaselinesPage />} />
         <Route path="/direct/suites" element={<SuitesPage />} />

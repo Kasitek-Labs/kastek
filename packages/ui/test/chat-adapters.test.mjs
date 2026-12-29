@@ -180,6 +180,7 @@ test("Nexus, Dashboard and Spectra consume @kasitek-labs/ui/chat without direct 
     "packages/dashboard/src/shared/agents/contextual-assistant.tsx",
     "products/spectra/web/src/components/trial-trajectory.tsx",
     "products/spectra/web/src/components/run-inspection.tsx",
+    "products/spectra/web/src/components/SpectraChatPanel.tsx",
   ];
   for (const rel of consumers) {
     const src = stripComments(source(rel));

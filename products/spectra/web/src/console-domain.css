@@ -2289,4 +2289,75 @@
     gap: 0.25rem;
     overflow-wrap: anywhere;
   }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-shell {
+    display: grid;
+    grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 12px;
+    border: 1px solid var(--kt-line);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    min-width: 0;
+    max-height: calc(100vh - 200px);
+    overflow-y: auto;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-stage {
+    min-width: 0;
+    min-height: min(640px, calc(100vh - 200px));
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--kt-line);
+    border-radius: var(--kt-radius);
+    background: var(--kt-surface);
+    overflow: hidden;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-subject {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--kt-line);
+    border-radius: 8px;
+    background: var(--kt-bg);
+    color: var(--kt-ink);
+    text-align: left;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-subject:hover {
+    border-color: color-mix(in srgb, var(--kt-ink) 26%, transparent);
+    background: color-mix(in srgb, var(--kt-ink) 3%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-subject[aria-current="true"] {
+    border-color: color-mix(in srgb, var(--kt-accent) 55%, transparent);
+    background: color-mix(in srgb, var(--kt-accent) 7%, transparent);
+  }
+
+  @media (max-width: 940px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-sidebar {
+      max-height: 260px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-stage {
+      min-height: 480px;
+    }
+  }
 }

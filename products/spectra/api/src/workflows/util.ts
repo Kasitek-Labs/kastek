@@ -116,7 +116,8 @@ export type ApiCollection =
   | "environment_leases"
   | "environment_quarantines"
   | "run_environments"
-  | "trial_environments";
+  | "trial_environments"
+  | "chat_sessions";
 
 export async function listData(deps: WorkflowDeps, workspaceId: string, collection: ApiCollection): Promise<Array<Record<string, unknown>>> {
   const records = await deps.store.listWorkflow(workspaceId, collection);
