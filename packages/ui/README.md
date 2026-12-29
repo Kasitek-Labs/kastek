@@ -75,7 +75,25 @@ Adapters render canonically through the provider-backed design kit; there is no 
 - `./copy-field` — `CopyField` with copied/failure feedback.
 - `./disclosure` and `./description-list` — native disclosure and description-list primitives.
 - `./appearance-settings` — `AppearanceSettings` provider-wired controls.
+- `./chat` — shared conversational seam: `Conversation`/`ConversationLayout`, `ConversationDivider`, `MessageBubble`, `ConversationComposer`/`ChatComposer`, `ModelPicker`, `ContextPicker`, `AttachmentList`/`AttachmentChip`, `VoiceInput`, execution activity/trace/log, tool call/approval and provider-icon adapters. The kit-backed components require a mounted `SharedDesignProvider`; see "Shared chat seam" below.
 - `./table` — table primitives; `./data-table` exports the shared `DataTable` adapter. `DataTable` uses shared Radix Select/Popover/Checkbox/Pagination rather than native dialogs or the design `DataTable`.
 - Root-level subpaths such as `./button`, `./dialog`, `./alert-dialog`, `./confirmation-provider`, `./sonner`, `./tabs`, `./select`, `./dropdown-menu`, `./sheet`, `./tooltip`, `./checkbox`, `./switch`, `./radio-group`, `./progress`, `./separator`, `./skeleton`, `./card`, `./badge`, `./avatar`, `./empty`, `./page-header`, `./motion-reveal`, `./app-switcher`, `./sidebar`, `./content`, `./studio`, `./billing-allowance`, `./appearance` and `./utils` expose the remaining shared primitives and modules.
+
+### Shared chat seam
+
+`@kasitek-labs/ui/chat` is the shared conversational UI seam used by Nexus chat and activity views, Dashboard's contextual assistant and Spectra chat. Kit-backed exports (`Conversation`, `ConversationLayout`, `ConversationDivider`, `MessageBubble`, `ConversationComposer`, `ChatComposer`, `ModelPicker`, `ContextPicker`, `AttachmentList`, `AttachmentChip`, `VoiceInput`, `ExecutionActivity`, `ExecutionTrace`, `ExecutionLog`, `ToolCall`, `ToolApproval` and `ProviderIcon`) call `useDesignKit()` and therefore require a mounted `SharedDesignProvider` from `@kasitek-labs/ui/design-provider`. Rendering them outside a provider throws. The provider also owns the portal root used by shared overlays and the model picker.
+
+```tsx
+import { SharedDesignProvider } from "@kasitek-labs/ui/design-provider";
+import {
+  ConversationComposer,
+  ConversationLayout,
+  MessageBubble,
+} from "@kasitek-labs/ui/chat";
+```
+
+`ChatMessageContent` is the provider-free message renderer in the same entrypoint: `format="plain"` renders verbatim text and is safe for plain transcript or server-rendered views, while `format="markdown"` uses `react-markdown`/GFM with raw HTML disabled and unsafe URL protocols filtered. Both accept `className` and `remarkPlugins`; the Markdown variant also accepts `resolveLink` for product link rewriting.
+
+Product code owns session loading, persistence, transport and permission states, mapping its data into these generic props. `ConversationComposer` exposes attachment and voice props, but they stay hidden until a product supplies real handlers; there is no shared upload or transcription API in this package. Do not treat those controls as product support until the consuming product wires uploads/transcription, errors and retry behavior.
 
 `Modal`, `Drawer`, `ConfirmationDialog`, and `CommandPalette` from `@kasitek/design` render native `<dialog>` top-layer surfaces and must not be mixed with the Radix stack; the shared adapters above keep one Radix-compatible floating stack.

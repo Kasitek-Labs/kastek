@@ -491,7 +491,7 @@ createRoot(root).render(
   <FixtureFoundation theme={fixtureTheme}>
     <AgentsUiProvider value={store as unknown as AgentsUiStore}>
       <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 16px" }}>
-        <AgentDetail agentId="fx-support" tab="playground" />
+        <AgentDetail agentId="fx-support" tab="chat" />
       </div>
     </AgentsUiProvider>
   </FixtureFoundation>,
