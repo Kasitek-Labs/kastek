@@ -10,6 +10,7 @@ import {
   elapsedSince,
   evaluateActivityDisclosure,
   formatDuration,
+  groupActivitySteps,
   isActivePhase,
   isActivityTerminal,
   simulatedLabel,
@@ -145,6 +146,7 @@ function ActivitySteps({
 }) {
   const { steps, hiddenCount } = visibleActivitySteps(activity, { bound, showEarlier });
   if (activity.steps.length === 0) {
+    if (activity.reasoningText) return null;
     const fallback = fallbackStepForPhase(activity);
     return (
       <ul className="run-activity-steps">
@@ -158,6 +160,7 @@ function ActivitySteps({
       </ul>
     );
   }
+  const grouped = groupActivitySteps(steps, now);
   return (
     <>
       {hiddenCount > 0 && !showEarlier ? (
@@ -166,19 +169,22 @@ function ActivitySteps({
         </Button>
       ) : null}
       <ul className="run-activity-steps">
-        {steps.map((step) => {
-          const duration = stepDuration(step, now);
+        {grouped.map(({ step, count, durationMs, rawToolName }) => {
           const iconState = step.state === "running" && !step.started ? "pending" : step.state;
           const sim = step.simulated || (activity.mode === "draft" && step.kind === "tool");
           return (
             <li key={step.id} className={cx("run-activity-step", `state-${step.state}`)}>
               <StepIcon state={iconState} />
               <span className="run-activity-step-label">{step.label}</span>
+              {count > 1 ? <span className="run-activity-step-count">×{count}</span> : null}
+              {rawToolName && rawToolName.toLowerCase() !== step.label.toLowerCase() ? (
+                <span className="run-activity-step-tool">{rawToolName}</span>
+              ) : null}
               <StepAttemptLabel step={step} />
               {sim ? <span className="run-activity-sim">simulated</span> : null}
               <span className="run-activity-step-state">{stepStateLabel(step)}</span>
-              {duration !== undefined ? (
-                <span className="run-activity-step-duration">{formatDuration(duration)}</span>
+              {durationMs !== undefined ? (
+                <span className="run-activity-step-duration">{formatDuration(durationMs)}</span>
               ) : null}
               {step.error ? <span className="run-activity-step-error">{step.error}</span> : null}
             </li>
@@ -335,9 +341,7 @@ function useAnnouncement(activity: RunActivity): string {
             : activity.phase === "cancelled"
               ? "Run stopped."
               : activity.phase === "completed"
-                ? activity.hasErrors
-                  ? "Run completed with errors."
-                  : "Run completed."
+                ? "Run completed."
                 : activity.retrying
                   ? "Retrying."
                   : activity.phase === "paused"
@@ -452,6 +456,9 @@ export function ActivityTrace({
       </div>
       {open ? (
         <div className="run-activity-body" id={bodyId}>
+          {activity.reasoningText ? (
+            <div className="run-activity-thinking">{activity.reasoningText}</div>
+          ) : null}
           <ActivitySteps
             activity={activity}
             now={now}
@@ -639,6 +646,9 @@ export function HistoricalActivityTrace({
             </div>
           ) : detailActivity ? (
             <>
+              {detailActivity.reasoningText ? (
+                <div className="run-activity-thinking">{detailActivity.reasoningText}</div>
+              ) : null}
               <ActivitySteps
                 activity={detailActivity}
                 now={now}

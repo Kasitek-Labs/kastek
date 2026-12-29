@@ -212,18 +212,18 @@ test("parallel tool calls stay independent and requested never claims a confirme
   const beta = activity.steps.find((step) => step.callId === "call-b")!;
   assert.equal(alpha.state, "running");
   assert.equal(alpha.started, true);
-  assert.equal(alpha.label, "Calling lookup_alpha");
+  assert.equal(alpha.label, "Lookup alpha");
   assert.equal(alpha.startedAt, t0 + 100);
   assert.equal(alpha.attempt, 1);
   assert.equal(beta.state, "pending");
   assert.equal(beta.started, false);
-  assert.equal(beta.label, "Requested lookup_beta");
+  assert.equal(beta.label, "Lookup beta");
   assert.equal(beta.startedAt, undefined);
   assert.equal(stepStateLabel(beta), "requested");
   // No confirmed start means no fabricated duration.
   assert.equal(stepDuration(beta, t0 + 500), undefined);
   assert.equal(stepDuration(alpha, t0 + 400), 300);
-  assert.equal(activityHeadline(activity).title, "Calling lookup_alpha");
+  assert.equal(activityHeadline(activity).title, "Lookup alpha");
   assert.equal(activity.hasErrors, false);
 });
 
@@ -251,7 +251,7 @@ test("parallel execution updates one row while the sibling stays active", () => 
   const first = afterFirst.steps.find((step) => step.callId === "a")!;
   const second = afterFirst.steps.find((step) => step.callId === "b")!;
   assert.equal(first.state, "done");
-  assert.equal(first.label, "Called lookup");
+  assert.equal(first.label, "Lookup");
   assert.equal(first.endedAt, t0 + 200);
   assert.equal(second.state, "running");
   assert.equal(second.endedAt, undefined);
@@ -305,7 +305,7 @@ test("out-of-order and late frames never regress steps or terminal states", () =
     event("tool.started", { callId: "c1", toolName: "lookup", attempt: 1, timestampMs: t0 + 250 }),
   );
   assert.equal(activity.steps[0]!.state, "done");
-  assert.equal(activity.steps[0]!.label, "Called lookup");
+  assert.equal(activity.steps[0]!.label, "Lookup");
 
   activity = applyLive(activity, event("run.completed", { finishReason: "stop" }, { created_at: new Date(t0 + 900).toISOString() }));
   assert.equal(activity.phase, "completed");
@@ -339,7 +339,7 @@ test("retries stay one row with attempt history and a recovered retry is not an 
   assert.equal(activity.steps.length, 1);
   const retryStep = activity.steps[0]!;
   assert.equal(retryStep.state, "pending");
-  assert.equal(retryStep.label, "Retrying fetch");
+  assert.equal(retryStep.label, "Fetch");
   assert.equal(stepStateLabel(retryStep), "requested");
   assert.equal(activity.hasErrors, false);
   assert.equal(stepAttemptHistory(retryStep).length, 1);
@@ -353,10 +353,10 @@ test("retries stay one row with attempt history and a recovered retry is not an 
   assert.equal(activity.steps.length, 1);
   const running = activity.steps[0]!;
   assert.equal(running.state, "running");
-  assert.equal(running.label, "Calling fetch");
+  assert.equal(running.label, "Fetch");
   assert.equal(running.attempt, 2);
-  assert.equal(running.label.includes("fetch"), true);
-  assert.equal(activityHeadline(activity).title, "Calling fetch");
+  assert.equal(running.label.toLowerCase().includes("fetch"), true);
+  assert.equal(activityHeadline(activity).title, "Fetch");
 
   activity = applyLive(
     activity,
@@ -369,7 +369,7 @@ test("retries stay one row with attempt history and a recovered retry is not an 
   assert.equal(activity.steps.length, 1);
   const done = activity.steps[0]!;
   assert.equal(done.state, "done");
-  assert.equal(done.label, "Called fetch");
+  assert.equal(done.label, "Fetch");
   assert.equal(done.attempt, 2);
   const history = stepAttemptHistory(done);
   assert.deepEqual(history.map((attempt) => attempt.attempt), [1, 2]);
@@ -475,7 +475,7 @@ test("multiple pending approvals pair with tool calls and resolve only from serv
   const saveStep = activity.steps.find((step) => step.callId === "save-1")!;
   assert.equal(saveStep.state, "waiting");
   assert.equal(saveStep.started, false);
-  assert.equal(saveStep.label, "Requested save_report");
+  assert.equal(saveStep.label, "Save report");
 
   // Approval alone does not confirm execution.
   activity = applyLive(activity, event("approval.decided", { requestId: "req-save", approved: true, scope: "once" }));
@@ -495,7 +495,7 @@ test("multiple pending approvals pair with tool calls and resolve only from serv
   );
   const runningStep = activity.steps.find((step) => step.callId === "save-1")!;
   assert.equal(runningStep.state, "running");
-  assert.equal(runningStep.label, "Calling save_report");
+  assert.equal(runningStep.label, "Save report");
   assert.equal(runningStep.approved, undefined);
 
   // Denying the other request leaves its row denied and clears the waiting phase.
@@ -525,7 +525,7 @@ test("approval expiry removes the pending card and keeps an explicit expired out
   assert.equal(step.state, "expired");
   assert.equal(step.error, "Approval expired");
   assert.equal(step.started, false);
-  assert.equal(step.label, "Requested export");
+  assert.equal(step.label, "Export");
   assert.equal(stepStateLabel(step), "expired");
   assert.equal(activity.hasErrors, true);
 });
@@ -610,7 +610,8 @@ test("run status snapshots reconcile terminal states, summaries and counts", () 
     status: "completed",
     hasErrors: true,
   });
-  assert.equal(activityHeadline(withErrors).title, "Completed with errors");
+  assert.equal(activityHeadline(withErrors).title, "Completed · 4 steps");
+  assert.equal(activityHeadline(withErrors).tone, "success");
 
   const merged = mergeSummary(createRunActivity(scope()), {
     stepCount: 2,
@@ -736,11 +737,11 @@ test("summary-only and fast text-only runs are hidden or deferred appropriately"
   assert.equal(evaluateActivityDisclosure(hiddenSummary, { now }).kind, "hidden");
 });
 
-test("long activity lists are bounded while pinned failures remain visible", () => {
+test("long activity lists are bounded while completed runs stay collapsed without pinned failures", () => {
   const steps: ActivityStep[] = Array.from({ length: 12 }, (_, index) => ({
     id: `s${index}`,
     kind: "tool",
-    label: index === 1 ? "Denied delete" : `Called tool ${index}`,
+    label: index === 1 ? "Delete" : `Tool ${index}`,
     state: index === 1 ? "denied" : "done",
     attempt: 1,
     attempts: [],
@@ -749,7 +750,7 @@ test("long activity lists are bounded while pinned failures remain visible", () 
     simulated: false,
     events: [],
   }));
-  const activity: RunActivity = {
+  const completedActivity: RunActivity = {
     ...createRunActivity(scope()),
     phase: "completed",
     terminal: true,
@@ -757,20 +758,63 @@ test("long activity lists are bounded while pinned failures remain visible", () 
     steps,
     updatedAt: 20,
   };
-  const bounded = visibleActivitySteps(activity, { bound: 4 });
+  const completedBounded = visibleActivitySteps(completedActivity, { bound: 4 });
+  assert.deepEqual(
+    completedBounded.steps.map((step) => step.id),
+    ["s8", "s9", "s10", "s11"],
+  );
+  assert.equal(completedBounded.hiddenCount, 8);
+  const completedDisclosure = evaluateActivityDisclosure(completedActivity, { now: 50 });
+  assert.deepEqual(completedDisclosure.pinnedStepIds, []);
+  assert.equal(completedDisclosure.defaultExpanded, false);
+
+  const failedActivity: RunActivity = {
+    ...completedActivity,
+    phase: "failed",
+  };
+  const bounded = visibleActivitySteps(failedActivity, { bound: 4 });
   assert.deepEqual(
     bounded.steps.map((step) => step.id),
     ["s1", "s8", "s9", "s10", "s11"],
   );
   assert.equal(bounded.hiddenCount, 7);
   assert.equal(bounded.hiddenIds.includes("s1"), false);
-  const all = visibleActivitySteps(activity, { bound: 4, showEarlier: true });
+  const all = visibleActivitySteps(failedActivity, { bound: 4, showEarlier: true });
   assert.equal(all.steps.length, 12);
   assert.equal(all.hiddenCount, 0);
 
-  const disclosure = evaluateActivityDisclosure(activity, { now: 50 });
+  const disclosure = evaluateActivityDisclosure(failedActivity, { now: 50 });
   assert.deepEqual(disclosure.pinnedStepIds, ["s1"]);
   assert.equal(disclosure.defaultExpanded, true);
+});
+
+test("reasoning.delta accumulates live thinking and MCP/internal tool labels stay clean", () => {
+  const now = 10_000;
+  let activity = reduceLive([
+    event("run.started", { timestampMs: now }),
+    event("reasoning.delta", { delta: "Checking open issues " }),
+    event("reasoning.delta", { delta: "in Linear." }),
+  ]);
+  assert.equal(activity.reasoningText, "Checking open issues in Linear.");
+  assert.equal(activityHeadline(activity).title, "Thinking");
+  assert.equal(evaluateActivityDisclosure(activity, { now }).kind, "full");
+
+  activity = applyLive(
+    activity,
+    event("tool.started", { callId: "s1", toolName: "search_tools", attempt: 1, timestampMs: now + 50 }),
+  );
+  assert.equal(activity.steps.find((step) => step.callId === "s1")!.label, "Finding tools");
+  activity = applyLive(
+    activity,
+    event("tool.completed", { callId: "s1", toolName: "search_tools", isError: false }, { created_at: new Date(now + 100).toISOString() }),
+  );
+  assert.equal(activity.steps.find((step) => step.callId === "s1")!.label, "Loaded tools");
+
+  activity = applyLive(
+    activity,
+    event("tool.completed", { callId: "l1", toolName: "mcp_linear__ListIssues", isError: false }, { created_at: new Date(now + 200).toISOString() }),
+  );
+  assert.equal(activity.steps.find((step) => step.callId === "l1")!.label, "Linear · List issues");
 });
 
 test("notice and classification helpers never treat transport loss as a run outcome", () => {

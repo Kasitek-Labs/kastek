@@ -1346,11 +1346,36 @@
   }
 }
 
+.run-activity-thinking {
+  margin: 6px 0 0;
+  color: var(--kt-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .run-activity-step-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.run-activity-step-count {
+  color: var(--kt-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.run-activity-step-tool {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kt-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
 }
 
 .run-activity-step-state {

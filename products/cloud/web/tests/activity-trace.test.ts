@@ -11,6 +11,7 @@ import {
   applyRunEvent,
   applyRunStatus,
   createRunActivity,
+  groupActivitySteps,
   normalizeRunEvent,
   type ActivityStep,
   type RunActivity,
@@ -69,8 +70,8 @@ test("renders a compact expandable activity block with requested vs confirmed-st
   assert.match(html, /aria-label="Run activity"/);
   assert.match(html, /aria-expanded="true"/);
   assert.match(html, /aria-controls="run-activity-steps-run-1"/);
-  assert.match(html, /Calling lookup_alpha/);
-  assert.match(html, /Requested lookup_beta/);
+  assert.match(html, /Lookup alpha/);
+  assert.match(html, /Lookup beta/);
   assert.match(html, /class="run-activity-step-state">running</);
   assert.match(html, /class="run-activity-step-state">requested</);
   assert.match(html, /class="run-activity-elapsed">/);
@@ -96,22 +97,25 @@ test("renders retry history in one row and keeps attempt outcomes explicit", () 
     }),
   );
   assert.equal((html.match(/class="run-activity-step state-done"/g) ?? []).length, 1);
-  assert.match(html, /Called fetch/);
+  assert.match(html, /Fetch/);
   assert.match(html, /2 attempts/);
   assert.match(html, /failed → done/);
   assert.match(html, /aria-label="2 attempts: failed → done"/);
 });
 
-test("keeps failures, denials and timeouts visible and expanded in completed history", () => {
+test("keeps completed runs clean and collapsed even when tool calls failed or retried", () => {
   const now = Date.now();
   const activity = build([
     event("run.started", { timestampMs: now - 2000 }),
+    event("reasoning.delta", { delta: "Planning steps quietly." }),
     event("tool.requested", { callId: "d1", toolName: "delete" }),
     event("tool.denied", { callId: "d1", toolName: "delete", reason: "Policy denied" }),
     event("tool.requested", { callId: "t1", toolName: "slow" }),
     event("tool.started", { callId: "t1", toolName: "slow", attempt: 1, timestampMs: now - 1000 }),
     event("tool.timed_out", { callId: "t1", toolName: "slow", message: "Timed out after 5000ms" }),
-    event("tool.completed", { callId: "f1", toolName: "write", isError: true, message: "Write failed" }),
+    event("tool.completed", { callId: "f1", toolName: "mcp_linear__ListIssues", isError: true, message: "Write failed" }),
+    event("tool.completed", { callId: "f2", toolName: "mcp_linear__ListIssues", isError: true, message: "Write failed" }),
+    event("tool.completed", { callId: "f3", toolName: "mcp_linear__ListIssues", isError: true, message: "Write failed" }),
     event("run.completed", {}, { created_at: new Date(now - 100).toISOString() }),
   ]);
   const html = renderToStaticMarkup(
@@ -121,17 +125,62 @@ test("keeps failures, denials and timeouts visible and expanded in completed his
       onDecide: noop,
     }),
   );
-  assert.match(html, /Completed with errors/);
-  assert.match(html, /aria-expanded="true"/);
-  assert.match(html, /Denied delete/);
-  assert.match(html, /Timed out slow/);
-  assert.match(html, /Failed write/);
-  assert.match(html, /Policy denied/);
-  assert.match(html, /Timed out after 5000ms/);
-  assert.match(html, /Write failed/);
-  assert.match(html, /state-denied/);
-  assert.match(html, /state-timed_out/);
-  assert.match(html, /state-failed/);
+  assert.match(html, /Completed · 5 steps/);
+  assert.equal(html.includes("Completed with errors"), false);
+  assert.equal(html.includes("Thought:"), false);
+  assert.match(html, /aria-expanded="false"/);
+  assert.equal(html.includes("state-denied"), false);
+  assert.equal(html.includes("state-failed"), false);
+  assert.equal(html.includes("Linear · List issues"), false);
+
+  const failedRun = build([
+    event("run.started", { timestampMs: now - 1000 }),
+    event("tool.requested", { callId: "d1", toolName: "delete" }),
+    event("tool.denied", { callId: "d1", toolName: "delete", reason: "Policy denied" }),
+    event("run.failed", { message: "Failed" }),
+  ]);
+  const failedHtml = renderToStaticMarkup(
+    createElement(ActivityTrace, {
+      activity: failedRun,
+      canDecide: false,
+      onDecide: noop,
+    }),
+  );
+  assert.match(failedHtml, /Run failed/);
+  assert.match(failedHtml, /aria-expanded="true"/);
+  assert.match(failedHtml, /Delete/);
+  assert.match(failedHtml, /Policy denied/);
+  assert.match(failedHtml, /state-denied/);
+});
+
+test("streams muted thinking without a title and folds repeated tool calls when expanded", () => {
+  const now = Date.now();
+  const live = build([
+    event("run.started", { timestampMs: now - 1200 }),
+    event("reasoning.delta", { delta: "Checking open issues " }),
+    event("reasoning.delta", { delta: "in Linear." }),
+  ]);
+  const liveHtml = renderToStaticMarkup(
+    createElement(ActivityTrace, { activity: live, canDecide: true, onDecide: noop }),
+  );
+  assert.match(liveHtml, /Thinking/);
+  assert.match(liveHtml, /Checking open issues in Linear\./);
+  assert.equal(liveHtml.includes("Thought:"), false);
+  assert.equal(liveHtml.includes("state-pending"), false);
+
+  const completed = build([
+    event("run.started", { timestampMs: now - 1200 }),
+    event("reasoning.delta", { delta: "Checking open issues in Linear." }),
+    event("tool.completed", { callId: "l1", toolName: "mcp_linear__ListIssues", isError: true }, { created_at: new Date(now - 300).toISOString() }),
+    event("tool.completed", { callId: "l2", toolName: "mcp_linear__ListIssues", isError: true }, { created_at: new Date(now - 200).toISOString() }),
+    event("tool.completed", { callId: "l3", toolName: "mcp_linear__ListIssues", isError: true }, { created_at: new Date(now - 100).toISOString() }),
+    event("run.completed", {}, { created_at: new Date(now).toISOString() }),
+  ]);
+  const groups = groupActivitySteps(completed.steps, now);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0]!.count, 3);
+  assert.equal(groups[0]!.step.label, "Linear · List issues");
+  assert.equal(groups[0]!.rawToolName, "mcp_linear__ListIssues");
 });
 
 test("collapses clean successes by default and hides short text-only runs", () => {
@@ -149,7 +198,7 @@ test("collapses clean successes by default and hides short text-only runs", () =
   assert.match(collapsed, /Completed · 1 step/);
   assert.match(collapsed, /aria-expanded="false"/);
   assert.equal(collapsed.includes("run-activity-body"), false);
-  assert.equal(collapsed.includes("Called lookup"), false);
+  assert.equal(collapsed.includes("Lookup"), false);
 
   const fast = createRunActivity(scope());
   const hidden = renderToStaticMarkup(
@@ -203,7 +252,7 @@ test("marks Draft runs and simulated tool steps explicitly", () => {
   );
   assert.match(html, /class="run-activity-sim">Simulated</);
   assert.match(html, /class="run-activity-sim">simulated</);
-  assert.match(html, /Calling save_report/);
+  assert.match(html, /Save report/);
 });
 
 test("offers approval actions only to eligible viewers and keeps other cards actionable", () => {
@@ -320,11 +369,11 @@ test("offers approval actions only to eligible viewers and keeps other cards act
   assert.equal((busyHtml.match(/disabled=""[^>]*>Deny<\/button>/g) ?? []).length, 1);
 });
 
-test("bounds long lists while offering earlier steps and keeping pinned failures", () => {
+test("bounds long lists while offering earlier steps and keeping pinned failures on failed runs", () => {
   const steps: ActivityStep[] = Array.from({ length: 12 }, (_, index) => ({
     id: `step-${index}`,
     kind: "tool",
-    label: index === 1 ? "Denied delete" : `Called tool ${index}`,
+    label: index === 1 ? "Delete" : `Tool ${index}`,
     state: index === 1 ? "denied" : "done",
     attempt: 1,
     attempts: [],
@@ -334,7 +383,7 @@ test("bounds long lists while offering earlier steps and keeping pinned failures
   }));
   const activity: RunActivity = {
     ...createRunActivity(scope()),
-    phase: "completed",
+    phase: "failed",
     terminal: true,
     hasErrors: true,
     steps,
@@ -344,9 +393,9 @@ test("bounds long lists while offering earlier steps and keeping pinned failures
     createElement(ActivityTrace, { activity, canDecide: true, onDecide: noop }),
   );
   assert.match(html, /Show 3 earlier steps/);
-  assert.match(html, /Denied delete/);
-  assert.match(html, /Called tool 11/);
-  assert.equal(html.includes("Called tool 3"), false);
+  assert.match(html, /Delete/);
+  assert.match(html, /Tool 11/);
+  assert.equal(html.includes("Tool 3"), false);
 });
 
 test("historical summaries collapse, lazy-load only after expansion, and show unavailable states", () => {
@@ -381,7 +430,8 @@ test("historical summaries collapse, lazy-load only after expansion, and show un
       summary: { stepCount: 2, durationMs: 1200, status: "completed", hasErrors: true },
     }),
   );
-  assert.match(errors, /Completed with errors/);
+  assert.match(errors, /Completed · 2 steps/);
+  assert.equal(errors.includes("Completed with errors"), false);
 
   const failed = renderToStaticMarkup(
     createElement(HistoricalActivityTrace, {
