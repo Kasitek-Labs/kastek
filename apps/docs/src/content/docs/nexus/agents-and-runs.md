@@ -42,6 +42,33 @@ those models clears an earlier effort selection.
 A saved chat restores its model and effort when reopened. During a model update, wait for
 the save to finish before choosing an effort. A failed update leaves the saved selection in place.
 
+## Connect a website widget
+
+Open an agent and select **Channels** to configure website chat for that agent. Channel
+configuration, allowed origins, appearance, limits and readiness are owned by the Agent Server;
+Nexus reads the channel catalogue and saved channel responses directly from it.
+
+Select **Create channel** with one allowed origin per line to add a Website Widget channel.
+A channel shows **Agent not deployed** until the agent has an active Live deployment. Other
+readiness states come from the Agent Server, including a paused channel, missing origins or an
+unset public URL.
+
+The channel sections cover:
+
+- **Appearance** previews unsaved changes with the real website widget in an isolated frame.
+  Save writes the appearance and checks the channel revision.
+- **Install** shows the server-generated embed snippet, script URL and a minimal HTML example.
+  Copy the snippet into an allowed origin. The embed snippet is unavailable when the server
+  public URL is unset.
+- **Domains** manages exact allowed origins. Localhost HTTP origins are allowed; all others use
+  HTTPS.
+- **Settings** updates the channel name, active or paused status and usage limits, shows the
+  current revision, and deletes the channel after confirmation.
+
+Author access is required to create or change a channel. Read access can still view settings,
+copy the install snippet and use the preview. A revision conflict asks you to reload the latest
+channel before saving again.
+
 ## Open a run
 
 1. From the server workspace, open **Activity**.

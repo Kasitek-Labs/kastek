@@ -46,8 +46,9 @@ import { ToolBindingPicker } from "./ToolBindingPicker";
 import { AgentPublishReview } from "./AgentPublishReview";
 import { agentStatusMeta, statusTone } from "./AgentsDirectory";
 import { AgentChat } from "./AgentChat";
+import { AgentChannelsTab } from "./channels/AgentChannelsTab";
 
-type AgentTab = "chat" | "configure" | "activity" | "versions";
+type AgentTab = "chat" | "configure" | "channels" | "activity" | "versions";
 
 export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }) {
   const {
@@ -220,6 +221,7 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
   const tabs: Array<{ id: AgentTab; label: string; icon: IconName }> = [
     { id: "chat", label: "Chat", icon: "MessageSquare" },
     { id: "configure", label: "Configure", icon: "Settings2" },
+    { id: "channels", label: "Channels", icon: "MessagesSquare" },
     { id: "activity", label: "Activity", icon: "History" },
     { id: "versions", label: "Versions", icon: "ShieldCheck" },
   ];
@@ -500,6 +502,14 @@ export function AgentDetail({ agentId, tab }: { agentId: string; tab: AgentTab }
             }}
           />
         </>
+      )}
+      {tab === "channels" && (
+        <AgentChannelsTab
+          key={`${runtimeMode}:${session?.tenantId ?? "anon"}:${session?.principalId ?? "anon"}:${agent.id}`}
+          agent={agent}
+          canEdit={canEdit}
+          runtimeMode={runtimeMode}
+        />
       )}
       {tab === "activity" && (
         <AgentActivity

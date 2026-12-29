@@ -777,3 +777,40 @@ button.shell-server:hover, .shell-server.is-open { background: var(--kt-hover); 
 .agent-step.is-done .agent-step-index { border-color: var(--kt-strong); color: var(--kt-ink); }
 
 .agent-step-foot { display: flex; align-items: center; gap: 8px; width: 100%; }
+
+.channel-appearance-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: start; }
+
+.channel-form-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+
+.channel-field-span { grid-column: 1 / -1; }
+
+.channel-color-row { display: flex; align-items: center; gap: 8px; }
+
+.channel-color-picker { width: 42px; height: 36px; flex: none; padding: 2px; border: 1px solid var(--kt-line); border-radius: 7px; background: var(--kt-surface); cursor: pointer; }
+
+.channel-color-picker:disabled { cursor: default; opacity: 0.6; }
+
+.channel-preview { display: flex; flex-direction: column; min-width: 0; }
+
+.channel-preview-frame { display: block; width: 100%; height: 680px; border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-hover); }
+
+.channel-preview-state { display: grid; place-items: center; padding: 16px; }
+
+.channel-origin-row { border: 1px solid var(--kt-line); border-radius: 7px; padding: 8px 10px; background: var(--kt-hover); min-width: 0; }
+
+.channel-code-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+
+.channel-code { flex: 1; min-width: 0; margin: 0; overflow-x: auto; overflow-wrap: anywhere; white-space: pre-wrap; font-family: var(--kt-mono); font-size: 11.5px; line-height: 1.5; border: 1px solid var(--kt-line); border-radius: 7px; background: var(--kt-surface); color: var(--kt-ink); padding: 9px 10px; }
+
+.channel-html-example { white-space: pre; }
+
+@media (max-width: 1080px) {
+.channel-appearance-grid { grid-template-columns: 1fr; }
+.channel-preview-frame { height: 620px; }
+}
+
+@media (max-width: 640px) {
+.channel-form-grid { grid-template-columns: 1fr; }
+.channel-preview-frame { height: 560px; }
+.channel-code-row { flex-direction: column; align-items: stretch; }
+}
