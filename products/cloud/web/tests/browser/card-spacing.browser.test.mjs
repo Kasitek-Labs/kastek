@@ -67,6 +67,12 @@ test("shared cards keep ordinary padding, compound insets and explicit overrides
       assert.equal(padding.custom, 16);
       assert.equal(padding.nested, padding.expected, "nested compound cards must not make their ordinary parent flush");
       assert.equal(padding.nestedChild, 0);
+      const borders = await page.evaluate(() => ({
+        cardBorder: getComputedStyle(document.querySelector('[data-testid="ordinary"]')).borderTopColor,
+        bareBorder: getComputedStyle(document.querySelector('[data-testid="bare-border"]')).borderTopColor,
+      }));
+      assert.equal(borders.bareBorder, borders.cardBorder,
+        "bare Tailwind border utilities must use the muted --kt-line token, not currentColor");
     }
   } finally {
     await browser?.close();

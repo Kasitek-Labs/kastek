@@ -64,6 +64,14 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Tailwind v4 border utilities default to currentColor. Without preflight,
+     bare `border` utilities would inherit the bright ink colour instead of the
+     shared muted outline used by cards and controls. Base-layer so explicit
+     border-* utilities and component styles still win. */
+  .nexus-console-root :where(*, ::before, ::after) {
+    border-color: var(--kt-line);
+  }
+
   .nexus-console-root :where(button, input, textarea, select) {
     font: inherit;
     color: inherit;
