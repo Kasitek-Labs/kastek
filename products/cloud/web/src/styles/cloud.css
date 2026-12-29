@@ -41,11 +41,11 @@
     align-items: start;
   }
 
-  .cloud-settings-grid {
+  .cloud-settings-section {
+    width: 100%;
+    max-width: 48rem;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    align-items: start;
+    gap: 1rem;
   }
 
   .cloud-form {
@@ -819,35 +819,6 @@
     display: none;
   }
 
-  .nexus-profile {
-    position: fixed;
-    inset: auto auto 62px 10px;
-    margin: 0;
-    width: 205px;
-    padding: 5px;
-    border: 1px solid var(--kt-strong);
-    border-radius: var(--kt-radius);
-    background: var(--kt-surface);
-    box-shadow: var(--kt-shadow-2);
-    color: inherit;
-  }
-
-  .nexus-profile button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 9px;
-    border: 0;
-    border-radius: var(--kt-radius);
-    background: transparent;
-    color: inherit;
-  }
-
-  .nexus-profile button:hover {
-    background: var(--kt-hover);
-  }
-
   @media (max-width: 1024px) {
     .cloud-detail-grid {
       grid-template-columns: 1fr;
@@ -855,10 +826,6 @@
   }
 
   @media (max-width: 900px) {
-    .cloud-settings-grid {
-      grid-template-columns: 1fr;
-    }
-
     .cloud-kpis {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }

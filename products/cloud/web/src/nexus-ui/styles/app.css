@@ -33,33 +33,15 @@ button.shell-brand:hover { background: var(--kt-hover); }
 
 .shell-sidebar-foot { flex: none; border-top: 1px solid var(--kt-line); padding-top: 8px; margin-top: 2px; }
 
-.shell-account { display: flex; align-items: center; gap: 2px; min-width: 0; }
-
-.shell-account-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--kt-ink); text-align: left; }
-
-.shell-account-btn:hover:not(:disabled) { background: var(--kt-hover); }
-
-.shell-account-btn:disabled { cursor: default; }
-
-.shell-account-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-
-.shell-account-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.shell-account-detail { font-size: 11px; color: var(--kt-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 .app-frame.is-collapsed .shell-sidebar { padding-left: 8px; padding-right: 8px; }
 
 .app-frame.is-collapsed .shell-brand-row { flex-direction: column; justify-content: center; gap: 8px; padding: 2px 0 8px; }
 
 .app-frame.is-collapsed .shell-brand { padding: 3px; }
 
-.app-frame.is-collapsed .shell-brand-copy, .app-frame.is-collapsed .shell-search-label, .app-frame.is-collapsed .shell-search kbd, .app-frame.is-collapsed .shell-account-copy { display: none; }
+.app-frame.is-collapsed .shell-brand-copy, .app-frame.is-collapsed .shell-search-label, .app-frame.is-collapsed .shell-search kbd { display: none; }
 
 .app-frame.is-collapsed .shell-search { justify-content: center; width: 34px; padding: 0; margin: 0 auto 10px; }
-
-.app-frame.is-collapsed .shell-account { flex-direction: column; gap: 4px; }
-
-.app-frame.is-collapsed .shell-account-btn { flex: none; justify-content: center; padding: 4px; }
 
 .shell-toolbar-spacer { flex: 1; }
 
@@ -353,9 +335,6 @@ tbody tr.selected { background: var(--kt-soft); }
 .app-frame.is-collapsed .shell-search { justify-content: flex-start; width: 100%; padding: 0 8px; margin: 0 0 12px; }
 .app-frame.is-collapsed .shell-search-label { display: inline; }
 .app-frame.is-collapsed .shell-search kbd { display: inline-block; }
-.app-frame.is-collapsed .shell-account { flex-direction: row; gap: 2px; }
-.app-frame.is-collapsed .shell-account-btn { flex: 1; justify-content: flex-start; padding: 5px 6px; }
-.app-frame.is-collapsed .shell-account-copy { display: flex; }
 .shell-only-mobile { display: inline-grid !important; }
 .shell-content { padding: 16px 14px 44px; }
 .page-actions { justify-content: flex-start; }
@@ -397,25 +376,11 @@ button.shell-brand:hover { background: transparent; }
 
 .shell-sidebar-foot { display: flex; flex-direction: column; gap: 3px; margin-top: auto; padding-top: 16px; border-top: 0; }
 
-.shell-account { gap: 4px; margin-top: 10px; padding: 15px 6px 3px; border-top: 1px solid var(--kt-line); }
-
-.shell-account-btn { padding: 0; gap: 9px; }
-
-.shell-account-btn:hover:not(:disabled) { background: transparent; }
-
-.shell-account-name { font-size: 12px; font-weight: 500; color: var(--kt-ink); }
-
-.shell-account-detail { display: none; }
-
 .app-frame.is-collapsed .shell-sidebar { padding: 15px 10px; }
 
 .app-frame.is-collapsed .shell-brand-row { flex-direction: column; justify-content: flex-start; gap: 8px; padding: 4px 0 14px; }
 
 .app-frame.is-collapsed .shell-search { width: 34px; height: 32px; padding: 0; justify-content: center; margin: 0 auto 10px; }
-
-.app-frame.is-collapsed .shell-account { flex-direction: column; padding: 12px 0 3px; }
-
-.app-frame.is-collapsed .shell-account-btn { justify-content: center; }
 
 .shell-toolbar-actions { gap: 4px; }
 
@@ -571,10 +536,8 @@ button.shell-server:hover, .shell-server.is-open { background: var(--kt-hover); 
 .app-frame.is-mobile-open .shell-sidebar { display: flex; position: absolute; z-index: 50; inset: 0 auto 0 0; width: 218px; background: var(--kt-bg); box-shadow: var(--kt-shadow-3); }
 .app-frame.is-collapsed .shell-sidebar { padding: 15px 12px; }
 .app-frame.is-collapsed .shell-brand-row { flex-direction: row; padding: 4px 8px 19px; }
-.app-frame.is-collapsed .shell-brand-copy, .app-frame.is-collapsed .shell-search-label, .app-frame.is-collapsed .shell-search kbd, .app-frame.is-collapsed .shell-account-copy { display: initial; }
+.app-frame.is-collapsed .shell-brand-copy, .app-frame.is-collapsed .shell-search-label, .app-frame.is-collapsed .shell-search kbd { display: initial; }
 .app-frame.is-collapsed .shell-search { width: 100%; padding: 7px 10px; justify-content: flex-start; margin: 0 0 12px; }
-.app-frame.is-collapsed .shell-account { flex-direction: row; padding: 15px 6px 3px; }
-.app-frame.is-collapsed .shell-account-btn { justify-content: flex-start; }
 }
 
 @media (max-width: 700px) {

@@ -134,14 +134,17 @@ if (!process.env.PLAYWRIGHT_SKIP_CHROMIUM) {
             child.matches(".breadcrumbs, .page-head, .kt-nav-tabs, .chat-shell"));
           const header = document.querySelector(".kt-app-header").getBoundingClientRect();
           const theme = document.querySelector('.shell-toolbar-actions button[title$="theme"]').getBoundingClientRect();
-          const account = document.querySelector(".shell-account-btn");
+          const account = document.querySelector(".kt-account-trigger");
+          const avatar = account.querySelector(".kt-account-avatar");
           return { edges: children.map((child) => child.getBoundingClientRect().left),
-            accountAlignment: getComputedStyle(account).justifyContent,
+            accountAlignment: getComputedStyle(account).textAlign,
+            accountAvatarOffset: avatar.getBoundingClientRect().left - account.getBoundingClientRect().left,
             headerRight: header.right, themeRight: theme.right };
         });
         assert.ok(Math.max(...alignment.edges) - Math.min(...alignment.edges) < 2,
           "breadcrumbs, title, tabs and chat share the same left edge");
-        assert.equal(alignment.accountAlignment, "flex-start");
+        assert.equal(alignment.accountAlignment, "start");
+        assert.ok(alignment.accountAvatarOffset <= 12, "account trigger aligns content to the start");
         assert.ok(alignment.themeRight <= alignment.headerRight - 8,
           "theme control stays inside the header");
         const bounds = await page.evaluate(() => {
