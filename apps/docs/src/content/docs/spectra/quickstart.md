@@ -18,7 +18,7 @@ Workspace identity is shown in the sidebar. Switching workspace clears cached da
 ## 2. Run the sample evaluation
 
 1. Open **Suites** and choose the sample suite.
-2. Open **Runs** and start a run, or use a sample regression plan from **Regression plans**.
+2. Choose **New run** in the toolbar and select your suite and target, or use a sample regression plan from **Regression plans**.
 3. Follow the execution until it is completed and a signed gate verdict is shown.
 4. Open the run to inspect each case, the expected and actual reply, grader reasons, timing and cost.
 5. Promote the completed run to a baseline from the baseline or evidence view.

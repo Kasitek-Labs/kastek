@@ -769,8 +769,7 @@ test("managed UI enforces viewer read-only permissions and surfaces server rejec
     await viewer.getByRole("button", { name: "Accept invitation" }).click();
     await viewer.waitForURL("**/overview");
     await viewer.locator(".workspace-meta").getByText("viewer", { exact: true }).waitFor();
-    await viewer.getByText("Your viewer role can read results but cannot start runs.").waitFor();
-    await expect(viewer.getByRole("button", { name: "Run evaluation" })).toBeDisabled();
+    await expect(viewer.getByRole("button", { name: "New run", exact: true })).toBeDisabled();
     await shot(viewer, "managed-viewer-01-overview");
 
     await viewer.getByRole("link", { name: "Agent profiles" }).click();
