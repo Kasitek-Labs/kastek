@@ -255,11 +255,21 @@ roles receive only the approved ceiling.
   memory. Short-lived access tokens are cached in memory and renewed through the
   HttpOnly Cloud session cookie. A same-tab reload or re-login creates a fresh key and
   renews a token; no credential needs to be persisted.
-- Sign-out and workspace switch clear in-memory tokens and keys. A 401/revocation
-  response invalidates the in-memory access for that connection and the workspace shell
-  shows the recovery panel with a Re-pair action.
+- Sign-out and workspace switch clear in-memory tokens and keys. Cloud sign-in expiry
+  (`CLOUD_SESSION_EXPIRED`) preserves existing paired access: the web client re-checks
+  `/api/v1/session` and routes to sign-in with the current path as `returnTo`, then
+  resumes the same connection without re-pairing. Only a confirmed Agent Server pairing
+  rejection clears that connection's in-memory access and shows the recovery panel with
+  a Re-pair action.
 
 ## Disconnect, revocation, rotation, renewal and offline behavior
+
+- **Browser renewal recovery**: simultaneous requests share one token renewal per
+  connection. A late rejection of an older token retries once using the renewed
+  session. Network, rate-limit and server failures remain retryable errors rather
+  than becoming sign-out responses. Cloud login expiry is reported separately as
+  `CLOUD_SESSION_EXPIRED`, preserves the pairing, and revalidates the Cloud session
+  before routing to sign-in with the current workspace path.
 
 - **Disconnect direct link**: Cloud issues a short-lived DPoP-bound revocation grant
   to the owner/admin browser; the browser calls the Agent Server `/v1/pairing/revoke`;
@@ -372,10 +382,12 @@ Post-release review date: 2027-01-21 (or before production promotion).
 
 ## Known limits
 
-- The Cloud Ory session cookie is a signed, HttpOnly cookie with a fixed expiry; logout
-  clears it in the browser and pairing renewal checks live membership/role, but a
-  previously captured session cookie is not individually denylisted. Pairing tokens are
-  still limited to five minutes and Agent Server-side revocation is immediate.
+- The Cloud Ory session cookie is a signed, HttpOnly cookie with a 7-day inactivity
+  expiry and a 30-day cap from login. Active sessions renew on authenticated requests
+  without moving the original login timestamp; logout clears it in the browser and
+  pairing renewal checks live membership/role, but a previously captured session cookie
+  is not individually denylisted. Pairing tokens are still limited to five minutes and
+  Agent Server-side revocation is immediate.
 - Direct disconnect requires the local Agent Server to be reachable for two-sided
   revocation; otherwise use `pnpm pairing revoke` on the server (the UI fails closed).
 - No invitation/membership management UI was added; live membership/role behavior was

@@ -363,3 +363,90 @@ test("logout invalidates a pending token renewal before it can reach the server"
     browser.restore();
   }
 });
+
+test("parallel initial requests share a renewal", async () => {
+  const browser = installFakeBrowserWindow();
+  const original = globalThis.fetch;
+  clearAllPairedAccess();
+  let renewals = 0;
+  globalThis.fetch = async (input) => {
+    if (String(input).endsWith("/pairing/token")) {
+      renewals++;
+      return jsonResponse(200, { accessToken: `token-${renewals}`, expiresAt: new Date(Date.now() + 300000).toISOString() });
+    }
+    return jsonResponse(200, {});
+  };
+  const transport = createNexusTransport({ workspaceId: "ws-1", hostId: "host-1", endpointUrl: "http://127.0.0.1:4300", routingMode: "direct" });
+  try {
+    const responses = await Promise.all(Array.from({ length: 5 }, () => transport.fetchImpl!("http://127.0.0.1:4300/v1/auth/me")));
+    assert.deepEqual(responses.map((r) => r.status), [200, 200, 200, 200, 200]);
+    assert.equal(renewals, 1);
+  } finally { globalThis.fetch = original; clearAllPairedAccess(); browser.restore(); }
+});
+
+test("temporary renewal errors retain their status instead of becoming sign-out", async () => {
+  const browser = installFakeBrowserWindow();
+  const original = globalThis.fetch;
+  const transport = createNexusTransport({ workspaceId: "ws-1", hostId: "host-1", endpointUrl: "http://127.0.0.1:4300", routingMode: "direct" });
+  try {
+    for (const status of [429, 503]) {
+      clearAllPairedAccess();
+      globalThis.fetch = async () => jsonResponse(status, { error: { code: "TEMPORARY", message: "Retry later" } });
+      assert.equal((await transport.fetchImpl!("http://127.0.0.1:4300/v1/auth/me")).status, status);
+    }
+  } finally { globalThis.fetch = original; clearAllPairedAccess(); browser.restore(); }
+});
+
+test("late stale 401 retries with the renewed token without signing out", async () => {
+  const browser = installFakeBrowserWindow();
+  const original = globalThis.fetch;
+  clearAllPairedAccess();
+  let renewals = 0;
+  let releaseLate!: () => void;
+  const late = new Promise<void>((resolve) => { releaseLate = resolve; });
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/pairing/token")) return jsonResponse(200, {
+      accessToken: `token-${++renewals}`, expiresAt: new Date(Date.now() + 300000).toISOString(),
+    });
+    if (url.endsWith("/warm")) return jsonResponse(200, {});
+    if (new Headers(init?.headers).get("authorization") === "DPoP token-1") {
+      if (url.endsWith("/late")) await late;
+      return jsonResponse(401, {});
+    }
+    releaseLate();
+    return jsonResponse(200, {});
+  };
+  const transport = createNexusTransport({ workspaceId: "ws-1", hostId: "host-1", endpointUrl: "http://127.0.0.1:4300", routingMode: "direct" });
+  try {
+    await transport.fetchImpl!("http://127.0.0.1:4300/warm");
+    const responses = await Promise.all([transport.fetchImpl!("http://127.0.0.1:4300/first"), transport.fetchImpl!("http://127.0.0.1:4300/late")]);
+    assert.deepEqual(responses.map((r) => r.status), [200, 200]);
+    assert.equal(renewals, 2);
+  } finally { releaseLate(); globalThis.fetch = original; clearAllPairedAccess(); browser.restore(); }
+});
+
+test("Cloud login expiry stays distinct from pairing revocation and preserves the session key", async () => {
+  const browser = installFakeBrowserWindow();
+  const original = globalThis.fetch;
+  clearAllPairedAccess();
+  const publicKeys: string[] = [];
+  let expired = true;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/pairing/token")) {
+      const proof = new Headers(init?.headers).get("dpop")!;
+      publicKeys.push(JSON.stringify(JSON.parse(Buffer.from(proof.split(".")[0]!, "base64url").toString()).jwk));
+      return expired ? jsonResponse(401, { error: { code: "UNAUTHORIZED", message: "Sign in required" } })
+        : jsonResponse(200, { accessToken: "renewed", expiresAt: new Date(Date.now() + 300000).toISOString() });
+    }
+    return jsonResponse(200, {});
+  };
+  const transport = createNexusTransport({ workspaceId: "ws-1", hostId: "host-1", endpointUrl: "http://127.0.0.1:4300", routingMode: "direct" });
+  try {
+    const response = await transport.fetchImpl!("http://127.0.0.1:4300/v1/auth/me");
+    assert.equal((await response.json()).error.code, "CLOUD_SESSION_EXPIRED");
+    expired = false;
+    assert.equal((await transport.fetchImpl!("http://127.0.0.1:4300/v1/auth/me")).status, 200);
+    assert.equal(publicKeys[0], publicKeys[1]);
+  } finally { globalThis.fetch = original; clearAllPairedAccess(); browser.restore(); }
+});

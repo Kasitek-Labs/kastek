@@ -80,6 +80,7 @@ interface AccessState {
 
 const accessStates = new Map<string, AccessState>();
 const dpopKeys = new Map<string, Promise<DpopKey>>();
+const accessRenewals = new Map<string, Promise<AccessState>>();
 
 function scopeKey(workspaceId: string, hostId: string): string {
   return `${workspaceId}:${hostId}`;
@@ -88,11 +89,13 @@ function scopeKey(workspaceId: string, hostId: string): string {
 export function clearPairedAccess(workspaceId: string, hostId: string): void {
   const key = scopeKey(workspaceId, hostId);
   accessStates.delete(key);
+  accessRenewals.delete(key);
   dpopKeys.delete(key);
 }
 
 export function clearAllPairedAccess(): void {
   accessStates.clear();
+  accessRenewals.clear();
   dpopKeys.clear();
   purgeLegacyDirectCredentials();
 }
@@ -261,6 +264,9 @@ async function renewDirectAccessToken(
   }
   if (!response.ok) {
     const error = await parseErrorResponse(response);
+    if (error.status === 401 && ["UNAUTHORIZED", "HTTP_401"].includes(error.code)) {
+      throw new PairingClientError(401, "CLOUD_SESSION_EXPIRED", "Your Nexus login needs refreshing.");
+    }
     throw error;
   }
   const payload = (await response.json()) as { accessToken?: unknown; expiresAt?: unknown };
@@ -274,16 +280,20 @@ async function renewDirectAccessToken(
   return { token: payload.accessToken, expiresAtMs, key };
 }
 
-async function getDirectAccessState(
-  workspaceId: string,
-  hostId: string,
-  forceRefresh = false,
-): Promise<AccessState> {
+async function getDirectAccessState(workspaceId: string, hostId: string): Promise<AccessState> {
   const id = scopeKey(workspaceId, hostId);
-  if (!forceRefresh) {
-    const cached = accessStates.get(id);
-    if (cached && cached.expiresAtMs > Date.now() + 15_000) return cached;
-  }
+  const cached = accessStates.get(id);
+  if (cached && cached.expiresAtMs > Date.now() + 15_000) return cached;
+  const existing = accessRenewals.get(id);
+  if (existing) return existing;
+  const pending = renewDirectAccessState(workspaceId, hostId);
+  accessRenewals.set(id, pending);
+  try { return await pending; }
+  finally { if (accessRenewals.get(id) === pending) accessRenewals.delete(id); }
+}
+
+async function renewDirectAccessState(workspaceId: string, hostId: string): Promise<AccessState> {
+  const id = scopeKey(workspaceId, hostId);
   const pendingKey = getOrCreateHostKey(workspaceId, hostId);
   const key = await pendingKey;
   const assertCurrent = () => {
@@ -300,7 +310,7 @@ async function getDirectAccessState(
   } catch (error) {
     // Host-scoped key is single-use for this memory session; drop it on
     // invalidation so a renewed session starts with a fresh key.
-    if (dpopKeys.get(id) === pendingKey && error instanceof PairingClientError && [401, 403, 404, 409].includes(error.status)) {
+    if (dpopKeys.get(id) === pendingKey && error instanceof PairingClientError && error.code !== "CLOUD_SESSION_EXPIRED" && [401, 403, 404, 409].includes(error.status)) {
       clearPairedAccess(workspaceId, hostId);
     }
     throw error;
@@ -325,11 +335,13 @@ export async function directDpopFetch(
   const id = scopeKey(context.workspaceId, context.hostId);
   const method = (init.method ?? "GET").toUpperCase();
   const attempt = async (state: AccessState): Promise<Response> => {
+    const sessionKey = dpopKeys.get(id);
+    if (!sessionKey || await sessionKey !== state.key) throw new DOMException("Session changed", "AbortError");
     const headers = new Headers(init.headers ?? undefined);
     headers.delete("authorization");
     headers.set("authorization", `DPoP ${state.token}`);
     headers.set("dpop", await createDpopProof(state.key, { method, url, token: state.token }));
-    if (accessStates.get(id)?.key !== state.key) throw new DOMException("Session changed", "AbortError");
+    if (dpopKeys.get(id) !== sessionKey) throw new DOMException("Session changed", "AbortError");
     return fetch(url, {
       ...init,
       redirect: "error",
@@ -346,7 +358,7 @@ export async function directDpopFetch(
       if (error.status === 0) throw new Error(error.message);
       return new Response(
         JSON.stringify({ error: { code: error.code, message: error.message } }),
-        { status: error.status === 401 || error.status === 403 ? error.status : 401, headers: { "content-type": "application/json" } },
+        { status: error.status, headers: { "content-type": "application/json" } },
       );
     }
     throw error;
@@ -384,17 +396,18 @@ export async function directDpopFetch(
     throw error;
   }
   response = await normalizeRevokedResponse(response);
-  if (response.status === 401 && accessStates.get(id) === state) {
-    clearPairedAccess(context.workspaceId, context.hostId);
+  if (response.status === 401) {
+    if (!dpopKeys.has(id)) throw new DOMException("Session changed", "AbortError");
+    if (accessStates.get(id) === state) accessStates.delete(id);
     try {
-      state = await getDirectAccessState(context.workspaceId, context.hostId, true);
+      state = await getDirectAccessState(context.workspaceId, context.hostId);
       response = await attempt(state);
     } catch (error) {
       if (error instanceof PairingClientError) {
         if (error.status === 0) throw new Error(error.message);
         return new Response(
           JSON.stringify({ error: { code: error.code, message: error.message } }),
-          { status: error.status === 403 ? 403 : 401, headers: { "content-type": "application/json" } },
+          { status: error.status, headers: { "content-type": "application/json" } },
         );
       }
       rethrowTransport(error);
