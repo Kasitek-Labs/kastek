@@ -20,6 +20,14 @@ Nexus reads agents and run activity from each connected Agent Server. Use it to 
 
 Agent details, configuration, versions, knowledge, tools and memory remain owned by the Agent Server. Nexus displays them through the shared workspace.
 
+## Create an agent
+
+Select **New agent**, choose its name, model and tools, then select **Create agent**.
+Nexus saves the configuration and publishes the first runnable version before opening chat.
+This requires author and deploy access. Server validation still applies. If publishing fails,
+Nexus opens the saved agent with an error so you can fix it and retry deployment without
+creating another agent. Later edits retain the existing draft-and-deploy workflow.
+
 ## Open a run
 
 1. From the server workspace, open **Activity**.

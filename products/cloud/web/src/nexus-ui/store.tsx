@@ -1634,6 +1634,7 @@ export function AgentsUiRuntimeProvider({
           draftRevision: 1,
           configHash: "fixture",
         };
+        liveAgentsRef.current = [agent, ...liveAgentsRef.current];
         setAllAgents((current) => [agent, ...current]);
         return agent;
       }
@@ -1661,6 +1662,7 @@ export function AgentsUiRuntimeProvider({
           // Summary is sufficient if detail fetch is temporarily unavailable.
         }
       }
+      liveAgentsRef.current = [mapped, ...liveAgentsRef.current.filter((agent) => agent.id !== mapped.id)];
       setAllAgents((current) => [mapped, ...current.filter((agent) => agent.id !== mapped.id)]);
       return mapped;
     },

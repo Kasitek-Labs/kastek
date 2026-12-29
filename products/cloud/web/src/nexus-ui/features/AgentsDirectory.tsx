@@ -98,6 +98,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
     navigate,
     role,
     createAgent,
+    deployAgent,
     pushToast,
     fixtureMode,
     runtimeMode,
@@ -148,7 +149,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
     });
   }, [agents, projectFilter, statusFilter, query]);
 
-  const canCreate = runtimeMode === "fixture" ? role !== "member" : permissions.author;
+  const canCreate = runtimeMode === "fixture" ? role !== "member" : permissions.author && permissions.deploy;
 
   const resetWizard = useCallback(() => {
     setName("");
@@ -281,9 +282,15 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
         toolIds,
         builtinTools,
       });
+      const deployment = await deployAgent(agent.id);
       setDialogOpen(false);
       clearNewAgentDraft(wizardSessionStorage(), wizardStorageKey);
-      pushToast(`${agent.name} created as a draft. Test it before deploying.`);
+      if (!deployment.ok) {
+        pushToast(`Agent saved, but could not go live: ${deployment.message}`, "danger");
+        navigate(`/agents/${agent.id}`);
+        return;
+      }
+      pushToast(`${agent.name} is ready.`);
       navigate(`/agents/${agent.id}/chat`);
     } catch (error) {
       setFormError(errorMessage(error));
@@ -359,7 +366,7 @@ export function AgentsDirectory({ autoOpenCreate = false }: { autoOpenCreate?: b
             type="button"
             onClick={openNewAgent}
             disabled={!canCreate}
-            title={!canCreate ? "Builder access is required to create agents" : undefined}
+            title={!canCreate ? "Author and deploy access are required to create agents" : undefined}
           >
             <Icon name="Plus" size={15} /> New agent
           </Button>
@@ -634,7 +641,7 @@ function NewAgentDialog({
       <DialogContent showCloseButton={!submitting}>
         <DialogHeader>
           <DialogTitle>New agent</DialogTitle>
-          <DialogDescription>Create a draft agent.</DialogDescription>
+          <DialogDescription>Set up your agent.</DialogDescription>
         </DialogHeader>
         <ol className="agent-steps" aria-label="Steps">
           {NEW_AGENT_STEPS.map((item, index) => {
@@ -751,7 +758,7 @@ function NewAgentDialog({
               </Button>
               {lastStep ? (
                 <Button type="button" onClick={onSubmit} disabled={submitting}>
-                  {submitting ? "Creating…" : "Create draft"}
+                  {submitting ? "Creating…" : "Create agent"}
                 </Button>
               ) : (
                 <Button type="button" onClick={next} disabled={submitting}>
