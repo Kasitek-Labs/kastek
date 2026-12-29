@@ -24,8 +24,8 @@ const EvaluationsScreen = lazy(() => import("./features/ResourceScreens").then((
 const UsageScreen = lazy(() => import("./features/ResourceScreens").then((module) => ({ default: module.UsageScreen })));
 const MemoryScreen = lazy(() => import("./features/MemoryScreen").then((module) => ({ default: module.MemoryScreen })));
 
-type AgentTab = "chat" | "configure" | "activity" | "versions";
-const agentTabs: AgentTab[] = ["chat", "configure", "activity", "versions"];
+type AgentTab = "chat" | "configure" | "channels" | "activity" | "versions";
+const agentTabs: AgentTab[] = ["chat", "configure", "channels", "activity", "versions"];
 const developerTabs: DeveloperTab[] = ["quickstart", "api-keys", "webhooks", "documentation"];
 const settingsTabs: SettingsTab[] = ["account", "team", "governance", "system", "oauth-apps"];
 
