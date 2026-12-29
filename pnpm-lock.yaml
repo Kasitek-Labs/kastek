@@ -9,6 +9,7 @@ overrides:
   '@types/react-dom': 19.2.3
   fastify: 5.12.5
   '@types/pg': 8.23.1
+  '@kasitek/design': file:packages/ui/vendor/kasitek-design-0.1.0-alpha.1.tgz
   '@kasitek/evals-contracts': file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz
   '@kasitek/evals-core': file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz
   '@kasitek/evals-host': file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz
@@ -359,8 +360,8 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       '@kasitek/design':
-        specifier: 0.1.0-alpha.0
-        version: 0.1.0-alpha.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+        specifier: file:vendor/kasitek-design-0.1.0-alpha.1.tgz
+        version: file:packages/ui/vendor/kasitek-design-0.1.0-alpha.1.tgz(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@radix-ui/react-alert-dialog':
         specifier: 1.1.15
         version: 1.1.15(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -2567,8 +2568,9 @@ packages:
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
 
-  '@kasitek/design@0.1.0-alpha.0':
-    resolution: {integrity: sha512-6KtUpEiJVwK21NlzZkjvBN4aKkJUwoLYwSiodiymMboNMhux8qjSQFT3PrCYXmiXB6NICQc8d/HbqHyolwUCAg==}
+  '@kasitek/design@file:packages/ui/vendor/kasitek-design-0.1.0-alpha.1.tgz':
+    resolution: {integrity: sha512-IHvJSCSP2/C+XugCBSuUf4vTQzmjrhTgPTsNagww2zIyYsS6jFf74PgKb//x1ozYN4gvJguK99Tj0rxtW/jyZg==, tarball: file:packages/ui/vendor/kasitek-design-0.1.0-alpha.1.tgz}
+    version: 0.1.0-alpha.1
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
       react-dom: ^18.3.1 || ^19.0.0
@@ -10345,7 +10347,7 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
-  '@kasitek/design@0.1.0-alpha.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
+  '@kasitek/design@file:packages/ui/vendor/kasitek-design-0.1.0-alpha.1.tgz(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)':
     dependencies:
       lucide-react: 0.577.0(react@19.2.3)
       react: 19.2.3
