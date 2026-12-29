@@ -21,7 +21,7 @@ pnpm --filter @kasitek-labs/dashboard test:e2e:real-stack
 pnpm verify:boundaries
 ```
 
-Design system notes: Ripple and Vessel use the shared design system (`@kasitek-labs/ui`) at all times; Vessel's `--kt-accent` intentionally overrides tenant `branding.primaryColor` through the theme bridge. Standalone hosts switch products using `VITE_GROWTH_APP_URL` / `VITE_AGENCY_APP_URL` when configured, falling back to local preview ports only on loopback.
+Design system notes: Ripple and Vessel use the shared design system (`@kasitek-labs/ui` backed by `@kasitek/design`), including the shared `AccountMenu` and `AppearanceSettings`. Product defaults (`ripple` for Ripple, `vessel` for Vessel) apply when unset and on reset; user-selected shared accents persist without being overwritten. Legacy lab glass, transparency, spacing, radius, and custom accent keys/overrides are cleared by the one-time appearance migration. Standalone hosts switch products using `VITE_GROWTH_APP_URL` / `VITE_AGENCY_APP_URL` when configured, falling back to local preview ports only on loopback.
 
 `test:e2e:real-stack` starts its own local Growth API (`4010`), Vite (`3032`) and disposable PostgreSQL database (`phase5_accept`), applies Growth migrations, and runs the gated Phase 5 browser → API → PostgreSQL suite with only the deterministic local fake provider boundary. It stops its own stack on exit. See `test/e2e/phase5-stack.sh` and `test/e2e/phase5-real-stack.spec.ts`.
 

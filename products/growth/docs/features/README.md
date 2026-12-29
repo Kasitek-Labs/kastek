@@ -51,12 +51,17 @@ existing setup, chat, memory, resources, and update actions.
 
 ## Workspace appearance
 
-Growth uses the shared `@kasitek-labs/ui` Geist theme and controls, with white light
-surfaces and neutral charcoal dark surfaces. The dashboard retains its own navigation
-and data flows. Appearance settings under `/workspace/settings?section=appearance`
-retain theme, accent, density and motion controls. Existing saved accents remain;
-unset preferences use blue. Preferences remain local to each browser origin.
-The sidebar uses the bundled KasiTek logo in expanded and collapsed states, with the workspace switcher, quick search and account/settings footer. The posts calendar is available within Posts at `/content/calendar`; it has no separate sidebar entry. The existing `/calendar` URL and quick-search entry remain available. Connections offers direct Instagram Business/Creator login without a Facebook Page, alongside the Page-linked Meta option. Verify direct login → account identity → granted capabilities separately from Page discovery. Connections uses a searchable account table with status filters, a compact categorized provider catalogue, and existing email/OAuth APIs. Provider access selection, manual WhatsApp setup and connection reporting remain reachable.
+Growth uses the shared `@kasitek-labs/ui` Geist theme, `AccountMenu`, and `AppearanceSettings`
+controls backed by `@kasitek/design`, with white light surfaces and neutral charcoal dark surfaces.
+The dashboard retains its own navigation and data flows. Appearance settings under
+`/workspace/settings?section=appearance` expose flat System/Light/Dark preview cards, compact accent
+swatches, density, text sizes, contrast, reduced motion, and a single reset action. Unset
+preferences use the product brand default (`ripple` for Ripple, `vessel` for Vessel). Retired legacy
+glass, transparency, spacing, radius, and custom lab accent keys/overrides are cleared on load by
+the one-time migration. Preferences remain local to each browser origin.
+The sidebar uses the bundled KasiTek logo in expanded and collapsed states, with the workspace
+switcher, quick search, and shared `AccountMenu` footer (profile/team/settings/upgrade/sign out,
+filtered by session type and permissions). The posts calendar is available within Posts at `/content/calendar`; it has no separate sidebar entry. The existing `/calendar` URL and quick-search entry remain available. Connections offers direct Instagram Business/Creator login without a Facebook Page, alongside the Page-linked Meta option. Verify direct login → account identity → granted capabilities separately from Page discovery. Connections uses a searchable account table with status filters, a compact categorized provider catalogue, and existing email/OAuth APIs. Provider access selection, manual WhatsApp setup and connection reporting remain reachable.
 The Growth redesign uses Hugeicons Stroke Rounded
 through `components/ui/interface-icons.tsx`; provider logos remain separate. Public
 landing styles retain their cream and green treatment.
