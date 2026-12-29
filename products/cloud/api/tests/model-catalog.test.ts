@@ -10,6 +10,10 @@ import {
   parseUsdPerTokenToMicroUsdPerMillion,
   type CatalogModel,
 } from "../src/inference/model-catalog.js";
+import {
+  parseFreeOpenRouterModels,
+  parseOpenRouterReasoningEfforts,
+} from "../src/inference/free-models.js";
 import { parseUpstreamCostUsd } from "../src/inference/upstream.js";
 
 const CONFIG = {
@@ -104,6 +108,86 @@ test("catalog parsing classifies free, free-credit and paid tiers with guardrail
   assert.equal(models.some((model) => model.id === "expensive/model"), false);
   assert.equal(models.some((model) => model.id === "missing/model"), false);
   assert.equal(models.some((model) => model.id === "audio/only"), false);
+});
+
+test("catalog parsing preserves explicit OpenRouter reasoning efforts and drops none when mandatory", () => {
+  const payload = {
+    data: [
+      {
+        id: "openrouter/free",
+        name: "Free Models Router",
+        pricing: { prompt: "0", completion: "0" },
+        architecture: { output_modalities: ["text"] },
+        reasoning: {
+          supported_efforts: ["low", "medium", " high ", "low", 42, "", "x".repeat(65), "none"],
+          mandatory: true,
+        },
+      },
+      {
+        id: "meta-llama/llama-3.3-70b-instruct:free",
+        name: "Meta: Llama 3.3 70B Instruct (free)",
+        pricing: { prompt: "0", completion: "0" },
+        architecture: { output_modalities: ["text"] },
+        reasoning: { supported_efforts: ["low", "high", "none"], mandatory: false },
+      },
+      {
+        id: "deepseek/deepseek-v4.1-flash-1214",
+        name: "DeepSeek: DeepSeek V4.1 Flash 1214",
+        pricing: { prompt: "0.00000002", completion: "0.0000001" },
+        architecture: { output_modalities: ["text"] },
+        reasoning: { supported_efforts: ["low", "medium", "high"], mandatory: false },
+      },
+      {
+        id: "openai/gpt-6-luna-pro",
+        name: "OpenAI: GPT-6 Luna Pro",
+        pricing: { prompt: "0.0000001", completion: "0.0000005" },
+        architecture: { output_modalities: ["text"] },
+        reasoning: { supported_efforts: ["minimal", "high", "none"], mandatory: true },
+      },
+      {
+        id: "qwen/qwen3-8b:free",
+        name: "Qwen3 8B (free)",
+        pricing: { prompt: "0", completion: "0" },
+        architecture: { output_modalities: ["text"] },
+      },
+    ],
+  };
+  const models = parseModelCatalog(payload, CONFIG);
+  const byId = new Map(models.map((model) => [model.id, model]));
+  assert.deepEqual(byId.get("openrouter/free")?.reasoningEfforts, ["low", "medium", "high"]);
+  assert.deepEqual(byId.get("meta-llama/llama-3.3-70b-instruct:free")?.reasoningEfforts, [
+    "low",
+    "high",
+    "none",
+  ]);
+  assert.deepEqual(byId.get("deepseek/deepseek-v4.1-flash-1214")?.reasoningEfforts, [
+    "low",
+    "medium",
+    "high",
+  ]);
+  assert.deepEqual(byId.get("openai/gpt-6-luna-pro")?.reasoningEfforts, ["minimal", "high"]);
+  assert.equal("reasoningEfforts" in (byId.get("qwen/qwen3-8b:free") ?? {}), false);
+
+  const freeModels = parseFreeOpenRouterModels(payload);
+  const freeById = new Map(freeModels.map((model) => [model.id, model]));
+  assert.deepEqual(freeById.get("openrouter/free")?.reasoningEfforts, ["low", "medium", "high"]);
+  assert.deepEqual(freeById.get("meta-llama/llama-3.3-70b-instruct:free")?.reasoningEfforts, [
+    "low",
+    "high",
+    "none",
+  ]);
+  assert.equal("reasoningEfforts" in (freeById.get("qwen/qwen3-8b:free") ?? {}), false);
+
+  // Explicit metadata only: invalid or empty lists do not invent values, and
+  // mandatory models that only advertise "none" expose no selectable efforts.
+  assert.equal(parseOpenRouterReasoningEfforts({ id: "no-metadata" }), undefined);
+  assert.equal(parseOpenRouterReasoningEfforts({ reasoning: { supported_efforts: [] } }), undefined);
+  assert.equal(
+    parseOpenRouterReasoningEfforts({
+      reasoning: { supported_efforts: ["none"], mandatory: true },
+    }),
+    undefined,
+  );
 });
 
 test("markup and cost helpers round up in integer micro-USD", () => {

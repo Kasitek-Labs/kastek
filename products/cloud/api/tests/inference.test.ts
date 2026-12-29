@@ -488,6 +488,151 @@ test("managed inference lists free OpenRouter chat models, caches them and forwa
   }
 });
 
+test("managed inference advertises canonical reasoning efforts and forwards only supported selections", async () => {
+  const calls: Array<{ body: string }> = [];
+  const fetchImpl: FetchLike = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === "https://openrouter.ai/api/v1/models") {
+      return jsonResponse({
+        data: [
+          {
+            id: "openrouter/free",
+            name: "Free Models Router",
+            pricing: { prompt: "0", completion: "0" },
+            architecture: { output_modalities: ["text"] },
+            reasoning: {
+              supported_efforts: ["low", "medium", "high", "none"],
+              mandatory: true,
+            },
+          },
+          {
+            id: "meta-llama/llama-3.3-70b-instruct:free",
+            name: "Meta: Llama 3.3 70B Instruct (free)",
+            pricing: { prompt: "0", completion: "0" },
+            architecture: { output_modalities: ["text"] },
+            reasoning: { supported_efforts: ["low", "high", "none"], mandatory: false },
+          },
+          {
+            id: "qwen/qwen3-8b:free",
+            name: "Qwen3 8B (free)",
+            pricing: { prompt: "0", completion: "0" },
+            architecture: { output_modalities: ["text"] },
+          },
+        ],
+      });
+    }
+    calls.push({ body: typeof init?.body === "string" ? init.body : "" });
+    return jsonResponse(completion());
+  };
+  const { app, headers, workspaceId } = await setup({ fetchImpl });
+  try {
+    const { token } = await createGrant(app, headers, workspaceId);
+    const listed = await app.inject({
+      method: "GET",
+      url: "/v1/inference/models",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(listed.statusCode, 200, listed.body);
+    const body = listed.json() as {
+      models: Array<{ id: string; reasoningEfforts?: string[] }>;
+    };
+    const byId = new Map(body.models.map((model) => [model.id, model]));
+    assert.deepEqual(byId.get("openrouter/free")?.reasoningEfforts, ["low", "medium", "high"]);
+    assert.deepEqual(byId.get("meta-llama/llama-3.3-70b-instruct:free")?.reasoningEfforts, [
+      "low",
+      "high",
+      "none",
+    ]);
+    assert.equal("reasoningEfforts" in (byId.get("qwen/qwen3-8b:free") ?? {}), false);
+
+    const messages = [{ role: "user", content: "Hi" }];
+    const supported = await requestInference(app, token, {
+      model: "openrouter/free",
+      messages,
+      reasoning_effort: " high ",
+    });
+    assert.equal(supported.statusCode, 200, supported.body);
+    const forwarded = JSON.parse(calls[0]!.body) as Record<string, unknown>;
+    assert.deepEqual(forwarded.reasoning, { effort: "high" });
+    assert.equal("reasoning_effort" in forwarded, false);
+
+    for (const payload of [
+      { model: "openrouter/free", messages, reasoning_effort: "auto" },
+      { model: "openrouter/free", messages },
+      { model: "openrouter/free", messages, reasoning_effort: null },
+    ]) {
+      const response = await requestInference(app, token, payload);
+      assert.equal(response.statusCode, 200, response.body);
+      const forwardedBody = JSON.parse(calls.at(-1)!.body) as Record<string, unknown>;
+      assert.equal("reasoning" in forwardedBody, false);
+      assert.equal("reasoning_effort" in forwardedBody, false);
+    }
+
+    const selected = "meta-llama/llama-3.3-70b-instruct:free";
+    const low = await requestInference(app, token, {
+      model: selected,
+      messages,
+      reasoning_effort: "low",
+    });
+    assert.equal(low.statusCode, 200, low.body);
+    assert.deepEqual(JSON.parse(calls.at(-1)!.body).reasoning, { effort: "low" });
+
+    const none = await requestInference(app, token, {
+      model: selected,
+      messages,
+      reasoning_effort: "none",
+    });
+    assert.equal(none.statusCode, 200, none.body);
+    assert.deepEqual(JSON.parse(calls.at(-1)!.body).reasoning, { effort: "none" });
+    const successfulCalls = calls.length;
+
+    for (const [payload, code] of [
+      [{ model: "openrouter/free", messages, reasoning_effort: "none" }, "INVALID_REASONING_EFFORT"],
+      [{ model: selected, messages, reasoning_effort: "medium" }, "INVALID_REASONING_EFFORT"],
+      [{ model: "qwen/qwen3-8b:free", messages, reasoning_effort: "high" }, "INVALID_REASONING_EFFORT"],
+      [{ model: "openrouter/free", messages, reasoning_effort: 123 }, "INVALID_REQUEST"],
+      [{ model: "openrouter/free", messages, reasoning_effort: "" }, "INVALID_REQUEST"],
+    ] as const) {
+      const response = await requestInference(app, token, payload as Record<string, unknown>);
+      assert.equal(response.statusCode, 400, response.body);
+      assert.equal((response.json() as { error: { code: string } }).error.code, code);
+    }
+    const mandatoryRejected = await requestInference(app, token, {
+      model: "openrouter/free",
+      messages,
+      reasoning_effort: "none",
+    });
+    const error = (mandatoryRejected.json() as {
+      error: { details: { model: string; requested: string; supportedReasoningEfforts: string[] } };
+    }).error;
+    assert.equal(error.details.model, "openrouter/free");
+    assert.equal(error.details.requested, "none");
+    assert.deepEqual(error.details.supportedReasoningEfforts, ["low", "medium", "high"]);
+    const missingMetadataRejected = await requestInference(app, token, {
+      model: "qwen/qwen3-8b:free",
+      messages,
+      reasoning_effort: "high",
+    });
+    assert.deepEqual(
+      (missingMetadataRejected.json() as {
+        error: { details: { supportedReasoningEfforts: string[] } };
+      }).error.details.supportedReasoningEfforts,
+      [],
+    );
+    assert.equal(calls.length, successfulCalls);
+
+    const status = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/inference`,
+      headers,
+    });
+    const inference = (status.json() as { inference: CloudInferenceStatus }).inference;
+    assert.equal(inference.allowance.requests.used, successfulCalls);
+  } finally {
+    await app.close();
+  }
+});
+
 test("managed inference falls back to the default free model when the model list is unavailable", async () => {
   const calls: string[] = [];
   const fetchImpl: FetchLike = async (input, init) => {

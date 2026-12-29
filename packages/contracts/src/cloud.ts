@@ -196,6 +196,8 @@ export interface CloudInferenceModelSummary {
   name: string;
   free: boolean;
   contextLength?: number;
+  /** Explicit per-model reasoning effort levels published by the upstream catalogue. */
+  reasoningEfforts?: string[];
   tier: CloudInferenceModelTier;
   available: boolean;
   requiresCredits: boolean;

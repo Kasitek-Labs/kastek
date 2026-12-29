@@ -1,6 +1,10 @@
 import type { CloudInferenceConfig } from "../config.js";
 import type { FetchLike } from "../hosts/verify.js";
-import { OPENROUTER_MODELS_URL, parseFreeOpenRouterModels } from "./free-models.js";
+import {
+  OPENROUTER_MODELS_URL,
+  parseFreeOpenRouterModels,
+  parseOpenRouterReasoningEfforts,
+} from "./free-models.js";
 
 const MODEL_CATALOG_CACHE_TTL_MS = 5 * 60_000;
 const MODEL_CATALOG_TIMEOUT_MS = 8_000;
@@ -11,6 +15,8 @@ export interface CatalogModel {
   id: string;
   name: string;
   contextLength?: number;
+  /** Explicit per-model reasoning effort levels published by OpenRouter. */
+  reasoningEfforts?: string[];
   tier: ManagedModelTier;
   /** Upstream wholesale rate in micro-USD per 1,000,000 tokens. Internal only. */
   inputMicroUsdPerMillion: number;
@@ -120,6 +126,7 @@ export function parseModelCatalog(
       id: free.id,
       name: free.name,
       ...(free.contextLength !== undefined ? { contextLength: free.contextLength } : {}),
+      ...(free.reasoningEfforts?.length ? { reasoningEfforts: [...free.reasoningEfforts] } : {}),
       tier: "free",
       inputMicroUsdPerMillion: 0,
       outputMicroUsdPerMillion: 0,
@@ -143,10 +150,12 @@ export function parseModelCatalog(
       return;
     seen.add(id);
     const contextLength = rowContextLength(row);
+    const reasoningEfforts = parseOpenRouterReasoningEfforts(row);
     models.push({
       id,
       name: rowName(row, id),
       ...(contextLength !== undefined ? { contextLength } : {}),
+      ...(reasoningEfforts ? { reasoningEfforts } : {}),
       tier,
       inputMicroUsdPerMillion: pricing.input,
       outputMicroUsdPerMillion: pricing.output,
