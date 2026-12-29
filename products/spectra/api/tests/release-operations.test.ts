@@ -11,7 +11,7 @@ import { decodeSecretKey, loadSpectraConfig } from "../src/config.js";
 import { createEvidenceStore, S3EvidenceStore } from "../src/evidence.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
 import { runWorkerOnce, startWorkerLoop } from "../src/worker.js";
-import { as, createTestApp, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
@@ -38,8 +38,7 @@ test("retention, run deletion, artifact cleanup, permissions and audit records",
   const headers = as("ops@example.com", "Ops User");
   const { workspaceId } = await session(app, "ops@example.com", "Ops User");
   const base = `/api/workspaces/${workspaceId}`;
-  const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites;
-  const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets;
+  const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
   const suiteId = suites[0].id;
   const goodId = targets.find((target: any) => target.config.variant === "good").id;
   const brokenId = targets.find((target: any) => target.config.variant === "broken").id;
@@ -144,8 +143,7 @@ test("quota exhaustion is explicit and recovers after cancellation or limit chan
   const { workspaceId } = await session(app, "quota@example.com");
   const headers = as("quota@example.com");
   const base = `/api/workspaces/${workspaceId}`;
-  const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites;
-  const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets;
+  const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
   const suiteId = suites[0].id;
   const goodId = targets.find((target: any) => target.config.variant === "good").id;
 
@@ -229,7 +227,7 @@ test("cohort metrics report time to first completed run, queue delay, failure ra
   const { workspaceId } = await session(app, "metrics@example.com");
   const headers = as("metrics@example.com");
   const base = `/api/workspaces/${workspaceId}`;
-  const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites;
+  const { suites } = await seedTestCatalog(app, workspaceId, headers);
   const suiteId = suites[0].id;
   const createTarget = async (name: string, path: string) => {
     const response = await app.inject({
@@ -295,13 +293,13 @@ test("maintenance modes disable new jobs or writes while keeping reads and drain
   const drainSession = await session(drainCtx.app, "drain@example.com");
   const drainHeaders = as("drain@example.com");
   const drainBase = `/api/workspaces/${drainSession.workspaceId}`;
+  const { suite: drainSuite, goodTarget: drainGood } = await seedTestCatalog(drainCtx.app, drainSession.workspaceId, drainHeaders);
   const health = await drainCtx.app.inject({ method: "GET", url: "/health" });
   assert.equal(health.json().maintenanceMode, "drain");
   const drainSuites = await drainCtx.app.inject({ method: "GET", url: `${drainBase}/suites`, headers: drainHeaders });
   assert.equal(drainSuites.statusCode, 200);
-  const suiteId = drainSuites.json().suites[0].id;
-  const drainTargets = await drainCtx.app.inject({ method: "GET", url: `${drainBase}/targets`, headers: drainHeaders });
-  const goodId = drainTargets.json().targets.find((target: any) => target.config.variant === "good").id;
+  const suiteId = drainSuite.id;
+  const goodId = drainGood.id;
   const newRun = await drainCtx.app.inject({ method: "POST", url: `${drainBase}/runs`, headers: drainHeaders, payload: { suiteId, targetId: goodId } });
   assert.equal(newRun.statusCode, 503);
   assert.equal(newRun.json().error.code, "MAINTENANCE");
@@ -321,8 +319,9 @@ test("maintenance modes disable new jobs or writes while keeping reads and drain
   const readSession = await session(readOnlyCtx.app, "readonly@example.com");
   const readHeaders = as("readonly@example.com");
   const readBase = `/api/workspaces/${readSession.workspaceId}`;
-  const suites = (await readOnlyCtx.app.inject({ method: "GET", url: `${readBase}/suites`, headers: readHeaders })).json().suites;
-  const targets = (await readOnlyCtx.app.inject({ method: "GET", url: `${readBase}/targets`, headers: readHeaders })).json().targets;
+  readOnlyCtx.config.maintenanceMode = "off";
+  const { suites, targets } = await seedTestCatalog(readOnlyCtx.app, readSession.workspaceId, readHeaders);
+  readOnlyCtx.config.maintenanceMode = "read_only";
   const good = targets.find((target: any) => target.config.variant === "good").id;
   const created = await readOnlyCtx.app.inject({ method: "POST", url: "/api/workspaces", headers: readHeaders, payload: { name: "Blocked" } });
   assert.equal(created.statusCode, 503);
@@ -343,8 +342,7 @@ test("maintenance modes disable new jobs or writes while keeping reads and drain
   const workerSession = await session(workerCtx.app, "worker-drain@example.com");
   const workerHeaders = as("worker-drain@example.com");
   const workerBase = `/api/workspaces/${workerSession.workspaceId}`;
-  const workerSuites = (await workerCtx.app.inject({ method: "GET", url: `${workerBase}/suites`, headers: workerHeaders })).json().suites;
-  const workerTargets = (await workerCtx.app.inject({ method: "GET", url: `${workerBase}/targets`, headers: workerHeaders })).json().targets;
+  const { suites: workerSuites, targets: workerTargets } = await seedTestCatalog(workerCtx.app, workerSession.workspaceId, workerHeaders);
   const workerGoodId = workerTargets.find((target: any) => target.config.variant === "good").id;
   const run = (
     await workerCtx.app.inject({
@@ -383,8 +381,7 @@ test("worker crash recovery requeues safe work, fails closed after uncertain dis
   const { workspaceId } = await session(app, "crash@example.com");
   const headers = as("crash@example.com");
   const base = `/api/workspaces/${workspaceId}`;
-  const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites;
-  const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets;
+  const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
   const suiteId = suites[0].id;
   const goodId = targets.find((target: any) => target.config.variant === "good").id;
 
@@ -623,8 +620,7 @@ test("private S3-compatible evidence storage encrypts objects, signs requests an
     const headers = as("s3@example.com");
     const { workspaceId } = await session(app, "s3@example.com");
     const base = `/api/workspaces/${workspaceId}`;
-    const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites;
-    const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets;
+    const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
     const goodId = targets.find((target: any) => target.config.variant === "good").id;
     const run = (
       await app.inject({ method: "POST", url: `${base}/runs`, headers, payload: { suiteId: suites[0].id, targetId: goodId } })

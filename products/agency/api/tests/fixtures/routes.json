@@ -170,11 +170,6 @@
       "path": "/api/partner/auth/activity"
     },
     {
-      "method": "POST",
-      "path": "/internal/agents/capabilities",
-      "reason": "Destination-authorized product metadata read."
-    },
-    {
       "method": "GET",
       "path": "/api/marketing",
       "reason": "Agency marketing is explicitly unavailable until a separate approved contract exists; never proxy to Growth or seed data."
@@ -236,33 +231,8 @@
     },
     {
       "method": "GET",
-      "path": "/api/clients/:id/agent",
-      "reason": "Agency client agent task read."
-    },
-    {
-      "method": "GET",
-      "path": "/api/clients/:id/agent/tasks/:taskId/artifacts/:artifactId/download",
-      "reason": "Agency client agent artifact download."
-    },
-    {
-      "method": "GET",
       "path": "/internal/operations/signals",
       "reason": "Agency operations signal read."
-    },
-    {
-      "method": "POST",
-      "path": "/api/clients/:id/agent/commands",
-      "reason": "Agency client agent command."
-    },
-    {
-      "method": "POST",
-      "path": "/api/clients/:id/agent/model",
-      "reason": "Agency client agent model selection."
-    },
-    {
-      "method": "POST",
-      "path": "/internal/agents/authority",
-      "reason": "Agency product execution authority check."
     }
   ]
 }

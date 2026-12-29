@@ -1,6 +1,6 @@
 # Incident and operations centre
 
-Owner: Platform engineering. Reviewed: 2026-10-23.
+Owner: Platform engineering. Reviewed: 2026-12-29.
 
 Labs Operations stores monitor schedules, safe observations, incident episodes, rule revisions,
 maintenance windows, notification intent, and administrative audit metadata. Its API and worker
@@ -51,8 +51,10 @@ notification read state, and observed recovery are separate states.
 
 ## Collection and source coverage
 
-`OPS_SOURCES_JSON` configures one fleet endpoint per Growth, Agents, Agency, and Analytics source.
-The worker requests only `/internal/operations/signals` on those fixed origins. Each destination
+`OPS_SOURCES_JSON` configures one fleet endpoint per Growth, Agency and Analytics source. The
+worker requests only `/internal/operations/signals` on those fixed origins. The retired standalone
+Agents source and its host are not part of the active development profile or admin UI; the
+collector retains the legacy `agents` source identifier for configuration compatibility. Each destination
 has an independent observer key and request-bound `signals:read` authority. The worker has no
 human admin assertion key, identity-client secret, session encryption key, or customer cookie.
 Notification publishing has a separate credential limited to Growth's fixed delivery bridge.
@@ -69,9 +71,8 @@ remains unknown even when that transaction succeeds. Coverage distinguishes comp
 and unknown evidence. Measurement states distinguish available, unknown, unsupported,
 not_configured, and no_activity. Missing instrumentation never becomes zero failures.
 
-Publication and projection signals use eligible pending work. Agents dispatch excludes valid
-waits through its owning scheduler's eligibility rules. Evaluation resources remain excluded by
-the owning source. Unsupported Agency provider and failure measurements remain disabled facts.
+Publication and projection signals use eligible pending work. Retired Agents dispatch signals are
+not part of active collection. Evaluation resources remain excluded by the owning source. Unsupported Agency provider and failure measurements remain disabled facts.
 Customer references are bounded evidence, never telemetry dimensions or identity joins.
 
 Workers record heartbeats from their actual loops. Source inventory uses
@@ -163,8 +164,9 @@ notification destinations, and an external uptime service require separate owner
 ## Release record
 
 Owner: Enoch. Risk: high. This change adds privileged durable state and independent admin identity.
-Affected services are Labs admin, Operations API and worker, Growth, Agents, Agency, Analytics,
-shared contracts, and the local Ory registration. The qualifying decision is
+Affected services are Labs admin, Operations API and worker, Growth, Agency, Analytics, shared
+contracts, and the local Ory registration. The then-active Agents source was removed from active
+collection when standalone Agents was retired. The qualifying decision is
 [ADR 0002](../labs/adr/0002-labs-operations-and-admin-identity.md).
 
 Operations migrations are additive and record SHA-256 checksums under a serialized migration

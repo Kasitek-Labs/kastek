@@ -112,6 +112,8 @@ export interface PlaygroundRunResult {
 export interface KnowledgeBaseView {
   id: string;
   name: string;
+  description?: string;
+  isDefault?: boolean;
   documents: number;
   status: "Ready" | "Indexing";
   updatedAt: string;

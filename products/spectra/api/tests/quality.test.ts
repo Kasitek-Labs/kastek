@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, createTestApp, session } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
@@ -13,7 +13,9 @@ async function drain(store: any, evidenceStore: any) {
 
 async function setup(app: any, email: string) {
   const { workspaceId, body } = await session(app, email);
-  return { workspaceId, accountId: body.account.id as string, headers: as(email, "Owner"), base: `/api/workspaces/${workspaceId}` };
+  const headers = as(email, "Owner");
+  await seedTestCatalog(app, workspaceId, headers);
+  return { workspaceId, accountId: body.account.id as string, headers, base: `/api/workspaces/${workspaceId}` };
 }
 
 async function invite(app: any, base: string, ownerHeaders: Record<string, string>, email: string, role: string, name: string) {

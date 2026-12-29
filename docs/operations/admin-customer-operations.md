@@ -2,8 +2,8 @@
 
 Owner: Platform engineering. Reviewed: 2026-10-23.
 
-The Labs admin provides `/customers` and `/customers/:product/:customerId` for current
-Growth, Agents and Agency account investigation. Reporting links open this workspace;
+The Labs admin provides `/customers` and `/customers/:product/:customerId` for current Growth
+and Agency account investigation. Reporting links open this workspace;
 the workspace links back to the selected product's reports. Products own their queries,
 permissions, schemas and transitions. The admin BFF uses HTTP and never joins their databases.
 
@@ -35,13 +35,10 @@ for that service to the comma-separated `KASITEK_CUSTOMER_ACTIONS` value:
 | --- | --- | --- |
 | Growth | `webhook.replay` | Requests replay of one failed outgoing webhook; requester records the first approval. |
 | Growth | `webhook.replay.approve` | A distinct operator approves; preconditions are rechecked and delivery is queued. Queued is pending, not delivered. |
-| Agents | `task.cancel` | Records cancellation intent for an active root and direct children. Runtime owns stopping, usage settlement and cleanup. |
-| Agents | `ingress.retry` | Requeues selected quarantined ingress on an active connection/deployment through existing duplicate prevention. |
 | Agency | `client.suspend`, `client.resume` | Atomically changes active/suspended client state and records lifecycle outbox and audit evidence. Archived clients are excluded. |
 
 Normal collection pages default to 50 and cap at 100. Cursors preserve the owning collection's
-ordering; deployment cursors include the source kind to distinguish equal IDs across tables.
-An ingress command selects between 1 and 100 records. These are interface bounds, not capacity claims.
+ordering. These are interface bounds, not capacity claims.
 
 ## Account facts and relationships
 
@@ -52,19 +49,16 @@ Growth exposes its own subscription, effective entitlement, configured limit and
 Credit reads preserve stored balances, reservations, grants and ledger without expiring grants or
 creating accounts. Expired but unprocessed grant amounts remain explicitly identified. Agency
 exposes recorded monthly usage and configured limits; enforcement and commercial entitlements
-remain unsupported where no authoritative implementation exists. An Agents token allowance
-describes execution admission, not a paid subscription.
+remain unsupported where no authoritative implementation exists.
 
-Cross-product links come only from verified Agents `product_execution_tenants` records with
-issuer and client identity. A revoked mapping is inspectable but cannot authorize new recovery.
-Email, name, equal IDs and Agency `external_ref` never create a link. Missing integration and
-unavailable mapping lookup stay explicit. Evaluation tasks and website/messaging fixtures are
-excluded from customer recovery and metadata projections.
+Legacy Agents customer operations and cross-product `product_execution_tenants` links were retired
+with the standalone product. Email, name, equal IDs and Agency `external_ref` do not correlate
+records across products. Missing integration and unavailable source lookups stay explicit.
 
 Metadata does not include instructions, prompts, message bodies, credentials or provider payloads.
 Existing Growth content inspection still requires its scoped, reasoned support grant, lasting at
-most 60 minutes. Grant changes and access audits are transactional. These grants confer no
-Agents or Agency content access. New controls do not expose customer replies, impersonation,
+most 60 minutes. Grant changes and access audits are transactional. These grants confer no Agency
+content access. New controls do not expose customer replies, impersonation,
 tool approvals, arbitrary reruns, financial adjustments or credential revocation.
 
 ## Receipts and uncertainty
@@ -87,15 +81,15 @@ an earlier receipt. Unknown outbound sends are never resent through these contro
 
 The customer workspace exposes source failures and bounded operation histories. Inspect a receipt
 by its exact customer and operation ID. Preserve the original ID after timeout; do not create a new
-command to bypass uncertainty. For pending cancellation, inspect runtime dispatch, task disposition,
-usage settlement and sandbox cleanup. For ingress, inspect selected record state and connection
-health. For Growth, inspect approvals and actual webhook delivery, not only the command queue.
+command to bypass uncertainty. For Growth, inspect approvals and actual webhook delivery, not only
+the command queue. For Agency, inspect client state, outbox and audit evidence after a suspend or
+resume reconciliation.
 
 Use owning-service structured operation logs and persisted receipt/audit records for request,
 rejection, conflict and final outcome counts. Monitor pending age from `created_at`/`createdAt`
 against the current receipt status. During development, review pending operations older than
 15 minutes; this is an investigation threshold, not an automatic cancellation or retry rule.
-Re-quarantined ingress and unknown effects require investigation. The admin history is the
+Unknown effects require investigation. The admin history is the
 development customer operations view. The [incident centre](incident-centre.md) collects pure
 operational signals and links to these controls without invoking reconciliation reads or customer
 commands. No external paging integration or production monitoring claim is made.
@@ -112,11 +106,10 @@ Apply the owning migrations before new API binaries:
 
 - Growth: `20261023130000_admin_customer_operations`; record its checksum in Prisma's ledger.
 - Agency: `20261023190000_admin_customer_operations.sql`, through the SQLx-compatible migration runner.
-- Agents: `069_admin_customers.sql`, through `setupPlatformSchema` and its checksum-verified additive upgrade.
 
-Run focused suites in each product's existing test runner. Agents tests create/drop a disposable
-database; Growth and Agency tests use isolated schemas. Never point them at customer databases.
-The shared suite is `packages/server-support/tests/admin-customers.test.mjs`.
+Run focused suites in each product's existing test runner. Growth and Agency tests use isolated
+schemas. Never point them at customer databases. The shared suite is
+`packages/server-support/tests/admin-customers.test.mjs`.
 
 After building and starting the dedicated services, run:
 
@@ -124,8 +117,8 @@ After building and starting the dedicated services, run:
 node scripts/customer-operations-smoke.mjs
 ```
 
-This reads the private, ignored reporting acceptance fixture and verifies actual metadata, BFF
-authorization and responsive rendering. It writes safe evidence under
+This reads the private, ignored reporting acceptance fixture for Growth and Agency and verifies
+actual metadata, BFF authorization and responsive rendering. It writes safe evidence under
 `/tmp/kasitek-customer-operations-proof`. It does not print credentials.
 
 The optional controlled lost-response journey changes only the dedicated Agency fixture client
@@ -140,8 +133,8 @@ does not invoke models, bookings, payments, real webhooks or customer communicat
 
 ## Release and rollback
 
-This is a high-risk development feature affecting privileged admin, the three APIs, shared
-contracts and product-owned audit/receipt storage. Record the actual implementation commit SHAs,
+This is a high-risk development feature affecting privileged admin, the Growth and Agency APIs,
+shared contracts and product-owned audit/receipt storage. Record the actual implementation commit SHAs,
 artifact/configuration revisions and migration checksums in the release evidence. `VERSION=0.1.0`
 alone does not identify a deployed release. No release tag or production deployment is created here.
 
@@ -151,7 +144,9 @@ Do not delete receipts, audit rows or outbox records. The additive schema can re
 rolls back to a compatible binary. Growth's replay queries require the new columns, so an older
 database cannot run the new API binary.
 
-No new Analytics event names or Collector/exporter configuration are introduced. Agency client
+Legacy Agents customer operations are retired; their contracts, actions and migration are no
+longer active. No new Analytics event names or Collector/exporter configuration are introduced.
+Agency client
 status changes retain their existing product analytics/outbox behavior. Administrative outcome
 measurement uses the durable operation records and existing structured logging. Public customer
 documentation and production communication are not applicable to this development-only admin change.

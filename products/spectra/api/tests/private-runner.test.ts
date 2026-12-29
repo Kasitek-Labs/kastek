@@ -7,7 +7,7 @@ import type { FastifyInstance } from "fastify";
 import { Readable } from "node:stream";
 import { loadRunnerStates, pairPrivateRunner, readRunnerPairingToken, runPrivateRunnerOnce } from "../src/private-runner.js";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, createTestApp, session } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session } from "./helpers.js";
 
 const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 };
 
@@ -40,7 +40,9 @@ function makeFetch(routes: Record<string, FastifyInstance | ((url: string, init:
 
 async function workspace(app: FastifyInstance, email: string) {
   const { workspaceId } = await session(app, email, "Runner Test");
-  return { workspaceId, headers: as(email, "Runner Test"), base: `/api/workspaces/${workspaceId}` };
+  const headers = as(email, "Runner Test");
+  await seedTestCatalog(app, workspaceId, headers);
+  return { workspaceId, headers, base: `/api/workspaces/${workspaceId}` };
 }
 
 async function createRunner(app: FastifyInstance, base: string, headers: Record<string, string>, body: Record<string, unknown>) {

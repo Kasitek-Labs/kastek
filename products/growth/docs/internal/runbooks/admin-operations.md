@@ -24,7 +24,8 @@ or destination secrets while replaying a delivery.
 3. Revoke the grant when the investigation ends.
 
 Support grants do not grant shared execution control. For agent incidents, inspect the owning
-Agents service using its current task/operation identifiers and current authorization.
+Agent Server deployment from the independent `Kasitek-Labs/agents` repository using its current
+task/operation identifiers and current authorization.
 Do not restore obsolete installation credentials, disable tenant checks, or place secrets or
 customer message text in logs.
 

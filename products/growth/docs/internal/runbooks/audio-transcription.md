@@ -8,5 +8,5 @@ Growth agent chat uses text. The removed installation audio/transcription endpoi
 repaired by configuring the old provider key or worker.
 
 For a human Inbox attachment, inspect the Growth message, current provider connection and
-authorized download path. For standalone Agents media, use that service's current source
-boundary and logs. Do not copy customer media, provider keys or transcripts into incident notes.
+authorized download path. For Agent Server media, use the independent `Kasitek-Labs/agents`
+repository's current logs and documentation. Do not copy customer media, provider keys or transcripts into incident notes.

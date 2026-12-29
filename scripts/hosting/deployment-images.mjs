@@ -82,17 +82,6 @@ export const imageGroups = {
       SERVICE_PATH: "services/product-telemetry",
     },
   },
-  "agents-api": {
-    image: "kastek-agents-api",
-    composeServices: ["agents-api", "agents-worker"],
-    watchServices: ["agents-api", "agents-worker"],
-    context: ".",
-    dockerfile: "products/agents/api/Dockerfile",
-    buildArgs: {},
-    health: {
-      production: ["https://agents-api.kasitek.co.za/health"],
-    },
-  },
   "cloud-api": {
     image: "kastek-cloud-api",
     composeServices: ["cloud-api"],
@@ -149,14 +138,6 @@ export const imageGroups = {
     dockerfile: "infra/backups/Dockerfile",
     buildArgs: {},
   },
-  restate: {
-    image: "kastek-restate",
-    composeServices: ["restate"],
-    watchServices: ["restate"],
-    context: ".",
-    dockerfile: "infra/agents-runtime/production/Dockerfile",
-    buildArgs: {},
-  },
   "otel-collector": {
     image: "kastek-otel-collector",
     composeServices: ["otel-collector"],
@@ -172,7 +153,6 @@ export const imageGroups = {
     watchPaths: [
       "/products/growth/web/**",
       "/products/agency/web/**",
-      "/products/agents/web/**",
       "/packages/**",
       "/infra/staging-web/**",
       "/package.json",
@@ -295,10 +275,6 @@ export const migrationJobs = {
   "product-telemetry-api": {
     service: "product-telemetry-migrate",
     command: ["node", "dist/migrate-main.js"],
-  },
-  "agents-api": {
-    service: "agents-migrate",
-    command: ["node", "dist/composition/setup.js"],
   },
   "cloud-api": {
     service: "cloud-migrate",

@@ -1,23 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SharedDesignProvider } from "@kasitek-labs/ui/design-provider";
 import {
   ActivityNoticeBanner,
   ActivityTrace,
   HistoricalActivityTrace,
 } from "../src/nexus-ui/features/ActivityTrace.tsx";
+import { runActivityToExecutionProps } from "../src/nexus-ui/features/chatAdapters.ts";
 import {
   applyRunEvent,
   applyRunStatus,
   createRunActivity,
-  groupActivitySteps,
   normalizeRunEvent,
   type ActivityStep,
   type RunActivity,
   type RunActivityMode,
   type RunScope,
 } from "../src/nexus-ui/runActivity.ts";
+
+function render(element: ReactElement): string {
+  return renderToStaticMarkup(createElement(SharedDesignProvider, null, element));
+}
 
 function scope(runId = "run-1"): RunScope {
   return {
@@ -49,6 +54,24 @@ function build(
 
 const noop = () => undefined;
 
+test("renders public updates beside their own actions and keeps the answer separate", () => {
+  const activity = build([
+    event("reasoning.delta", { delta: "PRIVATE_REASONING" }),
+    event("message.completed", { messageId: "m1", turn: 1, content: "Checking issues.", hasToolCalls: true, toolCallIds: ["a"] }),
+    event("tool.requested", { callId: "a", turn: 1, toolName: "lookup_alpha" }),
+    event("tool.completed", { callId: "a", turn: 1, toolName: "lookup_alpha", isError: false }),
+    event("message.completed", { messageId: "m2", turn: 2, content: "Checking dates.", hasToolCalls: true, toolCallIds: ["b"] }),
+    event("tool.requested", { callId: "b", turn: 2, toolName: "lookup_beta" }),
+    event("message.completed", { messageId: "m3", turn: 3, content: "FINAL_ANSWER", hasToolCalls: false, toolCallIds: [] }),
+  ]);
+  const html = render(createElement(ActivityTrace, { activity, canDecide: false, onDecide: noop }));
+  assert.ok(html.indexOf("Checking issues.") < html.indexOf("Lookup alpha"));
+  assert.ok(html.indexOf("Lookup alpha") < html.indexOf("Checking dates."));
+  assert.ok(html.indexOf("Checking dates.") < html.indexOf("Lookup beta"));
+  assert.equal(html.includes("PRIVATE_REASONING"), false);
+  assert.equal(html.includes("FINAL_ANSWER"), false);
+});
+
 test("renders a compact expandable activity block with requested vs confirmed-start rows", () => {
   const now = Date.now();
   const activity = build([
@@ -57,7 +80,7 @@ test("renders a compact expandable activity block with requested vs confirmed-st
     event("tool.requested", { callId: "b", toolName: "lookup_beta", arguments: { secret: "PRIVATE" } }),
     event("tool.started", { callId: "a", toolName: "lookup_alpha", attempt: 1, timestampMs: now - 400 }),
   ]);
-  const html = renderToStaticMarkup(
+  const html = render(
     createElement(ActivityTrace, {
       activity,
       canDecide: true,
@@ -65,16 +88,15 @@ test("renders a compact expandable activity block with requested vs confirmed-st
       startedAtMs: now - 1200,
     }),
   );
-  assert.match(html, /class="run-activity /);
+  assert.match(html, /class="kt-exec-activity /);
   assert.match(html, /data-run-id="run-1"/);
   assert.match(html, /aria-label="Run activity"/);
-  assert.match(html, /aria-expanded="true"/);
-  assert.match(html, /aria-controls="run-activity-steps-run-1"/);
+  assert.match(html, /data-live="true"/);
   assert.match(html, /Lookup alpha/);
   assert.match(html, /Lookup beta/);
-  assert.match(html, /class="run-activity-step-state">running</);
-  assert.match(html, /class="run-activity-step-state">requested</);
-  assert.match(html, /class="run-activity-elapsed">/);
+  assert.match(html, /class="kt-exec-step-desc">lookup_alpha · running</);
+  assert.match(html, /class="kt-exec-step-desc">lookup_beta · requested</);
+  assert.match(html, /class="kt-exec-step-duration">/);
   assert.match(html, /aria-live="polite"/);
   assert.equal(html.includes("PRIVATE"), false);
 });
@@ -89,18 +111,17 @@ test("renders retry history in one row and keeps attempt outcomes explicit", () 
     event("tool.started", { callId: "c1", toolName: "fetch", attempt: 2, timestampMs: now - 500 }),
     event("tool.completed", { callId: "c1", toolName: "fetch", isError: false }, { created_at: new Date(now - 200).toISOString() }),
   ]);
-  const html = renderToStaticMarkup(
+  const html = render(
     createElement(ActivityTrace, {
       activity,
       canDecide: false,
       onDecide: noop,
     }),
   );
-  assert.equal((html.match(/class="run-activity-step state-done"/g) ?? []).length, 1);
+  assert.equal((html.match(/data-status="success" data-step-id="tool:c1"/g) ?? []).length, 1);
   assert.match(html, /Fetch/);
   assert.match(html, /2 attempts/);
   assert.match(html, /failed → done/);
-  assert.match(html, /aria-label="2 attempts: failed → done"/);
 });
 
 test("keeps completed runs clean and collapsed even when tool calls failed or retried", () => {
@@ -118,20 +139,26 @@ test("keeps completed runs clean and collapsed even when tool calls failed or re
     event("tool.completed", { callId: "f3", toolName: "mcp_linear__ListIssues", isError: true, message: "Write failed" }),
     event("run.completed", {}, { created_at: new Date(now - 100).toISOString() }),
   ]);
-  const html = renderToStaticMarkup(
+  const html = render(
     createElement(ActivityTrace, {
       activity,
       canDecide: false,
       onDecide: noop,
     }),
   );
-  assert.match(html, /Completed · 5 steps/);
+  assert.match(html, /Completed/);
   assert.equal(html.includes("Completed with errors"), false);
   assert.equal(html.includes("Thought:"), false);
   assert.match(html, /aria-expanded="false"/);
-  assert.equal(html.includes("state-denied"), false);
-  assert.equal(html.includes("state-failed"), false);
+  assert.equal(html.includes("data-status=\"denied\""), false);
+  assert.equal(html.includes("data-status=\"error\""), false);
   assert.equal(html.includes("Linear · List issues"), false);
+
+  const grouped = runActivityToExecutionProps(activity);
+  const linearRow = grouped.steps.find((step) => step.name === "Linear · List issues");
+  assert.ok(linearRow);
+  assert.match(linearRow.description ?? "", /mcp_linear__ListIssues/);
+  assert.match(linearRow.description ?? "", /×3/);
 
   const failedRun = build([
     event("run.started", { timestampMs: now - 1000 }),
@@ -139,7 +166,7 @@ test("keeps completed runs clean and collapsed even when tool calls failed or re
     event("tool.denied", { callId: "d1", toolName: "delete", reason: "Policy denied" }),
     event("run.failed", { message: "Failed" }),
   ]);
-  const failedHtml = renderToStaticMarkup(
+  const failedHtml = render(
     createElement(ActivityTrace, {
       activity: failedRun,
       canDecide: false,
@@ -147,40 +174,8 @@ test("keeps completed runs clean and collapsed even when tool calls failed or re
     }),
   );
   assert.match(failedHtml, /Run failed/);
-  assert.match(failedHtml, /aria-expanded="true"/);
-  assert.match(failedHtml, /Delete/);
+  assert.match(failedHtml, /data-status="denied"/);
   assert.match(failedHtml, /Policy denied/);
-  assert.match(failedHtml, /state-denied/);
-});
-
-test("streams muted thinking without a title and folds repeated tool calls when expanded", () => {
-  const now = Date.now();
-  const live = build([
-    event("run.started", { timestampMs: now - 1200 }),
-    event("reasoning.delta", { delta: "Checking open issues " }),
-    event("reasoning.delta", { delta: "in Linear." }),
-  ]);
-  const liveHtml = renderToStaticMarkup(
-    createElement(ActivityTrace, { activity: live, canDecide: true, onDecide: noop }),
-  );
-  assert.match(liveHtml, /Thinking/);
-  assert.match(liveHtml, /Checking open issues in Linear\./);
-  assert.equal(liveHtml.includes("Thought:"), false);
-  assert.equal(liveHtml.includes("state-pending"), false);
-
-  const completed = build([
-    event("run.started", { timestampMs: now - 1200 }),
-    event("reasoning.delta", { delta: "Checking open issues in Linear." }),
-    event("tool.completed", { callId: "l1", toolName: "mcp_linear__ListIssues", isError: true }, { created_at: new Date(now - 300).toISOString() }),
-    event("tool.completed", { callId: "l2", toolName: "mcp_linear__ListIssues", isError: true }, { created_at: new Date(now - 200).toISOString() }),
-    event("tool.completed", { callId: "l3", toolName: "mcp_linear__ListIssues", isError: true }, { created_at: new Date(now - 100).toISOString() }),
-    event("run.completed", {}, { created_at: new Date(now).toISOString() }),
-  ]);
-  const groups = groupActivitySteps(completed.steps, now);
-  assert.equal(groups.length, 1);
-  assert.equal(groups[0]!.count, 3);
-  assert.equal(groups[0]!.step.label, "Linear · List issues");
-  assert.equal(groups[0]!.rawToolName, "mcp_linear__ListIssues");
 });
 
 test("collapses clean successes by default and hides short text-only runs", () => {
@@ -192,16 +187,16 @@ test("collapses clean successes by default and hides short text-only runs", () =
     event("tool.completed", { callId: "c1", toolName: "lookup", isError: false }, { created_at: new Date(now - 900).toISOString() }),
     event("run.completed", {}, { created_at: new Date(now - 800).toISOString() }),
   ]);
-  const collapsed = renderToStaticMarkup(
+  const collapsed = render(
     createElement(ActivityTrace, { activity: clean, canDecide: true, onDecide: noop }),
   );
-  assert.match(collapsed, /Completed · 1 step/);
+  assert.match(collapsed, /Completed/);
   assert.match(collapsed, /aria-expanded="false"/);
-  assert.equal(collapsed.includes("run-activity-body"), false);
+  assert.equal(collapsed.includes("kt-activity-completed"), false);
   assert.equal(collapsed.includes("Lookup"), false);
 
   const fast = createRunActivity(scope());
-  const hidden = renderToStaticMarkup(
+  const hidden = render(
     createElement(ActivityTrace, {
       activity: fast,
       canDecide: true,
@@ -209,10 +204,10 @@ test("collapses clean successes by default and hides short text-only runs", () =
       startedAtMs: now,
     }),
   );
-  assert.equal(hidden, "");
+  assert.equal(hidden.includes("kt-exec-activity"), false);
 
   const slowNoSteps = createRunActivity(scope());
-  const compact = renderToStaticMarkup(
+  const compact = render(
     createElement(ActivityTrace, {
       activity: slowNoSteps,
       canDecide: true,
@@ -222,16 +217,16 @@ test("collapses clean successes by default and hides short text-only runs", () =
   );
   assert.match(compact, /Queued/);
   assert.match(compact, /aria-expanded="false"/);
-  assert.equal(compact.includes("run-activity-body"), false);
+  assert.equal(compact.includes("kt-exec-steps"), false);
 
   const finishedText = applyRunStatus(createRunActivity(scope()), "completed");
-  const hiddenFinished = renderToStaticMarkup(
+  const hiddenFinished = render(
     createElement(ActivityTrace, { activity: finishedText, canDecide: true, onDecide: noop }),
   );
-  assert.equal(hiddenFinished, "");
+  assert.equal(hiddenFinished.includes("kt-exec-activity"), false);
 
   const failedText = applyRunStatus(createRunActivity(scope()), "failed");
-  const failedHtml = renderToStaticMarkup(
+  const failedHtml = render(
     createElement(ActivityTrace, { activity: failedText, canDecide: true, onDecide: noop }),
   );
   assert.match(failedHtml, /Run failed/);
@@ -247,11 +242,11 @@ test("marks Draft runs and simulated tool steps explicitly", () => {
     ],
     { mode: "draft" },
   );
-  const html = renderToStaticMarkup(
+  const html = render(
     createElement(ActivityTrace, { activity, canDecide: true, onDecide: noop }),
   );
-  assert.match(html, /class="run-activity-sim">Simulated</);
-  assert.match(html, /class="run-activity-sim">simulated</);
+  assert.match(html, />Simulated</);
+  assert.match(html, /class="kt-exec-step-desc">save_report · simulated · running</);
   assert.match(html, /Save report/);
 });
 
@@ -281,14 +276,14 @@ test("offers approval actions only to eligible viewers and keeps other cards act
       ],
     }),
   ]);
-  const html = renderToStaticMarkup(
+  const html = render(
     createElement(ActivityTrace, { activity: eligible, canDecide: true, onDecide: noop }),
   );
   assert.match(html, /Waiting for approval/);
   assert.match(html, /save_report/);
   assert.match(html, /Writes a report/);
-  assert.match(html, />Approve once<\/button>/);
-  assert.match(html, />Deny<\/button>/);
+  assert.match(html, /<span>Approve once<\/span><\/button>/);
+  assert.match(html, /<span>Deny<\/span><\/button>/);
   assert.match(html, /Expires in /);
 
   const ineligible = build([
@@ -314,12 +309,12 @@ test("offers approval actions only to eligible viewers and keeps other cards act
       ],
     }),
   ]);
-  const ineligibleHtml = renderToStaticMarkup(
+  const ineligibleHtml = render(
     createElement(ActivityTrace, { activity: ineligible, canDecide: true, onDecide: noop }),
   );
   assert.match(ineligibleHtml, /Only the run owner can decide this request\./);
   assert.equal(ineligibleHtml.includes("Approve once"), false);
-  assert.equal(ineligibleHtml.includes(">Deny</button>"), false);
+  assert.equal(ineligibleHtml.includes("<span>Deny</span></button>"), false);
 
   const expiredAt = new Date(now - 1000).toISOString();
   const expiredActivity = build([
@@ -337,7 +332,7 @@ test("offers approval actions only to eligible viewers and keeps other cards act
       ],
     }),
   ]);
-  const expiredHtml = renderToStaticMarkup(
+  const expiredHtml = render(
     createElement(ActivityTrace, { activity: expiredActivity, canDecide: true, onDecide: noop }),
   );
   assert.match(expiredHtml, />Expired</);
@@ -354,7 +349,7 @@ test("offers approval actions only to eligible viewers and keeps other cards act
       ],
     }),
   ]);
-  const busyHtml = renderToStaticMarkup(
+  const busyHtml = render(
     createElement(ActivityTrace, {
       activity: twoApprovals,
       canDecide: true,
@@ -363,10 +358,10 @@ test("offers approval actions only to eligible viewers and keeps other cards act
     }),
   );
   assert.match(busyHtml, /Sending…/);
-  assert.equal((busyHtml.match(/>Approve once<\/button>/g) ?? []).length, 1);
-  assert.equal((busyHtml.match(/>Deny<\/button>/g) ?? []).length, 2);
-  assert.match(busyHtml, /disabled=""[^>]*>Sending…<\/button>/);
-  assert.equal((busyHtml.match(/disabled=""[^>]*>Deny<\/button>/g) ?? []).length, 1);
+  assert.equal((busyHtml.match(/<span>Approve once<\/span><\/button>/g) ?? []).length, 1);
+  assert.equal((busyHtml.match(/<span>Deny<\/span><\/button>/g) ?? []).length, 2);
+  assert.match(busyHtml, /disabled=""[^>]*>[\s\S]*?<span>Sending…<\/span><\/button>/);
+  assert.equal((busyHtml.match(/disabled=""[^>]*><span>Deny<\/span><\/button>/g) ?? []).length, 1);
 });
 
 test("bounds long lists while offering earlier steps and keeping pinned failures on failed runs", () => {
@@ -389,17 +384,17 @@ test("bounds long lists while offering earlier steps and keeping pinned failures
     steps,
     updatedAt: 20,
   };
-  const html = renderToStaticMarkup(
+  const html = render(
     createElement(ActivityTrace, { activity, canDecide: true, onDecide: noop }),
   );
-  assert.match(html, /Show 3 earlier steps/);
+  assert.match(html, /Show 3 earlier groups/);
   assert.match(html, /Delete/);
   assert.match(html, /Tool 11/);
   assert.equal(html.includes("Tool 3"), false);
 });
 
 test("historical summaries collapse, lazy-load only after expansion, and show unavailable states", () => {
-  const html = renderToStaticMarkup(
+  const html = render(
     createElement(HistoricalActivityTrace, {
       runId: "hist-1",
       mode: "live",
@@ -408,32 +403,32 @@ test("historical summaries collapse, lazy-load only after expansion, and show un
     }),
   );
   assert.match(html, /data-run-id="hist-1"/);
-  assert.match(html, /Completed · 4 steps/);
-  assert.match(html, /8\.4s/);
+  assert.match(html, /Completed/);
+  assert.equal(html.includes("8.4s"), false);
   assert.match(html, /aria-expanded="false"/);
-  assert.equal(html.includes("run-activity-body"), false);
+  assert.equal(html.includes("kt-activity-completed"), false);
   assert.equal(html.includes("Loading run details"), false);
 
-  const hidden = renderToStaticMarkup(
+  const hidden = render(
     createElement(HistoricalActivityTrace, {
       runId: "hist-empty",
       mode: "live",
       summary: { stepCount: 0, durationMs: 200, status: "completed", hasErrors: false },
     }),
   );
-  assert.equal(hidden, "");
+  assert.equal(hidden.includes("kt-exec-activity"), false);
 
-  const errors = renderToStaticMarkup(
+  const errors = render(
     createElement(HistoricalActivityTrace, {
       runId: "hist-err",
       mode: "live",
       summary: { stepCount: 2, durationMs: 1200, status: "completed", hasErrors: true },
     }),
   );
-  assert.match(errors, /Completed · 2 steps/);
+  assert.match(errors, /Completed/);
   assert.equal(errors.includes("Completed with errors"), false);
 
-  const failed = renderToStaticMarkup(
+  const failed = render(
     createElement(HistoricalActivityTrace, {
       runId: "hist-fail",
       mode: "draft",
@@ -444,7 +439,7 @@ test("historical summaries collapse, lazy-load only after expansion, and show un
   assert.match(failed, /Simulated/);
 
   // Retained messages without summary evidence still expose an honest, lazy block.
-  const noSummary = renderToStaticMarkup(
+  const noSummary = render(
     createElement(HistoricalActivityTrace, { runId: "hist-nosummary", mode: "live" }),
   );
   assert.match(noSummary, />Activity</);
@@ -453,7 +448,7 @@ test("historical summaries collapse, lazy-load only after expansion, and show un
 });
 
 test("notice banners announce transport state without implying a failed run", () => {
-  const html = renderToStaticMarkup(
+  const html = render(
     createElement(ActivityNoticeBanner, {
       notice: {
         kind: "stream_closed",
@@ -468,7 +463,7 @@ test("notice banners announce transport state without implying a failed run", ()
   assert.match(html, />Reconnect<\/button>/);
   assert.equal(html.includes("Run failed"), false);
 
-  const danger = renderToStaticMarkup(
+  const danger = render(
     createElement(ActivityNoticeBanner, {
       notice: { kind: "approval_forbidden", message: "No access", tone: "danger" },
     }),

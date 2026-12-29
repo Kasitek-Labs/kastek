@@ -1,6 +1,6 @@
 import type { AdminReportMetric, AdminMetricDefinition, AdminReportQuery, AdminReportTrend, AdminReportDetail } from "@kasitek-labs/contracts";
 
-export type ReportScope = AdminReportQuery & { product: "all" | "growth" | "agents" | "agency" };
+export type ReportScope = AdminReportQuery & { product: "all" | "growth" | "agency" };
 
 export function reportingParams(scope: ReportScope, domain = "overview") {
   const result = new URLSearchParams({ product: scope.product, domain, start: scope.start, end: scope.end, timezone: scope.timezone, page: String(scope.page), pageSize: String(scope.pageSize) });

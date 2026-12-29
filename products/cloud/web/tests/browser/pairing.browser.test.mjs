@@ -401,10 +401,11 @@ if (!adminDatabaseUrl) {
 
   async function connectInBrowser(page, webBase, { name, endpointUrl, code, expectAgent, expectHostId }) {
     await page.goto(`${webBase}/settings/connections/connect`, { waitUntil: "domcontentloaded" });
-    await page.locator("input").nth(0).fill(name);
-    await page.locator("input").nth(1).fill(endpointUrl);
-    await page.locator('input[type="password"]').fill(code);
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.getByLabel("Name", { exact: true }).fill(name);
+    await page.getByLabel("Server URL", { exact: true }).fill(endpointUrl);
+    await page.getByText("Advanced", { exact: true }).click();
+    await page.getByLabel("Pairing code").fill(code);
+    await page.getByRole("button", { name: "Connect with code", exact: true }).click();
     await page.waitForURL(/\/settings\/connections\/[^/]+\/workspace\/overview/, { timeout: 30_000 });
     const hostId = page.url().match(/connections\/([^/]+)\/workspace/)?.[1];
     assert.ok(hostId, "Connected host id should be present in the URL");

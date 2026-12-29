@@ -8,7 +8,15 @@ import {
   useState,
 } from "react";
 import { Button } from "@kasitek-labs/ui/button";
+import { ContextUsageIndicator } from "./ContextUsageIndicator";
 import { Card } from "@kasitek-labs/ui/card";
+import {
+  ConversationComposer,
+  ConversationDivider,
+  ConversationLayout,
+  MessageBubble,
+  useBrowserVoiceInput,
+} from "@kasitek-labs/ui/chat";
 import {
   DescriptionList,
   DescriptionListItem,
@@ -26,7 +34,6 @@ import { Notice, StatusPill } from "@kasitek-labs/ui/feedback";
 import { Icon } from "@kasitek-labs/ui/icons";
 import { Input } from "@kasitek-labs/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
-import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsUi } from "../context";
 import {
   ApiError,
@@ -39,6 +46,7 @@ import { openConsoleStream, type ConsoleStreamEvent, type ConsoleStreamHandle } 
 import type { AgentFixture, PlaygroundModelSelection } from "../types";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlaygroundModelPicker } from "./PlaygroundModelPicker";
+import { resolveLiveModelBinding } from "./playgroundModels";
 import { modelBillingAction, modelErrorMessage } from "./modelErrors";
 import {
   ActivityNoticeBanner,
@@ -82,6 +90,7 @@ interface ChatSummary {
   messageCount?: number;
   model?: string | null;
   modelConnectionId?: string | null;
+  reasoningEffort?: string | null;
   draftId?: string | null;
   draftRevision?: number | null;
   draftConfigHash?: string | null;
@@ -442,10 +451,8 @@ export function AgentChat({
   const streamRunIdRef = useRef<string | null>(null);
   const activeAssistantIdRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
-  const logRef = useRef<HTMLDivElement>(null);
+  const chatStageHostRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const pinnedToBottomRef = useRef(true);
-  const lastScrollKeyRef = useRef("");
   const lastViewChatRef = useRef<string | null>(null);
   const olderScrollRef = useRef<{ height: number; top: number } | null>(null);
   const autoSelectedRef = useRef(false);
@@ -879,7 +886,7 @@ export function AgentChat({
         setMessages((current) =>
           current.map((message) => {
             if (message.id !== targetMessageId) return message;
-            const merged = mergeRecoveredText(message.content, baseline);
+            const merged = snapshot.hasMessageBoundaries ? baseline : mergeRecoveredText(message.content, baseline);
             if (merged === message.content) return message;
             return {
               ...message,
@@ -1015,6 +1022,16 @@ export function AgentChat({
       setRunActivity(next);
       const data = normalized.data;
       const type = normalized.type;
+
+      if (type === "message.completed") {
+        // Public commentary belongs beside its actions; only the terminal
+        // assistant message remains in the answer bubble.
+        const content = data.hasToolCalls === true ? "" : typeof data.content === "string" ? data.content : "";
+        setMessages((messages) => messages.map((message) => message.id === assistantId
+          ? { ...message, content, status: "streaming" }
+          : message));
+        return;
+      }
 
       if (type === "closed") {
         if (data.reason === "authorization_lost") {
@@ -1490,29 +1507,25 @@ export function AgentChat({
     return () => controller.abort();
   }, [selectedChatId, closeStream, clearCompletionRefresh, loadChatDetail, attachRunStream, beginActivity, resetActivity]);
 
-  // Preserve scroll when prepending older messages or following new replies.
+  const getTranscriptStage = useCallback(
+    () => chatStageHostRef.current?.querySelector<HTMLDivElement>(".kt-conv-layout-stage") ?? null,
+    [],
+  );
+
+  // Preserve scroll offset when prepending older messages inside ConversationLayout.
   const messagesKey = `${selectedChatId ?? "new"}:${messages.length}:${messages.reduce((total, message) => total + message.content.length, 0)}:${chatError?.message ?? ""}`;
   useLayoutEffect(() => {
-    const el = logRef.current;
+    const el = getTranscriptStage();
     if (!el) return;
-    const chatChanged = lastViewChatRef.current !== selectedChatId;
-    if (chatChanged) {
+    if (lastViewChatRef.current !== selectedChatId) {
       lastViewChatRef.current = selectedChatId;
-      pinnedToBottomRef.current = true;
     }
     if (olderScrollRef.current) {
       const previous = olderScrollRef.current;
       olderScrollRef.current = null;
       el.scrollTop = el.scrollHeight - previous.height + previous.top;
-      lastScrollKeyRef.current = messagesKey;
-      return;
     }
-    if (!chatChanged && lastScrollKeyRef.current === messagesKey) return;
-    lastScrollKeyRef.current = messagesKey;
-    if (pinnedToBottomRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messagesKey, selectedChatId]);
+  }, [getTranscriptStage, messagesKey, selectedChatId]);
 
   // Clear any in-flight stream when unmounting.
   useEffect(
@@ -1523,24 +1536,11 @@ export function AgentChat({
     [closeStream],
   );
 
-  const handleScroll = () => {
-    const el = logRef.current;
-    if (!el) return;
-    pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-  };
-
-  const jumpToLatest = () => {
-    const el = logRef.current;
-    if (!el) return;
-    pinnedToBottomRef.current = true;
-    el.scrollTop = el.scrollHeight;
-  };
-
   const loadOlderMessages = async () => {
     const chatId = selectedChatIdRef.current;
     const cursor = nextCursor;
     if (!chatId || !cursor || loadingOlder) return;
-    const el = logRef.current;
+    const el = getTranscriptStage();
     olderScrollRef.current = el ? { height: el.scrollHeight, top: el.scrollTop } : null;
     setLoadingOlder(true);
     try {
@@ -1578,7 +1578,7 @@ export function AgentChat({
   const versionTransitions = useMemo(() => chatVersionTransitions(messages), [messages]);
   const activeModelSelection: PlaygroundModelSelection | null = activeChat
     ? activeChat.model && activeChat.modelConnectionId
-      ? { connectionId: activeChat.modelConnectionId, model: activeChat.model }
+      ? { connectionId: activeChat.modelConnectionId, model: activeChat.model, ...(activeChat.reasoningEffort ? { reasoningEffort: activeChat.reasoningEffort } : {}) }
       : pendingModel
     : pendingModel;
   const effectiveProvider = pendingProvider
@@ -1610,6 +1610,13 @@ export function AgentChat({
     mode === "live"
       ? !canInvoke
       : !canTest;
+  const appendVoiceTranscript = useCallback((transcript: string) => {
+    setInput((current) => (current.trim() ? `${current.trimEnd()} ${transcript}` : transcript));
+  }, []);
+  const voice = useBrowserVoiceInput({
+    onTranscript: appendVoiceTranscript,
+    disabled: running || composerDisabled || loadingChat,
+  });
   const retryAllowed = mode === "live" ? canInvoke : canTest;
   const resumableMessageId = useMemo(() => {
     if (running || sending || loadingChat || composerDisabled) return null;
@@ -1627,7 +1634,7 @@ export function AgentChat({
 
   const modelSelectionForSend = activeChat
     ? activeChat.model
-      ? { connectionId: activeChat.modelConnectionId ?? "", model: activeChat.model }
+      ? { connectionId: activeChat.modelConnectionId ?? "", model: activeChat.model, ...(activeChat.reasoningEffort ? { reasoningEffort: activeChat.reasoningEffort } : {}) }
       : pendingModel
     : pendingModel;
 
@@ -1678,7 +1685,6 @@ export function AgentChat({
     runningRef.current = true;
     setSending(true);
     setLastAttempt({ text, clientRequestId, chatId: chatIdAtStart });
-    pinnedToBottomRef.current = true;
     setAnnouncement("");
     const model = modelSelectionForSend;
     try {
@@ -1693,6 +1699,7 @@ export function AgentChat({
           ...(mode === "draft" && agent.draftId ? { draftId: agent.draftId } : {}),
           message: text,
           clientRequestId,
+          async: true,
           ...(model ? { model } : {}),
         }, { skipUnauthorizedHandler: true });
         const createdId = String(response.sessionId ?? response.id ?? "");
@@ -1706,7 +1713,7 @@ export function AgentChat({
         response = await apiV1<Record<string, any>>(
           "POST",
           `/v1/sessions/${encodeURIComponent(chatIdAtStart)}/messages`,
-          { content: text, clientRequestId },
+          { content: text, clientRequestId, async: true },
           { skipUnauthorizedHandler: true },
         );
       }
@@ -1741,6 +1748,7 @@ export function AgentChat({
         Boolean(runId) &&
         (status === undefined || (isActiveStatus(status) && !["completed", "failed", "cancelled"].includes(status)));
       if (runId && activeRun) {
+        setSending(false);
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantId ? { ...message, runId } : message,
@@ -1832,7 +1840,7 @@ export function AgentChat({
       const response = await apiV1<Record<string, any>>(
         "POST",
         `/v1/sessions/${encodeURIComponent(chatId)}/retry`,
-        { clientRequestId: newClientRequestId() },
+        { clientRequestId: newClientRequestId(), async: true },
         { skipUnauthorizedHandler: true },
       );
       if (typeof response.version === "number") {
@@ -1858,6 +1866,7 @@ export function AgentChat({
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
       if (runId && (status === undefined || isActiveStatus(status))) {
+        setSending(false);
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantId ? { ...message, runId } : message,
@@ -1905,12 +1914,13 @@ export function AgentChat({
       const response = await apiV1<Record<string, any>>(
         "POST",
         `/v1/sessions/${encodeURIComponent(chatId)}/continue`,
-        { clientRequestId: newClientRequestId() },
+        { clientRequestId: newClientRequestId(), async: true },
         { skipUnauthorizedHandler: true },
       );
       const runId = typeof response.runId === "string" ? response.runId : undefined;
       const status = typeof response.status === "string" ? response.status : undefined;
       if (runId && (status === undefined || isActiveStatus(status))) {
+        setSending(false);
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantId ? { ...message, runId } : message,
@@ -2158,7 +2168,7 @@ export function AgentChat({
     setPendingModel(next);
     try {
       await apiV1("PATCH", `/v1/sessions/${encodeURIComponent(activeChat.id)}`, {
-        model: next ? { connectionId: next.connectionId, model: next.model } : null,
+        model: next,
         ...(activeChat.revision !== undefined ? { expectedRevision: activeChat.revision } : {}),
       });
       setDetail((current) =>
@@ -2169,6 +2179,7 @@ export function AgentChat({
                 ...current.session,
                 model: next?.model ?? null,
                 modelConnectionId: next?.connectionId ?? null,
+                reasoningEffort: next?.reasoningEffort ?? null,
                 revision: current.session.revision !== undefined ? current.session.revision + 1 : undefined,
               },
             }
@@ -2178,8 +2189,6 @@ export function AgentChat({
     } catch (error) {
       setPendingModel(previous);
       pushToast(errorMessage(error), "danger");
-    } finally {
-      window.requestAnimationFrame(() => composerRef.current?.focus());
     }
   };
 
@@ -2549,7 +2558,7 @@ export function AgentChat({
         </Notice>
       ) : null}
 
-      <div className={`chat-layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+      <div className={`chat-layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`} ref={chatStageHostRef}>
         {historyPanel}
         {historyDrawerOpen ? (
           <button
@@ -2560,362 +2569,208 @@ export function AgentChat({
           />
         ) : null}
 
-        <section className="pg-chat chat-main" aria-label="Chat">
-          <div className="pg-chat-head">
-            <div className="pg-head-main">
-              <div className="chat-title-row">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="chat-icon-btn chat-mobile-menu"
-                  aria-label="Toggle chat history"
-                  onClick={() => setHistoryDrawerOpen(true)}
-                >
-                  <Icon name="Menu" size={16} />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="chat-icon-btn chat-collapse-btn"
-                  aria-label={sidebarCollapsed ? "Show chat history" : "Collapse chat history"}
-                  title={sidebarCollapsed ? "Show chat history" : "Collapse chat history"}
-                  onClick={() => setSidebarCollapsed((value) => !value)}
-                >
-                  {sidebarCollapsed ? <Icon name="ChevronRight" size={15} /> : <Icon name="ChevronLeft" size={15} />}
-                </Button>
-                <h2 className="pg-chat-title" title={activeTitle}>
-                  {activeTitle}
-                </h2>
-              </div>
-              <div className="pg-chat-sub">
-                <span>
-                  {mode === "live"
-                    ? `Live v${liveChatVersion ?? "—"}`
-                    : `Draft v${agent.draftVersion}`}
-                </span>
-                {mode === "live" ? (
-                  <StatusPill status="live" tone="danger" label="Live" />
-                ) : (
-                  <StatusPill status="sandbox" tone="accent" label="Sandbox" />
-                )}
-                {mode === "live" && activeChat?.deploymentPinned ? (
-                  <span
-                    className="cell-sub chat-pinned-badge"
-                    title="Pinned chat: stays on this deployment for tests or evaluation."
-                  >
-                    Pinned
-                  </span>
-                ) : null}
-                {activeChat?.draftRevision ? (
-                  <span className="cell-sub">Draft rev {activeChat.draftRevision}</span>
-                ) : null}
-                {streamStatusLabel ? (
-                  <span className="chat-stream-state" role="status">
-                    {streamStatusLabel}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-            <div className="pg-head-actions">
-              {activeChat?.id ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => navigate(`/agents/${encodeURIComponent(agent.id)}/activity`)}
-                  title="Open Activity for debugging"
-                >
-                  Activity
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                className="pg-new-chat"
-                onClick={startNewChat}
-              >
-                <Icon name="Plus" size={14} />
-                <span className="pg-btn-label">New chat</span>
-              </Button>
-            </div>
-          </div>
+        {(() => {
+          const isAccessBlocked = unauthorized || listError?.kind === "unauthorized";
+          const isListOffline = listError?.kind === "offline" && !selectedChatId;
+          const isChatNotFound = chatError?.kind === "not_found";
+          const isChatUnauthorized = chatError?.kind === "unauthorized";
+          const isChatOffline = chatError?.kind === "offline";
+          const isBlockingState =
+            loadingChat ||
+            isAccessBlocked ||
+            isListOffline ||
+            isChatNotFound ||
+            isChatUnauthorized ||
+            isChatOffline;
+          const hasTranscriptContent =
+            !isBlockingState &&
+            (messages.length > 0 ||
+              Boolean(liveStreamNotice) ||
+              chatError?.kind === "error" ||
+              hasMore ||
+              Boolean(contextInfo?.truncated || contextInfo?.compacted));
 
-          <div className="pg-chat-body">
-            <div
-              className="pg-chat-log"
-              ref={logRef}
-              onScroll={handleScroll}
-              role="log"
-              aria-live="off"
-              aria-busy={running}
-              aria-label="Chat transcript"
+          const heroIcon =
+            isAccessBlocked || isChatNotFound || isChatUnauthorized ? (
+              <Icon name="AlertTriangle" size={17} />
+            ) : isListOffline || isChatOffline ? (
+              <Icon name="CircleAlert" size={17} />
+            ) : (
+              <Icon name="MessageSquare" size={17} />
+            );
+          const heroHeading = isAccessBlocked || isChatUnauthorized
+            ? "Access unavailable"
+            : isListOffline || isChatOffline
+              ? "Offline"
+              : isChatNotFound
+                ? "Chat unavailable"
+                : mode === "draft"
+                  ? `Test ${agent.name}`
+                  : agent.name || "What can I help with?";
+          const heroDescription = isAccessBlocked
+            ? "You do not have access to saved chats."
+            : isListOffline
+              ? "Saved chats will load when the connection returns."
+              : isChatNotFound
+                ? "This chat is unavailable or you no longer have access."
+                : isChatUnauthorized
+                  ? "Access to this chat was revoked or your session expired."
+                  : isChatOffline
+                    ? "Unable to load this chat right now."
+                    : selectedChatId
+                      ? "No messages yet"
+                      : mode === "draft"
+                        ? "Start a draft chat. Draft runs use simulated tools in a sandbox."
+                        : `Start a chat with ${agent.name}.`;
+          const heroActions = isChatNotFound ? (
+            <Button type="button" size="sm" variant="outline" onClick={startNewChat}>
+              Start a new chat
+            </Button>
+          ) : isChatOffline ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setChatError(null);
+                if (selectedChatIdRef.current) {
+                  setSelectedChatId(selectedChatIdRef.current);
+                  setReloadTick((value) => value + 1);
+                }
+              }}
             >
-              <div className="sr-only" aria-live="polite">{announcement}</div>
-              {liveStreamNotice ? (
-                <ActivityNoticeBanner
-                  notice={liveStreamNotice}
-                  {...(streamState === "disconnected" ? { onRetry: requestReconnect } : {})}
-                />
-              ) : null}
-              {loadingChat ? (
-                <div className="pg-empty" role="status">
-                  <div className="pg-empty-icon" aria-hidden="true">
-                    <Icon name="MessageSquare" size={17} />
-                  </div>
-                  <p>Loading chat history…</p>
-                </div>
-              ) : unauthorized || listError?.kind === "unauthorized" ? (
-                <div className="pg-empty" role="alert">
-                  <div className="pg-empty-icon" aria-hidden="true">
-                    <Icon name="AlertTriangle" size={17} />
-                  </div>
-                  <p>You do not have access to saved chats.</p>
-                </div>
-              ) : listError?.kind === "offline" && !selectedChatId ? (
-                <div className="pg-empty" role="status">
-                  <div className="pg-empty-icon" aria-hidden="true">
-                    <Icon name="CircleAlert" size={17} />
-                  </div>
-                  <p>Offline. Saved chats will load when the connection returns.</p>
-                </div>
-              ) : chatError?.kind === "not_found" ? (
-                <div className="pg-empty" role="alert">
-                  <div className="pg-empty-icon" aria-hidden="true">
-                    <Icon name="AlertTriangle" size={17} />
-                  </div>
-                  <p>This chat is unavailable or you no longer have access.</p>
-                  <Button type="button" size="sm" variant="outline" onClick={startNewChat}>
-                    Start a new chat
+              Retry
+            </Button>
+          ) : undefined;
+
+          const chatHeader = (
+            <div className="pg-chat-head">
+              <div className="pg-head-main">
+                <div className="chat-title-row">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="chat-icon-btn chat-mobile-menu"
+                    aria-label="Toggle chat history"
+                    onClick={() => setHistoryDrawerOpen(true)}
+                  >
+                    <Icon name="Menu" size={16} />
                   </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="chat-icon-btn chat-collapse-btn"
+                    aria-label={sidebarCollapsed ? "Show chat history" : "Collapse chat history"}
+                    title={sidebarCollapsed ? "Show chat history" : "Collapse chat history"}
+                    onClick={() => setSidebarCollapsed((value) => !value)}
+                  >
+                    {sidebarCollapsed ? <Icon name="ChevronRight" size={15} /> : <Icon name="ChevronLeft" size={15} />}
+                  </Button>
+                  <h2 className="pg-chat-title" title={activeTitle}>
+                    {activeTitle}
+                  </h2>
                 </div>
-              ) : chatError?.kind === "unauthorized" ? (
-                <div className="pg-empty" role="alert">
-                  <div className="pg-empty-icon" aria-hidden="true">
-                    <Icon name="AlertTriangle" size={17} />
-                  </div>
-                  <p>Access to this chat was revoked or your session expired.</p>
+                <div className="pg-chat-sub">
+                  <span>
+                    {mode === "live"
+                      ? `Live v${liveChatVersion ?? "—"}`
+                      : `Draft v${agent.draftVersion}`}
+                  </span>
+                  {mode === "live" ? (
+                    <StatusPill status="live" tone="danger" label="Live" />
+                  ) : (
+                    <StatusPill status="sandbox" tone="accent" label="Sandbox" />
+                  )}
+                  {mode === "live" && activeChat?.deploymentPinned ? (
+                    <span
+                      className="cell-sub chat-pinned-badge"
+                      title="Pinned chat: stays on this deployment for tests or evaluation."
+                    >
+                      Pinned
+                    </span>
+                  ) : null}
+                  {activeChat?.draftRevision ? (
+                    <span className="cell-sub">Draft rev {activeChat.draftRevision}</span>
+                  ) : null}
+                  {streamStatusLabel ? (
+                    <span className="chat-stream-state" role="status">
+                      {streamStatusLabel}
+                    </span>
+                  ) : null}
                 </div>
-              ) : chatError?.kind === "offline" ? (
-                <div className="pg-empty" role="status">
-                  <div className="pg-empty-icon" aria-hidden="true">
-                    <Icon name="CircleAlert" size={17} />
-                  </div>
-                  <p>Offline. Unable to load this chat right now.</p>
+              </div>
+              <div className="pg-head-actions">
+                {activeChat?.id ? (
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setChatError(null);
-                      if (selectedChatIdRef.current) {
-                        setSelectedChatId(selectedChatIdRef.current);
-                        setReloadTick((value) => value + 1);
-                      }
-                    }}
+                    variant="ghost"
+                    onClick={() => navigate(`/agents/${encodeURIComponent(agent.id)}/activity`)}
+                    title="Open Activity for debugging"
                   >
-                    Retry
+                    Activity
                   </Button>
-                </div>
-              ) : (
-                <>
-                  {hasMore ? (
-                    <div className="chat-load-older">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void loadOlderMessages()}
-                        disabled={loadingOlder}
-                      >
-                        {loadingOlder ? "Loading older messages…" : "Load older messages"}
-                      </Button>
-                    </div>
-                  ) : null}
-                  {contextInfo?.truncated || contextInfo?.compacted ? (
-                    <div className="chat-context-notice" role="status">
-                      Earlier history is outside the model context window. Older messages remain saved in this transcript.
-                    </div>
-                  ) : null}
-                  {messages.length === 0 && !chatError ? (
-                    <div className="pg-empty">
-                      <div className="pg-empty-icon" aria-hidden="true">
-                        <Icon name="MessageSquare" size={17} />
-                      </div>
-                      <p>
-                        {selectedChatId
-                          ? "No messages yet"
-                          : mode === "draft"
-                            ? "Start a draft chat. Draft runs use simulated tools in a sandbox."
-                            : `Start a chat with ${agent.name}.`}
-                      </p>
-                    </div>
-                  ) : null}
-                  {messages.map((message, index) => {
-                    const transition = versionTransitions[index];
-                    const liveActivityMatches = Boolean(
-                      runActivity &&
-                        message.role === "assistant" &&
-                        (message.id === activityMessageId ||
-                          (message.runId && message.runId === runActivity.scope.runId)),
-                    );
-                    return (
-                      <Fragment key={message.id}>
-                        {mode === "live" && transition?.change ? (
-                          <div className="chat-version-transition" role="note">
-                            <span>
-                              {transition.change === "rolled_back" ? "Rolled back to" : "Updated to"} Live v
-                              {transition.version}
-                            </span>
-                          </div>
-                        ) : null}
-                        <article
-                          className={`pg-msg ${message.role === "user" ? "user" : "assistant"}`}
-                          aria-label={message.role === "assistant" ? "Assistant" : "You"}
-                        >
-                          {message.role === "user" ? (
-                            <div className="pg-user-bubble">{message.content}</div>
-                          ) : (
-                            <>
-                              {liveActivityMatches && runActivity ? (
-                                <>
-                                  {activityNotice ? <ActivityNoticeBanner notice={activityNotice} /> : null}
-                                  <ActivityTrace
-                                    activity={runActivity}
-                                    canDecide={!unauthorized}
-                                    onDecide={(requestId, approved) =>
-                                      void decideApproval(runActivity.scope.runId, requestId, approved)
-                                    }
-                                    decidingRequestIds={decidingRequestIds}
-                                    decideError={decideError}
-                                    startedAtMs={activityStartedAt ?? undefined}
-                                    onReload={() =>
-                                      void reconcileRunActivity(runActivity.scope.runId, {
-                                        messageId: message.id,
-                                      })
-                                    }
-                                  />
-                                </>
-                              ) : message.runId ? (
-                                <HistoricalActivityTrace
-                                  runId={message.runId}
-                                  mode={mode}
-                                  summary={message.activitySummary}
-                                  scope={chatActivityScope}
-                                  canDecide={!unauthorized}
-                                  onDecide={(runId, requestId, approved) =>
-                                    decideApproval(runId, requestId, approved)
-                                  }
-                                  decidingRequestIds={decidingRequestIds}
-                                  decideError={decideError}
-                                />
-                              ) : message.content &&
-                                message.status !== "streaming" &&
-                                message.status !== "pending" ? (
-                                <div className="run-activity-unavailable">Activity unavailable</div>
-                              ) : null}
-                              <div className="pg-assistant-body">
-                                {message.content ? (
-                                  <MarkdownContent content={message.content} />
-                                ) : message.status === "pending" || message.status === "streaming" ? (
-                                  <div className="pg-typing" aria-label="Assistant is responding">
-                                    <span />
-                                    <span />
-                                    <span />
-                                  </div>
-                                ) : null}
-                                {message.status === "stopped" ? (
-                                  <div className="pg-msg-note">Stopped</div>
-                                ) : message.status === "failed" ? (
-                                  <div className="pg-msg-note">Reply failed</div>
-                                ) : null}
-                                {!message.runId && message.trace ? (
-                                  <Disclosure
-                                    className="pg-trace"
-                                    summary={
-                                      <>
-                                        <Icon name="Wrench" size={12} aria-hidden="true" />
-                                        <span>Trace</span>
-                                      </>
-                                    }
-                                  >
-                                    <div className="pg-trace-body">{message.trace}</div>
-                                  </Disclosure>
-                                ) : null}
-                                {message.id === resumableMessageId ? (
-                                  <div className="pg-msg-actions">
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => void continueGenerating()}
-                                      title="Continue this response from where it stopped"
-                                    >
-                                      <Icon name="ArrowRight" size={13} aria-hidden="true" /> Continue generating
-                                    </Button>
-                                  </div>
-                                ) : null}
-                              </div>
-                            </>
-                          )}
-                        </article>
-                      </Fragment>
-                    );
-                  })}
-                  {chatError && chatError.kind === "error" ? (
-                    <div className="pg-error" role="alert">
-                      <Icon name="AlertTriangle" size={15} aria-hidden="true" />
-                      <div className="pg-error-body">
-                        <div>
-                          <span className="pg-error-title">
-                            {mode === "live" ? "Live run failed." : "Draft run failed."}
-                          </span>{" "}
-                          {chatError.message}
-                        </div>
-                        {retryAllowed && (chatError.retryKind === "retry" || chatError.retryKind === "resend" || chatError.retryKind === "reconnect") ? (
-                          <div className="pg-error-actions">
-                            <Button type="button" size="sm" variant="outline" onClick={() => void retryLast()}>
-                              <Icon name="RefreshCw" size={13} /> {retryLabel}
-                            </Button>
-                          </div>
-                        ) : null}
-                        {modelBillingAction(chatError.message) ? (
-                          <div className="pg-error-actions">
-                            <a className="pg-error-link" href="/usage">
-                              {modelBillingAction(chatError.message) === "credits"
-                                ? "Buy credits"
-                                : "Upgrade plan"}
-                            </a>
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  ) : null}
-                </>
-              )}
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  className="pg-new-chat"
+                  onClick={startNewChat}
+                >
+                  <Icon name="Plus" size={14} />
+                  <span className="pg-btn-label">New chat</span>
+                </Button>
+              </div>
             </div>
-            {running && streamState === "disconnected" ? null : pinnedToBottomRef.current ? null : (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="pg-jump"
-                onClick={jumpToLatest}
-                aria-label="Jump to latest message"
-              >
-                <Icon name="ArrowDown" size={13} aria-hidden="true" />
-                <span>Latest</span>
-              </Button>
-            )}
-          </div>
+          );
 
-          <div className="pg-composer">
-            <Textarea
-              ref={composerRef}
-              aria-label="Message"
-              rows={1}
-              style={{ minHeight: 40 }}
+          const leadingContent =
+            liveStreamNotice || hasMore || contextInfo?.truncated || contextInfo?.compacted ? (
+              <>
+                {liveStreamNotice ? (
+                  <ActivityNoticeBanner
+                    notice={liveStreamNotice}
+                    {...(streamState === "disconnected" ? { onRetry: requestReconnect } : {})}
+                  />
+                ) : null}
+                {hasMore ? (
+                  <div className="chat-load-older">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void loadOlderMessages()}
+                      disabled={loadingOlder}
+                    >
+                      {loadingOlder ? "Loading older messages…" : "Load older messages"}
+                    </Button>
+                  </div>
+                ) : null}
+                {contextInfo?.truncated || contextInfo?.compacted ? (
+                  <div className="chat-context-notice" role="status">
+                    Earlier history is outside the model context window. Older messages remain saved in this transcript.
+                  </div>
+                ) : null}
+              </>
+            ) : undefined;
+
+          const composerNode = (
+            <ConversationComposer
+              variant="standard"
+              value={input}
+              onChange={setInput}
+              onSend={(text) => {
+                if (!runningRef.current) void sendPrompt(text);
+              }}
+              onStop={() => void stopRun()}
+              streaming={running}
+              sending={sending}
+              stopping={running && sending && !streamState}
+              disabled={composerDisabled || loadingChat}
+              voice={voice}
+              label="Message"
               placeholder={
                 composerDisabled
                   ? mode === "live"
@@ -2923,47 +2778,203 @@ export function AgentChat({
                     : "Test access is required for Draft chat"
                   : "Send a message…"
               }
-              value={input}
-              disabled={composerDisabled || running || loadingChat}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey) return;
-                const nativeIsComposing =
-                  Boolean((event.nativeEvent as KeyboardEvent).isComposing) ||
-                  (event as unknown as { keyCode?: number }).keyCode === 229;
-                if (nativeIsComposing) return;
-                event.preventDefault();
-                if (!runningRef.current) void sendPrompt(input);
-              }}
-            />
-            <PlaygroundModelPicker
-              mode={mode}
-              runtimeMode={runtimeMode}
-              agentModel={{ connectionId: agent.connectionId ?? null, model: agent.model }}
-              liveModel={
-                agent.liveVersion
-                  ? { connectionId: agent.liveConnectionId ?? null, model: agent.liveModel ?? null }
-                  : null
+              textareaRef={composerRef}
+              trailingTools={
+                <>
+                <ContextUsageIndicator usage={runActivity?.contextUsage ?? contextInfo?.usage} />
+                <PlaygroundModelPicker
+                  mode={mode}
+                  runtimeMode={runtimeMode}
+                  agentModel={{ connectionId: agent.connectionId ?? null, model: agent.model }}
+                  liveModel={resolveLiveModelBinding({
+                    liveVersion: agent.liveVersion,
+                    liveModel: agent.liveModel,
+                    liveConnectionId: agent.liveConnectionId,
+                    status: agent.status,
+                    draftModel: agent.model,
+                    draftConnectionId: agent.connectionId,
+                    effectiveProvider: mode === "live" ? effectiveProvider : null,
+                    chatModel: mode === "live" ? activeChat?.model ?? null : null,
+                    chatConnectionId: mode === "live" ? activeChat?.modelConnectionId ?? null : null,
+                  })}
+                  selection={activeModelSelection}
+                  onChange={onModelChange}
+                  disabled={running || composerDisabled}
+                />
+                </>
               }
-              selection={activeModelSelection}
-              onChange={(next) => void onModelChange(next)}
-              disabled={running || composerDisabled}
             />
-            {running ? (
-              <Button type="button" variant="outline" onClick={() => void stopRun()} disabled={sending && !streamState}>
-                <Icon name="Square" size={13} /> Stop
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                onClick={() => void sendPrompt(input)}
-                disabled={composerDisabled || sending || loadingChat || !input.trim()}
-              >
-                <Icon name="SendHorizontal" size={15} /> Send
-              </Button>
-            )}
-          </div>
-        </section>
+          );
+
+          return (
+            <ConversationLayout
+              className="pg-chat chat-main"
+              label="Chat"
+              messagesLabel="Chat transcript"
+              resetKey={selectedChatId ?? mode}
+              active={hasTranscriptContent}
+              loading={loadingChat}
+              loadingContent={<p>Loading chat history…</p>}
+              icon={heroIcon}
+              heading={heroHeading}
+              description={heroDescription}
+              suggestions={heroActions}
+              status={announcement || undefined}
+              header={chatHeader}
+              leading={leadingContent}
+              composer={composerNode}
+            >
+              {messages.map((message, index) => {
+                const transition = versionTransitions[index];
+                const liveActivityMatches = Boolean(
+                  runActivity &&
+                    message.role === "assistant" &&
+                    (message.id === activityMessageId ||
+                      (message.runId && message.runId === runActivity.scope.runId)),
+                );
+                const hasLiveActivity = Boolean(liveActivityMatches && runActivity);
+                const showStreamingFallback =
+                  (message.status === "pending" || message.status === "streaming") &&
+                  !message.content &&
+                  !hasLiveActivity;
+                const activityElement =
+                  message.role === "assistant" ? (
+                    liveActivityMatches && runActivity ? (
+                      <>
+                        {activityNotice ? <ActivityNoticeBanner notice={activityNotice} /> : null}
+                        <ActivityTrace
+                          activity={runActivity}
+                          canDecide={!unauthorized}
+                          onDecide={(requestId, approved) =>
+                            void decideApproval(runActivity.scope.runId, requestId, approved)
+                          }
+                          decidingRequestIds={decidingRequestIds}
+                          decideError={decideError}
+                          startedAtMs={activityStartedAt ?? undefined}
+                          onReload={() =>
+                            void reconcileRunActivity(runActivity.scope.runId, {
+                              messageId: message.id,
+                            })
+                          }
+                        />
+                      </>
+                    ) : message.runId ? (
+                      <HistoricalActivityTrace
+                        runId={message.runId}
+                        mode={mode}
+                        summary={message.activitySummary}
+                        scope={chatActivityScope}
+                        canDecide={!unauthorized}
+                        onDecide={(runId, requestId, approved) =>
+                          decideApproval(runId, requestId, approved)
+                        }
+                        decidingRequestIds={decidingRequestIds}
+                        decideError={decideError}
+                      />
+                    ) : null
+                  ) : undefined;
+                const legacyTrace =
+                  message.role === "assistant" && !message.runId && message.trace ? (
+                    <Disclosure
+                      className="pg-trace"
+                      summary={
+                        <>
+                          <Icon name="Wrench" size={12} aria-hidden="true" />
+                          <span>Trace</span>
+                        </>
+                      }
+                    >
+                      <div className="pg-trace-body">{message.trace}</div>
+                    </Disclosure>
+                  ) : null;
+
+                return (
+                  <Fragment key={message.id}>
+                    {mode === "live" && transition?.change ? (
+                      <ConversationDivider>
+                        {transition.change === "rolled_back" ? "Rolled back to" : "Updated to"} Live v
+                        {transition.version}
+                      </ConversationDivider>
+                    ) : null}
+                    {message.role === "user" ? (
+                      <MessageBubble role="user">
+                        {message.content}
+                      </MessageBubble>
+                    ) : (
+                      <MessageBubble
+                        role="assistant"
+                        activity={
+                          showStreamingFallback
+                            ? "streaming"
+                            : message.status === "stopped"
+                              ? "cancelled"
+                              : message.status === "failed"
+                                ? "failed"
+                                : undefined
+                        }
+                        activityLabel={
+                          showStreamingFallback
+                            ? "Responding…"
+                            : message.status === "stopped"
+                              ? "Stopped"
+                              : message.status === "failed"
+                                ? "Reply failed"
+                                : undefined
+                        }
+                        tools={legacyTrace ?? undefined}
+                      >
+                        {activityElement}
+                        {message.content ? <MarkdownContent content={message.content} /> : null}
+                        {message.id === resumableMessageId ? (
+                          <div className="pg-msg-actions">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void continueGenerating()}
+                              title="Continue this response from where it stopped"
+                            >
+                              <Icon name="ArrowRight" size={13} aria-hidden="true" /> Continue generating
+                            </Button>
+                          </div>
+                        ) : null}
+                      </MessageBubble>
+                    )}
+                  </Fragment>
+                );
+              })}
+              {chatError && chatError.kind === "error" ? (
+                <div className="pg-error" role="alert">
+                  <Icon name="AlertTriangle" size={15} aria-hidden="true" />
+                  <div className="pg-error-body">
+                    <div>
+                      <span className="pg-error-title">
+                        {mode === "live" ? "Live run failed." : "Draft run failed."}
+                      </span>{" "}
+                      {chatError.message}
+                    </div>
+                    {retryAllowed && (chatError.retryKind === "retry" || chatError.retryKind === "resend" || chatError.retryKind === "reconnect") ? (
+                      <div className="pg-error-actions">
+                        <Button type="button" size="sm" variant="outline" onClick={() => void retryLast()}>
+                          <Icon name="RefreshCw" size={13} /> {retryLabel}
+                        </Button>
+                      </div>
+                    ) : null}
+                    {modelBillingAction(chatError.message) ? (
+                      <div className="pg-error-actions">
+                        <a className="pg-error-link" href="/usage">
+                          {modelBillingAction(chatError.message) === "credits"
+                            ? "Buy credits"
+                            : "Upgrade plan"}
+                        </a>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </ConversationLayout>
+          );
+        })()}
 
         <aside className="pg-aside">
           <Card className="card card-pad">

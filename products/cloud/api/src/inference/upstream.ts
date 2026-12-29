@@ -66,6 +66,11 @@ export interface SanitizedInferenceRequest {
   estimatedInputTokens: number;
 }
 
+export interface InferenceModelCapabilities {
+  /** Explicit reasoning effort levels advertised for this model. */
+  reasoningEfforts?: readonly string[];
+}
+
 export type SanitizeInferenceResult =
   | { ok: true; request: SanitizedInferenceRequest }
   | { ok: false; status: number; code: string; message: string; details?: Record<string, unknown> };
@@ -214,6 +219,7 @@ export function sanitizeInferenceChatRequest(
   body: unknown,
   config: CloudInferenceConfig,
   allowedModels?: ReadonlySet<string>,
+  modelCapabilities?: ReadonlyMap<string, InferenceModelCapabilities>,
 ): SanitizeInferenceResult {
   if (!isRecord(body)) {
     return { ok: false, status: 400, code: "INVALID_REQUEST", message: "Request body must be a JSON object" };
@@ -252,6 +258,35 @@ export function sanitizeInferenceChatRequest(
     }
     requestedModel = candidate;
   }
+  let reasoningEffort: string | undefined;
+  if (body.reasoning_effort !== undefined && body.reasoning_effort !== null) {
+    if (typeof body.reasoning_effort !== "string") {
+      return { ok: false, status: 400, code: "INVALID_REQUEST", message: "reasoning_effort must be a string" };
+    }
+    const candidate = body.reasoning_effort.trim();
+    if (!candidate || candidate.length > 64) {
+      return { ok: false, status: 400, code: "INVALID_REQUEST", message: "reasoning_effort is invalid" };
+    }
+    if (candidate.toLowerCase() !== "auto") {
+      reasoningEffort = candidate;
+    }
+  }
+  if (reasoningEffort !== undefined) {
+    const supported = modelCapabilities?.get(requestedModel)?.reasoningEfforts;
+    if (!supported || !supported.includes(reasoningEffort)) {
+      return {
+        ok: false,
+        status: 400,
+        code: "INVALID_REASONING_EFFORT",
+        message: `model "${requestedModel}" does not support reasoning effort "${reasoningEffort}"`,
+        details: {
+          model: requestedModel,
+          requested: reasoningEffort,
+          supportedReasoningEfforts: supported ? [...supported] : [],
+        },
+      };
+    }
+  }
   const messagesResult = sanitizeMessages(body.messages, config.maxMessages);
   if (!messagesResult.ok) {
     return { ok: false, status: 400, code: "INVALID_REQUEST", message: messagesResult.message };
@@ -287,6 +322,9 @@ export function sanitizeInferenceChatRequest(
   };
   if (stream) {
     upstreamBody.stream_options = { include_usage: true };
+  }
+  if (reasoningEffort !== undefined) {
+    upstreamBody.reasoning = { effort: reasoningEffort };
   }
   let tools: Array<Record<string, unknown>> | undefined;
   if (body.tools !== undefined) {

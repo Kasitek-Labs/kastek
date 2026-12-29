@@ -15,6 +15,7 @@ import {
 export type RunDetailUnavailableReason = "unsupported" | "forbidden" | "offline" | "error";
 
 export interface RunDetailState {
+  hasMessageBoundaries?: boolean;
   activity: RunActivity;
   source: "replay" | "unavailable";
   status?: string;
@@ -81,6 +82,7 @@ export async function fetchRunActivity(
       ...(status ? { status } : {}),
       pendingCount: activity.approvals.length,
       baselineText: snapshot.baselineText,
+      hasMessageBoundaries: snapshot.hasMessageBoundaries,
       ...(snapshot.lastEventId ? { lastEventId: snapshot.lastEventId } : {}),
     };
   } catch (error) {
@@ -193,6 +195,7 @@ export function useRunDetail(
 }
 
 export interface ActivityReplayState {
+  hasMessageBoundaries?: boolean;
   activity: RunActivity;
   /** Text reconstructed from unique text.delta event IDs. */
   baselineText: string;
@@ -215,6 +218,7 @@ export function buildActivitySnapshot(
   );
   const seen = new Set<string>();
   let baselineText = "";
+  let hasMessageBoundaries = false;
   let lastEventId: string | undefined;
   for (const input of events) {
     const normalized = normalizeRunEvent(input, "replay");
@@ -226,11 +230,17 @@ export function buildActivitySnapshot(
       const delta = textDeltaOf(normalized.data);
       if (delta !== undefined) baselineText += delta;
     }
+    if (normalized.type === "message.completed") {
+      hasMessageBoundaries = true;
+      baselineText = normalized.data.hasToolCalls === true ? ""
+        : typeof normalized.data.content === "string" ? normalized.data.content : "";
+    }
     lastEventId = normalized.id;
   }
   return {
     activity: { ...activity, replayComplete: true },
     baselineText,
+    hasMessageBoundaries,
     ...(lastEventId ? { lastEventId } : {}),
   };
 }

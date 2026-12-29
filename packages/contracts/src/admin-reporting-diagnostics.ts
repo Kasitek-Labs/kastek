@@ -1,4 +1,4 @@
-export type AdminDiagnosticService = "growth" | "agents" | "agency" | "analytics";
+export type AdminDiagnosticService = "growth" | "agency" | "analytics";
 export type AdminDiagnosticState = "ready" | "unknown" | "not_configured" | "disconnected" | "unauthorized" | "incompatible_schema" | "backfilling" | "stale" | "no_activity";
 export interface AdminDiagnosticCheck { state: AdminDiagnosticState; code?: string; }
 /** Aggregate operational metadata only. Counts are exact strings; absent evidence stays null. */

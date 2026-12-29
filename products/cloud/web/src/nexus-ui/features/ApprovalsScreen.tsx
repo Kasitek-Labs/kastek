@@ -146,12 +146,13 @@ export function ApprovalsScreen() {
       {runtimeMode === "live" ? <ApprovalPolicyCard /> : null}
 
       <div className="filters-bar">
-        <div className="subtabs" style={{ marginBottom: 0 }} aria-label="Filter approvals">
+        <div className="subtabs" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 0 }} aria-label="Filter approvals">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className={cx("pill-filter", filter === "pending" && "active")}
+            style={{ width: "auto", minWidth: "max-content", flexShrink: 0, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 12px" }}
             onClick={() => setFilter("pending")}
           >
             Pending <span className="faint">{pending.length}</span>
@@ -161,6 +162,7 @@ export function ApprovalsScreen() {
             variant="ghost"
             size="sm"
             className={cx("pill-filter", filter === "resolved" && "active")}
+            style={{ width: "auto", minWidth: "max-content", flexShrink: 0, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 12px" }}
             onClick={() => setFilter("resolved")}
           >
             Resolved <span className="faint">{resolved.length}</span>
@@ -170,6 +172,7 @@ export function ApprovalsScreen() {
             variant="ghost"
             size="sm"
             className={cx("pill-filter", filter === "all" && "active")}
+            style={{ width: "auto", minWidth: "max-content", flexShrink: 0, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 12px" }}
             onClick={() => setFilter("all")}
           >
             All <span className="faint">{approvals.length}</span>
@@ -581,11 +584,11 @@ function ApprovalPolicyCard() {
   };
 
   return (
-    <Card className="card card-pad" style={{ marginBottom: 16 }}>
-      <div className="row-between wrap" style={{ alignItems: "flex-start" }}>
+    <Card className="card card-pad" style={{ padding: 16, marginBottom: 16, minWidth: 0 }}>
+      <div className="row-between wrap" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
           <div className="row wrap" style={{ gap: 8 }}>
-            <h2 className="card-title">Approval policy</h2>
+            <h2 className="card-title" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>Approval policy</h2>
             <StatusPill
               status={orgPolicy ? "configured" : "default"}
               tone={orgPolicy ? "success" : "neutral"}
@@ -650,7 +653,7 @@ function ApprovalPolicyCard() {
               spellCheck={false}
             />
           </Field>
-          <div className="row wrap" style={{ marginTop: 10 }}>
+          <div className="row wrap" style={{ marginTop: 8 }}>
             <Button type="button" onClick={() => void save()} disabled={!isAdmin || saving}>
               {saving ? "Saving…" : "Save organization policy"}
             </Button>
@@ -728,7 +731,7 @@ function ApprovalPolicyCard() {
           </div>
         </>
       ) : (
-        <div className="row wrap" style={{ marginTop: 10 }}>
+        <div className="row wrap" style={{ marginTop: 8 }}>
           <span className="field-hint">
             {orgPolicy
               ? `${Array.isArray(orgPolicy.rules) ? orgPolicy.rules.length : 0} rules · ${agentPolicies.length} agent overrides`

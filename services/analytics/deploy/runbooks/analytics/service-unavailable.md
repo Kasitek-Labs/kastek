@@ -11,8 +11,9 @@
 
 ## Impact
 
-Customer analytics may be unavailable or stale. Core, Agent Platform, and Tenant Platform must keep
-serving their operational APIs; their future outbox backlog is the recovery path.
+Customer analytics may be unavailable or stale. Core, Agent Server (`agent-platform` source label)
+and Tenant Platform must keep serving their operational APIs; their outbox backlog is the recovery
+path. Agent Server is owned by the independent `Kasitek-Labs/agents` repository.
 
 ## Procedure
 

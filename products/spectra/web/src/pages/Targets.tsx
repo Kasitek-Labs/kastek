@@ -56,11 +56,18 @@ function runBase(mode: "managed" | "direct"): string {
   return mode === "direct" ? "/direct" : "/runs";
 }
 
+const INTERACTIVE_CHAT_TARGET_KINDS = new Set(["nexus", "http-json", "agent-server"]);
+
 function runTargetLink(mode: "managed" | "direct", target: WorkflowTarget): string {
   if (mode === "direct") {
     return `${runBase(mode)}?target=${encodeURIComponent(target.path ?? target.id)}`;
   }
   return `${runBase(mode)}?target=${encodeURIComponent(target.id)}`;
+}
+
+function chatTargetLink(mode: "managed" | "direct", target: WorkflowTarget): string {
+  const chatBase = mode === "direct" ? "/direct/chat" : "/chat";
+  return `${chatBase}?target=${encodeURIComponent(target.id)}`;
 }
 
 function adapterLabel(kind: string): string {
@@ -127,7 +134,7 @@ export function TargetsPage() {
         <EmptyState title="No targets yet">
           {mode === "direct"
             ? "Create a fixture, HTTP JSON, agent-server, model, or explicitly trusted local process target in your self-hosted workspace."
-            : "Connect an HTTP JSON agent or add a deterministic fixture target."}
+            : "Connect a Nexus agent, HTTP JSON endpoint, or Codex/OpenCode runtime."}
         </EmptyState>
       ) : (
         <div className="card-grid">
@@ -152,6 +159,11 @@ export function TargetsPage() {
                 <Button asChild variant="ghost" size="sm">
                   <Link to={runTargetLink(mode, target)}>Use in run</Link>
                 </Button>
+                {INTERACTIVE_CHAT_TARGET_KINDS.has(target.kind) ? (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link to={chatTargetLink(mode, target)}>Chat</Link>
+                  </Button>
+                ) : null}
               </div>
             </article>
           ))}
@@ -589,7 +601,7 @@ function TargetForm({
                 <SelectContent>
                   <SelectItem value="http-json">HTTP JSON endpoint</SelectItem>
                   {mode === "managed" ? <SelectItem value="nexus">Nexus agent (connected server)</SelectItem> : null}
-                  <SelectItem value="fixture">Deterministic fixture</SelectItem>
+                  {mode === "direct" ? <SelectItem value="fixture">Deterministic fixture</SelectItem> : null}
                   <SelectItem value="codex">Codex CLI runtime</SelectItem>
                   <SelectItem value="opencode">OpenCode CLI runtime</SelectItem>
                   {mode === "direct" ? (
@@ -1395,6 +1407,13 @@ export function TargetEditorPage() {
             </p>
           )}
         </div>
+        {loaded && INTERACTIVE_CHAT_TARGET_KINDS.has(loaded.kind) ? (
+          <div className="page-actions">
+            <Button asChild variant="outline" size="sm">
+              <Link to={chatTargetLink(mode, loaded)}>Chat</Link>
+            </Button>
+          </div>
+        ) : null}
       </header>
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       <CapabilityBanner />

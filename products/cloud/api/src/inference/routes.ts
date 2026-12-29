@@ -58,6 +58,7 @@ import {
   parseUpstreamUsage,
   resolveTokenAccounting,
   sanitizeInferenceChatRequest,
+  type InferenceModelCapabilities,
   upstreamInferenceHeaders,
 } from "./upstream.js";
 
@@ -294,6 +295,9 @@ export function registerInferenceRoutes(
         ...(model.contextLength !== undefined
           ? { contextLength: model.contextLength }
           : {}),
+        ...(model.reasoningEfforts?.length
+          ? { reasoningEfforts: model.reasoningEfforts }
+          : {}),
         tier: model.tier,
         available,
         requiresCredits: model.tier !== "free",
@@ -490,9 +494,18 @@ export function registerInferenceRoutes(
           : null;
       const rawRequestedModel =
         typeof bodyRecord?.model === "string" ? bodyRecord.model.trim() : "";
+      const rawReasoningEffort =
+        typeof bodyRecord?.reasoning_effort === "string"
+          ? bodyRecord.reasoning_effort.trim()
+          : "";
+      const selectsNonDefaultModel =
+        Boolean(rawRequestedModel) && rawRequestedModel !== inferenceConfig.model;
+      const requestsExplicitReasoningEffort =
+        rawReasoningEffort !== "" && rawReasoningEffort.toLowerCase() !== "auto";
       let allowedModelIds: ReadonlySet<string> | undefined;
       let selectedCatalogModel: CatalogModel | null = null;
-      if (rawRequestedModel && rawRequestedModel !== inferenceConfig.model) {
+      let modelCapabilities: Map<string, InferenceModelCapabilities> | undefined;
+      if (selectsNonDefaultModel || requestsExplicitReasoningEffort) {
         let catalogModels: CatalogModel[] = [];
         try {
           catalogModels = await modelCatalog.list();
@@ -502,14 +515,23 @@ export function registerInferenceRoutes(
         const selectableModels = billing
           ? catalogModels
           : catalogModels.filter((entry) => entry.tier === "free");
-        allowedModelIds = new Set(selectableModels.map((entry) => entry.id));
-        selectedCatalogModel =
-          selectableModels.find((entry) => entry.id === rawRequestedModel) ?? null;
+        if (selectsNonDefaultModel) {
+          allowedModelIds = new Set(selectableModels.map((entry) => entry.id));
+          selectedCatalogModel =
+            selectableModels.find((entry) => entry.id === rawRequestedModel) ?? null;
+        }
+        modelCapabilities = new Map<string, InferenceModelCapabilities>();
+        for (const entry of selectableModels) {
+          if (entry.reasoningEfforts?.length) {
+            modelCapabilities.set(entry.id, { reasoningEfforts: entry.reasoningEfforts });
+          }
+        }
       }
       const sanitized = sanitizeInferenceChatRequest(
         request.body,
         inferenceConfig,
         allowedModelIds,
+        modelCapabilities,
       );
       if (!sanitized.ok) {
         throw new CloudHttpError(sanitized.status, sanitized.code, sanitized.message, {

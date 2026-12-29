@@ -14,7 +14,7 @@ import { FileEvidenceStore } from "../src/evidence.js";
 import { schemaDirectory } from "../src/store/index.js";
 import { PostgresSpectraStore } from "../src/store/postgres.js";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
+import { as, seedTestCatalog, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 const baseDatabaseUrl = process.env.SPECTRA_TEST_DATABASE_URL;
 const skip = !baseDatabaseUrl;
@@ -112,8 +112,7 @@ test("PostgreSQL backup, mutation, restore and evidence integrity", { skip }, as
     const headers = as("backup@example.com", "Backup Owner");
     const { workspaceId } = await session(app, "backup@example.com", "Backup Owner");
     const base = `/api/workspaces/${workspaceId}`;
-    const suites = (await app.inject({ method: "GET", url: `${base}/suites`, headers })).json().suites;
-    const targets = (await app.inject({ method: "GET", url: `${base}/targets`, headers })).json().targets;
+    const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
     const suiteId = suites[0].id;
     const goodId = targets.find((target: any) => target.config.variant === "good").id;
     const brokenId = targets.find((target: any) => target.config.variant === "broken").id;

@@ -4,6 +4,10 @@ Owner: Nexus web platform. Status: implemented behind the Chat UI rollback flag;
 
 ## UX contract
 
+- **Ordered activity.** Public assistant commentary appears directly above its associated actions, grouped by message and tool-call IDs. Parallel calls remain together and retries update their original action; repeated tools never merge across message groups. Completed runs collapse to “Completed”. Earlier activity folds by complete groups. Live and reopened traces use the same public message boundaries; private provider reasoning is not rendered. The final answer remains separate from commentary, and pending approvals remain available.
+
+- **Context usage.** A circular meter beside the composer shows the latest session context estimate as a percentage of the model context window. Hover or keyboard focus exposes estimated tokens and capacity. It updates on runtime `context.usage` events, including after compaction, and reload restores the last reported session usage. Missing telemetry displays an unavailable state rather than a fabricated estimate. This is active model input, not cumulative billing usage.
+
 - **Chat is the first agent tab.** Configure, Activity and Versions remain. `/agents/{id}/chat` is canonical; old `/agents/{id}/playground` links redirect to Chat. Debugging stays available on demand through Activity links (header button and side panel).
 - **Mode default and labels.** Deployed agents default to Live; Draft-only agents default to Draft. The last mode per agent is remembered per identity. Switching mode is explicit and starts a new chat context; mode is never changed silently while a chat is open. Live actions and Draft sandbox are labelled with distinct callouts.
 - **History sidebar.** Collapsible on desktop and a drawer on mobile, with New chat, search, Active/Archived filter, recency groups (Today/Yesterday/Previous 7 days/Older), active selection, inline rename, archive/restore and confirmed delete. Composer remains visible; messages get the main area.
@@ -23,12 +27,9 @@ Delete removes chats from history, search, context and streams immediately; Agen
 
 ## Feature flag and rollback
 
-The new Chat UI is enabled by default. Roll back per browser without dropping saved data:
-
-- `localStorage.setItem("nexus.chat.ui", "off")`, or
-- append `?legacyChat=1` to the agent page.
-
-The legacy in-memory Playground renders behind this switch and the saved chat rows/transcripts remain on Agent Server for compatible reads. `/playground` routes still redirect to `/chat`.
+AgentChat is the shared chat surface. The former browser overrides
+`nexus.chat.ui` and `?legacyChat=1` have been removed.
+`/playground` routes redirect to `/chat`.
 
 ## Pilot and measurement
 
@@ -38,4 +39,4 @@ Pilot locally with Lina and an isolated second account on isolated Agent Server/
 
 - `pnpm --filter @kasitek/cloud-web typecheck`, `test`, `build`.
 - Real browser E2E: `products/cloud/web/tests/browser/chat.browser.test.mjs` (isolated Vite fixture + real isolated Agent Server/Postgres + Playwright; requires `CHAT_E2E_DATABASE_URL`). Covers desktop/mobile, reload, two chats with different models, history actions, Draft, reload mid-stream/reconnect, Stop, Retry, ownership isolation/identity reset/revoked access, long transcript pagination/scroll preservation, and Live deploy/rollback with inline version transitions, pinned-chat header and in-flight version retention.
-- Legacy rollback regression: `products/cloud/web/tests/browser/playground.browser.test.mjs`.
+- Shared chat and ignored legacy-override regression: `products/cloud/web/tests/browser/playground.browser.test.mjs`.

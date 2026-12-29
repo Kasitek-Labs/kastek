@@ -156,6 +156,31 @@ test("normalizeRunEvent accepts SSE rows, nested envelopes and history rows with
   assert.equal(approval.data.request, undefined);
   assert.equal(approval.data.arguments, undefined);
 
+  const completedMessage = normalizeRunEvent(
+    {
+      id: "9b",
+      type: "message.completed",
+      data: {
+        content: "Checking issues.",
+        turn: 1,
+        messageId: "m1",
+        hasToolCalls: true,
+        toolCallIds: ["c1", "c2"],
+        toolCalls: [{ callId: "c1", arguments: { secret: "PRIVATE_ARGUMENT" } }],
+        reasoning: "PRIVATE_REASONING",
+      },
+    },
+    "replay",
+  );
+  assert.ok(completedMessage);
+  assert.deepEqual(completedMessage.data, {
+    content: "Checking issues.",
+    turn: 1,
+    messageId: "m1",
+    hasToolCalls: true,
+    toolCallIds: ["c1", "c2"],
+  });
+
   const waiting = normalizeRunEvent(
     {
       id: "10",
@@ -788,16 +813,17 @@ test("long activity lists are bounded while completed runs stay collapsed withou
   assert.equal(disclosure.defaultExpanded, true);
 });
 
-test("reasoning.delta accumulates live thinking and MCP/internal tool labels stay clean", () => {
+test("reasoning.delta is ignored and MCP/internal tool labels stay clean", () => {
   const now = 10_000;
   let activity = reduceLive([
     event("run.started", { timestampMs: now }),
-    event("reasoning.delta", { delta: "Checking open issues " }),
-    event("reasoning.delta", { delta: "in Linear." }),
+    event("reasoning.delta", { delta: "PRIVATE_REASONING" }),
   ]);
-  assert.equal(activity.reasoningText, "Checking open issues in Linear.");
-  assert.equal(activityHeadline(activity).title, "Thinking");
-  assert.equal(evaluateActivityDisclosure(activity, { now }).kind, "full");
+  assert.equal(activity.reasoningText, undefined);
+  assert.deepEqual(activity.reasoningEventIds, []);
+  assert.equal(activityHeadline(activity).title, "Working");
+  assert.equal(evaluateActivityDisclosure(activity, { now }).kind, "hidden");
+  assert.equal(JSON.stringify(activity).includes("PRIVATE_REASONING"), false);
 
   activity = applyLive(
     activity,

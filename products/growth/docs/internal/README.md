@@ -27,9 +27,7 @@ This is the canonical home for private Kasitek documentation.
 - [Environments](./operations/environments.md)
 - [Railway Deployment Topology](./operations/deployment-topology.md)
 - [Observability](./operations/observability.md)
-- [Agents technical docs](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/README.md)
-- [Agents target architecture](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/architecture/agent-platform-architecture.md)
-- [Agents implementation status](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/source-boundary.md)
+- [Agent Server repository](https://github.com/Kasitek-Labs/agents)
 - [Documentation Maintenance](./operations/documentation-maintenance.md)
 - [Shared workspace email connections](./architecture/shared-workspace-email-connections.md)
 - [Spectra standalone server pairing](./architecture/spectra-server-pairing.md)
@@ -42,13 +40,15 @@ This is the canonical home for private Kasitek documentation.
 - `development/`: repository and local-development guidance
 - `operations/`: release, environment, versioning, observability, and documentation procedures
 - `runbooks/`: step-by-step operational playbooks
-- `docs/plans/`: Growth planning material and historical records. Current Agents planning lives
-  in the Kasitek Agents Stash project; the repository retains its architecture and status summary.
+- `docs/plans/`: Growth planning material and historical records. Historical Agents planning
+  lives in the Kasitek Agents Stash project; the independent `Kasitek-Labs/agents` repository owns
+  current Agent Server architecture and status.
 - `docs/archive/legacy/`: historical or superseded material, not current guidance
 
 ## Notes
 
 - This site contains current Growth technical and operational guidance only.
 - Work items and short checklists belong in the selected issue tracker and linked pull requests.
-  Former active plans are preserved under `docs/plans/parked/`. Agent runtime behavior and its
-  current architecture summary belongs to `products/agents/docs/`.
+  Former active plans are preserved under `docs/plans/parked/`. Growth and Agency own their
+  embedded agent capability docs; Agent Server runtime behavior and architecture belong to the
+  independent `Kasitek-Labs/agents` repository.

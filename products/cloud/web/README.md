@@ -16,7 +16,7 @@ Every Nexus surface renders inside one `SharedDesignProvider` from `@kasitek-lab
 
 Console styles load through the layered `src/styles/nexus.css` entry (`theme, base, nexus-legacy, nexus-domain, components, utilities`), with `cloud.css` and `playground-chat.css` scoped to `nexus-domain`. Live Nexus layout rules in `src/nexus-ui/styles/app.css` are in `nexus-legacy` and resolve shared `--kt-*` tokens; there are no local token declarations, console `@font-face` rules or legacy primitive styles. Public landing/auth/preview CSS stays unlayered, scoped and light-only, with its approved cream/ink canvas, Geist Cloud typography and `--nx-*` preview variables.
 
-Controls, overlays, icons and brand marks come from public `@kasitek-labs/ui` exports; product code does not import `@kasitek/design`, `@kasitek/product-lab` or `lucide-react` directly. Retained native semantics, trusted static provider/tool SVG assets and the public boundary are recorded in [`docs/operations/nexus-design-exceptions.md`](../../../docs/operations/nexus-design-exceptions.md). Test fixtures share the same foundation through `tests/fixtures/foundation.tsx`.
+Controls, overlays, icons and brand marks come from public `@kasitek-labs/ui` exports; product code does not import `@kasitek/design`, `@kasitek-labs/dashboard` or `lucide-react` directly. Retained native semantics, trusted static provider/tool SVG assets and the public boundary are recorded in [`docs/operations/nexus-design-exceptions.md`](../../../docs/operations/nexus-design-exceptions.md). Test fixtures share the same foundation through `tests/fixtures/foundation.tsx`.
 
 ## Run
 
@@ -73,4 +73,9 @@ pnpm --filter @kasitek/cloud-web build
 
 Workspace admins/owners configure the official pre-registered MCP provider families (Google shared by Gmail, Calendar and Drive, Slack, GitHub, Asana, PayPal and Box) in **Settings → OAuth apps**. The panel shows workspace/deployment status, masked client ID with reveal/copy, read-only callback URL and scopes, write-only secret configure/replace flows and remove confirmation with reconnect guidance. The Tools Connect modal no longer asks for per-connection OAuth client credentials; missing apps show setup guidance and members see status without client IDs. Automatic providers such as Linear keep using DCR/CIMD with no app setup. See [Nexus MCP OAuth apps](../docs/mcp-oauth-apps.md).
 
-`test:browser` includes an isolated Playwright fixture under `tests/fixtures/playground/` that verifies Markdown rendering, XSS handling, click-to-load images, IME/keyboard behavior, draft context isolation, per-thread Live sessions, stop/retry, autoscroll, model picking/filtering/pagination/keyboard selection, per-chat model isolation and reset, Live session model overrides, and a small dark viewport without using live workspace services.
+`tests/browser/playground.browser.test.mjs` exercises the shared AgentChat surface,
+verifies removed browser overrides cannot select the old UI, and checks the model picker
+in a compact dark viewport. `model-picker.browser.test.mjs` checks effort saves,
+restoration, Auto and switching to a model without effort support.
+The full persistent-chat journeys in `chat.browser.test.mjs` require
+`CHAT_E2E_DATABASE_URL`; they are skipped when that database is unavailable.

@@ -18,10 +18,11 @@ maps all products and shared services.
 | `scripts/` | Growth local development and maintenance tools |
 | `docs/` | Growth features, technical documentation and ADRs |
 
-Agents runtime and management source is under `../agents/`; Agency owns `../agency/`.
-The central Admin and Labs website are in root `apps/`. Analytics is in `services/analytics/`;
-shared interfaces and backend helpers are in root `packages/`. These remain separate runtime
-owners. Growth retains its consumer integrations, publishers and outboxes.
+Agent Server is owned by the independent `Kasitek-Labs/agents` repository; the retired
+`products/agents/` source remains in Git history. Agency owns `../agency/`, Nexus `../cloud/` and
+Spectra `../spectra/`. The central Admin and Labs website are in root `apps/`. Analytics is in
+`services/analytics/`; shared interfaces and backend helpers are in root `packages/`. These remain
+separate runtime owners. Growth retains its consumer integrations, publishers and outboxes.
 
 ## Runtime and dependency rules
 

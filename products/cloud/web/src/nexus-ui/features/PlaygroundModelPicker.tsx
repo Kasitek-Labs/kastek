@@ -1,18 +1,15 @@
+import { providerBrandIdForConnection } from "../providerPicker";
 import {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { Button } from "@kasitek-labs/ui/button";
-import { Loading, Notice } from "@kasitek-labs/ui/feedback";
+import { ModelPicker } from "@kasitek-labs/ui/chat";
 import { Icon } from "@kasitek-labs/ui/icons";
-import { Input } from "@kasitek-labs/ui/input";
-import { Popover } from "@kasitek-labs/ui/popover";
 import type { PlaygroundModelSelection } from "../types";
-import { ProviderIcon } from "../ProviderIcon";
 import {
   fetchProviderCapabilities,
   fetchProviderConnections,
@@ -25,7 +22,6 @@ import {
   type ProviderConnection,
   type ProviderConnectionModel,
 } from "../providerConnections";
-import { connectionName, providerBrandIdForConnection } from "../providerPicker";
 import {
   PLAYGROUND_FIXTURE_CATALOGUE,
   PLAYGROUND_FIXTURE_CONNECTIONS,
@@ -33,26 +29,14 @@ import {
   PLAYGROUND_MODEL_PAGE_LIMIT,
   buildPlaygroundModelGroups,
   dedupeProviderModels,
-  flattenPlaygroundModelOptions,
-  modelDisplay,
-  modelOptionKey,
-  resolveEffectiveModel,
 } from "./playgroundModels";
+import {
+  parseModelOptionKey,
+  playgroundModelsToPickerProps,
+  type PlaygroundModelListStateLike,
+} from "./chatAdapters";
 
-interface ModelListState {
-  connectionId: string;
-  models: ProviderConnectionModel[];
-  loading: boolean;
-  loadingMore: boolean;
-  error: string | null;
-  errorCode: string | undefined;
-  unsupported: boolean;
-  nextCursor: string | null;
-  total: number | null;
-  truncated: boolean;
-  loadMoreError: string | null;
-  initialized: boolean;
-}
+interface ModelListState extends PlaygroundModelListStateLike {}
 
 function emptyModelState(connectionId: string): ModelListState {
   return {
@@ -64,8 +48,6 @@ function emptyModelState(connectionId: string): ModelListState {
     errorCode: undefined,
     unsupported: false,
     nextCursor: null,
-    total: null,
-    truncated: false,
     loadMoreError: null,
     initialized: false,
   };
@@ -78,7 +60,6 @@ function fixtureModelStates(): Record<string, ModelListState> {
       {
         ...emptyModelState(connectionId),
         models,
-        total: models.length,
         initialized: true,
       },
     ]),
@@ -99,21 +80,14 @@ export function PlaygroundModelPicker({
   agentModel: { connectionId?: string | null; model: string };
   liveModel?: { connectionId?: string | null; model?: string | null } | null;
   selection: PlaygroundModelSelection | null;
-  onChange: (next: PlaygroundModelSelection | null) => void;
+  onChange: (next: PlaygroundModelSelection | null) => void | Promise<void>;
   disabled?: boolean;
 }) {
   const epoch = useTransportEpoch();
-  const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const listId = `${baseId}-list`;
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
   const controllersRef = useRef(new Map<string, AbortController>());
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
-  const activeIndexRef = useRef(0);
   const [reloadTick, setReloadTick] = useState(0);
   const [catalogueState, setCatalogueState] = useState<"loading" | "ready" | "error" | "unsupported">(
     runtimeMode === "fixture" ? "ready" : "loading",
@@ -132,23 +106,25 @@ export function PlaygroundModelPicker({
   const modelStatesRef = useRef(modelStates);
   modelStatesRef.current = modelStates;
 
-  const fallbackBinding =
-    mode === "live"
-      ? { connectionId: liveModel?.connectionId ?? null, model: liveModel?.model ?? "" }
-      : { connectionId: agentModel.connectionId ?? null, model: agentModel.model };
+  const fallbackBinding = useMemo(
+    () =>
+      mode === "live"
+        ? { connectionId: liveModel?.connectionId ?? null, model: liveModel?.model ?? "" }
+        : { connectionId: agentModel.connectionId ?? null, model: agentModel.model },
+    [agentModel.connectionId, agentModel.model, liveModel?.connectionId, liveModel?.model, mode],
+  );
   const allowedConnectionId = mode === "live" ? fallbackBinding.connectionId : null;
-  const effective = resolveEffectiveModel(selection, fallbackBinding);
-  const defaultLabel = mode === "live" ? "Deployed model" : "Agent model";
   const resetLabel = mode === "live" ? "Reset to deployed model" : "Reset to agent model";
 
-  const selectableConnections = useMemo(() => {
-    const active = connections.filter(
-      (connection) =>
-        connection.status === "active" &&
-        (!allowedConnectionId || connection.id === allowedConnectionId),
-    );
-    return active;
-  }, [connections, allowedConnectionId]);
+  const selectableConnections = useMemo(
+    () =>
+      connections.filter(
+        (connection) =>
+          connection.status === "active" &&
+          (!allowedConnectionId || connection.id === allowedConnectionId),
+      ),
+    [connections, allowedConnectionId],
+  );
 
   const liveConnectionReady =
     Boolean(allowedConnectionId) &&
@@ -158,10 +134,6 @@ export function PlaygroundModelPicker({
     (mode === "live" &&
       (!allowedConnectionId ||
         (catalogueState === "ready" && !connectionsLoading && !liveConnectionReady)));
-  const readOnlyTitle =
-    catalogueState === "unsupported"
-      ? "Model selection unavailable on this server"
-      : "Live model is fixed by this deployment";
 
   // Load the versioned provider catalogue and connected accounts.
   useEffect(() => {
@@ -269,8 +241,6 @@ export function PlaygroundModelPicker({
               errorCode: undefined,
               unsupported: false,
               nextCursor: page.pagination?.nextCursor ?? null,
-              total: page.pagination?.total ?? models.length,
-              truncated: Boolean(page.truncated),
               loadMoreError: null,
               initialized: true,
             },
@@ -332,101 +302,43 @@ export function PlaygroundModelPicker({
     [allowedConnectionId, catalogue, connections, mode, modelsByConnection, query],
   );
 
-  const modelOptions = useMemo(() => flattenPlaygroundModelOptions(groups), [groups]);
-  const optionCount = modelOptions.length + 1;
-  const activeOption = activeIndex >= 0 && activeIndex < optionCount ? activeIndex : -1;
-  const activeOptionId = activeOption >= 0 ? `${baseId}-option-${activeOption}` : undefined;
-  const optionIndexByKey = useMemo(() => {
-    const map = new Map<string, number>();
-    modelOptions.forEach((option, index) => map.set(option.key, index + 1));
-    return map;
-  }, [modelOptions]);
-
-  const resetUi = () => {
-    setOpen(false);
-    setQuery("");
-    activeIndexRef.current = 0;
-    setActiveIndex(0);
-  };
-
-  const closePicker = (focusTrigger = false) => {
-    resetUi();
-    if (focusTrigger) {
-      window.requestAnimationFrame(() => triggerRef.current?.focus());
-    }
-  };
-
-  const activeInitializedRef = useRef(false);
-
-  const openPicker = () => {
-    if (disabled || readOnly) return;
-    setQuery("");
-    activeIndexRef.current = 0;
-    setActiveIndex(0);
-    activeInitializedRef.current = false;
-    setOpen(true);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const frame = window.requestAnimationFrame(() => searchRef.current?.focus());
-    return () => window.cancelAnimationFrame(frame);
-  }, [open]);
-
-  useEffect(() => {
-    if (disabled && open) closePicker();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [disabled, open]);
-
-  useEffect(() => {
-    if (!open || activeInitializedRef.current) return;
-    const selectedKey =
-      selection && selection.connectionId
-        ? modelOptionKey(selection.connectionId, selection.model)
-        : null;
-    if (!selectedKey) {
-      activeIndexRef.current = 0;
-      setActiveIndex(0);
-      activeInitializedRef.current = true;
-      return;
-    }
-    const targetIndex = optionIndexByKey.get(selectedKey);
-    if (targetIndex !== undefined) {
-      activeIndexRef.current = targetIndex;
-      setActiveIndex(targetIndex);
-      activeInitializedRef.current = true;
-    }
-  }, [open, optionIndexByKey, selection]);
-
-  useEffect(() => {
-    if (!open) return;
-    const current = activeIndexRef.current;
-    if (optionCount === 0) {
-      activeIndexRef.current = -1;
-      setActiveIndex(-1);
-    } else if (current < 0 || current >= optionCount) {
-      activeIndexRef.current = 0;
-      setActiveIndex(0);
-    }
-  }, [open, optionCount]);
-
-  useEffect(() => {
-    if (!open || activeIndex < 0) return;
-    document.getElementById(`${baseId}-option-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, baseId, open]);
+  const picker = useMemo(
+    () =>
+      playgroundModelsToPickerProps({
+        mode,
+        groups,
+        selectableConnections,
+        selection,
+        fallbackBinding,
+        modelStates,
+        catalogueState,
+        catalogueError,
+        connectionsLoading,
+        readOnly,
+      }),
+    [
+      catalogueError,
+      catalogueState,
+      connectionsLoading,
+      fallbackBinding,
+      groups,
+      mode,
+      modelStates,
+      readOnly,
+      selectableConnections,
+      selection,
+    ],
+  );
 
   // Search pagination: if the loaded pages have no match, continue loading pages.
-  const anyConnectionLoading = selectableConnections.some((connection) => {
-    const state = modelStates[connection.id];
-    return Boolean(state?.loading || state?.loadingMore);
-  });
+  const anyConnectionLoading = picker.loading || picker.loadingMore;
   const anyConnectionError = selectableConnections.some((connection) => {
     const state = modelStates[connection.id];
     return Boolean(state?.error || state?.loadMoreError || state?.unsupported);
   });
   useEffect(() => {
     if (!open || !query.trim() || catalogueState !== "ready") return;
-    if (modelOptions.length > 0 || anyConnectionLoading || anyConnectionError) return;
+    if (picker.optionCount > 0 || anyConnectionLoading || anyConnectionError) return;
     const pending = selectableConnections.filter((connection) => {
       const state = modelStates[connection.id];
       return Boolean(state?.initialized && !state.loading && !state.loadingMore && state.nextCursor);
@@ -439,47 +351,12 @@ export function PlaygroundModelPicker({
     anyConnectionLoading,
     catalogueState,
     loadModels,
-    modelOptions.length,
     modelStates,
     open,
+    picker.optionCount,
     query,
     selectableConnections,
   ]);
-
-  const setActive = (next: number) => {
-    activeIndexRef.current = next;
-    setActiveIndex(next);
-  };
-
-  const moveActive = (delta: number) => {
-    if (optionCount <= 0) return;
-    const current = activeIndexRef.current;
-    const next =
-      current < 0 ? (delta > 0 ? 0 : optionCount - 1) : (current + delta + optionCount) % optionCount;
-    setActive(next);
-  };
-
-  const chooseReset = () => {
-    if (selection !== null) onChange(null);
-    closePicker(true);
-  };
-
-  const chooseModel = (connectionId: string, modelId: string) => {
-    if (selection?.connectionId !== connectionId || selection?.model !== modelId) {
-      onChange({ connectionId, model: modelId });
-    }
-    closePicker(true);
-  };
-
-  const chooseActive = () => {
-    const index = activeIndexRef.current;
-    if (index === 0) {
-      chooseReset();
-      return;
-    }
-    const option = modelOptions[index - 1];
-    if (option) chooseModel(option.connectionId, option.model.id);
-  };
 
   const refreshAll = () => {
     let refreshed = false;
@@ -492,397 +369,146 @@ export function PlaygroundModelPicker({
     if (!refreshed) setReloadTick((value) => value + 1);
   };
 
-  const effectiveConnection =
-    connections.find((connection) => connection.id === effective?.connectionId) ?? null;
-  const effectiveBrandId = effectiveConnection
-    ? providerBrandIdForConnection(effectiveConnection, catalogue)
-    : "custom";
-  const fallbackConnection =
-    connections.find((connection) => connection.id === fallbackBinding.connectionId) ?? null;
-  const fallbackBrandId = fallbackConnection
-    ? providerBrandIdForConnection(fallbackConnection, catalogue)
-    : "custom";
-  const loadedCount = selectableConnections.reduce(
-    (total, connection) => total + (modelStates[connection.id]?.models.length ?? 0),
-    0,
-  );
+  const handleLoadMore = () => {
+    for (const connection of selectableConnections) {
+      const state = modelStates[connection.id];
+      if (state?.nextCursor && !state.loadingMore && !state.loading) {
+        void loadModels(connection.id, "more");
+      }
+    }
+  };
+
+  const handleRetry = () => {
+    if (catalogueState === "error") {
+      setReloadTick((value) => value + 1);
+      return;
+    }
+    let retried = false;
+    for (const connection of selectableConnections) {
+      const state = modelStates[connection.id];
+      if (state?.loadMoreError && state.nextCursor) {
+        retried = true;
+        void loadModels(connection.id, "more");
+      } else if (state?.error || state?.unsupported) {
+        retried = true;
+        void loadModels(connection.id, "refresh");
+      }
+    }
+    if (!retried) refreshAll();
+  };
+
+  // Both callbacks can fire for a model change. Keep their shared selection
+  // synchronous so a default-effort callback cannot save a second revision.
+  const selectedRef = useRef<PlaygroundModelSelection | null>(selection);
+  selectedRef.current = selection;
+  const [saving, setSaving] = useState(false);
+  const saveSelection = (next: PlaygroundModelSelection) => {
+    const current = selectedRef.current;
+    if (current?.connectionId === next.connectionId && current.model === next.model &&
+        current.reasoningEffort === next.reasoningEffort) return;
+    selectedRef.current = next;
+    setSaving(true);
+    void Promise.resolve(onChange(next)).catch(() => { selectedRef.current = selection; }).finally(() => setSaving(false));
+  };
+  const handleChange = (optionId: string) => {
+    const parsed = parseModelOptionKey(optionId);
+    if (!parsed) return;
+    const option = picker.models.find((model) => model.id === optionId);
+    if (option?.unavailable) return;
+    const effort = selectedRef.current?.reasoningEffort;
+    saveSelection({
+      ...parsed,
+      ...(effort && option?.efforts?.some((choice) => choice.id === effort)
+        ? { reasoningEffort: effort } : {}),
+    });
+  };
+  const handleEffortChange = (effort: string) => {
+    const current = selectedRef.current ?? (fallbackBinding.model && fallbackBinding.connectionId
+      ? { model: fallbackBinding.model, connectionId: fallbackBinding.connectionId } : null);
+    if (!current) return;
+    const option = picker.models.find((model) =>
+      model.id === `${current.connectionId}:${current.model}`);
+    if (!option?.efforts?.some((choice) => choice.id === effort && !choice.disabled)) return;
+    const model = { connectionId: current.connectionId, model: current.model };
+    saveSelection({ ...model, ...(effort !== "auto" ? { reasoningEffort: effort } : {}) });
+  };
+
+  const selectedConnection = connections.find((connection) =>
+    connection.id === (selection?.connectionId || fallbackBinding.connectionId));
+  const triggerProvider = selectedConnection
+    ? providerBrandIdForConnection(selectedConnection, catalogue) : undefined;
+
   const refreshing = anyConnectionLoading;
-  const emptyMessage =
-    selectableConnections.length === 0 && catalogueState === "ready" && !connectionsLoading
-      ? "No providers connected"
-      : query.trim()
-        ? `No models match “${query.trim()}”.`
-        : "No models available.";
-  const showEmpty =
-    catalogueState === "ready" &&
-    !connectionsLoading &&
-    modelOptions.length === 0 &&
-    !anyConnectionLoading &&
-    groups.length === 0;
+  const loadedLabel =
+    picker.loadedCount > 0
+      ? `${picker.optionCount < picker.loadedCount ? `${picker.optionCount} of ` : ""}${picker.loadedCount} model${picker.loadedCount === 1 ? "" : "s"}`
+      : "";
 
-  if (readOnly) {
-    return (
-      <div className="pg-model-picker" ref={containerRef}>
-        <Button
-          ref={triggerRef}
-          type="button"
-          variant="ghost"
-          className="pg-model-trigger is-readonly"
-          disabled
-          title={readOnlyTitle}
-          aria-label={`Model: ${effective?.model ?? "Not recorded"} (read-only)`}
-        >
-          <ProviderIcon brandId={effectiveBrandId} name={effectiveConnection?.brandName} size={16} />
-          <span className="pg-model-trigger-label mono">{effective?.model || "Not recorded"}</span>
-          <Icon name="Lock" size={12} className="pg-model-trigger-lock" aria-hidden="true" />
-        </Button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="pg-model-picker" ref={containerRef}>
-      <Popover
-        open={open && !disabled}
-        onOpenChange={(next) => {
-          if (!next) closePicker();
-        }}
-        placement="top-end"
-        offset={6}
-        role="dialog"
-        label="Select model"
-        className="pg-model-popover"
-        style={{
-          width: "min(380px, calc(100vw - 16px))",
-          maxHeight: "min(420px, calc(100dvh - 2rem))",
-        }}
-        initialFocusRef={searchRef}
-        anchorStyle={{ display: "flex" }}
-        trigger={
-          <Button
-            ref={triggerRef}
-            type="button"
-            variant="ghost"
-            className="pg-model-trigger"
-            disabled={disabled}
-            aria-haspopup="listbox"
-            aria-expanded={open}
-            aria-controls={open ? listId : undefined}
-            aria-label={`Model: ${effective?.model ?? "Select model"}`}
-            title={disabled ? "Stop the response before changing models" : "Change model"}
-            onClick={() => {
-              if (open) closePicker();
-              else openPicker();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                if (open) moveActive(event.key === "ArrowDown" ? 1 : -1);
-                else openPicker();
-              } else if (event.key === "Escape" && open) {
-                event.preventDefault();
-                event.stopPropagation();
-                closePicker(true);
-              }
-            }}
-          >
-            <ProviderIcon brandId={effectiveBrandId} name={effectiveConnection?.brandName} size={16} />
-            <span className="pg-model-trigger-label mono">{effective?.model || "Select model"}</span>
-            <Icon name="ChevronDown" size={14} className="pg-model-trigger-chevron" aria-hidden="true" />
-          </Button>
-        }
-      >
-        <div className="search-field pg-model-search">
-          <Icon name="Search" size={14} aria-hidden="true" />
-          <Input
-            ref={searchRef}
-            type="search"
-            name="playground-model-search"
-            role="searchbox"
-            aria-label="Search models"
-            aria-controls={listId}
-            aria-activedescendant={activeOptionId}
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            data-1p-ignore="true"
-            data-lpignore="true"
-            value={query}
-            placeholder="Search models"
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive(0);
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                moveActive(event.key === "ArrowDown" ? 1 : -1);
-              } else if (event.key === "Home") {
-                event.preventDefault();
-                setActive(0);
-              } else if (event.key === "End") {
-                event.preventDefault();
-                setActive(optionCount > 0 ? optionCount - 1 : 0);
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                chooseActive();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                closePicker(true);
-              }
-            }}
-          />
-        </div>
-
-        <div className="pg-model-scroll">
-          {catalogueState === "loading" || connectionsLoading ? (
-            <Loading label="Loading providers…" />
-          ) : catalogueState === "error" ? (
-            <Notice tone="warning" role="alert" className="pg-model-callout">
-              <div className="pg-model-callout-copy">
-                <span>Couldn’t load providers{catalogueError ? `: ${catalogueError}` : ""}</span>
-                <div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setReloadTick((value) => value + 1)}
-                  >
-                    <Icon name="RefreshCw" size={13} /> Retry
-                  </Button>
-                </div>
-              </div>
-            </Notice>
-          ) : (
-            <div id={listId} role="listbox" aria-label="Models" className="pg-model-list">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                id={`${baseId}-option-0`}
-                role="option"
-                aria-selected={selection === null}
-                className={`pg-model-option pg-model-default-option${selection === null ? " selected" : ""}${activeIndex === 0 ? " active" : ""}`}
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => setActive(0)}
-                onClick={chooseReset}
-              >
-                <span className="pg-model-option-main">
-                  {selection ? (
-                    <Icon name="RefreshCw" size={15} aria-hidden="true" />
-                  ) : (
-                    <ProviderIcon
-                      brandId={fallbackBrandId}
-                      name={fallbackConnection?.brandName}
-                      size={16}
-                    />
-                  )}
-                  <span className="pg-model-option-copy">
-                    <span className="pg-model-option-title">
-                      {selection ? resetLabel : defaultLabel}
-                    </span>
-                    <span className="pg-model-option-id mono">
-                      {fallbackBinding.model || "Not recorded"}
-                    </span>
-                  </span>
-                </span>
-                <span className="pg-model-option-meta">
-                  {selection === null ? <Icon name="Check" size={14} aria-hidden="true" /> : null}
-                </span>
-              </Button>
-
-              {groups.map((group) => (
-                <div
-                  key={group.brandId}
-                  role="group"
-                  aria-label={`${group.brandName} models`}
-                  className="pg-model-group"
-                >
-                  <div className="pg-model-group-head">
-                    <ProviderIcon brandId={group.brandId} name={group.brandName} size={15} />
-                    <span className="pg-model-group-name">{group.brandName}</span>
-                  </div>
-                  {group.accounts.map((account) => {
-                    const state = modelStates[account.connection.id];
-                    const accountName = connectionName(account.connection);
-                    const showAccountHead = group.accounts.length > 1 || accountName !== group.brandName;
-                    return (
-                      <div key={account.connection.id} className="pg-model-account">
-                        {showAccountHead ? (
-                          <div className="pg-model-account-head">
-                            <span>{accountName}</span>
-                            {account.connection.isDefault ? (
-                              <span className="pg-model-account-badge">Default</span>
-                            ) : null}
-                          </div>
-                        ) : null}
-                        {state?.loading && !state.models.length ? (
-                          <div className="pg-model-account-note" role="status">
-                            <Loading label="Loading models…" />
-                          </div>
-                        ) : state?.error ? (
-                          <div className="pg-model-account-error" role="alert">
-                            <span>
-                              {state.unsupported
-                                ? "Model list unavailable."
-                                : `Model list unavailable${state.errorCode ? ` (${state.errorCode})` : ""}: ${state.error}`}
-                            </span>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="pg-model-inline-btn"
-                              onMouseDown={(event) => event.preventDefault()}
-                              onClick={() => void loadModels(account.connection.id, "refresh")}
-                            >
-                              Retry
-                            </Button>
-                          </div>
-                        ) : state?.unsupported ? (
-                          <div className="pg-model-account-note">Model list unavailable.</div>
-                        ) : account.models.length === 0 && state?.initialized && !state.loading ? (
-                          <div className="pg-model-account-note">No models available.</div>
-                        ) : null}
-                        {account.models.map((model) => {
-                          const key = modelOptionKey(account.connection.id, model.id);
-                          const optionIndex = optionIndexByKey.get(key) ?? -1;
-                          const display = modelDisplay(model);
-                          const isSelected =
-                            selection?.connectionId === account.connection.id &&
-                            selection?.model === model.id;
-                          return (
-                            <Button
-                              key={model.id}
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              id={`${baseId}-option-${optionIndex}`}
-                              role="option"
-                              aria-selected={isSelected}
-                              className={`pg-model-option${isSelected ? " selected" : ""}${activeIndex === optionIndex ? " active" : ""}`}
-                              onMouseDown={(event) => event.preventDefault()}
-                              onMouseEnter={() => {
-                                if (optionIndex >= 0) setActive(optionIndex);
-                              }}
-                              onClick={() => chooseModel(account.connection.id, model.id)}
-                            >
-                              <span className="pg-model-option-main">
-                                <span className="pg-model-option-check" aria-hidden="true">
-                                  {isSelected ? <Icon name="Check" size={14} /> : null}
-                                </span>
-                                <span className="pg-model-option-copy">
-                                  <span className="pg-model-option-id mono">{model.id}</span>
-                                  {display.secondaryName ? (
-                                    <span className="pg-model-option-sub">
-                                      {display.secondaryName}
-                                    </span>
-                                  ) : null}
-                                </span>
-                              </span>
-                              <span className="pg-model-option-meta">
-                                {display.tier === "free" ? (
-                                  <span className="pg-model-free">Free</span>
-                                ) : display.tier === "free_credit" ? (
-                                  <span className="pg-model-tier pg-model-tier-credit">Starter credit</span>
-                                ) : display.tier === "paid" ? (
-                                  <span className="pg-model-tier pg-model-tier-paid">Starter+</span>
-                                ) : null}
-                                {display.priceLabel ? (
-                                  <span className="pg-model-context" title="Price per 1M tokens">
-                                    {display.priceLabel}
-                                  </span>
-                                ) : null}
-                                {display.context ? (
-                                  <span className="pg-model-context">{display.context}</span>
-                                ) : null}
-                              </span>
-                            </Button>
-                          );
-                        })}
-                        {state?.loadMoreError ? (
-                          <div className="pg-model-account-error" role="alert">
-                            <span>{state.loadMoreError}</span>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="pg-model-inline-btn"
-                              onMouseDown={(event) => event.preventDefault()}
-                              onClick={() => void loadModels(account.connection.id, "more")}
-                            >
-                              Retry
-                            </Button>
-                          </div>
-                        ) : null}
-                        {state?.nextCursor ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="pg-model-more"
-                            aria-label={`Load more ${accountName} models`}
-                            disabled={state.loadingMore}
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={() => void loadModels(account.connection.id, "more")}
-                          >
-                            {state.loadingMore ? "Loading…" : "Load more"}
-                          </Button>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-
-              {showEmpty || (modelOptions.length === 0 && !anyConnectionLoading && groups.length === 0) ? (
-                <div className="pg-model-state muted">
-                  {emptyMessage}
-                  {query.trim() && selectableConnections.some((connection) => modelStates[connection.id]?.nextCursor) ? (
-                    <div className="pg-model-empty-more">
-                      {selectableConnections
-                        .filter((connection) => modelStates[connection.id]?.nextCursor)
-                        .map((connection) => (
-                          <Button
-                            key={connection.id}
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="pg-model-inline-btn"
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={() => void loadModels(connection.id, "more")}
-                          >
-                            Load more from {connectionName(connection)}
-                          </Button>
-                        ))}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          )}
-        </div>
-
-        <div className="pg-model-footer">
-          <span className="pg-model-footer-count">
-            {loadedCount > 0
-              ? `${modelOptions.length < loadedCount ? `${modelOptions.length} of ` : ""}${loadedCount} model${loadedCount === 1 ? "" : "s"}`
-              : ""}
-          </span>
+  const footer = (
+    <div className="nexus-model-footer">
+      <span className="nexus-model-footer-count">{loadedLabel}</span>
+      <div className="nexus-model-footer-actions">
+        {selection !== null ? (
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className="pg-model-refresh"
-            aria-label="Refresh models"
-            disabled={catalogueState !== "ready" || connectionsLoading || selectableConnections.length === 0 || refreshing}
-            onClick={refreshAll}
+            disabled={disabled || readOnly}
+            onClick={() => onChange(null)}
           >
-            <Icon name="RefreshCw" size={12} /> Refresh
+            {resetLabel}
           </Button>
-        </div>
-      </Popover>
+        ) : null}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label="Refresh models"
+          disabled={catalogueState !== "ready" || connectionsLoading || selectableConnections.length === 0 || refreshing}
+          onClick={refreshAll}
+        >
+          <Icon name="RefreshCw" size={12} aria-hidden="true" /> Refresh
+        </Button>
+      </div>
     </div>
+  );
+
+  return (
+    <ModelPicker
+      models={picker.models}
+      value={picker.value}
+      onChange={handleChange}
+      disabled={disabled}
+      saving={saving}
+      effort={selection?.reasoningEffort ?? "auto"}
+      onEffortChange={handleEffortChange}
+      label="Model"
+      searchPlaceholder="Search models"
+      triggerLabel={picker.triggerLabel}
+      triggerProvider={triggerProvider}
+      triggerProviderName={selectedConnection?.brandName}
+      loading={picker.loading}
+      loadingText={catalogueState === "loading" || connectionsLoading ? "Loading providers…" : "Loading models…"}
+      loadingMore={picker.loadingMore}
+      hasMore={picker.hasMore}
+      onLoadMore={handleLoadMore}
+      error={picker.error}
+      onRetry={handleRetry}
+      readOnly={picker.readOnly}
+      readOnlyLabel={picker.readOnlyLabel}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery("");
+      }}
+      onSearchChange={setQuery}
+      emptyText={(search) =>
+        selectableConnections.length === 0 && catalogueState === "ready" && !connectionsLoading
+          ? "No providers connected"
+          : search
+            ? `No models match “${search}”.`
+            : "No models available."
+      }
+      footer={footer}
+    />
   );
 }

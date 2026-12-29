@@ -298,11 +298,12 @@ test("Agno OTLP trial env contains the signed per-trial bearer token and endpoin
 });
 
 test("managed profile API validates Agno profile schema when runtimeKind is agno", async () => {
-  const { as, createTestApp, session } = await import("./helpers.js");
+  const { as, createTestApp, seedTestCatalog, session } = await import("./helpers.js");
   const { app } = await createTestApp();
   const { workspaceId } = await session(app, "agno-owner@example.com");
   const headers = as("agno-owner@example.com");
   const base = `/api/workspaces/${workspaceId}`;
+  await seedTestCatalog(app, workspaceId, headers);
   const created = await app.inject({
     method: "POST",
     url: `${base}/profiles`,

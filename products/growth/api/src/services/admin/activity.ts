@@ -131,7 +131,7 @@ export async function listActivity(
     dataAsOf: new Date(),
     source: "core_authoritative",
     coverage:
-      "Core immutable and transactional event records; projection-backed Agent Platform events are not included yet",
+      "Core immutable and transactional event records",
   };
 }
 export async function* streamActivity(

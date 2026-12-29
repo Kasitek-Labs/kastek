@@ -22,10 +22,15 @@ function visit(directory) {
 for (const area of ['products', 'packages', 'services', 'apps']) visit(resolve(root, area));
 const productOwner = (parts) => parts[0] === 'products' ? parts[1] : null;
 const failures = [];
+const retiredPackages = new Set(['@kasitek/agents', '@kasitek/agent-platform']);
+for (const name of retiredPackages) {
+  if (owners.has(name)) failures.push('Retired standalone package: ' + name);
+}
 for (const { path, pkg } of manifests) {
   const caller = productOwner(relative(root, path).split(sep));
   for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
     for (const name of Object.keys(pkg[section] ?? {})) {
+      if (retiredPackages.has(name)) failures.push(relative(root, path) + ' depends on retired ' + name);
       const target = owners.get(name);
       const destination = target && productOwner(target);
       if (destination && caller !== destination) failures.push(`${relative(root, path)} declares private ${destination} dependency ${name}`);
@@ -50,6 +55,12 @@ for (const file of files) {
   // Integration tests may exercise multiple product contracts. Runtime source may not.
   if (location.some(part => ['tests', 'test', '__tests__'].includes(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) continue;
   const source = readFileSync(file, 'utf8');
+  if (
+    relPath !== 'packages/ui/src/design-provider.tsx' &&
+    /(?:^|\n)\s*import\s+(?!type\b)[^;\n]*from\s*["']@kasitek\/design\/chat["']/.test(stripComments(source))
+  ) {
+    failures.push(`${relPath} runtime-imports @kasitek/design/chat directly instead of @kasitek-labs/ui/chat`);
+  }
   const imports = /\b(?:from\s*|(?:import|require)\s*\(\s*|import\s*)["']([^"']+)["']/g;
   for (const match of source.matchAll(imports)) {
     const specifier = match[1];
@@ -60,12 +71,6 @@ for (const file of files) {
       target = owners.get(name);
     }
     if (!target) continue;
-    const agentsSource = ['products', 'agents', 'api', 'src'];
-    const inAgentsPlatform = agentsSource.every((part, index) => location[index] === part) && location[4] === 'platform';
-    const targetsAgentsSource = agentsSource.every((part, index) => target[index] === part);
-    if (inAgentsPlatform && targetsAgentsSource && ['product', 'integrations'].includes(target[4])) {
-      failures.push(`${relative(root, file)} imports product or integration code via ${specifier}`);
-    }
     const destination = productOwner(target);
     if (destination && productOwner(location) !== destination) failures.push(`${relative(root, file)} imports private ${destination} source via ${specifier}`);
   }

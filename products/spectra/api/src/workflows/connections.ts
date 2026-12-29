@@ -626,6 +626,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       trajectoryInspection: true,
       privateRunners: true,
       profileInstallations: true,
+      interactiveChat: true,
     };
     return {
       apiVersion: "1.0",

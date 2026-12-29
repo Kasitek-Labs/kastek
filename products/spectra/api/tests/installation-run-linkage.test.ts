@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { destinationFacts, destinationFingerprint } from "@kasitek/evals-core";
 import { encryptSecret } from "../src/crypto.js";
 import { toolCallEvidenceForExecution } from "../src/run-evidence.js";
-import { as, createTestApp, session, TEST_SECRET_KEY } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session, TEST_SECRET_KEY } from "./helpers.js";
 
 async function workspaceBase(app: any, email: string) {
   const { workspaceId } = await session(app, email);
-  return { workspaceId, headers: as(email), base: `/api/workspaces/${workspaceId}` };
+  const headers = as(email);
+  await seedTestCatalog(app, workspaceId, headers);
+  return { workspaceId, headers, base: `/api/workspaces/${workspaceId}` };
 }
 
 const SECRET_KEY = Buffer.from(TEST_SECRET_KEY, "hex");

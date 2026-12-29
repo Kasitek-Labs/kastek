@@ -1,11 +1,11 @@
 ---
 title: Quickstart
-description: Sign in to Spectra, run the sample evaluation, save a baseline and evaluate your own agent with a regression plan.
+description: Sign in to Spectra, connect a real agent target, create a suite, save a baseline and evaluate changes with a regression plan.
 ---
 
 # Quickstart
 
-New workspaces arrive with an editable sample suite and deterministic fixture agents, so you can evaluate an agent before connecting a provider or your own endpoint.
+Connect a real agent server, HTTP endpoint, or CLI runtime to run repeatable evaluations, compare results against a baseline, and track regressions.
 
 ## 1. Sign in and open a workspace
 
@@ -15,15 +15,14 @@ New workspaces arrive with an editable sample suite and deterministic fixture ag
 
 Workspace identity is shown in the sidebar. Switching workspace clears cached data, pending requests and subscriptions from the previous workspace.
 
-## 2. Run the sample evaluation
+## 2. Connect an agent and run your first evaluation
 
-1. Open **Suites** and choose the sample suite.
-2. Open **Runs** and start a run, or use a sample regression plan from **Regression plans**.
-3. Follow the execution until it is completed and a signed gate verdict is shown.
-4. Open the run to inspect each case, the expected and actual reply, grader reasons, timing and cost.
-5. Promote the completed run to a baseline from the baseline or evidence view.
-
-The sample is designed to pass on one fixture and regress on the intentionally broken variant. That gives you a known regression to inspect before you point Spectra at a real agent.
+1. Open **Connections & runners** to connect a Nexus or Agno agent server, or open **Targets** to add an HTTP JSON endpoint or Codex/OpenCode runtime.
+2. Open **Suites** and create a suite with your test cases, expected replies, and grader bindings.
+3. Choose **New run** in the toolbar and select your suite and target, or use a regression plan from **Regression plans**.
+4. Follow the execution until it completes and a signed gate verdict is shown.
+5. Open the run to inspect each case, the expected and actual reply, grader reasons, timing and cost.
+6. Promote the completed run to a baseline from the baseline or evidence view.
 
 ## 3. Evaluate your own agent
 

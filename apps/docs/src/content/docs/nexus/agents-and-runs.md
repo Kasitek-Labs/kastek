@@ -20,6 +20,28 @@ Nexus reads agents and run activity from each connected Agent Server. Use it to 
 
 Agent details, configuration, versions, knowledge, tools and memory remain owned by the Agent Server. Nexus displays them through the shared workspace.
 
+## Create an agent
+
+Select **New agent**, choose its name, model and tools, then select **Create agent**.
+Nexus saves the configuration and publishes the first runnable version before opening chat.
+This requires author and deploy access. Server validation still applies. If publishing fails,
+Nexus opens the saved agent with an error so you can fix it and retry deployment without
+creating another agent. Later edits retain the existing draft-and-deploy workflow.
+
+## Choose a model in chat
+
+Open the model picker beside the chat input to search models available through your connected
+providers. The selection applies to that conversation. Reset it to use the agent's deployed
+model again.
+
+Models with supported reasoning controls show **Reasoning effort** in the picker.
+Choose one of the levels returned by the Agent Server, or **Auto** to let the provider use its
+default. Models without advertised effort levels show no effort controls. Changing to one of
+those models clears an earlier effort selection.
+
+A saved chat restores its model and effort when reopened. During a model update, wait for
+the save to finish before choosing an effort. A failed update leaves the saved selection in place.
+
 ## Open a run
 
 1. From the server workspace, open **Activity**.

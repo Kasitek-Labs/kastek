@@ -97,6 +97,7 @@ restore the removed credential implementation; login fails closed until service 
 
 ## Agent interface ownership
 
-Growth's current Agents UI uses neutral components under dashboard/agents and the typed product
+Growth's current Agents UI uses the shared dashboard's agent components and the typed product
 bridge. The old dashboard/kasiai controller, protected bootstrap and installation transport are
-removed. Shared login does not create standalone Agents product membership.
+removed. Shared login does not create standalone Agents product membership; Agent Server is owned
+by the independent `Kasitek-Labs/agents` repository.

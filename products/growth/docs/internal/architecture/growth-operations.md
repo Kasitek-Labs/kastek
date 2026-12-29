@@ -150,7 +150,7 @@ replacement post. Photo removal is persisted only after provider readback confir
 Campaign launch, booking creation, call controls, new social formats and automatic customer-service deployment are not restored operations.
 Media organization and reusable social templates use the [content library](./content-library.md) operations.
 Human Inbox access does not create a second automatic responder. Customer-service execution stays
-in standalone Agents.
+in separate Agent Server deployments owned by the independent `Kasitek-Labs/agents` repository.
 
 The local tests establish controlled engineering behavior. Hosted OAuth clients and live social
 platform formats, comments, messaging and analytics require their own provider acceptance. The

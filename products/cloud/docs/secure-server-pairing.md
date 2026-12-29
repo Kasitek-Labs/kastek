@@ -42,10 +42,12 @@ Server identity and Cloud issuer are verified independently:
 
 ## Cloud-initiated enrollment
 
-Nexus Cloud supports smooth cloud-initiated server enrollment at
-`/settings/connections/new` (and `/settings/connections/connect`) with three modes:
-**Setup command** (default), **Existing server** (URL discovery), and **Pairing code**
-(compatibility path for `nxp_...` codes).
+Nexus Cloud supports cloud-initiated server enrollment at `/settings/connections/new`
+(and `/settings/connections/connect`). The default form collects name, server URL and
+permission preset and has one **Connect** action: discover the server, create a
+5-minute enrollment, and open the Agent Server browser-approval page in a popup.
+Technical server details stay under **Details**. Manual setup commands and the
+single-use pairing code (`nxp_...`) compatibility path stay under **Advanced**.
 
 ### Discovery and endpoints
 
@@ -69,7 +71,18 @@ Nexus Cloud supports smooth cloud-initiated server enrollment at
   - `POST /api/v1/workspaces/:workspaceId/hosts/enrollments` — creates a 5-minute
     single-use `nxe_...` token (SHA-256 hash stored in `cloud_control.host_enrollments`)
     and returns protected `NEXUS_ENROLL_TOKEN` + `--token-stdin` CLI and Docker
-    commands (`pnpm pairing enroll` / `docker exec ... node /app/dist/apps/api/src/pairing-cli.js enroll`).
+    commands (`pnpm pairing enroll` / `docker exec ... node /app/dist/apps/api/src/pairing-cli.js enroll`)
+    for the advanced manual fallback. When `expectedServerUrl` is supplied, the
+    additive `browserApproval: { origin, url } | null` field points to
+    `${origin}/ui/nexus/connect#token=<encoded>&cloudIssuer=<encoded>`; the token is
+    only in the fragment, never in `approvalUrl`, query parameters or logs. Agent
+    Server `/v1/pairing/capabilities` advertises `interactiveApprovalSupported` and
+    `interactiveApprovalPath: "/ui/nexus/connect"`. The approval page scrubs the
+    fragment synchronously before async handoff/login, posts it to
+    `/ui/nexus/connect/inspect` with local administrator auth, CSRF and Origin checks,
+    and holds it in a short-lived server transaction. Approve/deny consume the
+    transaction; approval claims the enrollment to `awaiting_confirmation` without
+    redirecting the popup.
   - `GET /api/v1/workspaces/:workspaceId/hosts/enrollments/:enrollmentId` — status
     polling endpoint (lazy expiry; never returns token). UI stops polling immediately
     on `connected`, `cancelled`, `expired`, `failed`, or unmount.
@@ -83,6 +96,13 @@ Nexus Cloud supports smooth cloud-initiated server enrollment at
     different creating device ID.
   - `POST /api/v1/workspaces/:workspaceId/hosts/enrollments/:enrollmentId/finalize` and
     `.../cancel`.
+- The Connect page polls enrollment status. Only an active Connect flow auto-confirms
+  after the server explicitly approves and status becomes `awaiting_confirmation`,
+  using the granted intersection of requested and approved permissions; opening an old
+  `?enrollment=` link never auto-confirms. Cancel re-reads the latest enrollment status
+  before cancelling so a just-approved request is not discarded. Direct browser DPoP
+  confirmation/activation/finalization and proxy gateway activation constraints are
+  unchanged.
 - Migration `006_host_enrollments.sql` adds `cloud_control.host_enrollments` with
   `CHECK (product = 'nexus')` and unique `token_hash`.
 
@@ -235,11 +255,21 @@ roles receive only the approved ceiling.
   memory. Short-lived access tokens are cached in memory and renewed through the
   HttpOnly Cloud session cookie. A same-tab reload or re-login creates a fresh key and
   renews a token; no credential needs to be persisted.
-- Sign-out and workspace switch clear in-memory tokens and keys. A 401/revocation
-  response invalidates the in-memory access for that connection and the workspace shell
-  shows the recovery panel with a Re-pair action.
+- Sign-out and workspace switch clear in-memory tokens and keys. Cloud sign-in expiry
+  (`CLOUD_SESSION_EXPIRED`) preserves existing paired access: the web client re-checks
+  `/api/v1/session` and routes to sign-in with the current path as `returnTo`, then
+  resumes the same connection without re-pairing. Only a confirmed Agent Server pairing
+  rejection clears that connection's in-memory access and shows the recovery panel with
+  a Re-pair action.
 
 ## Disconnect, revocation, rotation, renewal and offline behavior
+
+- **Browser renewal recovery**: simultaneous requests share one token renewal per
+  connection. A late rejection of an older token retries once using the renewed
+  session. Network, rate-limit and server failures remain retryable errors rather
+  than becoming sign-out responses. Cloud login expiry is reported separately as
+  `CLOUD_SESSION_EXPIRED`, preserves the pairing, and revalidates the Cloud session
+  before routing to sign-in with the current workspace path.
 
 - **Disconnect direct link**: Cloud issues a short-lived DPoP-bound revocation grant
   to the owner/admin browser; the browser calls the Agent Server `/v1/pairing/revoke`;
@@ -352,10 +382,12 @@ Post-release review date: 2027-01-21 (or before production promotion).
 
 ## Known limits
 
-- The Cloud Ory session cookie is a signed, HttpOnly cookie with a fixed expiry; logout
-  clears it in the browser and pairing renewal checks live membership/role, but a
-  previously captured session cookie is not individually denylisted. Pairing tokens are
-  still limited to five minutes and Agent Server-side revocation is immediate.
+- The Cloud Ory session cookie is a signed, HttpOnly cookie with a 7-day inactivity
+  expiry and a 30-day cap from login. Active sessions renew on authenticated requests
+  without moving the original login timestamp; logout clears it in the browser and
+  pairing renewal checks live membership/role, but a previously captured session cookie
+  is not individually denylisted. Pairing tokens are still limited to five minutes and
+  Agent Server-side revocation is immediate.
 - Direct disconnect requires the local Agent Server to be reachable for two-sided
   revocation; otherwise use `pnpm pairing revoke` on the server (the UI fails closed).
 - No invitation/membership management UI was added; live membership/role behavior was

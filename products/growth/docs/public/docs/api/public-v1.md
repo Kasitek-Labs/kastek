@@ -1,8 +1,10 @@
 # KasiTek Public API v1
 
 The Growth public API uses `/v1`, separately from private `/api/*` product routes.
-The standalone Agents product and its execution service have a separate contract.
-Growth product agents use their own authenticated product routes and signed shared-execution commands.
+The standalone Nexus product and its Agent Server execution service have a separate contract.
+Growth product agents use their own authenticated product routes and signed shared-execution
+commands. The retired standalone Agents product is replaced by Nexus and Agent Server from the
+independent `Kasitek-Labs/agents` repository.
 
 ## Authentication
 

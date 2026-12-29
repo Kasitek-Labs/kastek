@@ -10,6 +10,6 @@ All transports share canonical operation schemas, authorization and review polic
 Growth agents call those operations directly without an MCP network hop.
 
 Connections remain scoped to Growth. A standalone Agents account is not required for embedded
-Growth agents. Standalone Agents retains its separate workspace, configuration and deployment
-journey, documented in `products/agents/README.md` in the repository. Retired installation,
-local bridge and Studio callback instructions are unsupported.
+Growth agents. Nexus retains its separate workspace, configuration and deployment journey through
+Agent Servers owned by the independent [`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents)
+repository. Retired installation, local bridge and Studio callback instructions are unsupported.

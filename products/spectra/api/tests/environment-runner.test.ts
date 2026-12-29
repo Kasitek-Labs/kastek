@@ -4,7 +4,7 @@ import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, createTestApp, session } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session } from "./helpers.js";
 
 const DIGEST = "sha256:" + "a".repeat(64);
 const RUNTIME_REF = "ghcr.io/kasitek/evals-runtime:rehearsal";
@@ -12,7 +12,9 @@ const POSTGRES_DIGEST = "sha256:" + "b".repeat(64);
 
 async function workspaceBase(app: any, email: string) {
   const { workspaceId } = await session(app, email);
-  return { workspaceId, headers: as(email), base: `/api/workspaces/${workspaceId}` };
+  const headers = as(email);
+  await seedTestCatalog(app, workspaceId, headers);
+  return { workspaceId, headers, base: `/api/workspaces/${workspaceId}` };
 }
 
 test("ephemeral environment lease -> pinned profile deploy -> execution -> cleanup through the worker", async () => {

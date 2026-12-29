@@ -23,10 +23,12 @@ The unified development branch remains `rewrite`.
 | `scripts/` | Workspace tooling and boundary checks |
 
 Backend source, migrations, tests and process scripts stay under their owning `api/` package.
-Product documentation stays under each product's `docs/`; Agents examples remain under
-`products/agents/examples/`. Root workspace files, `.github/`, `.railway/`, `.agents/` and `.codex/`
-retain their existing roles. See the [directory restructure record](docs/operations/directory-restructure.md)
-for the old-to-new path mapping.
+Product documentation stays under each product's `docs/`. Root workspace files, `.github/`,
+`.railway/`, `.agents/` and `.codex/` retain their existing roles. The independent
+[`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository owns Agent Server; the
+retired standalone `products/agents/` source and `infra/agents-runtime/` configuration remain in
+Git history. See the [directory restructure record](docs/operations/directory-restructure.md) for
+the old-to-new path mapping.
 
 ## Local development
 

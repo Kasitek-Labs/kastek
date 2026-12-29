@@ -649,7 +649,5 @@ test("command palette keeps the dialog-content slot contract and canonical flex 
   assert.match(paletteSource, /onCloseAutoFocus/);
   assert.match(paletteSource, /returnFocus/);
 
-  // Assistant panel outside-click/Escape logic still recognizes dialog content.
   assert.match(src("dialog.tsx"), /data-slot="dialog-content"/);
-  assert.match(src("assistant/assistant-panel.tsx"), /\[data-slot="dialog-content"\]/);
 });

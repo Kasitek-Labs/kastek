@@ -45,6 +45,7 @@ import { registerRunnerRoutes } from "./workflows/runners.js";
 import { registerIntegrationRoutes } from "./workflows/integrations.js";
 import { registerEnvironmentRoutes } from "./workflows/environments.js";
 import { registerProfileInstallationRoutes } from "./workflows/installations.js";
+import { registerChatRoutes } from "./workflows/chat.js";
 import {
   type InstallationRunSnapshot,
   installationSnapshotMatchesTarget,
@@ -1305,6 +1306,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   registerIntegrationRoutes(app, workflowDeps);
   registerEnvironmentRoutes(app, workflowDeps);
   registerProfileInstallationRoutes(app, workflowDeps);
+  registerChatRoutes(app, workflowDeps);
 
   app.post("/api/workspaces/:workspaceId/runs/:runId/trials/:trialId/otlp-token", async (request) => {
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");

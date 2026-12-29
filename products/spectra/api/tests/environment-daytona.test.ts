@@ -5,13 +5,15 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, createTestApp, session } from "./helpers.js";
+import { as, createTestApp, seedTestCatalog, session } from "./helpers.js";
 
 const DIGEST = "sha256:" + "e".repeat(64);
 
 async function workspaceBase(app: any, email: string) {
   const { workspaceId } = await session(app, email);
-  return { workspaceId, headers: as(email), base: `/api/workspaces/${workspaceId}` };
+  const headers = as(email);
+  await seedTestCatalog(app, workspaceId, headers);
+  return { workspaceId, headers, base: `/api/workspaces/${workspaceId}` };
 }
 
 async function startFakeDaytonaServer() {

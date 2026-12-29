@@ -72,7 +72,7 @@ export async function agencyCustomerOverview(context: TenantContext, id: string)
     try { sections.push(await agencyCustomerCollection(context,id,collection,{limit:50,cursor:null})); }
     catch { sections.push({id:collection,title:titles[collection]!,source:`agency.${collection}`,observedAt:null,status:'unavailable',records:[],nextCursor:null}); }
   }
-  return { customer:{product:'agency',id,name:workspace.display_name,state:workspace.status}, observedAt:new Date().toISOString(), sections, relationships:[] };
+  return { customer:{product:'agency',id,name:workspace.display_name,state:workspace.status}, observedAt:new Date().toISOString(), sections };
 }
 
 function assertAction(context: TenantContext, command: CustomerOperationRequest) {

@@ -155,6 +155,10 @@
     font-size: var(--kt-caption);
   }
 
+  .kt-design[data-shared-design-portal] .kt-floating {
+    z-index: 60;
+  }
+
   .kt-design[data-motion="reduce"] .kt-command.kt-cmd,
   .kt-design[data-motion="reduce"] .kt-copy-field,
   .kt-design[data-motion="reduce"] .kt-loading {

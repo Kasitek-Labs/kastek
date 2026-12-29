@@ -10,8 +10,9 @@ The native Node processes are:
 - `migrate`: one-time forward migration release command.
 - `registry:check` / `registry:write`: validate or regenerate the TypeScript metric bindings.
 
-Analytics requires its own database URL. It must not reuse Core, Tenant Platform, or Agent Platform
-database credentials.
+Analytics requires its own database URL. It must not reuse Core, Tenant Platform, or Agent Server
+database credentials. Agent Server is owned by the independent `Kasitek-Labs/agents` repository;
+the contract source label `agent-platform` is retained for compatibility.
 
 ## Local configuration
 
@@ -134,7 +135,8 @@ and forced-RLS sibling isolation, then rolls its fixture back.
 
 ## Ingestion and reconciliation
 
-A-09 adds one private batch boundary for Core, Agent Platform, and Tenant Platform. The API accepts
+A-09 adds one private batch boundary for Core, Agent Server (`agent-platform` source label), and
+Tenant Platform. The API accepts
 only a registered producer credential; the credential derives `source_service` and `producer_id`,
 while database producer permissions still control record categories and reporting-scope kinds.
 Payload source claims are cross-checked and cannot impersonate another source. Each record is
@@ -162,7 +164,7 @@ the source publisher remains responsible only for reporting the summary.
 
 ## Source publishers
 
-Core, Tenant Platform, and Agent Platform own their publishers and operational databases. Each
+Core, Tenant Platform, and Agent Server own their publishers and operational databases. Each
 product configures its own `ANALYTICS_INGESTION_URL` and source-specific ingestion token. The
 Analytics service does not build publisher implementations from another product checkout. The
 publisher claims a
@@ -176,9 +178,10 @@ above; reconciliation failure does not mutate or delete source outbox facts.
 The cross-service producer-to-report check is `tests/shared-producer.integration.test.ts`. Set
 `ANALYTICS_TEST_DATABASE_URL` to a local PostgreSQL connection that can create disposable test
 databases. The fixture creates and drops a dedicated database for each run. Set `GROWTH_CORE_DIST`,
-`AGENCY_TENANT_DIST`, and `AGENT_PLATFORM_ROOT` to exercise each real producer; the Agents root must
-have a current `dist/analytics/index.js` from its TypeScript build. Without a service path, that
-producer uses a synthetic contract fixture.
+`AGENCY_TENANT_DIST`, and `AGENT_PLATFORM_ROOT` to exercise each real producer. Point
+`AGENT_PLATFORM_ROOT` at a checkout of the independent `Kasitek-Labs/agents` repository; no Agent
+Server source lives in this monorepo, and that root must have a current `dist/analytics/index.js`
+from its TypeScript build. Without a service path, that producer uses a synthetic contract fixture.
 
 ```bash
 ANALYTICS_TEST_DATABASE_URL=postgresql://localhost/postgres \
@@ -220,7 +223,10 @@ executables before running the recovery scripts.
 
 ## Agent runtime collection
 
-A-13 slices 1–9 connect Agent Platform definition, installation and version lifecycle, terminal run, model-call, tool, approval, effect, schedule configuration, and readiness evaluation facts to the existing transactional outbox. Readiness coverage is completed by a bounded periodic sweep in the Agent API process: due installations are claimed through PostgreSQL leases, evaluated with the same projection as the readiness route, and recorded through the same deduplicating sidecar.
+A-13 slices 1–9 connect Agent Server definition, installation and version lifecycle, terminal run,
+model-call, tool, approval, effect, schedule configuration, and readiness evaluation facts to the
+existing transactional outbox. The Agent Server implementation lives in the independent
+`Kasitek-Labs/agents` repository. Readiness coverage is completed by a bounded periodic sweep in the Agent API process: due installations are claimed through PostgreSQL leases, evaluated with the same projection as the readiness route, and recorded through the same deduplicating sidecar.
 Installation lifecycle facts cover creation and real active, paused, and disabled transitions, including execution mode, creation profile, audience, and installation scope. They are written with the installation mutation and are not emitted for unchanged status writes.
 Version lifecycle facts cover version creation, publication, retirement, and rollback without copying instructions, configuration, policy, or checksums. Release mutations emit the affected version transitions in the same transaction as the authoritative version update.
 Definition lifecycle facts cover definition creation, metadata changes, archive/restore, and deletion with bounded ownership, profile, audience, action, and status fields. Names, slugs, descriptions, prompts, configuration, policy, checksums, and credentials remain outside Analytics; deletion is recorded before dependent data is removed.
@@ -244,7 +250,7 @@ repository mutation, including the atomic approval-consumption/effect-start boun
 Schedule facts cover hosted schedule creation and actual active/paused/disabled transitions. They
 include schedule and agent references, status transition, timezone, next-run metadata, and actor
 type, but never copy schedule input or the expression. There is no authoritative schedule executor
-in Agent Platform yet, so dispatch, missed-run, delay, and schedule-to-run facts are intentionally
+in Agent Server yet, so dispatch, missed-run, delay, and schedule-to-run facts are intentionally
 not claimed by this contract.
 
 Conditional Agent conversation collection now covers conversation creation, opening, archive and

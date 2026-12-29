@@ -435,6 +435,7 @@ export function normalizeCatalogueStatus(payload: unknown): CatalogueStatus | nu
     lastDurationMs: typeof record.lastDurationMs === "number" ? record.lastDurationMs : null,
     lastError: stringOrNull(record.lastError),
     lastErrorAt: stringOrNull(record.lastErrorAt),
+    ...(typeof record.syncing === "boolean" ? { syncing: record.syncing } : {}),
     counts: {
       total: numberOr(counts.total, 0),
       compatible: numberOr(counts.compatible, 0),

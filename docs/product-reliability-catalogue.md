@@ -1,6 +1,6 @@
 # KasitekLabs product reliability catalogue
 
-Status: proposed test profiles. Last updated: 2026-10-20.
+Status: proposed test profiles. Last updated: 2026-12-29.
 
 These numbers are starting targets for test design, not verified capacity claims or production
 commitments. Each product must agree its workload, service configuration, deadlines and test
@@ -14,9 +14,11 @@ separately. One active user can generate several requests, and one request can s
 
 | Product | 1k-user profile | 10k-user profile |
 | --- | --- | --- |
-| Agents | 1,000 concurrent customer conversations across 100 workspaces, plus 10 support operators | 10,000 conversations across 1,000 workspaces, plus 100 operators |
 | Growth | 1,000 active marketers across 100 organizations | 10,000 marketers across 1,000 organizations |
 | Agencies | 1,000 active staff/client-portal users across 100 agencies | 10,000 users across 1,000 agencies |
+
+The standalone Agents product profiles were retired with `products/agents/`. Agent Server
+reliability belongs to the independent `Kasitek-Labs/agents` repository.
 
 ## Product coverage
 
@@ -29,13 +31,6 @@ latency alone cannot establish a pass. Define any unspecified deadline before ru
 
 | Product | What to test | 1k-user tier | 10k-user tier | Required result |
 | --- | --- | --- | --- | --- |
-| Agents | Customer chat and live connections | 1,000 open connections; 20 incoming messages/sec | 10,000 connections; 200 messages/sec | Correct conversation routing and ordering; no lost accepted messages; no cross-customer leakage |
-| Agents | Staff management and Inbox API | 100 requests/sec | 1,000 requests/sec | Ordinary reads p95 ≤500 ms; short mutations p95 ≤1 sec |
-| Agents | FAQ knowledge retrieval | 100,000 passages; 50 searches/sec | 1 million passages; 500 searches/sec | Retrieval p95 ≤500 ms; only currently authorized sources returned |
-| Agents | Context, memory and compaction | 100 conversations ×50 turns | 1,000 conversations ×50 turns | No private-memory leakage; compaction preserves required context; withdrawn knowledge stops influencing new answers |
-| Agents | Human takeover and return | 5 ownership changes/sec, including 20 deliberate races | 50 changes/sec, including 200 races | Zero stale automated replies or unauthorized effects after takeover; duplicate human replies produce one delivery |
-| Agents | Agent execution and delegation | 100 simultaneous runs, including 20 delegated runs | 1,000 simultaneous runs, including 200 delegated runs | Budgets enforced; child authority remains restricted; cancellation and recovery preserve original identities |
-| Agents | Answer-quality regression | 100 fixed FAQ/support cases under load | Same 100 cases under load | No fabricated confirmations or unsupported citations; agreed answer/escalation rubric passes |
 | Growth | Dashboard, contacts and campaign editing | 300 API requests/sec against 1 million records | 3,000 requests/sec against 10 million records | Read/write latency targets hold; pagination remains bounded; conflicting edits are handled correctly |
 | Growth | Scheduled campaign execution | 1,000 actions due within one minute | 10,000 actions due within one minute | Each starts within the declared scheduling window; no duplicate execution |
 | Growth | Publishing/delivery pipeline | 20 deliveries/sec to controlled receivers | 200 deliveries/sec | Exact destination/content; approval enforced; lost acknowledgements do not cause repeated logical delivery |

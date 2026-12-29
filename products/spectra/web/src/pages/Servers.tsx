@@ -1058,7 +1058,7 @@ export function ServersPage() {
                       One-time code from <code>evals pairing init</code>.
                     </small>
                   </div>
-                  <Disclosure className="min-w-0" summary={<strong>Setup help</strong>}>
+                  <Disclosure className="min-w-0" summary="Setup help">
                     <div className="stack gap-3.5">
                       <CodeBlock
                         copyable={false}

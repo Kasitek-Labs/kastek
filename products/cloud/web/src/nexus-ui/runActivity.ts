@@ -55,6 +55,8 @@ export interface ActivityStep {
   id: string;
   kind: "tool" | "knowledge" | "model" | "child" | "run";
   callId?: string;
+  /** Model turn that produced the action, when the server supplied it. */
+  turn?: number;
   toolName?: string;
   mcpServerName?: string;
   mcpToolName?: string;
@@ -74,12 +76,28 @@ export interface ActivityStep {
   events: string[];
 }
 
+export interface ActivityGroup {
+  /** Stable identity from the first message or action that opened this group. */
+  id: string;
+  messageId?: string;
+  turn?: number;
+  /** Public assistant commentary finalized by `message.completed`. */
+  text?: string;
+  /** Tool call IDs declared by the message and actions seen in this group. */
+  toolCallIds: string[];
+  /** Logical step IDs attached to this group, in first-seen order. */
+  stepIds: string[];
+}
+
 export interface RunActivity {
+  contextUsage?: { estimatedInputTokens: number; contextWindow: number };
   scope: RunScope;
   mode: RunActivityMode;
   phase: RunPhase;
   runStatus?: string;
   steps: ActivityStep[];
+  /** Ordered public message/action groups built from safe activity events. */
+  groups: ActivityGroup[];
   approvals: ApprovalView[];
   agentVersion?: number;
   draftRevision?: number;
@@ -94,9 +112,9 @@ export interface RunActivity {
   seenEventIds: string[];
   /** Event IDs whose text deltas were applied, so replay can skip them. */
   textEventIds: string[];
-  /** Streamed reasoning text (capped), rendered muted without a heading. */
+  /** @deprecated Reasoning is private; never populated or rendered. */
   reasoningText?: string;
-  /** Event IDs whose reasoning deltas were applied. */
+  /** @deprecated Reasoning deltas are ignored. */
   reasoningEventIds: string[];
   replayComplete: boolean;
   updatedAt: number;
@@ -133,6 +151,11 @@ const TERMINAL_STEP_STATES = new Set<string>([
   "cancelled",
 ]);
 const PINNED_STATES = new Set<string>(["failed", "denied", "timed_out", "expired", "waiting"]);
+
+/** Whether an unresolved step outcome must remain visible in a folded trace. */
+export function isPinnedStepState(state: string): boolean {
+  return PINNED_STATES.has(state);
+}
 const PHASE_RANK: Record<RunPhase, number> = {
   queued: 0,
   working: 1,
@@ -149,6 +172,7 @@ export function createRunActivity(scope: RunScope, mode: RunActivityMode = "live
     mode,
     phase: "queued",
     steps: [],
+    groups: [],
     approvals: [],
     hasErrors: false,
     terminal: false,
@@ -231,6 +255,9 @@ const CLIENT_ACTIVITY_DATA_KEYS = new Set([
   "messageId",
   "delta",
   "text",
+  "content",
+  "hasToolCalls",
+  "toolCallIds",
   "callId",
   "opId",
   "toolName",
@@ -422,6 +449,14 @@ function sanitizeActivityData(type: string, raw: unknown): Record<string, unknow
       }
       continue;
     }
+    if (key === "toolCallIds") {
+      if (Array.isArray(field)) {
+        data.toolCallIds = field
+          .filter((item): item is string => typeof item === "string" && item.length > 0)
+          .slice(0, 100);
+      }
+      continue;
+    }
     if (
       typeof field === "string" ||
       typeof field === "number" ||
@@ -515,6 +550,11 @@ function cloneActivity(activity: RunActivity): RunActivity {
     ...activity,
     scope: { ...activity.scope },
     steps: cloneSteps(activity.steps),
+    groups: (activity.groups ?? []).map((group) => ({
+      ...group,
+      toolCallIds: [...group.toolCallIds],
+      stepIds: [...group.stepIds],
+    })),
     approvals: activity.approvals.map((approval) => ({ ...approval })),
     seenEventIds: [...activity.seenEventIds],
     textEventIds: [...activity.textEventIds],
@@ -672,6 +712,7 @@ interface StepMatch {
   id: string;
   kind: ActivityStep["kind"];
   callId?: string;
+  turn?: number;
   toolName?: string;
   mcpServerName?: string;
   mcpToolName?: string;
@@ -684,6 +725,7 @@ function createStep(match: StepMatch): ActivityStep {
     id: match.id,
     kind: match.kind,
     ...(match.callId ? { callId: match.callId } : {}),
+    ...(match.turn !== undefined ? { turn: match.turn } : {}),
     ...(match.toolName ? { toolName: match.toolName } : {}),
     ...(match.mcpServerName ? { mcpServerName: match.mcpServerName } : {}),
     ...(match.mcpToolName ? { mcpToolName: match.mcpToolName } : {}),
@@ -704,6 +746,7 @@ function upsertStep(steps: ActivityStep[], match: StepMatch, eventType?: string)
     steps.push(step);
   } else {
     if (match.callId && !step.callId) step.callId = match.callId;
+    if (match.turn !== undefined && step.turn === undefined) step.turn = match.turn;
     if (match.toolName && !step.toolName) step.toolName = match.toolName;
     if (match.mcpServerName && !step.mcpServerName) step.mcpServerName = match.mcpServerName;
     if (match.mcpToolName && !step.mcpToolName) step.mcpToolName = match.mcpToolName;
@@ -883,25 +926,154 @@ function closeOpenSteps(activity: RunActivity, outcome: StepState, at: number | 
   }
 }
 
-const REASONING_TEXT_MAX_CHARS = 16_000;
-
 function markTextEvent(activity: RunActivity, event: NormalizedRunEvent) {
   if (event.type !== "text.delta") return;
   if (textDeltaOf(event.data) === undefined) return;
   if (!activity.textEventIds.includes(event.id)) activity.textEventIds.push(event.id);
 }
 
-function markReasoningEvent(activity: RunActivity, event: NormalizedRunEvent) {
-  if (event.type !== "reasoning.delta") return;
-  const delta = textDeltaOf(event.data);
-  if (delta === undefined || !delta) return;
-  if (activity.reasoningEventIds.includes(event.id)) return;
-  activity.reasoningEventIds.push(event.id);
-  const combined = `${activity.reasoningText ?? ""}${delta}`;
-  activity.reasoningText =
-    combined.length <= REASONING_TEXT_MAX_CHARS
-      ? combined
-      : combined.slice(0, REASONING_TEXT_MAX_CHARS);
+function uniqueGroupId(groups: readonly ActivityGroup[], base: string): string {
+  if (!groups.some((group) => group.id === base)) return base;
+  let suffix = 2;
+  while (groups.some((group) => group.id === `${base}:${suffix}`)) suffix += 1;
+  return `${base}:${suffix}`;
+}
+
+function addUniqueStrings(target: string[], values: readonly string[]) {
+  for (const value of values) {
+    if (value && !target.includes(value)) target.push(value);
+  }
+}
+
+function mergeGroupIndexes(groups: ActivityGroup[], indexes: readonly number[]): ActivityGroup | undefined {
+  const ordered = [...new Set(indexes)].sort((a, b) => a - b);
+  if (ordered.length === 0) return undefined;
+  const primaryIndex = ordered[0]!;
+  const primary = groups[primaryIndex]!;
+  for (const index of ordered.slice(1)) {
+    const other = groups[index]!;
+    if (!primary.messageId && other.messageId) primary.messageId = other.messageId;
+    if (primary.turn === undefined && other.turn !== undefined) primary.turn = other.turn;
+    if (!primary.text && other.text) primary.text = other.text;
+    addUniqueStrings(primary.toolCallIds, other.toolCallIds);
+    addUniqueStrings(primary.stepIds, other.stepIds);
+  }
+  const remove = new Set(ordered.slice(1));
+  for (let index = groups.length - 1; index >= 0; index -= 1) {
+    if (remove.has(index)) groups.splice(index, 1);
+  }
+  return primary;
+}
+
+function attachStepToGroup(groups: ActivityGroup[], step: ActivityStep) {
+  let group: ActivityGroup | undefined;
+  if (step.callId) {
+    group = groups.find((candidate) => candidate.toolCallIds.includes(step.callId!));
+  }
+  if (!group && step.turn !== undefined) {
+    for (let index = groups.length - 1; index >= 0; index -= 1) {
+      if (groups[index]!.turn === step.turn) {
+        group = groups[index];
+        break;
+      }
+    }
+  }
+  if (!group) {
+    const base =
+      step.turn !== undefined
+        ? `actions:turn:${step.turn}`
+        : step.callId
+          ? `action:${step.callId}`
+          : `action:${step.id}`;
+    group = {
+      id: uniqueGroupId(groups, base),
+      ...(step.turn !== undefined ? { turn: step.turn } : {}),
+      toolCallIds: [],
+      stepIds: [],
+    };
+    groups.push(group);
+  }
+  if (step.turn !== undefined && group.turn === undefined) group.turn = step.turn;
+  if (step.callId) addUniqueStrings(group.toolCallIds, [step.callId]);
+  if (!group.stepIds.includes(step.id)) group.stepIds.push(step.id);
+}
+
+function syncStepGroups(activity: RunActivity) {
+  const groups = activity.groups;
+  const assigned = new Set<string>();
+  for (const group of groups) {
+    for (const stepId of group.stepIds) assigned.add(stepId);
+  }
+  for (const step of activity.steps) {
+    if (assigned.has(step.id)) continue;
+    attachStepToGroup(groups, step);
+    assigned.add(step.id);
+  }
+}
+
+function applyMessageCompleted(next: RunActivity, data: Record<string, unknown>, eventId: string) {
+  const content = typeof data.content === "string" ? data.content : "";
+  const messageId = str(data.messageId);
+  const turn = integer(data.turn);
+  const toolCallIds = Array.isArray(data.toolCallIds)
+    ? data.toolCallIds.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+    : [];
+  const hasToolCalls =
+    data.hasToolCalls === true ||
+    (data.hasToolCalls === undefined && toolCallIds.length > 0);
+  // A completed message without tool calls is the final answer, not trace commentary.
+  if (!hasToolCalls) return;
+
+  const groups = next.groups;
+  const matches = new Set<number>();
+  if (messageId) {
+    groups.forEach((group, index) => {
+      if (group.messageId === messageId) matches.add(index);
+    });
+  }
+  if (toolCallIds.length > 0) {
+    groups.forEach((group, index) => {
+      if (group.toolCallIds.some((id) => toolCallIds.includes(id))) matches.add(index);
+    });
+  }
+  if (matches.size === 0 && turn !== undefined) {
+    for (let index = groups.length - 1; index >= 0; index -= 1) {
+      const candidate = groups[index]!;
+      if (candidate.turn !== turn) continue;
+      if (candidate.messageId && messageId && candidate.messageId !== messageId) continue;
+      matches.add(index);
+      break;
+    }
+  }
+
+  let group: ActivityGroup | undefined;
+  if (matches.size > 0) {
+    const primaryIndex = Math.min(...matches);
+    const primary = groups[primaryIndex]!;
+    const merged = mergeGroupIndexes(groups, [...matches]);
+    group = merged ?? primary;
+  }
+  if (!group) {
+    const base = messageId
+      ? `message:${messageId}`
+      : turn !== undefined
+        ? `message:turn:${turn}`
+        : `message:${eventId}`;
+    group = {
+      id: uniqueGroupId(groups, base),
+      toolCallIds: [],
+      stepIds: [],
+      ...(messageId ? { messageId } : {}),
+      ...(turn !== undefined ? { turn } : {}),
+    };
+    groups.push(group);
+  }
+  if (messageId && !group.messageId) group.messageId = messageId;
+  if (turn !== undefined && group.turn === undefined) group.turn = turn;
+  addUniqueStrings(group.toolCallIds, toolCallIds);
+  if (content.trim().length > 0) group.text = content;
+  else delete group.text;
+  syncStepGroups(next);
 }
 
 /** Apply the server's authoritative run status without regressing live terminal state. */
@@ -986,6 +1158,7 @@ export function applyPendingApprovals(activity: RunActivity, raw: unknown): RunA
       step.label = toolActionLabel(approval.toolName, "waiting");
     }
   }
+  syncStepGroups(next);
   return next;
 }
 
@@ -1067,12 +1240,14 @@ export function applyRunEvent(
     ...(mcpToolName ? { mcpToolName } : {}),
   };
   const callId = str(data.callId) ?? str(data.opId) ?? str(data.toolCallId);
+  const turn = integer(data.turn);
   const simulated =
     /simulat|sandbox/i.test(str(data.effect) ?? "") || data.simulated === true;
   const toolMatch = (label: string): StepMatch => ({
     id: toolStepId(callId, toolName),
     kind: "tool",
     ...(callId ? { callId } : {}),
+    ...(turn !== undefined ? { turn } : {}),
     toolName,
     ...provenance,
     label,
@@ -1080,12 +1255,21 @@ export function applyRunEvent(
   });
 
   switch (type) {
-    case "reasoning.delta":
-      next.phase =
-        next.phase === "queued" || next.phase === "waiting" ? "working" : next.phase;
-      delete next.retrying;
-      markReasoningEvent(next, event);
+    case "context.usage":
+      if (typeof data.estimatedInputTokens === "number" && Number.isFinite(data.estimatedInputTokens) &&
+          typeof data.contextWindow === "number" && Number.isFinite(data.contextWindow) && data.contextWindow > 0) {
+        next.contextUsage = { estimatedInputTokens: Math.max(0, data.estimatedInputTokens), contextWindow: data.contextWindow };
+      }
       break;
+    case "reasoning.delta":
+      // Private provider reasoning is never accumulated or rendered.
+      break;
+    case "message.completed": {
+      next.phase = next.phase === "queued" || next.phase === "waiting" ? "working" : next.phase;
+      delete next.retrying;
+      applyMessageCompleted(next, data, event.id);
+      break;
+    }
     case "text.delta":
       next.phase =
         next.phase === "queued" || next.phase === "waiting" ? "working" : next.phase;
@@ -1434,7 +1618,16 @@ export function applyRunEvent(
       if (knowledge > 0) parts.push(`Retrieved ${knowledge} passage${knowledge === 1 ? "" : "s"}`);
       if (memory > 0) parts.push(`Read ${memory} memory item${memory === 1 ? "" : "s"}`);
       const label = parts.join(" · ") || "Reading documents";
-      const step = upsertStep(next.steps, { id: `knowledge:${event.id}`, kind: "knowledge", label }, type);
+      const step = upsertStep(
+        next.steps,
+        {
+          id: `knowledge:${event.id}`,
+          kind: "knowledge",
+          ...(turn !== undefined ? { turn } : {}),
+          label,
+        },
+        type,
+      );
       step.state = "done";
       noteStepSeen(step, event.timestampMs);
       if (event.timestampMs !== undefined) step.endedAt = event.timestampMs;
@@ -1444,7 +1637,12 @@ export function applyRunEvent(
       const reason = str(data.reason);
       const step = upsertStep(
         next.steps,
-        { id: `knowledge:failed:${event.id}`, kind: "knowledge", label: "Reading documents" },
+        {
+          id: `knowledge:failed:${event.id}`,
+          kind: "knowledge",
+          ...(turn !== undefined ? { turn } : {}),
+          label: "Reading documents",
+        },
         type,
       );
       step.state = "failed";
@@ -1464,6 +1662,7 @@ export function applyRunEvent(
           id: `model:${modelCallId}`,
           kind: "model",
           callId: modelCallId,
+          ...(turn !== undefined ? { turn } : {}),
           label: "Writing response",
         },
         type,
@@ -1490,6 +1689,7 @@ export function applyRunEvent(
           id: `model:${modelCallId}`,
           kind: "model",
           callId: modelCallId,
+          ...(turn !== undefined ? { turn } : {}),
           label: "Writing response",
         },
         type,
@@ -1536,6 +1736,7 @@ export function applyRunEvent(
       break;
   }
 
+  syncStepGroups(next);
   if (event.timestampMs !== undefined) next.updatedAt = Math.max(next.updatedAt, event.timestampMs);
   return next;
 }
@@ -1551,7 +1752,7 @@ export function applyReplay(activity: RunActivity, events: readonly unknown[]): 
   return { ...next, replayComplete: true };
 }
 
-function isSubstantiveStep(step: ActivityStep): boolean {
+export function isSubstantiveStep(step: ActivityStep): boolean {
   return (
     step.kind !== "model" ||
     step.state === "failed" ||
@@ -1713,7 +1914,6 @@ export function activityHeadline(activity: RunActivity): ActivityHeadline {
   }
   const waiting = activity.steps.find((step) => step.state === "waiting");
   if (waiting) return { title: waiting.label, tone: "warning" };
-  if (activity.reasoningText) return { title: "Thinking", tone: "neutral" };
   if (activity.phase === "queued") return { title: "Queued", tone: "neutral" };
   return { title: "Working", tone: "neutral" };
 }
@@ -1820,14 +2020,12 @@ export function evaluateActivityDisclosure(
         .filter((step) => PINNED_STATES.has(step.state))
         .map((step) => step.id);
   const summaryCount = Math.max(0, activity.summaryStepCount ?? 0);
-  const hasReasoning = Boolean(activity.reasoningText && activity.reasoningText.length > 0);
   const hasSubstantiveDetail =
-    activity.steps.some(isSubstantiveStep) || activity.approvals.length > 0 || hasReasoning;
+    activity.steps.some(isSubstantiveStep) || activity.approvals.length > 0;
   const hasActivity = hasSubstantiveDetail || summaryCount > 0;
   const summaryOnly =
     !activity.steps.some(isSubstantiveStep) &&
     activity.approvals.length === 0 &&
-    !hasReasoning &&
     summaryCount > 0;
   const terminal = isActivityTerminal(activity);
   const hasPinned = pinnedStepIds.length > 0 || activity.approvals.length > 0;
@@ -1895,69 +2093,6 @@ export function visibleActivitySteps(
     hiddenCount: hiddenIds.length,
     hiddenIds,
   };
-}
-
-export interface GroupedActivityStep {
-  step: ActivityStep;
-  count: number;
-  durationMs?: number;
-  rawToolName?: string;
-}
-
-const SETTLED_GROUP_STATES = new Set<string>([
-  "done",
-  "failed",
-  "denied",
-  "timed_out",
-  "expired",
-  "cancelled",
-]);
-
-/**
- * Group repeated settled tool calls into one builder-friendly row with a count
- * (`×N`) and combined duration, while keeping raw tool identifiers available as
- * subtle secondary metadata.
- */
-export function groupActivitySteps(steps: readonly ActivityStep[], now: number): GroupedActivityStep[] {
-  const result: GroupedActivityStep[] = [];
-  const byKey = new Map<string, GroupedActivityStep>();
-  for (const step of steps) {
-    const formatted =
-      step.kind === "tool"
-        ? formatToolLabel(step.toolName, step.mcpServerName, step.mcpToolName)
-        : undefined;
-    const isInternal = Boolean(formatted?.internal);
-    const canGroup =
-      step.kind === "tool" &&
-      SETTLED_GROUP_STATES.has(step.state) &&
-      (isInternal || Boolean(step.toolName));
-    const groupKey = canGroup
-      ? isInternal
-        ? `internal:${step.label}:${step.state}`
-        : `tool:${step.toolName}:${step.state}`
-      : undefined;
-    const duration = stepDuration(step, now);
-    const existing = groupKey ? byKey.get(groupKey) : undefined;
-    if (existing) {
-      existing.count += 1;
-      if (duration !== undefined) {
-        existing.durationMs = (existing.durationMs ?? 0) + duration;
-      }
-      if (!existing.step.error && step.error) {
-        existing.step = { ...existing.step, error: step.error };
-      }
-      continue;
-    }
-    const entry: GroupedActivityStep = {
-      step,
-      count: 1,
-      ...(duration !== undefined ? { durationMs: duration } : {}),
-      ...(formatted?.rawToolName && !isInternal ? { rawToolName: formatted.rawToolName } : {}),
-    };
-    result.push(entry);
-    if (groupKey) byKey.set(groupKey, entry);
-  }
-  return result;
 }
 
 /** Attempt history for one logical step, oldest first. */

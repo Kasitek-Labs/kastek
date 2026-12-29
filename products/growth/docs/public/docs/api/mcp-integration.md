@@ -37,7 +37,8 @@ permissions and supported account type for the requested operation.
 `tools/list` returns currently permitted business operations. Current membership, credential
 scope and entitlements are rechecked when a tool runs. MCP, [REST](./agent-rest.md) and internal
 Growth agents share the same handlers and content execution rules. Internal agents call the
-application directly; the standalone Agents product retains separate identity and storage.
+application directly; standalone Nexus deployments and Agent Server retain separate identity and
+storage in the independent `Kasitek-Labs/agents` repository.
 
 ## Content actions and optional previews
 

@@ -322,3 +322,27 @@ test("isWebSearchBuiltinTool matches only web_search and web_fetch", () => {
   assert.equal(isWebSearchBuiltinTool("calculator"), false);
   assert.equal(isWebSearchBuiltinTool("current_time"), false);
 });
+
+
+test("built-in web tools expose the same management entry whether configured or awaiting setup", async () => {
+  const { BuiltinToolsSection } = await import("../src/nexus-ui/features/tool-discovery/BuiltinToolsSection.tsx");
+  const { AgentsUiProvider } = await import("../src/nexus-ui/context.tsx");
+  const base = {
+    builtins: [
+      { id: "web_search", label: "Web search", description: "Search", configured: true },
+      { id: "web_fetch", label: "Web fetch", description: "Fetch", configured: false },
+      { id: "calculate", label: "Calculator", description: "Calculate", configured: true },
+    ],
+    loading: false, error: null, source: "server" as const, includeMetadata: true,
+    onReload: NOOP, navigate: NOOP,
+  };
+  const render = (canConfigureWebSearch: boolean) => renderWithDesign(
+    createElement(AgentsUiProvider, { value: { pushToast: NOOP } as never,
+      children: createElement(BuiltinToolsSection, { ...base, canConfigureWebSearch }) }),
+  );
+  const allowed = render(true);
+  assert.match(allowed, /aria-label="Manage Web search"/);
+  assert.match(allowed, /aria-label="Manage Web fetch"/);
+  assert.doesNotMatch(allowed, /aria-label="Manage Calculator"/);
+  assert.doesNotMatch(render(false), /aria-label="Manage Web/);
+});

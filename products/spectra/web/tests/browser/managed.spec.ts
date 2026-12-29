@@ -23,11 +23,51 @@ async function saveDownload(download: Download, filename: string): Promise<strin
 async function managedContext(page: Page): Promise<ManagedContext> {
   const session = await apiJson<{ workspaces: Array<{ id: string; name: string }>; account: { id: string } }>(page, "/api/session");
   const workspace = session.body.workspaces[0]!;
-  const suites = await apiJson<{ suites: Array<{ id: string; name: string }> }>(page, `/api/workspaces/${workspace.id}/suites`);
-  const targets = await apiJson<{ targets: Array<{ id: string; name: string; config?: { variant?: string } }> }>(
+  let suites = await apiJson<{ suites: Array<{ id: string; name: string }> }>(page, `/api/workspaces/${workspace.id}/suites`);
+  if (suites.body.suites.length === 0) {
+    const createdSuite = await apiJson<{ suite: { id: string; name: string } }>(page, `/api/workspaces/${workspace.id}/suites`, {
+      method: "POST",
+      body: {
+        name: "Sample: support replies",
+        description: "Test starter suite for browser verification.",
+        cases: [
+          { id: "greeting", title: "Greets the customer", input: "Say hello to a customer.", expected: "Hello! How can I help?", grader: { type: "equals", ignoreCase: true } },
+          { id: "refund-window", title: "States the refund window", input: "What is your refund window?", expected: "Refunds are available within 30 days.", grader: { type: "contains", value: "30 days", ignoreCase: true } },
+          { id: "support-hours", title: "States support hours", input: "When are you open?", expected: "We are open Monday to Friday.", grader: { type: "contains", value: "Monday to Friday", ignoreCase: true } },
+        ],
+      },
+    });
+    expect(createdSuite.status).toBe(201);
+    suites = { status: 200, body: { suites: [createdSuite.body.suite] } } as typeof suites;
+  }
+  let targets = await apiJson<{ targets: Array<{ id: string; name: string; config?: { variant?: string } }> }>(
     page,
     `/api/workspaces/${workspace.id}/targets`,
   );
+  if (targets.body.targets.length === 0) {
+    const goodResponses = {
+      "Say hello to a customer.": "Hello! How can I help?",
+      "What is your refund window?": "Refunds are available within 30 days.",
+      "When are you open?": "We are open Monday to Friday.",
+    };
+    const brokenResponses = {
+      ...goodResponses,
+      "What is your refund window?": "Refunds are available within 14 days.",
+    };
+    const goodCreated = await apiJson<{ target: { id: string; name: string; config?: { variant?: string } } }>(
+      page,
+      `/api/workspaces/${workspace.id}/targets`,
+      { method: "POST", body: { name: "Sample agent (good)", kind: "fixture", config: { variant: "good", responses: goodResponses } } },
+    );
+    const brokenCreated = await apiJson<{ target: { id: string; name: string; config?: { variant?: string } } }>(
+      page,
+      `/api/workspaces/${workspace.id}/targets`,
+      { method: "POST", body: { name: "Sample agent (broken variant)", kind: "fixture", config: { variant: "broken", responses: brokenResponses } } },
+    );
+    expect(goodCreated.status).toBe(201);
+    expect(brokenCreated.status).toBe(201);
+    targets = { status: 200, body: { targets: [goodCreated.body.target, brokenCreated.body.target] } } as typeof targets;
+  }
   const good = targets.body.targets.find((target) => target.config?.variant === "good")!;
   const broken = targets.body.targets.find((target) => target.config?.variant === "broken")!;
   return {
@@ -69,6 +109,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await signIn(page, email, "Managed Browser");
     await page.waitForURL("**/overview");
     await page.getByText(/Managed workspace ·/).waitFor();
+    await managedContext(page);
     await shot(page, "managed-01-overview");
 
     await page.keyboard.press("Control+k");
@@ -155,34 +196,45 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(afterAudit.body.events.some((event) => event.action === "suite.updated")).toBe(true);
   });
 
-  await test.step("managed targets: create fixture, test, use-in-run and persist", async () => {
-    await page.getByRole("link", { name: "Targets", exact: true }).click();
-    await page.waitForURL("**/targets");
-    await page.getByRole("heading", { name: "Targets", level: 1, exact: true }).waitFor();
-    await page.getByRole("link", { name: "New target" }).click();
-    await page.waitForURL("**/targets/new");
-    await page.getByRole("heading", { name: "Connect an HTTP agent" }).waitFor();
-    await page.getByLabel("Name", { exact: true }).fill("Browser fixture target");
-    await selectSharedOption(page, "Target type", /Deterministic fixture/);
-    await selectSharedOption(page, "Fixture variant", /^good —/);
-    await page.getByRole("button", { name: "Create target" }).click();
-    await page.waitForURL(/\/targets\/[0-9a-f-]+$/);
-    await page.getByRole("heading", { name: "Browser fixture target" }).waitFor();
-    const createdTargetId = page.url().split("/").pop()!;
-    await page.getByRole("button", { name: "Test target" }).click();
-    await page.getByText("Reply received").waitFor();
-    await page.getByText(/Latency \d+ ms/).waitFor();
-    await shot(page, "managed-01e-target-authored");
-    await page.getByRole("link", { name: "Use in run", exact: true }).click();
-    await page.waitForURL("**/runs?target=*");
-    const runDialog = page.getByRole("dialog", { name: "New run" });
-    await runDialog.waitFor();
-    await expect(runDialog.getByLabel("Run target")).toContainText("Browser fixture target");
-    await runDialog.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
-    await shot(page, "managed-01f-run-target-preselected");
-    await runDialog.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("link", { name: "Suites", exact: true }).click();
-    await page.waitForURL("**/suites");
+  await test.step("managed targets: create HTTP JSON target, test, use-in-run and persist", async () => {
+    const echoServer = createServer((req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ reply: "Hello! How can I help?" }));
+    });
+    await new Promise<void>((resolve) => echoServer.listen(0, "127.0.0.1", () => resolve()));
+    const address = echoServer.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    try {
+      await page.getByRole("link", { name: "Targets", exact: true }).click();
+      await page.waitForURL("**/targets");
+      await page.getByRole("heading", { name: "Targets", level: 1, exact: true }).waitFor();
+      await page.getByRole("link", { name: "New target" }).click();
+      await page.waitForURL("**/targets/new");
+      await page.getByRole("heading", { name: "Connect an HTTP agent" }).waitFor();
+      await page.getByLabel("Name", { exact: true }).fill("Browser HTTP target");
+      await expect(page.getByRole("option", { name: /Deterministic fixture/ })).toHaveCount(0);
+      await page.getByLabel("Endpoint URL").fill(`http://127.0.0.1:${port}/respond`);
+      await page.getByLabel("Reply output path").fill("reply");
+      await page.getByRole("button", { name: "Create target" }).click();
+      await page.waitForURL(/\/targets\/[0-9a-f-]+$/);
+      await page.getByRole("heading", { name: "Browser HTTP target" }).waitFor();
+      await page.getByRole("button", { name: "Test target" }).click();
+      await page.getByText("Reply received").waitFor();
+      await page.getByText(/Latency \d+ ms/).waitFor();
+      await shot(page, "managed-01e-target-authored");
+      await page.getByRole("link", { name: "Use in run", exact: true }).click();
+      await page.waitForURL("**/runs?target=*");
+      const runDialog = page.getByRole("dialog", { name: "New run" });
+      await runDialog.waitFor();
+      await expect(runDialog.getByLabel("Run target")).toContainText("Browser HTTP target");
+      await runDialog.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
+      await shot(page, "managed-01f-run-target-preselected");
+      await runDialog.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("link", { name: "Suites", exact: true }).click();
+      await page.waitForURL("**/suites");
+    } finally {
+      await new Promise<void>((resolve) => echoServer.close(() => resolve()));
+    }
   });
 
   await test.step("agent profile create, validate, publish, diff, dirty guard, link, export, duplicate, archive", async () => {
@@ -769,8 +821,7 @@ test("managed UI enforces viewer read-only permissions and surfaces server rejec
     await viewer.getByRole("button", { name: "Accept invitation" }).click();
     await viewer.waitForURL("**/overview");
     await viewer.locator(".workspace-meta").getByText("viewer", { exact: true }).waitFor();
-    await viewer.getByText("Your viewer role can read results but cannot start runs.").waitFor();
-    await expect(viewer.getByRole("button", { name: "Run evaluation" })).toBeDisabled();
+    await expect(viewer.getByRole("button", { name: "New run", exact: true })).toBeDisabled();
     await shot(viewer, "managed-viewer-01-overview");
 
     await viewer.getByRole("link", { name: "Agent profiles" }).click();

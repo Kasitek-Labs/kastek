@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        "@kasitek/product-lab/mount": fileURLToPath(
+        "@kasitek-labs/dashboard/mount": fileURLToPath(
           new URL("../../packages/dashboard/src/mount.tsx", import.meta.url),
         ),
         "@": fileURLToPath(new URL("../../packages/dashboard/src", import.meta.url)),

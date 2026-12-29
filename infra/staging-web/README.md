@@ -1,7 +1,7 @@
 # Oracle staging frontends
 
-The staging edge serves Growth, Agency, Agents, Console, Cloud, Spectra and Docs
-from the static image. Admin and Labs require Next.js servers for their API routes.
+The staging edge serves Growth, Agency, Console, Cloud, Spectra and Docs from the static image.
+Admin and Labs require Next.js servers for their API routes.
 The edge proxies those two hosts to `admin-web:3001` and `labs-web:3007` on
 `kasitek_stage_mesh`.
 
@@ -9,7 +9,6 @@ The edge proxies those two hosts to `admin-web:3001` and `labs-web:3007` on
 | --- | --- |
 | staging-app.kasitek.co.za | Growth |
 | staging-portal.kasitek.co.za | Agency |
-| staging-agents.kasitek.co.za | Agents |
 | staging-admin.kasitek.co.za | Admin |
 | staging-labs.kasitek.co.za | Labs |
 | staging-docs.kasitek.co.za | Docs |
@@ -46,7 +45,8 @@ requests to Growth. Cloud and Spectra use same-origin APIs by default. Supply
 separate API hosts. DNS, tunnel ingress, API services, allowed origins and OIDC
 clients are external dependencies of this Compose file. Serve only the UI traffic
 through the static edge and preserve existing API ingress routes. Register all
-nine hosts on the staging tunnel. Admin `/api/` traffic must reach its Next.js
+eight hosts on the staging tunnel. The retired standalone Agents host and image were removed from
+this Compose stack. Admin `/api/` traffic must reach its Next.js
 server, replacing the earlier operations API placeholder routing.
 
 ## Verification and rollback

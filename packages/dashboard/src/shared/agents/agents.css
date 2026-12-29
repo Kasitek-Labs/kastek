@@ -859,8 +859,27 @@
 }
 
 .agent-assistant-panel {
-  display: grid;
-  gap: 0.85rem;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.kt-conv-layout.agent-assistant-conversation[data-embedded="true"] {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 320px;
+}
+
+.kt-conv-layout.agent-assistant-conversation[data-active="true"] {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+.kt-conv-layout.agent-assistant-conversation[data-active="true"] .kt-conv-layout-stage {
+  overflow-y: visible;
 }
 
 .agent-assistant-context {
@@ -870,15 +889,6 @@
   padding: 0.6rem 0.75rem;
   font-size: 0.75rem;
   color: var(--kt-muted);
-}
-
-.agent-assistant-answer {
-  border-radius: 0.75rem;
-  border: 1px solid var(--lab-line);
-  padding: 0.75rem;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
 }
 
 .agent-assistant-sources {

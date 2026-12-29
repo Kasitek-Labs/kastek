@@ -48,6 +48,7 @@ const CATALOG = {
       pricing: { prompt: "0.00000002", completion: "0.0000001" },
       architecture: { output_modalities: ["text"] },
       context_length: 1_048_576,
+      reasoning: { supported_efforts: ["low", "high"], mandatory: false },
     },
     {
       id: PAID_MODEL,
@@ -271,6 +272,7 @@ test("billing catalog tiers gate requests, reserve worst-case credits and settle
       inputMicroUsdPerMillion: 23_000,
       outputMicroUsdPerMillion: 115_000,
     });
+    assert.deepEqual(evaluation.reasoningEfforts, ["low", "high"]);
     const paid = body.models.find((model) => model.id === PAID_MODEL)!;
     assert.equal(paid.available, false);
     assert.equal(paid.requiresUpgrade, true);
@@ -306,6 +308,7 @@ test("billing catalog tiers gate requests, reserve worst-case credits and settle
     const evaluationResponse = await chat(app, token, {
       model: EVALUATION_MODEL,
       messages: [{ role: "user", content: "Hi" }],
+      reasoning_effort: "high",
     });
     assert.equal(evaluationResponse.statusCode, 200, evaluationResponse.body);
     assert.equal(evaluationResponse.headers["x-kasitek-model-tier"], "free_credit");
@@ -316,6 +319,8 @@ test("billing catalog tiers gate requests, reserve worst-case credits and settle
     const forwarded = JSON.parse(upstream.calls[0]!.body) as Record<string, unknown>;
     assert.equal(forwarded.model, EVALUATION_MODEL);
     assert.equal(forwarded.max_tokens, 4096);
+    assert.deepEqual(forwarded.reasoning, { effort: "high" });
+    assert.equal("reasoning_effort" in forwarded, false);
     const settlement = fake.callsOf("settleCreditReservation")[0]!;
     assert.equal(settlement.actualMicroUsd, "4");
     assert.equal(settlement.meterKey, "agent_ai_cost");

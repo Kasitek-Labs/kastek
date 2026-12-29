@@ -2,6 +2,8 @@ import { createRoot } from "react-dom/client";
 import "../../../src/styles/nexus.css";
 import "../../../src/nexus-ui/styles/playground-chat.css";
 import { FixtureFoundation } from "../foundation";
+import { Button } from "@kasitek-labs/ui/button";
+import { AppShell } from "../../../src/nexus-ui/shell";
 import { AgentDetail } from "../../../src/nexus-ui/features/AgentDetail";
 import { AgentsUiProvider, type AgentsUiStore } from "../../../src/nexus-ui/context";
 import { setNexusTransport } from "../../../src/nexus-ui/api";
@@ -490,9 +492,13 @@ if (!root) throw new Error("Missing fixture root");
 createRoot(root).render(
   <FixtureFoundation theme={fixtureTheme}>
     <AgentsUiProvider value={store as unknown as AgentsUiStore}>
-      <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 16px" }}>
-        <AgentDetail agentId="fx-support" tab="playground" />
-      </div>
+      <AppShell brand={{ name: "Nexus", product: "Nexus" }} navGroups={[]}
+        server={{ label: "Local Nexus" }} account={{ name: "Fixture", onSelect: () => {} }}
+        theme="dark" onToggleTheme={() => {}}
+        productSwitcher={<Button size="sm" variant="ghost" aria-label="Products">⋮</Button>}
+        headerActions={<Button type="button" variant="default">New agent</Button>}>
+        <AgentDetail agentId="fx-support" tab="chat" />
+      </AppShell>
     </AgentsUiProvider>
   </FixtureFoundation>,
 );

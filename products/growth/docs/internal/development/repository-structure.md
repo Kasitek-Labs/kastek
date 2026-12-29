@@ -22,19 +22,21 @@ relative to that product directory. Install applications from the root Node 24/p
 | `docs/internal-site/` | Internal documentation site (Astro Starlight) loading content from `docs/internal/` |
 | `docs/plans/`, `docs/archive/` | Historical or parked implementation material |
 
-Other owners are `products/agents/`, `products/agency/`, root `apps/`, `services/analytics/`,
-`packages/` and `infra/`. The root `ARCHITECTURE.md` is the full source ownership map.
-Root `.github/workflows/` contains CI and root `scripts/` contains workspace tooling.
+Other owners are `products/agency/`, `products/cloud/`, `products/spectra/`, root `apps/`,
+`services/` and `packages/`, with `infra/` holding deployment configuration. The root
+`ARCHITECTURE.md` is the full source ownership map. Root `.github/workflows/` contains CI and root
+`scripts/` contains workspace tooling.
 
 ## Ownership boundaries
 
-Core, Agents, Analytics and Agency keep separate databases and permissions. Cross-service
-behavior uses supported HTTP, event, queue or shared-contract interfaces. Shared package exports
-are explicit; production code may not import another product's private source. Run
+Growth Core, Analytics, Agency, Nexus and Spectra keep separate databases and permissions.
+Cross-service behavior uses supported HTTP, event, queue or shared-contract interfaces. Shared
+package exports are explicit; production code may not import another product's private source. Run
 `pnpm verify:boundaries` from the repository root after changes affecting those boundaries.
 
-The Admin UI calls Growth Core and Agency over HTTP. Growth's Kāsiai assistant is an Agents API
-consumer; the Agents runtime and management UI remain owned by the Agents product. Each product
+The Admin UI calls Growth Core, Agency and Analytics over HTTP. Growth's agent features use the
+typed product bridge and the independent `Kasitek-Labs/agents` Agent Server; the retired standalone
+`products/agents/` source and `infra/agents-runtime/` runtime remain in Git history. Each product
 retains its independent environment and deployment lifecycle.
 
 ## Where a change belongs

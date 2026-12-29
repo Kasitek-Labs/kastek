@@ -59,7 +59,7 @@ longer used to store host credentials.
 
 ## Authentication
 
-Nexus requires shared KasiTek Ory authorization-code login with PKCE locally and in production. The Ory callback verifies the ID token and sets an HttpOnly signed session cookie; startup fails closed without the configured Ory client and session secret. There is no development identity mode, header login, local sign-in fallback or bypass. Requests carrying `x-cloud-account-*` identity headers are rejected with `403 IMPERSONATION_NOT_ALLOWED`, while Agent Server connection credentials and workspace-scoped inference grants keep their separate authentication paths.
+Nexus requires shared KasiTek Ory authorization-code login with PKCE locally and in production. The Ory callback verifies the ID token and sets an HttpOnly, SameSite=Lax signed session cookie (Secure in production and on HTTPS frontends). Sessions expire after 7 days of inactivity and never extend past 30 days from the original login: authenticated requests renew active sessions when half of the 7-day inactivity window remains, preserving the original login timestamp. Expired, tampered or overlong sessions are rejected. Legacy 12-hour session cookies without a login timestamp upgrade using a conservative anchor of expiry minus 12 hours and never resurrect expired cookies. Logout clears the session cookie in the browser. Startup fails closed without the configured Ory client and session secret. There is no development identity mode, header login, local sign-in fallback or bypass. Requests carrying `x-cloud-account-*` identity headers are rejected with `403 IMPERSONATION_NOT_ALLOWED`, while Agent Server connection credentials and workspace-scoped inference grants keep their separate authentication paths.
 
 ## Next steps
 

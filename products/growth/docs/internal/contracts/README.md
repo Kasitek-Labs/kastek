@@ -37,7 +37,8 @@ release. See [Platform Versioning](../operations/platform-versioning.md) for the
 
 Analytics contracts and registry definitions live in the
 [Labs Analytics service](https://github.com/Kasitek-Labs/kasitek-labs/tree/main/services/analytics),
-under `contracts/` and `metrics/`. Growth producer packages and the Agent Platform keep their
-product-owned publishers and generated consumer artifacts. Cross-repository generation and
-compatibility checks remain follow-up work. The Agent Platform capability catalog is generated
-from its runtime manifest registry; do not edit generated output as the source of truth.
+under `contracts/` and `metrics/`. Growth producer packages and Agent Server (owned by the
+independent `Kasitek-Labs/agents` repository) keep their product-owned publishers and generated
+consumer artifacts. Cross-repository generation and compatibility checks remain follow-up work.
+The Agent Server capability catalog is generated from its runtime manifest registry; do not edit
+generated output as the source of truth.

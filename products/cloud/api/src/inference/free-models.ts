@@ -9,6 +9,8 @@ export interface FreeInferenceModel {
   id: string;
   name: string;
   contextLength?: number;
+  /** Explicit per-model reasoning effort levels published by OpenRouter. */
+  reasoningEfforts?: string[];
 }
 
 export interface FreeModelCatalog {
@@ -27,6 +29,29 @@ function isZeroPrice(value: unknown): boolean {
   if (!trimmed) return false;
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) && parsed === 0;
+}
+
+/**
+ * Read explicit OpenRouter reasoning effort metadata for one model. The list
+ * is normalized (trimmed, de-duplicated, bounded) and `none` is removed when
+ * the model marks reasoning as mandatory. No defaults are invented when the
+ * upstream row omits the metadata.
+ */
+export function parseOpenRouterReasoningEfforts(row: Record<string, unknown>): string[] | undefined {
+  const reasoning = isRecord(row.reasoning) ? row.reasoning : null;
+  if (!reasoning || !Array.isArray(reasoning.supported_efforts)) return undefined;
+  const efforts: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of reasoning.supported_efforts) {
+    if (typeof entry !== "string") continue;
+    const effort = entry.trim();
+    if (!effort || effort.length > 64 || seen.has(effort)) continue;
+    seen.add(effort);
+    efforts.push(effort);
+    if (efforts.length >= 16) break;
+  }
+  const supported = reasoning.mandatory === true ? efforts.filter((effort) => effort !== "none") : efforts;
+  return supported.length > 0 ? supported : undefined;
 }
 
 function isFreeChatModel(row: Record<string, unknown>): boolean {
@@ -68,7 +93,13 @@ export function parseFreeOpenRouterModels(payload: unknown): FreeInferenceModel[
       row.context_length > 0
         ? Math.trunc(row.context_length)
         : undefined;
-    byId.set(id, { id, name, ...(contextLength !== undefined ? { contextLength } : {}) });
+    const reasoningEfforts = parseOpenRouterReasoningEfforts(row);
+    byId.set(id, {
+      id,
+      name,
+      ...(contextLength !== undefined ? { contextLength } : {}),
+      ...(reasoningEfforts ? { reasoningEfforts } : {}),
+    });
   }
   if (!byId.has(MANAGED_INFERENCE_MODEL)) {
     byId.set(MANAGED_INFERENCE_MODEL, { id: MANAGED_INFERENCE_MODEL, name: "Nexus Default" });

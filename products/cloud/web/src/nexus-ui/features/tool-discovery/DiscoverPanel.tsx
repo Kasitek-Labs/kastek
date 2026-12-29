@@ -18,7 +18,15 @@ import { FALLBACK_MCP_CATALOGUE } from "../../toolBindings";
 import { ToolIcon } from "../../ToolIcon";
 import { BuiltinToolsSection } from "./BuiltinToolsSection";
 import {
-  asRecord,
+  CATALOGUE_SYNC_POLL_INTERVAL_MS,
+  catalogueSyncStatusChanged,
+  isCatalogueSyncActive,
+  requestBackgroundCatalogueRefresh,
+  shouldContinueCatalogueSyncPolling,
+  subscribeCatalogueSyncStarted,
+  type CatalogueSyncOutcome,
+} from "./catalogueRefresh";
+import {
   buildCatalogueSearchPath,
   catalogueAuthLabel,
   catalogueDestination,
@@ -82,9 +90,7 @@ interface DiscoverPanelProps {
   runtimeMode: "fixture" | "live";
   epoch: number;
   canManage: boolean;
-  canManageProviders: boolean;
   canManageWebSearch: boolean;
-  isAdmin: boolean;
   navigate: (path: string) => void;
   pushToast: (message: string, tone?: "success" | "info" | "danger") => void;
   capabilities: ToolCapabilities;
@@ -107,9 +113,7 @@ export function DiscoverPanel({
   runtimeMode,
   epoch,
   canManage,
-  canManageProviders,
   canManageWebSearch,
-  isAdmin,
   navigate,
   pushToast,
   capabilities,
@@ -146,6 +150,7 @@ export function DiscoverPanel({
   const [catalogueDisabled, setCatalogueDisabled] = useState(false);
   const [bootLoading, setBootLoading] = useState(runtimeMode === "live");
   const [syncBusy, setSyncBusy] = useState(false);
+  const [syncPolling, setSyncPolling] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const abortByViewRef = useRef<Record<CatalogueView, AbortController | null>>({
@@ -153,6 +158,11 @@ export function DiscoverPanel({
     explore: null,
   });
   const seqByViewRef = useRef<Record<CatalogueView, number>>({ recommended: 0, explore: 0 });
+  const syncPollingRef = useRef(false);
+  const syncManualRef = useRef(false);
+  const syncBaselineRef = useRef<CatalogueStatus | null>(null);
+  const statusRef = useRef<CatalogueStatus | null>(status);
+  statusRef.current = status;
 
   // Reset all cached catalogue state when the active server/workspace changes.
   useEffect(() => {
@@ -169,7 +179,11 @@ export function DiscoverPanel({
     setLegacyError(null);
     setCatalogueDisabled(false);
     setBootLoading(runtimeMode === "live");
+    syncPollingRef.current = false;
+    syncManualRef.current = false;
+    syncBaselineRef.current = null;
     setSyncBusy(false);
+    setSyncPolling(false);
     setSyncError(null);
     setView("recommended");
     setSearchInput("");
@@ -190,6 +204,18 @@ export function DiscoverPanel({
     const timer = window.setTimeout(() => setDebouncedQ(searchInput.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
+
+  // Attach to an app-open background refresh that starts while Discover is mounted.
+  useEffect(() => {
+    if (runtimeMode !== "live") return;
+    return subscribeCatalogueSyncStarted(() => {
+      if (syncPollingRef.current) return;
+      syncBaselineRef.current = statusRef.current;
+      syncManualRef.current = false;
+      syncPollingRef.current = true;
+      setSyncPolling(true);
+    });
+  }, [runtimeMode]);
 
   // Load index health and the legacy curated list (used for fallback and catalogue-disabled detection).
   useEffect(() => {
@@ -248,6 +274,12 @@ export function DiscoverPanel({
         const normalized = normalizeCatalogueStatus(statusResult.value);
         setStatus(normalized);
         setStatusError(null);
+        if (normalized && isCatalogueSyncActive(normalized) && !syncPollingRef.current) {
+          syncBaselineRef.current = normalized;
+          syncManualRef.current = false;
+          syncPollingRef.current = true;
+          setSyncPolling(true);
+        }
       } else {
         setStatusError(errorMessage(statusResult.reason));
       }
@@ -269,6 +301,92 @@ export function DiscoverPanel({
       controller.abort();
     };
   }, [runtimeMode, epoch, reloadTick]);
+
+  // Poll status only while a requested background sync is active, with a finite
+  // number of attempts. Completion reloads catalogue results; it never re-POSTs.
+  useEffect(() => {
+    if (runtimeMode !== "live" || !syncPolling) return;
+    let active = true;
+    let attempt = 0;
+    let timer: number | undefined;
+    const controller = new AbortController();
+    function stopPolling() {
+      syncPollingRef.current = false;
+      syncManualRef.current = false;
+      syncBaselineRef.current = null;
+      setSyncPolling(false);
+    }
+    function schedule() {
+      if (!active) return;
+      timer = window.setTimeout(() => void poll(), CATALOGUE_SYNC_POLL_INTERVAL_MS);
+    }
+    async function poll() {
+      if (!active) return;
+      if (!shouldContinueCatalogueSyncPolling(attempt)) {
+        stopPolling();
+        return;
+      }
+      attempt += 1;
+      try {
+        const payload = await apiV1<unknown>(
+          "GET",
+          "/v1/mcp/catalogue/status",
+          undefined,
+          { signal: controller.signal },
+        );
+        if (!active || controller.signal.aborted || epoch !== epochRef.current) return;
+        const normalized = normalizeCatalogueStatus(payload);
+        if (!normalized) {
+          schedule();
+          return;
+        }
+        setStatus(normalized);
+        setStatusError(null);
+        const baseline = syncBaselineRef.current;
+        const changed = catalogueSyncStatusChanged(baseline, normalized);
+        if (
+          isCatalogueSyncActive(normalized) ||
+          (baseline ? !changed : !normalized.lastStartedAt && !normalized.lastSucceededAt && !normalized.lastErrorAt)
+        ) {
+          schedule();
+          return;
+        }
+        const manual = syncManualRef.current;
+        setSyncPolling(false);
+        syncPollingRef.current = false;
+        syncManualRef.current = false;
+        syncBaselineRef.current = null;
+        if (!normalized.lastError) setSyncError(null);
+        setReloadTick((value) => value + 1);
+        if (manual) {
+          const previousSuccess = baseline?.lastSucceededAt ?? null;
+          const succeeded =
+            normalized.lastSucceededAt !== null && normalized.lastSucceededAt !== previousSuccess;
+          if (succeeded && !normalized.lastError) {
+            pushToast("Catalogue refreshed.");
+          } else if (normalized.lastError) {
+            setSyncError(normalized.lastError);
+            pushToast(normalized.lastError, "danger");
+          }
+        }
+      } catch (error) {
+        if (!active || controller.signal.aborted || epoch !== epochRef.current) return;
+        const manual = syncManualRef.current;
+        stopPolling();
+        if (manual) {
+          const message = errorMessage(error);
+          setSyncError(message);
+          pushToast(message, "danger");
+        }
+      }
+    }
+    schedule();
+    return () => {
+      active = false;
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [runtimeMode, epoch, syncPolling, pushToast]);
 
   const legacyMode = !capabilities.mcpCatalogueSearch;
   const activeState = views[view];
@@ -479,33 +597,50 @@ export function DiscoverPanel({
   };
 
   const refreshCatalogue = async () => {
-    if (syncBusy) return;
+    if (syncBusy || syncPolling) return;
     const requestEpoch = epoch;
+    const baseline = status;
     setSyncBusy(true);
     setSyncError(null);
+    let outcome: CatalogueSyncOutcome;
     try {
-      const payload = await apiV1<unknown>("POST", "/v1/mcp/catalogue/sync", { mode: "auto" });
-      if (requestEpoch !== epochRef.current) return;
-      const normalized = normalizeCatalogueStatus(payload);
-      if (normalized) setStatus(normalized);
-      const result = asRecord(asRecord(payload).result);
-      const skippedReason =
-        typeof result.skippedReason === "string" ? result.skippedReason : null;
-      pushToast(
-        skippedReason === "disabled"
-          ? "Catalogue sync is disabled on this server."
-          : skippedReason === "lease_held"
-            ? "Catalogue sync is already running."
-            : "Catalogue refreshed.",
-      );
-      setReloadTick((value) => value + 1);
+      outcome = await requestBackgroundCatalogueRefresh();
     } catch (error) {
       if (requestEpoch !== epochRef.current) return;
-      setSyncError(errorMessage(error));
-      pushToast(errorMessage(error), "danger");
-    } finally {
-      if (requestEpoch === epochRef.current) setSyncBusy(false);
+      setSyncBusy(false);
+      const message = errorMessage(error);
+      setSyncError(message);
+      pushToast(message, "danger");
+      return;
     }
+    if (requestEpoch !== epochRef.current) return;
+    if (outcome.status) {
+      setStatus(outcome.status);
+      setStatusError(null);
+    }
+    if (outcome.kind === "disabled") {
+      setSyncBusy(false);
+      pushToast("Catalogue sync is disabled on this server.", "info");
+      return;
+    }
+    if (outcome.kind === "failed") {
+      setSyncBusy(false);
+      setSyncError(outcome.message);
+      pushToast(outcome.message, "danger");
+      return;
+    }
+    if (outcome.kind === "completed") {
+      setSyncBusy(false);
+      setReloadTick((value) => value + 1);
+      pushToast("Catalogue refreshed.");
+      return;
+    }
+    // Background trigger accepted or already running: wait for completion by polling status.
+    syncBaselineRef.current = baseline ?? outcome.status ?? null;
+    syncManualRef.current = true;
+    syncPollingRef.current = true;
+    setSyncBusy(false);
+    setSyncPolling(true);
   };
 
   const clearFilters = () => {
@@ -531,7 +666,11 @@ export function DiscoverPanel({
     (activeState.stale || activeState.freshness === "stale" || status?.freshness === "stale");
   const lastSyncedAt = status?.lastSucceededAt ?? activeState.lastSyncedAt;
   const canRefreshCatalogue =
-    runtimeMode === "live" && (isAdmin || canManageProviders) && !curatedOnly;
+    runtimeMode === "live" &&
+    capabilities.mcpCatalogueSearch &&
+    !curatedOnly &&
+    !catalogueDisabled;
+  const refreshingCatalogue = syncBusy || syncPolling;
   const showingStaleResults =
     Boolean(activeState.error) &&
     activeState.entries.length > 0 &&
@@ -593,13 +732,6 @@ export function DiscoverPanel({
               }
               label={readiness.label}
             />
-            {entry.risk ? (
-              <StatusPill
-                status={`risk-${entry.risk}`}
-                tone={entry.risk === "high" ? "warning" : "neutral"}
-                label={`Risk: ${entry.risk}`}
-              />
-            ) : null}
             {installedCount > 0 ? (
               <span className="tool-catalogue-installed">
                 Connected ×{installedCount}
@@ -657,11 +789,30 @@ export function DiscoverPanel({
       <section className="tool-catalogue-section" aria-label="MCP servers">
         <div className="tool-catalogue-section-head">
           <h2 className="card-title">MCP servers</h2>
-          {activeState.entries.length > 0 ? (
-            <Button type="button" size="sm" variant="ghost" onClick={onOpenConnected}>
-              Manage connections
-            </Button>
-          ) : null}
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {canRefreshCatalogue ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void refreshCatalogue()}
+                disabled={refreshingCatalogue || bootLoading}
+                aria-busy={refreshingCatalogue || undefined}
+              >
+                <Icon
+                  name="RefreshCw"
+                  size={12}
+                  className={refreshingCatalogue ? "is-spinning" : undefined}
+                />{" "}
+                {refreshingCatalogue ? "Refreshing…" : "Refresh"}
+              </Button>
+            ) : null}
+            {activeState.entries.length > 0 ? (
+              <Button type="button" size="sm" variant="ghost" onClick={onOpenConnected}>
+                Manage connections
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {statusError ? (
@@ -683,24 +834,10 @@ export function DiscoverPanel({
 
         {stale && !catalogueDisabled ? (
           <Notice tone="warning" role="status">
-            <div className="row-between wrap" style={{ gap: 8 }}>
-              <span>
-                Catalogue may be out of date. Last synced {formatSyncedAt(lastSyncedAt)}.
-                {status?.lastError ? ` ${status.lastError}` : ""}
-              </span>
-              {canRefreshCatalogue ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void refreshCatalogue()}
-                  disabled={syncBusy}
-                >
-                  <Icon name="RefreshCw" size={12} />{" "}
-                  {syncBusy ? "Refreshing…" : "Refresh catalogue"}
-                </Button>
-              ) : null}
-            </div>
+            <span>
+              Catalogue may be out of date. Last synced {formatSyncedAt(lastSyncedAt)}.
+              {status?.lastError ? ` ${status.lastError}` : ""}
+            </span>
           </Notice>
         ) : null}
 
@@ -722,43 +859,11 @@ export function DiscoverPanel({
           </Card>
         ) : (
           <>
-            {!legacyMode ? (
-              <div
-                className="row wrap"
-                role="group"
-                aria-label="MCP catalogue view"
-                style={{ gap: 6 }}
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={view === "recommended" ? "default" : "outline"}
-                  aria-pressed={view === "recommended"}
-                  onClick={() => setView("recommended")}
-                >
-                  Recommended
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={view === "explore" ? "default" : "outline"}
-                  aria-pressed={view === "explore"}
-                  disabled={curatedOnly}
-                  title={
-                    curatedOnly
-                      ? "Registry discovery is disabled on this server"
-                      : "Explore community MCP servers"
-                  }
-                  onClick={() => setView("explore")}
-                >
-                  Explore
-                </Button>
-              </div>
-            ) : (
+            {legacyMode ? (
               <Notice tone="info" role="status">
                 Registry search requires a newer Agent Server. Showing curated servers.
               </Notice>
-            )}
+            ) : null}
 
             <div className="tool-catalogue-toolbar">
               <div className="search-field">

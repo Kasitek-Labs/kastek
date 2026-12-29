@@ -5,7 +5,9 @@ title: Billing production rollout
 # Billing production rollout
 
 This runbook moves the central billing service from Paystack sandbox to live. It assumes Growth
-and Agents are the products in scope. Agency remains draft and read-only.
+and Nexus (`agents` billing product key) are the products in scope. Agency remains draft and
+read-only. Historical Agents labels in recorded plan names refer to the same `agents` key now used
+by Nexus; the standalone Agents product is retired.
 
 Status: prepared on 10 November 2026. Live mode has not been enabled. This is the final release
 gate and requires explicit owner approval and live Paystack keys.
@@ -17,10 +19,10 @@ gate and requires explicit owner approval and live Paystack keys.
 | Growth | Starter | R350 | $10 | 2 | To record at publication |
 | Growth | Growth | R999 | $25 | 2 | To record at publication |
 | Growth | Scale | R1,999 | $60 | 2 | To record at publication |
-| Agents | Starter | R350 | $10 | 4 | To record at publication |
-| Agents | Growth | R999 | $25 | 3 | To record at publication |
-| Agents | Scale | R1,999 | $60 | 3 | To record at publication |
-| Agents | Reseller | R4,999 | $150 | 3 | To record at publication |
+| Nexus (`agents`) | Starter | R350 | $10 | 4 | To record at publication |
+| Nexus (`agents`) | Growth | R999 | $25 | 3 | To record at publication |
+| Nexus (`agents`) | Scale | R1,999 | $60 | 3 | To record at publication |
+| Nexus (`agents`) | Reseller | R4,999 | $150 | 3 | To record at publication |
 
 Free plans do not have Paystack codes.
 
@@ -36,7 +38,7 @@ Free plans do not have Paystack codes.
   - `PAYSTACK_MODE=live`
   - `PAYSTACK_LIVE_SECRET_KEY`
   - `BILLING_PUBLIC_URL=https://billing.kasitek.co.za`
-  - `BILLING_RETURN_ORIGINS=https://app.kasitek.co.za,https://agents.kasitek.co.za`
+  - `BILLING_RETURN_ORIGINS=https://app.kasitek.co.za,https://nexus.kasitek.co.za`
   - `BILLING_FREE_PLANS_JSON={"growth":"growth-free","agents":"agents-free","agency":"agency-free"}`
   - `BILLING_TRIAL_PLANS_JSON={"growth":"growth-mid"}`
   - `BILLING_TRIAL_DAYS=14`
@@ -56,7 +58,7 @@ Free plans do not have Paystack codes.
 ## 3. Paystack live catalog
 
 - [ ] Create or confirm live ZAR monthly plans for Growth Starter, Growth and Scale.
-- [ ] Create or confirm live ZAR monthly plans for Agents Starter, Growth, Scale and Reseller.
+- [ ] Create or confirm live ZAR monthly plans for Nexus (`agents`) Starter, Growth, Scale and Reseller.
 - [ ] Verify each live plan amount matches the local plan version in the matrix above.
 - [ ] Record each live plan code in this runbook before applying it.
 - [ ] In Admin → Billing, set the live plan code on each draft version.
@@ -77,8 +79,8 @@ Free plans do not have Paystack codes.
 ## 5. Configure products
 
 - [ ] Set Growth `BILLING_SERVICE_URL`, `BILLING_SERVICE_SECRET`, `BILLING_SNAPSHOT_SECRET`.
-- [ ] Set Agents `BILLING_SERVICE_URL`, `BILLING_SERVICE_SECRET`, `BILLING_SNAPSHOT_SECRET`.
-- [ ] Set `AGENTS_BILLING_ENFORCEMENT=1`.
+- [ ] Set Nexus Cloud `CLOUD_BILLING_SERVICE_URL`, `CLOUD_BILLING_SERVICE_SECRET`,
+      `CLOUD_BILLING_SNAPSHOT_SECRET` and its managed inference model allowlist.
 - [ ] Keep Agency enforcement off while its plans are draft.
 - [ ] Add the billing return origins to the product origins.
 
@@ -87,8 +89,8 @@ Free plans do not have Paystack codes.
 - [ ] Buy Growth Starter with a real card.
 - [ ] Confirm one billing account, one Paystack customer, one paid invoice, an active subscription
       and USD 10.00 AI usage.
-- [ ] Buy Agents Starter with the same owner identity and billing email.
-- [ ] Confirm the Agents workspace links to the same billing account, with a second subscription and
+- [ ] Buy Nexus Starter (`agents` product key) with the same owner identity and billing email.
+- [ ] Confirm the Nexus workspace links to the same billing account, with a second subscription and
       a second invoice.
 - [ ] Confirm the product entitlement snapshots update.
 - [ ] Process a live renewal.
@@ -103,7 +105,7 @@ Free plans do not have Paystack codes.
 - [ ] Run one managed-model turn and confirm `usage_ledger.managed_cost_micros` equals the reservation's `actual_micros`.
 - [ ] Confirm the billing usage event debits exactly that amount and the credit balance moves by the same number.
 - [ ] Run one bring-your-own-key turn and confirm the balance does not move.
-- [ ] Rotate the allowlist with `AGENTS_DEFAULT_MODEL_IDS`, refresh the connection, and confirm removed models become unavailable instead of staying priced.
+- [ ] Rotate the Nexus managed-inference allowlist, refresh the catalogue, and confirm removed models become unavailable instead of staying priced.
 - [ ] Confirm a free-plan workspace sees only the free managed models and cannot add a provider key.
 
 ## 8. Monitoring and rollback
@@ -112,7 +114,7 @@ Free plans do not have Paystack codes.
       Paystack verification failure and invoice-number gaps.
 - [ ] Watch `billing.webhook_events` for `failed`, `ignored` and duplicate deliveries.
 - [ ] Watch `ai_allowance_exhausted` and `BILLING_AI_ALLOWANCE_EXHAUSTED` denial events.
-- [ ] Watch `billing_usage_forward_failed` and rows in `agents_platform.billing_usage_forwarded` with a `skipped_reason`.
+- [ ] Watch `billing_usage_forward_failed` and product usage-forwarding receipts for skipped rows.
 - [ ] Back up the billing database and confirm restore.
 - [ ] Rollback a bad plan by retiring the active version and republishing the previous version.
 - [ ] Rollback a deployment by restoring the prior image; do not restore Growth's removed local

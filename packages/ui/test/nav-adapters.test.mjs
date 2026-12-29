@@ -286,7 +286,7 @@ test("app switcher preserves safe links and uses public Button/Badge primitives"
   const unsafe = buildKasitekAppLinks({
     current: "growth",
     agencyUrl: "javascript:alert(1)",
-    agentsUrl: "//evil.example",
+    growthUrl: "//evil.example",
   });
   assert.deepEqual(
     unsafe.map((app) => app.id),

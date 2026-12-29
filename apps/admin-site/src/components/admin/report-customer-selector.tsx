@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reportingParams, type ReportScope } from "@/lib/admin-report-format";
 
-const labels = { growth: "Growth", agents: "Agents", agency: "Agency" };
+const labels = { growth: "Growth", agency: "Agency" };
 export function ReportCustomerSelector({ scope, onSelect }: { scope: ReportScope; onSelect: (product: ReportScope["product"], organizationId?: string) => void }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");

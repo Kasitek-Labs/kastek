@@ -8,7 +8,7 @@ import { buildSpectraApp } from "../src/app.js";
 import { loadSpectraConfig } from "../src/config.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
 import { runWorkerOnce } from "../src/worker.js";
-import { as, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
+import { as, seedTestCatalog, session, TEST_ORY_ENV, TEST_SECRET_KEY } from "./helpers.js";
 
 async function tempState() {
   const dir = await mkdtemp(join(tmpdir(), "spectra-telemetry-"));
@@ -130,8 +130,7 @@ test("spectra worker emits eval.run.completed and honors opt-out / unreachable e
   try {
     const { workspaceId } = await session(app, "telemetry@example.com", "Telemetry User");
     const headers = as("telemetry@example.com", "Telemetry User");
-    const suites = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers })).json().suites as Array<{ id: string; name: string }>;
-    const targets = (await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/targets`, headers })).json().targets as Array<{ id: string; config: { variant?: string } }>;
+    const { suites, targets } = await seedTestCatalog(app, workspaceId, headers);
     const suiteId = suites[0]!.id;
     const goodTargetId = targets.find((t) => t.config.variant === "good")!.id;
 

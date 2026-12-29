@@ -20,11 +20,19 @@ import {
   type ShellNavGroup,
   type ShellServerContext,
 } from "@/nexus-ui";
-import { setNexusTransport } from "@/nexus-ui/api";
+import {
+  CLOUD_SESSION_EXPIRED_EVENT,
+  dispatchCloudSessionExpired,
+  setNexusTransport,
+} from "@/nexus-ui/api";
 import { useAgentsUi } from "@/nexus-ui/context";
 import { AgentsRouteView } from "@/nexus-ui/routes";
-import { AgentsUiRuntimeProvider } from "@/nexus-ui/store";
-import { cloudApi, errorMessage } from "@/app/api";
+import {
+  AgentsUiRuntimeProvider,
+  CLOUD_SESSION_AUTH_NOTICE,
+  isCloudSessionExpiredNotice,
+} from "@/nexus-ui/store";
+import { CloudApiError, cloudApi, errorMessage } from "@/app/api";
 import { NexusMark, buildCloudServerContext, openHostTarget } from "@/app/nav";
 import {
   clearDirectCredential,
@@ -33,10 +41,15 @@ import {
 import type { CloudHostView } from "@/app/pairingTypes";
 import { ProductSwitcher } from "@/app/ProductSwitcher";
 import { PlatformInferenceBridge } from "@/app/platformInference";
-import { useCloud } from "@/app/session";
+import { cloudLoginPath, useCloud } from "@/app/session";
 import { hostStatusTone } from "./common";
 
 const basePathFor = (hostId: string) => `/settings/connections/${hostId}/workspace`;
+
+function currentBrowserPath(fallback = "/"): string {
+  if (typeof window === "undefined") return fallback;
+  return `${window.location.pathname}${window.location.search}`;
+}
 
 export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?: string; hosts?: CloudHost[] }) {
   const { activeWorkspace } = useCloud();
@@ -45,19 +58,42 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
   const hostId = hostIdProp ?? params.hostId;
   const [host, setHost] = useState<CloudHost | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cloudSessionExpired, setCloudSessionExpired] = useState(false);
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncRouteLocation = () => {
+      // Workspace routes update history directly; sync the app router so the
+      // Cloud sign-in redirect preserves the exact workspace path.
+      if (typeof PopStateEvent === "function") window.dispatchEvent(new PopStateEvent("popstate"));
+    };
+    window.addEventListener(CLOUD_SESSION_EXPIRED_EVENT, syncRouteLocation);
+    return () => window.removeEventListener(CLOUD_SESSION_EXPIRED_EVENT, syncRouteLocation);
+  }, []);
 
   useEffect(() => {
     if (!activeWorkspace || !hostId) return;
     let cancelled = false;
     setError(null);
+    setCloudSessionExpired(false);
     cloudApi
       .getHost(activeWorkspace.id, hostId)
       .then((result) => {
         if (!cancelled) setHost(result.host);
       })
       .catch((cause) => {
-        if (!cancelled) setError(errorMessage(cause));
+        if (cancelled) return;
+        if (cause instanceof CloudApiError && cause.status === 401) {
+          setCloudSessionExpired(true);
+          dispatchCloudSessionExpired({
+            status: cause.status,
+            code: cause.code,
+            message: cause.message,
+          });
+          return;
+        }
+        setError(errorMessage(cause));
       });
     return () => {
       cancelled = true;
@@ -92,6 +128,25 @@ export function HostWorkspacePage({ hostId: hostIdProp, hosts = [] }: { hostId?:
       if (transport) setNexusTransport(null);
     };
   }, [transport]);
+
+  if (cloudSessionExpired) {
+    return (
+      <WorkspaceFallback host={host} hostId={hostId ?? ""} hosts={hosts}>
+        <div className="card card-pad cloud-credential-prompt">
+          <h1 className="page-title">Sign in to Nexus</h1>
+          <div role="alert">{CLOUD_SESSION_AUTH_NOTICE}</div>
+          <div className="row">
+            <Button variant="primary" asChild>
+              <Link to={cloudLoginPath(currentBrowserPath())}>Sign in</Link>
+            </Button>
+            <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
+              Try again
+            </Button>
+          </div>
+        </div>
+      </WorkspaceFallback>
+    );
+  }
 
   if (error) {
     return (
@@ -369,6 +424,8 @@ function HostWorkspaceBody({
 
   const path = (route.split("?")[0] ?? "/overview").replace(/\/+$/, "") || "/overview";
   const basePath = basePathFor(host.id);
+  const cloudSessionExpired = isCloudSessionExpiredNotice(authNotice);
+  const returnTo = currentBrowserPath(`${reactLocation.pathname}${reactLocation.search}`);
 
   useEffect(() => {
     document.title = `${workspaceRouteTitle(route)} · ${host.name} — Nexus`;
@@ -524,32 +581,54 @@ function HostWorkspaceBody({
             </div>
           </div>
           <div className="card card-pad">
-            <div className="callout callout-danger" role="alert" style={{ marginBottom: 14 }}>
-              <AlertTriangle size={16} />
-              <div>
-                <strong>Session expired or credential revoked</strong>
-                <div>
-                  {authNotice || "The Agent Server rejected this session. Sign in again or re-pair the server."}
+            {cloudSessionExpired ? (
+              <>
+                <div className="callout callout-danger" role="alert" style={{ marginBottom: 14 }}>
+                  <AlertTriangle size={16} />
+                  <div>
+                    <strong>Nexus session expired</strong>
+                    <div>{authNotice || CLOUD_SESSION_AUTH_NOTICE}</div>
+                  </div>
                 </div>
-              </div>
-            </div>
-            <div className="row">
-              <Button variant="primary" onClick={onRetry}>
-                Try again
-              </Button>
-              {onReauthorise ? (
-                <Button variant="secondary" onClick={onReauthorise}>
-                  Re-pair server
-                </Button>
-              ) : (
-                <Button
-                  variant="secondary"
-                  onClick={() => reactNavigate(`/settings/connections/${host.id}`)}
-                >
-                  Manage connection
-                </Button>
-              )}
-            </div>
+                <div className="row">
+                  <Button variant="primary" asChild>
+                    <Link to={cloudLoginPath(returnTo)}>Sign in</Link>
+                  </Button>
+                  <Button variant="secondary" onClick={onRetry}>
+                    Try again
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="callout callout-danger" role="alert" style={{ marginBottom: 14 }}>
+                  <AlertTriangle size={16} />
+                  <div>
+                    <strong>Session expired or credential revoked</strong>
+                    <div>
+                      {authNotice || "The Agent Server rejected this session. Sign in again or re-pair the server."}
+                    </div>
+                  </div>
+                </div>
+                <div className="row">
+                  <Button variant="primary" onClick={onRetry}>
+                    Try again
+                  </Button>
+                  {onReauthorise ? (
+                    <Button variant="secondary" onClick={onReauthorise}>
+                      Re-pair server
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      onClick={() => reactNavigate(`/settings/connections/${host.id}`)}
+                    >
+                      Manage connection
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       ) : (

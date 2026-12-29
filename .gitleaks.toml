@@ -4,6 +4,12 @@ title = "Kastek Gitleaks Configuration"
 useDefault = true
 
 [[allowlists]]
+description = "Synthetic browser approval token used only by the connect-flow test"
+paths = ['''^products/cloud/web/tests/connect-flow\.test\.ts$''']
+regexes = ['''nxe_abcdef123456''']
+condition = "AND"
+
+[[allowlists]]
 description = "Public Excalidraw Firebase config bundled in static HTML design export"
 paths = ['''^designs/agent-system/index\.html$''']
 regexes = ['''AIzaSy[A-Za-z0-9_-]{33}''']

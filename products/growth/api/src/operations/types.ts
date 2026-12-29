@@ -4,3 +4,10 @@ import type { RequestContext } from "../identity/request-context.js";
 export type { GrowthOperationEffect, GrowthOperationScope, GrowthOperationDefinition } from "@kasitek-labs/contracts";
 export type GrowthOperationInput = Record<string, unknown>;
 export type GrowthOperationHandler = (core: CoreContext, context: RequestContext, input: GrowthOperationInput) => Promise<unknown>;
+export type GrowthReadDetails = {
+  analyticsScope?: { id: string; root: string };
+  preflight?: unknown;
+  batch?: unknown;
+  inbox?: unknown;
+  review?: unknown;
+};

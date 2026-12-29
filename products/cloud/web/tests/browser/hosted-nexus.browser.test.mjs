@@ -104,10 +104,11 @@ async function createPairingCode(serverUrl, adminKey, workspaceId, cloudIssuer, 
 async function connectDirectInApp(page, { name, endpointUrl, code, expectedAgent, forbiddenAgent }) {
   await page.goto(`${baseUrl}/settings/connections/connect`, { waitUntil: "networkidle" });
   await page.waitForTimeout(300);
-  await page.locator("input").nth(0).fill(name);
-  await page.locator("input").nth(1).fill(endpointUrl);
-  await page.locator("input[type=password]").fill(code);
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Server URL", { exact: true }).fill(endpointUrl);
+  await page.getByText("Advanced", { exact: true }).click();
+  await page.getByLabel("Pairing code").fill(code);
+  await page.getByRole("button", { name: "Connect with code", exact: true }).click();
   await page.waitForURL(/\/workspace\/overview/, { timeout: 30_000 });
   await page.getByText(expectedAgent, { exact: false }).first().waitFor({ timeout: 30_000 });
   if (forbiddenAgent) {
@@ -234,17 +235,18 @@ if (!baseUrl) {
     test("invalid pairing code fails cleanly and paired local and remote servers connect", async () => {
       await page.goto(`${baseUrl}/settings/connections/connect`, { waitUntil: "networkidle" });
       await page.waitForTimeout(400);
-      const connectButton = page.getByRole("button", { name: "Connect", exact: true });
-      await page.locator("input").nth(0).fill(localName);
-      await page.locator("input").nth(1).fill(localServerUrl);
-      await page.locator("input[type=password]").fill("nxp_invalid_pairing_code_0000000000");
+      const connectButton = page.getByRole("button", { name: "Connect with code", exact: true });
+      await page.getByLabel("Name", { exact: true }).fill(localName);
+      await page.getByLabel("Server URL", { exact: true }).fill(localServerUrl);
+      await page.getByText("Advanced", { exact: true }).click();
+      await page.getByLabel("Pairing code").fill("nxp_invalid_pairing_code_0000000000");
       await connectButton.click();
       const alert = page.locator("[role=alert]");
       await alert.waitFor({ timeout: 15_000 });
       assert.match(await alert.innerText(), /Pairing code|invalid|rejected/i);
 
       const localPairing = await createPairingCode(localServerUrl, localServerKey, workspaceId, cloudIssuer);
-      await page.locator("input[type=password]").fill(localPairing.code);
+      await page.getByLabel("Pairing code").fill(localPairing.code);
       await connectButton.click();
       await page.waitForURL(/\/workspace\/overview/, { timeout: 30_000 });
       await page.getByText(localAgent.name, { exact: false }).first().waitFor({ timeout: 30_000 });
@@ -383,8 +385,9 @@ if (!baseUrl) {
       await page.getByRole("button", { name: "Re-pair server" }).click();
       await page.waitForURL(/\/settings\/connections\/connect/, { timeout: 10_000 });
       const rePair = await createPairingCode(localServerUrl, localServerKey, workspaceId, cloudIssuer);
-      await page.locator("input[type=password]").fill(rePair.code);
-      await page.getByRole("button", { name: "Connect", exact: true }).click();
+      await page.getByText("Advanced", { exact: true }).click();
+      await page.getByLabel("Pairing code").fill(rePair.code);
+      await page.getByRole("button", { name: "Connect with code", exact: true }).click();
       await page.waitForURL(/\/workspace\/overview/, { timeout: 30_000 });
       await page.getByText(localAgent.name, { exact: false }).first().waitFor({ timeout: 30_000 });
     });

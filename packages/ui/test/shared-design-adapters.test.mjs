@@ -33,7 +33,6 @@ import {
   JsonPreview,
   Markdown,
 } from "@kasitek-labs/ui/code";
-import { AgentMessageContent } from "@kasitek-labs/ui/agent";
 import {
   EmptyState,
   ErrorBanner,
@@ -77,6 +76,7 @@ test("public export map exposes the shared Spectra adapter entries", () => {
   const entries = [
     "./design-appearance",
     "./brand",
+    "./chat",
     "./icons",
     "./shell",
     "./fields",
@@ -112,6 +112,7 @@ test("new adapters avoid direct design runtime imports and unsafe overlay stacks
     "command-palette.tsx",
     "fields.tsx",
     "code.tsx",
+    "chat.tsx",
     "sidebar.tsx",
     "feedback.tsx",
     "data-table.tsx",
@@ -679,12 +680,4 @@ test("brand, icon and toast adapters use shared design exports", () => {
 
   assert.equal(CommandDialog, CommandPalette);
   assert.equal(typeof ConfirmDialog, "function");
-});
-
-test("admin plain AgentMessageContent stays provider-free", () => {
-  const html = render(
-    h(AgentMessageContent, { text: "Hello [E123]", format: "plain" }),
-  );
-  assert.match(html, /Hello \[1\]/);
-  assert.doesNotMatch(html, /kt-design|data-slot="dialog/);
 });

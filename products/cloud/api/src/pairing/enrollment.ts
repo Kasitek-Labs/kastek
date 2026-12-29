@@ -43,6 +43,7 @@ import { liveWorkspaceWithRole } from "./delegation.js";
 export const ENROLLMENT_PROTOCOL_VERSION = "1.0";
 export const ENROLLMENT_TOKEN_TTL_SECONDS = 300;
 export const ENROLLMENT_TOKEN_PREFIX = "nxe_";
+export const BROWSER_APPROVAL_PATH = "/ui/nexus/connect";
 export const ENROLLMENT_CLAIM_TYP = "nexus-enrollment-claim+jwt";
 export const ENROLLMENT_CLAIM_TYPE = "nexus-enrollment-claim";
 export const PAIRING_GRANT_TYPE = "nexus-pairing-grant";
@@ -467,6 +468,23 @@ export async function attachProvisionedManagedHost(
 function approvalUrlFor(config: CloudConfig, tokens: CloudTokenAuthority, enrollmentId: string): string {
   const base = (config.frontendUrl ?? tokens.issuer).replace(/\/+$/, "");
   return `${base}/settings/connections/new?enrollment=${encodeURIComponent(enrollmentId)}`;
+}
+
+export function browserApprovalHandoff(input: {
+  serverOrigin: string | null;
+  token: string;
+  issuer: string;
+}): { origin: string; url: string } | null {
+  if (!input.serverOrigin) return null;
+  const origin = endpointOrigin(input.serverOrigin);
+  const fragment = new URLSearchParams({
+    token: input.token,
+    cloudIssuer: input.issuer,
+  }).toString();
+  return {
+    origin,
+    url: `${origin}${BROWSER_APPROVAL_PATH}#${fragment}`,
+  };
 }
 
 function shellArg(value: string): string {
@@ -1136,6 +1154,11 @@ export function registerNexusEnrollmentRoutes(
         expectedServerUrl,
       }),
       approvalUrl,
+      browserApproval: browserApprovalHandoff({
+        serverOrigin: expectedServerUrl,
+        token,
+        issuer: tokens.issuer,
+      }),
     };
   });
 

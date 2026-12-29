@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { CodeBlock } from "@kasitek-labs/ui/code";
@@ -7,10 +7,12 @@ import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { Textarea } from "@kasitek-labs/ui/textarea";
+import { managedApi } from "../../lib/managed";
 import { useQuery } from "../../lib/useQuery";
+import { useSpectra } from "../../state/session";
 import { useWorkflow } from "../../state/workflow";
 import type { WorkflowRegression } from "../../lib/types";
-import { EmptyState, ErrorBanner, formatDate, Loading, Notice, StatusPill } from "../../components/ui";
+import { EmptyState, ErrorBanner, formatDate, Loading, Modal, Notice, StatusPill } from "../../components/ui";
 import { ActionFeedback, CapabilityBanner, JsonPreview, MetaGrid, PageIntro, useAction } from "../../components/workflow";
 
 const TRANSITIONS = [
@@ -32,15 +34,32 @@ function listTitle(item: WorkflowRegression): string {
 
 export function TriagePage() {
   const { client, mode, sourceKey, epoch, canEdit } = useWorkflow();
+  const { activeWorkspace } = useSpectra();
+  const workspaceId = activeWorkspace?.id ?? null;
   const base = mode === "direct" ? "/direct" : "";
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [runId, setRunId] = useState("");
-  const query = useQuery(["regressions", sourceKey, epoch, status], (signal) =>
-    client.listRegressions({ ...(status ? { status } : {}), ...(q.trim() ? { q: q.trim() } : {}) }, signal),
+  const [syncOpen, setSyncOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQ(q.trim()), 200);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+
+  const query = useQuery(["regressions", sourceKey, epoch, status, debouncedQ], (signal) =>
+    client.listRegressions({ ...(status ? { status } : {}), ...(debouncedQ ? { q: debouncedQ } : {}) }, signal),
   );
+  const recentRunsQuery = useQuery(
+    ["triage-sync-runs", workspaceId, epoch],
+    (signal) => managedApi.runs(workspaceId!, 30, signal),
+    mode === "managed" && syncOpen && Boolean(workspaceId),
+  );
+  const recentRuns = recentRunsQuery.data?.runs ?? [];
   const action = useAction();
   const items = useMemo(() => query.data ?? [], [query.data]);
+  const hasFilters = Boolean(status || debouncedQ);
 
   const sync = async (event: FormEvent) => {
     event.preventDefault();
@@ -49,7 +68,14 @@ export function TriagePage() {
     if (result) {
       query.reload();
       setRunId("");
+      setSyncOpen(false);
     }
+  };
+
+  const clearFilters = () => {
+    setStatus("");
+    setQ("");
+    setDebouncedQ("");
   };
 
   const counts = useMemo(() => {
@@ -60,71 +86,81 @@ export function TriagePage() {
 
   return (
     <div className="page">
-      <PageIntro eyebrow="Trust" title="Regressions & triage">
-        Track regressions, owners and resolved waivers.
-      </PageIntro>
+      <header className="page-head">
+        <div>
+          <h1>Regressions &amp; triage</h1>
+          <p>Track regressions, owners and waivers.</p>
+        </div>
+        {mode === "managed" && canEdit ? (
+          <div className="page-actions">
+            <Button variant="outline" size="sm" type="button" onClick={() => setSyncOpen(true)}>
+              Sync from run
+            </Button>
+          </div>
+        ) : null}
+      </header>
       <CapabilityBanner />
       <ActionFeedback error={action.error} notice={action.notice} />
-
-      {mode === "managed" ? (
-        <section className="panel stack">
-          <div className="panel-head">
-            <h2>Sync from a run</h2>
-          </div>
-          <form className="field-row" onSubmit={sync}>
-            <Label className="field field-grow">
-              <span>Run ID</span>
-              <Input value={runId} onChange={(event) => setRunId(event.target.value)} placeholder="run id" />
-            </Label>
-            <Button variant="default" type="submit" style={{ alignSelf: "end" }} disabled={action.busy || !runId.trim() || !canEdit}>
-              Sync regressions
-            </Button>
-          </form>
-          <p className="muted small">Sync creates or updates regression records for the run's comparison without modifying the run verdict or trial results.</p>
-        </section>
-      ) : (
-        <Notice tone="info">
-          Direct self-hosted servers do not expose a hosted regression sync endpoint. Compare and plan workflows create regression records
-          on the direct server; open them below to triage. Hosted sync is available in managed workspaces.
-        </Notice>
-      )}
 
       <section className="panel stack">
         <div className="toolbar">
           <div className="inline-filter">
             <Input type="search" aria-label="Search regressions" placeholder="Search case, run, title…" value={q} onChange={(event) => setQ(event.target.value)} />
           </div>
-          <div className="field" style={{ minWidth: 170 }}>
-            <Label htmlFor="triage-status-filter">Status</Label>
-            <Select
-              value={status || ANY_FILTER}
-              onValueChange={(value) => setStatus(value === ANY_FILTER ? "" : value)}
-            >
-              <SelectTrigger id="triage-status-filter" aria-label="Regression status filter">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ANY_FILTER}>Any</SelectItem>
-                <SelectItem value="open">open</SelectItem>
-                <SelectItem value="confirmed">confirmed</SelectItem>
-                <SelectItem value="resolved">resolved</SelectItem>
-                <SelectItem value="waived">waived</SelectItem>
-                <SelectItem value="reopened">reopened</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <Button variant="outline" size="sm" type="button" onClick={query.reload}>
-            Refresh
-          </Button>
-          <span className="muted small">
-            {items.length} item(s)
+          <Select
+            value={status || ANY_FILTER}
+            onValueChange={(value) => setStatus(value === ANY_FILTER ? "" : value)}
+          >
+            <SelectTrigger id="triage-status-filter" aria-label="Regression status filter" style={{ width: "auto", minWidth: 140 }}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY_FILTER}>All statuses</SelectItem>
+              <SelectItem value="open">Open</SelectItem>
+              <SelectItem value="confirmed">Confirmed</SelectItem>
+              <SelectItem value="resolved">Resolved</SelectItem>
+              <SelectItem value="waived">Waived</SelectItem>
+              <SelectItem value="reopened">Reopened</SelectItem>
+            </SelectContent>
+          </Select>
+          {status || q.trim() ? (
+            <Button variant="ghost" size="sm" type="button" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          ) : null}
+          <span className="muted small" style={{ marginLeft: "auto" }}>
+            {items.length} {items.length === 1 ? "item" : "items"}
             {Object.entries(counts).length > 0 ? ` · ${Object.entries(counts).map(([key, value]) => `${key} ${value}`).join(", ")}` : ""}
           </span>
         </div>
         <ErrorBanner error={query.error} onRetry={query.reload} />
         {query.loading && items.length === 0 ? <Loading label="Loading regressions…" /> : null}
         {!query.loading && items.length === 0 ? (
-          <EmptyState title="No regressions in this view">Try clearing filters, or sync regressions from a failing compare/plan run in managed mode.</EmptyState>
+          hasFilters ? (
+            <EmptyState
+              title="No matching regressions"
+              actions={
+                <Button variant="outline" size="sm" type="button" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              }
+            >
+              Try adjusting your search or status filter.
+            </EmptyState>
+          ) : (
+            <EmptyState
+              title="No regressions yet"
+              actions={
+                mode === "managed" && canEdit ? (
+                  <Button variant="outline" size="sm" type="button" onClick={() => setSyncOpen(true)}>
+                    Sync from run
+                  </Button>
+                ) : undefined
+              }
+            >
+              Regressions appear here when a run fails against a baseline.
+            </EmptyState>
+          )
         ) : null}
         {items.length > 0 ? (
           <Table className="data-table">
@@ -168,6 +204,54 @@ export function TriagePage() {
             </Table>
         ) : null}
       </section>
+
+      {syncOpen ? (
+        <Modal title="Sync regressions from run" onClose={() => { if (!action.busy) setSyncOpen(false); }}>
+          <form className="form-stack" onSubmit={sync}>
+            {recentRunsQuery.loading && !recentRunsQuery.data ? (
+              <Loading label="Loading recent runs…" />
+            ) : recentRuns.length > 0 ? (
+              <div className="field">
+                <Label htmlFor="triage-sync-run-select">Recent run</Label>
+                <Select
+                  value={recentRuns.some((r) => r.id === runId) ? runId : undefined}
+                  onValueChange={setRunId}
+                >
+                  <SelectTrigger id="triage-sync-run-select">
+                    <SelectValue placeholder="Choose a run…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {recentRuns.map((run) => (
+                      <SelectItem key={run.id} value={run.id}>
+                        {run.suiteSnapshot.name} · {run.targetSnapshot.name} · {run.id.slice(0, 8)} ({run.status})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <p className="muted small">No runs in this workspace yet. Run a suite first or paste a run ID below.</p>
+            )}
+            <div className="field">
+              <Label htmlFor="triage-sync-run-id">Run ID</Label>
+              <Input
+                id="triage-sync-run-id"
+                value={runId}
+                onChange={(event) => setRunId(event.target.value)}
+                placeholder={recentRuns.length > 0 ? "Selected run ID or paste another" : "Paste a run ID"}
+              />
+            </div>
+            <div className="page-actions">
+              <Button type="button" variant="outline" onClick={() => setSyncOpen(false)} disabled={action.busy}>
+                Cancel
+              </Button>
+              <Button variant="default" type="submit" disabled={action.busy || !runId.trim() || !canEdit}>
+                {action.busy ? "Syncing…" : "Sync regressions"}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
     </div>
   );
 }

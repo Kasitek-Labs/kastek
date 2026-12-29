@@ -9,13 +9,18 @@ import type { FetchLike } from "../hosts/verify.js";
 
 const SESSION_COOKIE = "kasitek_cloud_session";
 const OIDC_COOKIE = "kasitek_cloud_oidc";
-const SESSION_TTL_SECONDS = 12 * 60 * 60;
+const SESSION_IDLE_TTL_SECONDS = 7 * 24 * 60 * 60;
+const SESSION_MAX_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_RENEWAL_WINDOW_SECONDS = SESSION_IDLE_TTL_SECONDS / 2;
+const LEGACY_SESSION_TTL_SECONDS = 12 * 60 * 60;
+const SESSION_CLOCK_SKEW_SECONDS = 60;
 
 interface SessionPayload {
   iss: string;
   sub: string;
   email: string;
   name: string;
+  issuedAt: number;
   exp: number;
 }
 
@@ -276,11 +281,54 @@ export function createOryAuth(options: {
   };
 
   const readSession = (request: FastifyRequest): SessionPayload | null => {
+    const now = Math.floor(Date.now() / 1000);
     const token = parseCookieHeader(request.headers.cookie)[SESSION_COOKIE];
-    const payload = decodeSigned<SessionPayload>(token, secret);
-    if (!payload || typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    if (payload.iss !== ory.issuer || !payload.sub || !payload.email) return null;
-    return payload;
+    const payload = decodeSigned<Partial<SessionPayload>>(token, secret);
+    if (!payload || typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return null;
+    if (payload.iss !== ory.issuer || typeof payload.sub !== "string" || !payload.sub) return null;
+    if (typeof payload.email !== "string" || !payload.email) return null;
+    const exp = Math.floor(payload.exp);
+    if (exp <= now) return null;
+    let issuedAt: number;
+    if (payload.issuedAt === undefined) {
+      // Legacy 12-hour cookies had no login timestamp. Use the earliest plausible
+      // login time (expiry minus the old fixed TTL) so the 30-day cap stays bounded.
+      issuedAt = exp - LEGACY_SESSION_TTL_SECONDS;
+    } else {
+      if (typeof payload.issuedAt !== "number" || !Number.isFinite(payload.issuedAt)) return null;
+      issuedAt = Math.floor(payload.issuedAt);
+    }
+    if (issuedAt > now + SESSION_CLOCK_SKEW_SECONDS) return null;
+    const maxExpiry = issuedAt + SESSION_MAX_LIFETIME_SECONDS;
+    if (maxExpiry <= now || exp > maxExpiry) return null;
+    if (typeof payload.name !== "string") return null;
+    return {
+      iss: payload.iss,
+      sub: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      issuedAt,
+      exp,
+    };
+  };
+
+  const serializeSessionCookie = (session: SessionPayload, now: number): string =>
+    serializeCookie(SESSION_COOKIE, encodeSigned(session, secret), {
+      maxAge: session.exp - now,
+      path: "/",
+      secure: secureCookies(config),
+      sameSite: "Lax",
+    });
+
+  const renewalCookie = (request: FastifyRequest): string | null => {
+    const now = Math.floor(Date.now() / 1000);
+    const session = readSession(request);
+    if (!session) return null;
+    const maxExpiry = session.issuedAt + SESSION_MAX_LIFETIME_SECONDS;
+    if (maxExpiry <= now || session.exp - now > SESSION_RENEWAL_WINDOW_SECONDS) return null;
+    const exp = Math.min(now + SESSION_IDLE_TTL_SECONDS, maxExpiry);
+    if (exp <= session.exp) return null;
+    return serializeSessionCookie({ ...session, exp }, now);
   };
 
   const principalFor: PrincipalResolver = async (request) => {
@@ -300,6 +348,22 @@ export function createOryAuth(options: {
   };
 
   const registerRoutes = (app: FastifyInstance): void => {
+    app.addHook("onSend", async (request, reply, payload) => {
+      const pathname = request.url.split("?")[0] ?? "";
+      if (pathname.startsWith("/api/auth/")) return payload;
+      const cookie = renewalCookie(request);
+      if (!cookie) return payload;
+      const existing = reply.getHeader("set-cookie");
+      if (existing === undefined) {
+        reply.header("set-cookie", cookie);
+      } else if (Array.isArray(existing)) {
+        reply.header("set-cookie", [...existing.map(String), cookie]);
+      } else {
+        reply.header("set-cookie", [String(existing), cookie]);
+      }
+      return payload;
+    });
+
     app.get("/api/auth/config", async () => ({
       mode: "ory",
       loginUrl: "/api/auth/login",
@@ -450,22 +514,16 @@ export function createOryAuth(options: {
         displayName,
       });
       await store.ensureDefaultWorkspace(account.id);
+      const now = Math.floor(Date.now() / 1000);
       const session: SessionPayload = {
         iss: discovery.issuer,
         sub: subject,
         email,
         name: displayName,
-        exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+        issuedAt: now,
+        exp: now + SESSION_IDLE_TTL_SECONDS,
       };
-      reply.header("set-cookie", [
-        clearTx,
-        serializeCookie(SESSION_COOKIE, encodeSigned(session, secret), {
-          maxAge: SESSION_TTL_SECONDS,
-          path: "/",
-          secure: secureCookies(config),
-          sameSite: "Lax",
-        }),
-      ]);
+      reply.header("set-cookie", [clearTx, serializeSessionCookie(session, now)]);
       return redirectToFrontend(reply, tx.returnTo);
     });
 

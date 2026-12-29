@@ -13,5 +13,7 @@ current typed Growth action API. A media ID or provider URL in model text is not
 The old AgentResponse@1, installation media handlers and Growth customer-widget previews are
 removed. Growth's text assistant does not silently expose personal uploads or customer attachments.
 
-Standalone Agents owns its own artifact and customer-channel adapters. Current support is
-recorded in its [source boundary](https://github.com/Kasitek-Labs/kastek/blob/main/products/agents/docs/source-boundary.md).
+Agent Server owns its own artifact and customer-channel adapters in the independent
+[`Kasitek-Labs/agents`](https://github.com/Kasitek-Labs/agents) repository. Its documentation
+records current media and channel support; the former `products/agents/` source is retired from
+this monorepo.

@@ -30,7 +30,7 @@ import { parseOptionalDatetime } from "../services/social/common.js";
 import { delegatedSocialAuthority } from "./delegation.js";
 import { stampSocialPublicationAccounts, lockReviewedSocialAccounts } from "../services/social/account-admission.js";
 import { prepareGrowthMediaTransfer, finalizeGrowthMediaTransfer, type PrepareGrowthMediaTransferInput } from "./media-transfers.js";
-import type { GrowthReadDetails } from "./read-access.js";
+import type { GrowthReadDetails } from "./types.js";
 
 const text = (input: GrowthOperationInput, key: string) => input[key] as string;
 const object = (input: GrowthOperationInput, key: string) => input[key] as Record<string, unknown>;

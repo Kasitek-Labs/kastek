@@ -144,6 +144,10 @@ function applyTopOwner(): void {
   clearAppliedScope(portalRoot);
   applyPortalAppearance(portalRoot, top.appearance, top.resolvedTheme);
   applyPortalScope(portalRoot, top.scope);
+  // Mirror typography/tokens and scoped selectors, never the app's layout box.
+  // Overlays position themselves; a full-height provider class must not add
+  // another viewport beneath the application.
+  portalRoot.style.setProperty("display", "contents");
 }
 
 function ensurePortalRoot(): HTMLDivElement | null {

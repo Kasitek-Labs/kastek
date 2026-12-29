@@ -25,7 +25,6 @@ import { oauthAppUseLabel } from "../../oauthApps";
 import { ToolIcon } from "../../ToolIcon";
 import type { McpAuthType, McpTransportType } from "../../toolBindings";
 import {
-  catalogueAuthLabel,
   catalogueAuthOptions,
   catalogueDestination,
   cataloguePublisher,
@@ -61,7 +60,7 @@ interface ConnectMcpDialogProps {
   pushToast: (message: string, tone?: "success" | "info" | "danger") => void;
   createConnection: ToolDiscoveryController["createConnection"];
   startOAuth: ToolDiscoveryController["startOAuth"];
-  openDiscoveryReview: ToolDiscoveryController["openDiscoveryReview"];
+  finishConnection: ToolDiscoveryController["finishConnection"];
 }
 
 function authOptionLabel(value: McpAuthType): string {
@@ -86,7 +85,7 @@ export function ConnectMcpDialog({
   pushToast,
   createConnection,
   startOAuth,
-  openDiscoveryReview,
+  finishConnection,
 }: ConnectMcpDialogProps) {
   const epochRef = useRef(epoch);
   epochRef.current = epoch;
@@ -368,8 +367,7 @@ export function ConnectMcpDialog({
         pushToast(oauthErrorWithCallback(result.error), "danger");
       }
     } else {
-      pushToast(`“${connection.name}” created.`);
-      void openDiscoveryReview(connection, { discover: true });
+      void finishConnection(connection);
     }
   };
 
@@ -438,8 +436,7 @@ export function ConnectMcpDialog({
         pushToast(oauthErrorWithCallback(result.error), "danger");
       }
     } else {
-      pushToast(`“${connection.name}” created.`);
-      void openDiscoveryReview(connection, { discover: true });
+      void finishConnection(connection);
     }
   };
 
@@ -504,49 +501,34 @@ export function ConnectMcpDialog({
                       tone={effectiveListing.verification === "verified" ? "success" : "neutral"}
                       label={effectiveListing.verification === "verified" ? "Verified" : "Community"}
                     />
-                    {readiness ? (
+                    {readiness && readiness.state !== "connectable" ? (
                       <StatusPill
                         status={readiness.state}
                         tone={
-                          readiness.state === "connectable"
-                            ? "success"
-                            : readiness.state === "setup_required"
-                              ? "warning"
-                              : "danger"
+                          readiness.state === "setup_required" ? "warning" : "danger"
                         }
                         label={readiness.label}
                       />
                     ) : null}
-                    {effectiveListing.risk ? (
-                      <StatusPill
-                        status={`risk-${effectiveListing.risk}`}
-                        tone={
-                          effectiveListing.risk === "high"
-                            ? "warning"
-                            : "neutral"
-                        }
-                        label={`Risk: ${effectiveListing.risk}`}
-                      />
-                    ) : null}
-                    <StatusPill
-                      status="auth"
-                      tone="neutral"
-                      label={catalogueAuthLabel(effectiveListing)}
-                    />
                   </div>
-                  <div className="cell-sub">
-                    Publisher: {cataloguePublisher(effectiveListing)}
-                  </div>
-                  <div className="cell-sub">
-                    Destination: <span className="mono">{catalogueDestination(effectiveListing)}</span>
-                    {effectiveListing.transport ? ` · ${effectiveListing.transport}` : ""}
-                  </div>
-                  {effectiveListing.requiresSetup || setupNote ? (
+                  <details>
+                    <summary className="cell-sub">Connection details</summary>
+                    <div className="cell-sub">
+                      Publisher: {cataloguePublisher(effectiveListing)}
+                    </div>
+                    <div className="cell-sub">
+                      Destination: <span className="mono">{catalogueDestination(effectiveListing)}</span>
+                      {effectiveListing.transport ? ` · ${effectiveListing.transport}` : ""}
+                    </div>
+                  </details>
+                  {effectiveListing.requiresSetup || readiness?.state === "setup_required" || incompatible ? (
                     <div className="cell-sub">
                       {setupNote ?? "Additional setup is required."}
                     </div>
                   ) : null}
                   {setupSteps.length > 0 ? (
+                    <details>
+                      <summary className="cell-sub">Setup instructions</summary>
                     <ul className="plain-list" style={{ margin: 0, paddingLeft: 16 }}>
                       {setupSteps.map((step, index) => (
                         <li key={`${index}-${step}`} className="cell-sub">
@@ -554,6 +536,7 @@ export function ConnectMcpDialog({
                         </li>
                       ))}
                     </ul>
+                    </details>
                   ) : null}
                   {requiredHeaders.length > 0 ? (
                     <div className="cell-sub">

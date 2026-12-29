@@ -99,6 +99,7 @@ export interface ProviderDefaultBinding {
 }
 
 export interface ProviderConnectionModel {
+  reasoningEfforts?: string[];
   id: string;
   name?: string;
   contextLength?: number;

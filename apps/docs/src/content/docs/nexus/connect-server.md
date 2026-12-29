@@ -15,12 +15,13 @@ A Nexus connection records the location and credential for an Agent Server. Nexu
 
 ## Add a connection
 
-1. Open **Settings → Connections**.
-2. Select **Connect Agent Server**.
-3. Enter a **Name**, the **Server URL**, and the optional **API credential**.
-4. Select **Connect**. Nexus reports **Checking…** while it contacts the server.
+1. Open **Settings → Connections** and select **Connect Nexus server**.
+2. Enter a name, the running Agent Server’s URL, and choose permissions.
+3. Select **Connect**. Nexus checks the server and opens the server’s approval page.
+4. Sign in to the Agent Server as an administrator and approve the request. Nexus connects automatically with only the permissions approved by both sides.
+5. If the approval window is blocked or closed, select **Open approval** or **Cancel**. Pending links reopened after the one-time token is gone offer **Restart** to start a fresh request.
 
-If the check succeeds, Nexus opens the connection detail page. If it fails, the form stays open with the error message so you can correct the URL or credential and retry.
+Server details are under **Details**. **Advanced** contains the manual setup commands and single-use pairing code fallback for administrators who cannot use browser approval.
 
 ## Check connection health
 

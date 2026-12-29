@@ -1,3 +1,3 @@
-import { mountDashboard } from "@kasitek/product-lab/mount";
+import { mountDashboard } from "@kasitek-labs/dashboard/mount";
 
 mountDashboard(document.getElementById("root"), "demo");

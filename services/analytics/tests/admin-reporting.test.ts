@@ -19,7 +19,7 @@ test("admin Analytics aggregates each promoted generation with bounded scoped co
   const registry=await loadRegistry();
   const metric=registry.metrics.find(m=>m.key==="conversation.lifecycle_events")!;assert(metric);
   async function scope(kind:string,external:string,parent:string|null=null,timezone="UTC"){
-   const service=kind==="core_organization"?"core":kind==="agents_organization"?"agent-platform":"tenant-platform";
+   const service=kind==="core_organization"?"core":"tenant-platform";
    return String((await f.pool.query(`INSERT INTO analytics.reporting_scope(scope_kind,owning_source_service,external_source_id,parent_scope_id,status,reporting_timezone)
      VALUES($1,$2,$3,$4,'active',$5) RETURNING scope_id`,[kind,service,external,parent,timezone])).rows[0].scope_id);
   }
@@ -40,14 +40,15 @@ test("admin Analytics aggregates each promoted generation with bounded scoped co
   const path=(product="growth",extra="")=>ADMIN_REPORTING_PATH+"?"+new URLSearchParams({product,start,end,timezone:"UTC",metrics:metric.key+"@1"})+extra;
   const headers=(url:string)=>({[ADMIN_AUTHORITY_HEADER]:createAdminAuthority({secret,audience:"analytics",actor:{id:"admin-actor",role:"viewer"},method:"GET",path:url,capability:"admin:report"})});
   assert.equal((await app.inject(path())).statusCode,403);
+  assert.equal((await app.inject({url:path("agents"),headers:headers(path("agents"))})).statusCode,400);
   const response=await app.inject({url:path(),headers:headers(path())});assert.equal(response.statusCode,200,response.body);
   const report=response.json();assert.equal(report.includedScopeCount,2);assert.equal(report.totalScopeCount,2);assert.equal(report.hasMore,false);
   assert.deepEqual(report.trends[0].series.map((p:any)=>p.value),["11"]);assert.equal(report.trends[0].key,metric.key);
   const base=await app.listen({host:"127.0.0.1",port:0});
   const client=new AnalyticsReportingClient(base,"unused-resolver-for-admin");
   const integrated=await loadAdminTrends("growth","admin-actor",parseAdminReportQuery({start,end,timezone:"UTC"}),async()=>({client,adminAuthority:{secret,role:"viewer"}}));
-  assert.equal(integrated.length,6);assert.equal(integrated.find(m=>m.key===metric.key)?.series[0]?.value,"11");
-  assert.equal(integrated.find(m=>m.key==="agent.native.root_tasks.completed")?.availability,"unavailable");
+  assert.equal(integrated.length,4);assert.equal(integrated.find(m=>m.key===metric.key)?.series[0]?.value,"11");
+  assert.equal(integrated.find(m=>m.key==="agent.native.root_tasks.completed"),undefined);
   await f.pool.query("UPDATE analytics.analytics_source_state SET latest_source_timestamp=NULL");
   const unknown=(await app.inject({url:path(),headers:headers(path())})).json();
   assert.equal(unknown.trends[0].availability,"partial");

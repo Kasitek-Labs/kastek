@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const roots = {
   growth: 'products/growth/web',
-  agents: 'products/agents/web',
   agency: 'products/agency/web',
   cloud: 'products/cloud/web',
   spectra: 'products/spectra/web',
@@ -14,14 +13,12 @@ const roots = {
 };
 const backendEnv = {
   growth: 'CORE_API_BASE_URL',
-  agents: 'AGENTS_API_PROXY_TARGET',
   agency: 'TENANT_BACKEND_URL',
   cloud: 'CLOUD_API_PROXY_TARGET',
   spectra: 'SPECTRA_API_PROXY_TARGET',
 };
 const apiSources = {
   growth: '(/api(?:/.*)?|/v1(?:/.*)?|/mcp|/oauth/(?:authorize|register|token|revoke))',
-  agents: '(/api(?:/.*)?|/mcp|/oauth/(?:authorize|register|token|revoke)|/\\.well-known/oauth-(?:authorization-server|protected-resource)(?:/mcp)?)',
   agency: '/api/tenant(?:/(.*))?',
   cloud: '(/api(?:/.*)?|/health|/\\.well-known/nexus(?:/.*)?|/v1(?:/.*)?)',
   spectra: '(/api(?:/.*)?|/health|/\\.well-known/spectra-server-pairing(?:/.*)?)',

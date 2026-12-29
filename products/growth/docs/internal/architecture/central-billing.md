@@ -3,14 +3,16 @@ id: central-billing
 title: Central billing service
 sidebar_position: 4
 owner: platform-engineering
-last_reviewed: 2026-11-10
+last_reviewed: 2026-12-29
 ---
 
 # Central billing service
 
-`services/billing/` is the system of record for money and commercial access. Growth, Agents, and
-Agency keep their own databases, identities, and feature definitions. They link a tenant to a
-billing account and receive a signed entitlement snapshot from the billing service.
+`services/billing/` is the system of record for money and commercial access. Growth, Nexus
+(`agents` product key), and Agency keep their own databases, identities, and feature definitions.
+They link a tenant to a billing account and receive a signed entitlement snapshot from the billing
+service. The retired standalone Agents product no longer has a billing tenant; Nexus retains the
+`agents` product key for its subscriptions, managed inference and usage.
 
 ## What the service owns
 
@@ -65,8 +67,8 @@ Paystack can return a successful charge without a subscription code. Activation 
 from the numeric customer ID and the plan, then stores it on the subscription. If resolution fails,
 the `subscription.create` webhook remains the fallback that fills the code later.
 
-One billing account can hold subscriptions for Growth, Agents, and Agency. Invoices remain
-per subscription in v1 and are grouped by product in product billing surfaces.
+One billing account can hold subscriptions for Growth, Nexus (`agents`) and Agency. Invoices
+remain per subscription in v1 and are grouped by product in product billing surfaces.
 
 ## Cancellation
 
@@ -77,8 +79,8 @@ a new checkout.
 
 ## Account linking
 
-A billing account links to one active product workspace per product. Growth and Agents can share
-one payer account when both of these match:
+A billing account links to one active product workspace per product. Growth and Nexus (`agents`)
+can share one payer account when both of these match:
 
 - the workspace owner's shared OIDC issuer and subject;
 - the normalized verified billing email.
@@ -159,17 +161,17 @@ plan code. Free plans are active.
 | Growth | Starter | R350 | $10 | Campaigns, content, agents, 3 seats, 2 channels and 1,000 recipients |
 | Growth | Growth | R999 | $25 | 10 seats, 5 channels, 5,000 recipients and workspace analytics |
 | Growth | Scale | R1,999 | $60 | 25 seats, 15 channels, 25,000 recipients and onboarding |
-| Agents | Free | R0 | $1 | One agent and one channel |
-| Agents | Starter | R350 | $10 | Three agents, human handoff and 100 crawl pages |
-| Agents | Growth | R999 | $25 | Ten agents, assignment, analytics and unbranded widgets |
-| Agents | Scale | R1,999 | $60 | 25 agents, 10 channels and 2,000 crawl pages |
-| Agents | Reseller | R4,999 | $150 | 50 agents, 25 channels, 5,000 crawl pages and dedicated support |
+| Nexus (`agents`) | Free | R0 | $1 | One agent and one channel |
+| Nexus (`agents`) | Starter | R350 | $10 | Three agents, human handoff and 100 crawl pages |
+| Nexus (`agents`) | Growth | R999 | $25 | Ten agents, assignment, analytics and unbranded widgets |
+| Nexus (`agents`) | Scale | R1,999 | $60 | 25 agents, 10 channels and 2,000 crawl pages |
+| Nexus (`agents`) | Reseller | R4,999 | $150 | 50 agents, 25 channels, 5,000 crawl pages and dedicated support |
 | Agency | Free | R0 | $0 | One client workspace |
 | Agency | Partner | R2,999 | $50 | Ten client workspaces and five staff seats |
 
 Growth seats, channels, campaign recipients, social publishes and public API requests are enforced.
-Agents agents, channels, crawl pages, handoff, assignment, badge removal and team seats are enforced.
-Agency limits remain `display_only` while Agency is deferred.
+Nexus (`agents`) agent, channel, crawl-page, handoff, assignment, badge-removal and team-seat
+limits are enforced. Agency limits remain `display_only` while Agency is deferred.
 
 ## AI usage credits
 
@@ -179,13 +181,10 @@ prices, grants, balances, and refunds all use the same unit.
 
 Two policies apply, chosen by who pays the model provider.
 
-- **Managed models** debit the allowance at provider list price. A settled operation already records
-  its exact cost in `agents_platform.model_cost_reservations.actual_micros`, quoted from the
-  pricing captured in the task's admitted model route. Root settlement sums those costs where the
-  connection custody is `platform_managed` into `usage_ledger.managed_cost_micros`. Standalone
-  Agents forwards that figure as the `agent_ai_cost` meter; Growth forwards it as
-  `growth_ai_cost`. Both meters are priced at 1 credit per micro-USD, so the debit equals the
-  provider cost. There is no markup.
+- **Managed models** debit the allowance at provider list price. Settlement records exact provider
+  cost from the admitted model route and sums it into `usage_ledger.managed_cost_micros`. Nexus
+  managed inference settles `agent_ai_cost`; Growth forwards `growth_ai_cost`. Both meters are
+  priced at 1 credit per micro-USD, so the debit equals the provider cost. There is no markup.
 - **Customer-supplied keys** do not debit the allowance. Their operations contribute zero to
   `managed_cost_micros`. Tokens are still recorded, and `agent_tokens` and `growth_agent_tokens`
   remain as analytics meters priced at zero.
@@ -194,11 +193,12 @@ An operation whose provider usage stayed unknown settles as `unknown`. Billing c
 upper bound so an unresolved call is not free; the model usage report shows the same figure.
 
 Growth does not wait for a client to open a task. Its billing worker pulls the settled-usage feed
-`POST /internal/v1/products/growth/usage` from Agents every cycle. The feed is tenant-scoped,
-returns ledger rows ordered by settlement time, and carries a microsecond text cursor so a row is
-not replayed by millisecond truncation. Growth writes each row to `BillingUsageOutbox` once per
-meter, keyed by task ID with `:cost` and `:tokens` suffixes. Standalone Agents forwards through
-`billing_usage_forwarded`, keyed the same way on `agents:task:<id>`.
+`POST /internal/v1/products/growth/usage` from the separately deployed Agent Server every cycle.
+The feed is tenant-scoped, returns ledger rows ordered by settlement time, and carries a microsecond
+text cursor so a row is not replayed by millisecond truncation. Growth writes each row to
+`BillingUsageOutbox` once per meter, keyed by task ID with `:cost` and `:tokens` suffixes. Nexus
+managed inference settles `agent_ai_cost` directly through the billing product authority; the
+former standalone Agents `billing_usage_forwarded` path is retired.
 
 Usage events are idempotent and debit the account ledger. Products record local usage and forward
 it through a durable outbox where available; the billing service is the settlement authority.
@@ -206,31 +206,22 @@ Credit top-ups are not self-serve in v1. Admin grants are the only purchase path
 
 ## Managed model catalogue
 
-A platform-managed connection stores its exposed models in
-`agents_platform.model_provider_connections.managed_model_ids`. `managed_model_id` remains the
-default model and the fallback for rows created before the allowlist existed.
+Agent Server model-provider configuration and managed model catalogue live in the independent
+`Kasitek-Labs/agents` repository. Nexus managed inference, its allowlisted free-credit and paid
+models, and its credit reservations are documented in
+[Nexus managed inference](https://github.com/Kasitek-Labs/kastek/blob/main/products/cloud/docs/managed-inference.md).
 
-`managedModelDefaultFromEnvironment` provisions the connection once per organization from the
-curated list in `defaultManagedModelIds`, overridable with `AGENTS_DEFAULT_MODEL_IDS`. The allowlist
-must include the default model, and a configured model that the provider no longer lists is marked
-unavailable rather than silently dropped.
-
-Free plans keep the free managed models. `ModelProviderStore.cachedModels` filters paid models for
-them, and admission independently rejects them with `MODEL_PLAN_REQUIRED`; the picker filter is not
-an authorization boundary. Customer-supplied provider keys are a paid-plan capability enforced in
-`ModelProviderStore.create`.
-
-AI usage stops when the available credit balance reaches zero. Growth checks the balance before
-messages, task continuation, task instructions and review approval; Agents checks it at task
-admission for platform-managed routes and caps a managed task's model cost at the remaining
-balance. Customer-supplied connections keep running at zero because they never debit the allowance.
-Both products return an upgrade-required error instead of starting new work, and their usage panels
-warn at 80% and 100%.
-A task already running may settle with a shortfall, which is not billed as overage. Concurrent
-tasks admitted against the same balance can each reserve the full remainder, so the last burst can
-overshoot by at most the number of concurrent roots. The dollar credit balance is the
-customer-facing allowance; the Agents `limit.agent_tokens` limit is not granted by new plan versions
-because the credit balance provides the stop.
+Free plans keep the free managed models, and admission independently rejects paid models with
+`MODEL_PLAN_REQUIRED`. Customer-supplied provider keys are a paid-plan capability. AI usage stops
+when the available credit balance reaches zero: Growth checks the balance before messages, task
+continuation, task instructions and review approval, and Nexus checks it for managed inference.
+Customer-supplied connections keep running at zero because they never debit the allowance. Products
+return an upgrade-required error instead of starting new work, and their usage panels warn at 80%
+and 100%. A task already running may settle with a shortfall, which is not billed as overage.
+Concurrent work admitted against the same balance can reserve the full remainder, so a burst can
+overshoot by at most its concurrency. The dollar credit balance is the customer-facing allowance;
+the `limit.agent_tokens` limit is not granted by new plan versions because the credit balance
+provides the stop.
 
 ## Free plan, trial, and grace
 
@@ -301,8 +292,8 @@ available for support operations.
 - Growth shows plan pricing, AI usage, invoices, trial start, checkout, and renewal controls.
 - Growth exposes `GET /api/public/plans` for the public `/pricing` page. It returns only active,
   customer-visible catalog plans and does not require a workspace session.
-- Agents settings shows the current plan, AI usage, plan prices, checkout, invoices, and open
-  billing issues.
+- Nexus workspace billing shows the current plan, AI usage, plan prices, checkout, invoices, and
+  open billing issues.
 - Agency Billing remains read-only while its paid plan stays draft.
 
 Agency plan changes and payment method updates are not self-serve in this release.
@@ -319,9 +310,9 @@ Each product exposes `GET /api/public/plans` for its public pricing page. The en
   unavailable.
 
 The canonical pricing hosts are `https://app.kasitek.co.za/pricing` for Growth and
-`https://agents.kasitek.co.za/pricing` for Agents. The Labs `/pricing` page routes to those product
-pages and contains no prices of its own. Each product pricing page is indexable and listed in its
-own sitemap.
+`https://nexus.kasitek.co.za/pricing` for Nexus. The retired `https://agents.kasitek.co.za` host is
+not a current pricing surface. The Labs `/pricing` page routes to the configured product pages and
+contains no prices of its own.
 
 ## Live publication gate
 
@@ -333,6 +324,9 @@ version for the same plan and currency; existing subscribers remain pinned to th
 versions.
 
 ## Sandbox verification
+
+Historical entries below labeled Agents describe the retired standalone Agents product before its
+retirement; billing retains the same `agents` product key for Nexus.
 
 On 2026-11-08 the original Growth plans were published against Paystack test mode:
 

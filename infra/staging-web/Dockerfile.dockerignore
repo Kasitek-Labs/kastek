@@ -21,7 +21,6 @@
 !packages/server-support/**
 !products/growth/web/**
 !products/agency/web/**
-!products/agents/web/**
 !infra/staging-web/**
 !apps/console/**
 !apps/docs/**

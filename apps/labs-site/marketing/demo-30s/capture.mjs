@@ -1,4 +1,4 @@
-import { chromium } from "/home/enoch/aworkspace/kasitek-labs/kastek/products/agents/web/node_modules/@playwright/test/index.mjs";
+import { chromium } from "../../../../packages/dashboard/node_modules/@playwright/test/index.mjs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

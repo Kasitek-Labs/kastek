@@ -31,6 +31,9 @@ import {
 import { Toaster } from "@kasitek-labs/ui/sonner";
 import { CloudApiError, cloudApi, errorMessage } from "./api";
 import { clearAllDirectCredentials } from "./nexusTransport";
+import { CLOUD_SESSION_EXPIRED_EVENT } from "@/nexus-ui/api";
+
+export { CLOUD_SESSION_EXPIRED_EVENT };
 
 export type ThemeMode = "light" | "dark";
 
@@ -63,6 +66,10 @@ const PUBLIC_SURFACE_PATHS = new Set(["/", "/pricing", "/get-started", "/login"]
 
 export function isNexusPublicSurfacePath(pathname: string): boolean {
   return PUBLIC_SURFACE_PATHS.has(pathname);
+}
+
+export function cloudLoginPath(returnTo: string): string {
+  return `/login?returnTo=${encodeURIComponent(returnTo)}`;
 }
 
 /** Keeps document-level surface/theme attributes in sync before and during render. */
@@ -230,6 +237,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [localTheme, setLocalTheme] = useState<ThemeMode>(fallbackTheme);
   const accountIdRef = useRef<string | null>(null);
+  const cloudSessionRevalidateRef = useRef<Promise<void> | null>(null);
 
   const theme: ThemeMode = shared?.resolvedTheme ?? localTheme;
   const setTheme = useCallback(
@@ -263,8 +271,10 @@ export function CloudProvider({ children }: { children: ReactNode }) {
       });
     } catch (cause) {
       if (cause instanceof CloudApiError && cause.status === 401) {
-        accountIdRef.current = null;
-        clearAllDirectCredentials();
+        // Cloud sign-in expiry must not purge paired host access or DPoP keys:
+        // completing sign-in restores the same workspace connection without re-pairing.
+        // Remember the previous identity so signing in as a different account
+        // still invalidates its cached access on the next successful load.
         setAccount(null);
         setWorkspaces([]);
         setActiveWorkspaceId(null);
@@ -280,6 +290,21 @@ export function CloudProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleCloudSessionExpired = () => {
+      // Re-check the actual Cloud session before routing to sign-in. A valid
+      // session keeps the current UI mounted, avoiding a false redirect loop.
+      if (cloudSessionRevalidateRef.current) return;
+      const pending = load().finally(() => {
+        if (cloudSessionRevalidateRef.current === pending) cloudSessionRevalidateRef.current = null;
+      });
+      cloudSessionRevalidateRef.current = pending;
+    };
+    window.addEventListener(CLOUD_SESSION_EXPIRED_EVENT, handleCloudSessionExpired);
+    return () => window.removeEventListener(CLOUD_SESSION_EXPIRED_EVENT, handleCloudSessionExpired);
   }, [load]);
 
   useEffect(() => {

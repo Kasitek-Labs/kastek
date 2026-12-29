@@ -4,9 +4,8 @@ import { AnalyticsReportingClient, ReportingGrantIssuer, withScope } from "./ana
 import { SerdeFloat } from "./json.js";
 
 export const PRODUCT_TREND_METRICS = {
-  agents: ["agent.native.root_tasks.completed", "agent.native.root_tasks.failed", "agent.native.model.input_tokens", "agent.native.model.output_tokens", "agent.native.model.unknown_usage"],
-  growth: ["conversation.lifecycle_events", "campaign.recipients.sent", "campaign.recipients.delivered", "campaign.recipients.failed", "agent.native.root_tasks.completed", "agent.native.root_tasks.failed"],
-  agency: ["tenant.leads.lifecycle_events", "tenant.clients.lifecycle_events", "tenant.client.assignment_events", "agent.native.root_tasks.completed", "agent.native.root_tasks.failed"],
+  growth: ["conversation.lifecycle_events", "campaign.recipients.sent", "campaign.recipients.delivered", "campaign.recipients.failed", ],
+  agency: ["tenant.leads.lifecycle_events", "tenant.clients.lifecycle_events", "tenant.client.assignment_events", ],
 } as const;
 export const ADMIN_TREND_DOMAINS: Record<string, AdminReportDomain> = {
   "conversation.lifecycle_events":"usage",
@@ -16,11 +15,6 @@ export const ADMIN_TREND_DOMAINS: Record<string, AdminReportDomain> = {
   "tenant.leads.lifecycle_events":"adoption",
   "tenant.clients.lifecycle_events":"adoption",
   "tenant.client.assignment_events":"adoption",
-  "agent.native.root_tasks.completed":"reliability",
-  "agent.native.root_tasks.failed":"reliability",
-  "agent.native.model.input_tokens":"usage",
-  "agent.native.model.output_tokens":"usage",
-  "agent.native.model.unknown_usage":"reliability",
 };
 type Product = keyof typeof PRODUCT_TREND_METRICS;
 export type AdminTrendDependencies = {client: AnalyticsReportingClient; issuer?: ReportingGrantIssuer; adminAuthority?: {secret:string;role:string}};
@@ -50,7 +44,7 @@ export async function loadAdminTrends(product: Product, principalId: string, que
     const {issuer,adminAuthority}=configured;
     // One deadline covers resolution and querying, leaving the product snapshot usable.
     const client=configured.client.withSignal(AbortSignal.timeout(4000));
-    if (product==="agents" || !query.organizationId) {
+    if (!query.organizationId) {
       if (!adminAuthority) return unavailableAdminTrends(product,"Cross-organization Analytics reporting is not configured");
       const parameters=new URLSearchParams({product,start:query.start,end:query.end,timezone:query.timezone,metrics:PRODUCT_TREND_METRICS[product].map(key=>`${key}@1`).join(",")});
       if(query.organizationId)parameters.set("organizationId",query.organizationId);

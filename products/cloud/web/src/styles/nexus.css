@@ -179,6 +179,12 @@
     align-items: center;
     gap: 4px;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .nexus-shell-header > .shell-server {
+    flex: 0 1 auto;
     min-width: 0;
   }
 
@@ -187,12 +193,14 @@
   }
 
   .nexus-shell-header .shell-toolbar-actions {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 2px;
   }
 
   .nexus-shell-content > * {
+    width: 100%;
     max-width: 1340px;
     margin-inline: auto;
   }
@@ -240,28 +248,6 @@
     border-top: 1px solid var(--kt-line);
   }
 
-  .nexus-sidebar-foot .shell-theme-row {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    width: 100%;
-    min-height: 32px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--kt-radius);
-    background: transparent;
-    color: var(--kt-muted);
-    font: inherit;
-    font-size: var(--kt-sm);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .nexus-sidebar-foot .shell-theme-row:hover {
-    background: var(--kt-hover);
-    color: var(--kt-ink);
-  }
-
   .nexus-sidebar-foot .shell-account {
     display: flex;
     align-items: center;
@@ -281,6 +267,7 @@
   .nexus-sidebar-foot .shell-account-btn {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 8px;
     flex: 1;
     width: 100%;
@@ -377,12 +364,6 @@
     display: none;
   }
 
-  .kt-sidebar[data-collapsed="true"] .nexus-sidebar-foot .shell-theme-row {
-    justify-content: center;
-    padding-inline: 0;
-  }
-
-  .kt-sidebar[data-collapsed="true"] .nexus-sidebar-foot .shell-theme-label,
   .kt-sidebar[data-collapsed="true"] .nexus-sidebar-foot .shell-account-copy {
     position: absolute;
     width: 1px;
@@ -649,9 +630,6 @@
       outline: 2px solid var(--kt-accent);
       outline-offset: -2px;
     }
-  .kt-design .connect-mode-tabs {
-      margin-bottom: 18px;
-    }
   .kt-design .billing-invoice-row:hover .billing-invoice-number {
       text-decoration: underline;
     }
@@ -668,34 +646,6 @@
   }
   .kt-design .pg-new-chat {
     font-weight: 600;
-  }
-  .kt-design .pg-history-btn[aria-expanded="true"] {
-    background: var(--kt-hover);
-    border-color: var(--kt-strong);
-  }
-  .kt-design .pg-history-item {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--kt-ink);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .kt-design .pg-history-item:hover {
-    background: var(--kt-hover);
-  }
-  .kt-design .pg-history-item.active {
-    background: var(--kt-soft);
-  }
-  .kt-design .pg-history-item:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
   }
   .kt-design .pg-trace {
     margin-top: 3px;
@@ -725,186 +675,6 @@
     height: 26px;
     padding: 0 9px;
     font-size: 11.5px;
-  }
-  .kt-design .pg-jump {
-    position: absolute;
-    bottom: 12px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 6;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    border: 1px solid var(--kt-strong);
-    border-radius: 999px;
-    background: var(--kt-surface);
-    color: var(--kt-ink);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 500;
-    box-shadow: var(--kt-shadow-2);
-    cursor: pointer;
-  }
-  .kt-design .pg-jump:hover {
-    color: var(--kt-ink);
-    border-color: var(--kt-accent);
-  }
-  .kt-design .pg-composer .kt-btn {
-    flex: none;
-    height: 40px;
-    padding: 0 13px;
-    gap: 6px;
-    border-radius: 11px;
-    font-size: 12.5px;
-  }
-  .kt-design .pg-model-trigger {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 40px;
-    max-width: 188px;
-    min-width: 0;
-    padding: 0 9px;
-    border: 1px solid var(--kt-strong);
-    border-radius: 11px;
-    background: var(--kt-canvas);
-    color: var(--kt-ink);
-    font: inherit;
-    font-size: 11.5px;
-    cursor: pointer;
-    transition: border-color 120ms ease, background 120ms ease;
-  }
-  .kt-design .pg-model-trigger:hover:not(:disabled) {
-    border-color: var(--kt-accent);
-    background: var(--kt-hover);
-  }
-  .kt-design .pg-model-trigger:focus-visible {
-    outline: none;
-    border-color: var(--kt-accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--kt-accent) 22%, transparent);
-  }
-  .kt-design .pg-model-trigger:disabled {
-    opacity: 0.62;
-    cursor: not-allowed;
-  }
-  .kt-design .pg-model-trigger .provider-icon {
-    width: 16px;
-    height: 16px;
-  }
-  .kt-design .pg-model-trigger.is-readonly {
-    cursor: default;
-    opacity: 0.78;
-  }
-  .kt-design .pg-model-popover {
-    z-index: 80;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-height: 0;
-    padding: 8px;
-    overflow: hidden;
-    border: 1px solid var(--kt-strong);
-    border-radius: var(--kt-radius);
-    background: var(--kt-surface);
-    color: var(--kt-ink);
-    box-shadow: var(--kt-shadow-3);
-  }
-  .kt-design .pg-model-option {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-    min-width: 0;
-    padding: 7px 8px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--kt-ink);
-    font: inherit;
-    font-size: 12.5px;
-    text-align: left;
-    cursor: pointer;
-  }
-  .kt-design .pg-model-option:hover, .kt-design .pg-model-option.active {
-    background: var(--kt-hover);
-  }
-  .kt-design .pg-model-option.selected {
-    background: var(--kt-soft);
-  }
-  .kt-design .pg-model-option.selected.active, .kt-design .pg-model-option.selected:hover {
-    background: color-mix(in srgb, var(--kt-accent) 15%, transparent);
-  }
-  .kt-design .pg-model-default-option {
-    margin-bottom: 4px;
-  }
-  .kt-design .pg-model-default-option + .pg-model-group {
-    padding-top: 5px;
-    border-top: 1px solid var(--kt-line);
-  }
-  .kt-design .pg-model-default-option .pg-model-option-id {
-    color: var(--kt-muted);
-  }
-  .kt-design .pg-model-inline-btn {
-    flex: none;
-    padding: 2px 4px;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--kt-accent);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .kt-design .pg-model-inline-btn:hover {
-    background: var(--kt-hover);
-  }
-  .kt-design .pg-model-more {
-    align-self: flex-start;
-    margin: 2px 6px 4px;
-    padding: 3px 6px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--kt-accent);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .kt-design .pg-model-more:hover:not(:disabled) {
-    background: var(--kt-hover);
-  }
-  .kt-design .pg-model-more:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-  .kt-design .pg-model-callout {
-    display: flex;
-    gap: 8px;
-    padding: 8px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--kt-warning) 11%, transparent);
-    color: var(--kt-ink);
-    font-size: 12px;
-  }
-  .kt-design .pg-model-callout > svg {
-    flex: none;
-    margin-top: 1px;
-    color: var(--kt-warning);
-  }
-  .kt-design .pg-model-refresh.kt-btn {
-    height: 26px;
-    padding: 0 6px;
-    gap: 4px;
-    font-size: 11px;
-  }
-  .kt-design .pg-model-popover button:focus-visible {
-    outline: 2px solid var(--kt-accent);
-    outline-offset: 1px;
   }
   .kt-design .pg-task-checkbox {
     width: 14px;
@@ -953,21 +723,10 @@
         height: 29px;
         padding: 0 9px;
       }
-    .kt-design .pg-composer .kt-btn {
-        padding: 0 10px;
-      }
-    .kt-design .pg-model-trigger {
-        max-width: 136px;
-        padding: 0 8px;
-        gap: 5px;
-      }
-  }
+    }
   @media (max-width: 380px) {
-    .kt-design .pg-new-chat .pg-btn-label, .kt-design .pg-history-btn .pg-btn-label {
+    .kt-design .pg-new-chat .pg-btn-label {
         display: none;
-      }
-    .kt-design .pg-model-trigger {
-        max-width: 110px;
       }
   }
   .kt-design .chat-sidebar-actions .kt-btn {
@@ -1007,6 +766,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 1px;
     padding: 7px 7px;
     border: 0;
@@ -1078,63 +838,7 @@
         display: none;
       }
   }
-  .kt-design .run-activity-toggle {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 6px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--kt-ink);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .kt-design .run-activity-toggle:hover {
-    background: var(--kt-hover);
-  }
-  .kt-design .run-activity-toggle:focus-visible, .kt-design .run-activity-inspect:focus-visible, .kt-design .run-activity-earlier:focus-visible {
-    outline: 2px solid var(--kt-accent);
-    outline-offset: 1px;
-  }
-  .kt-design .run-activity-inspect {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 2px 4px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--kt-muted);
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .kt-design .run-activity-inspect:hover {
-    color: var(--kt-ink);
-    background: var(--kt-hover);
-  }
-  .kt-design .run-activity-earlier {
-    margin: 6px 0 2px;
-    padding: 1px 0;
-    border: 0;
-    background: transparent;
-    color: var(--kt-muted);
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
-    text-decoration: underline;
-  }
-  .kt-design .run-approval-actions .kt-btn {
-    height: 26px;
-    padding: 0 9px;
-    font-size: 12px;
-  }
-  .kt-design .run-activity-notice {
+  .kt-design .nexus-activity-notice {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1145,13 +849,8 @@
     color: var(--kt-muted);
     font-size: 11.5px;
   }
-  .kt-design .run-activity-notice.tone-danger {
+  .kt-design .nexus-activity-notice.tone-danger {
     color: var(--kt-red);
-  }
-  @media (max-width: 720px) {
-    .kt-design .run-activity-actions .run-activity-inspect {
-        display: none;
-      }
   }
 }
 
@@ -1165,38 +864,6 @@
   .kt-design .provider-picker .search-field input { width: 100%; background: var(--kt-surface); color: var(--kt-ink); }
   .kt-design .provider-picker input:is(:autofill, :-webkit-autofill) { box-shadow: inset 0 0 0 100px var(--kt-surface); -webkit-text-fill-color: var(--kt-ink); }
   .kt-design .model-select-search input { width: 100%; }
-  .kt-design .pg-composer textarea {
-    flex: 1;
-    min-width: 0;
-    min-height: 40px;
-    max-height: 160px;
-    resize: none;
-    padding: 9px 11px;
-    border: 1px solid var(--kt-strong);
-    border-radius: 11px;
-    background: var(--kt-canvas);
-    color: var(--kt-ink);
-    font-family: var(--kt-font-sans);
-    font-size: 13.5px;
-    line-height: 1.45;
-    outline: none;
-    overflow-y: auto;
-  }
-  .kt-design .pg-composer textarea::placeholder {
-    color: var(--kt-muted);
-  }
-  .kt-design .pg-composer textarea:focus {
-    border-color: var(--kt-accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--kt-accent) 22%, transparent);
-  }
-  .kt-design .pg-composer textarea:disabled {
-    opacity: 0.65;
-    cursor: not-allowed;
-  }
-  .kt-design .pg-model-search input {
-    width: 100%;
-    min-height: 34px;
-  }
   .kt-design .chat-sidebar-search input {
     flex: 1;
     min-width: 0;
@@ -1230,5 +897,59 @@
 @layer utilities {
   .pg-table-scroll [data-slot="table-container"] {
     overflow: visible;
+  }
+}
+
+@layer utilities {
+  /* Legacy field class collides with Tailwind's text-input color utility. */
+  .kt-design input.text-input {
+    color: var(--kt-ink);
+  }
+}
+
+@layer components {
+  /* Chat is a workspace, so inherit the shell's remaining height instead of
+     the design demo's viewport percentage / pixel cap. Other pages still scroll. */
+  .nexus-shell-content:has(> .chat-shell) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 16px;
+    overflow: hidden;
+  }
+  .nexus-shell-content:has(> .chat-shell) > :not(.chat-shell) {
+    flex: none;
+  }
+  .nexus-shell-content > .chat-shell {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+  }
+  .nexus-shell-content > .chat-shell > .chat-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .nexus-shell-content .chat-layout > .kt-conv-layout.pg-chat,
+  .nexus-shell-content .chat-layout > .chat-sidebar {
+    height: 100%;
+    min-height: 0;
+  }
+  .nexus-shell-content .chat-layout > .pg-aside {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  @media (max-width: 1240px) {
+    .nexus-shell-content > .chat-shell > .chat-layout {
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+    .nexus-shell-content .chat-layout > .pg-aside {
+      max-height: 25dvh;
+    }
+  }
+  @media (max-width: 900px) {
+    .nexus-shell-content .chat-layout > .chat-sidebar {
+      height: 100dvh;
+    }
   }
 }

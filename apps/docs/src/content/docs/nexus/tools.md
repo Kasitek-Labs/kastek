@@ -32,14 +32,15 @@ release identifier; check the installed Agent Server image or commit.
 ## Roles and read-only access
 
 Changing tools, connections, MCP reviews and imports requires workspace tool-management
-permission on the active Agent Server (`tools:write` or admin). Refreshing the MCP catalogue and
-configuring workspace OAuth apps require provider-management permission. Assigning a tool writes
-agent drafts and requires agent author permission.
+permission on the active Agent Server (`tools:write` or admin). Requesting a background MCP
+catalogue refresh is available to any signed-in workspace member; configuring workspace OAuth apps
+requires provider-management permission. Assigning a tool writes agent drafts and requires agent
+author permission.
 
 Read-only members can inspect the catalogue, connected status, saved built-in and HTTP tools, and
-connection metadata. They cannot connect, edit, rotate, disable or delete connections, run HTTP
-validation or tests, accept or reject discovery changes, assign tools or save drafts. The Agent
-Server remains the authority for every request.
+connection metadata, and can request a background catalogue refresh. They cannot connect, edit,
+rotate, disable or delete connections, run HTTP validation or tests, accept or reject discovery
+changes, assign tools or save drafts. The Agent Server remains the authority for every request.
 
 ## Discover
 
@@ -66,26 +67,38 @@ and JSON extract. Nexus displays the label, description, risk and availability r
 
 ### MCP servers
 
-MCP discovery uses one server-side search endpoint with two views:
+MCP discovery currently shows recommended curated servers (`source=curated`). The full registry
+Explore list is temporarily hidden while its presentation is reviewed. Registry syncing and
+server-side registry search remain available; custom MCP connections are unchanged.
 
-- **Recommended** searches curated servers (`source=curated`).
-- **Explore** searches the synced registry (`source=registry`). It is disabled when the server
-  reports a curated-only catalogue (`enabled: false` or `freshness: disabled`), with a notice
-  explaining that registry discovery is off.
 - Search, verification filter, method-and-tag filters and **Load more** pagination run against
   `GET /v1/mcp/catalogue/search`. Results are deduplicated by server identity (catalogue ID,
   registry name or normalized server URL). Sorted cards show publisher, destination, authentication
   and compatibility/readiness badges, verification status and any known account.
 
+Opening a workspace against a connected Agent Server requests one background registry refresh for
+that server for the life of the page. Cached results render immediately, and the Agent Server
+coalesces overlapping requests from open clients. Remounting the workspace does not request another
+refresh for the same server; switching servers clears prior sync state and can request one refresh
+for the new server. There is no scheduled or recurring refresh timer.
+
+The **Refresh** control is always available in the **MCP servers** header while registry discovery
+is enabled, even when the catalogue is fresh. It requests the same background refresh and shows
+**Refreshing…** while a sync is active. Nexus reads sync status only while the requested refresh is
+running, with a finite bound, and reloads catalogue results when it finishes; status checks never
+trigger another sync. Failures show an error and never report the catalogue as refreshed.
+
 Nexus handles the server states explicitly:
 
-- A stale index shows the last sync time and **Refresh catalogue** for members with provider
-  management permission.
+- A stale index (more than 24 hours since the last successful sync) shows the last sync time and any
+  last error. Use **Refresh** to request an update.
 - An empty filtered result offers **Clear filters**; an empty registry offers **View Recommended**
   and a custom MCP connection.
 - A failed refresh keeps already loaded results visible with a retry action.
-- If the catalogue is disabled (`MCP_CATALOGUE_ENABLED=false`), Nexus states that the catalogue is
-  unavailable and keeps custom MCP and existing connections reachable.
+- If registry sync is disabled (`MCP_REGISTRY_SYNC_ENABLED=false`), opening the workspace does not
+  call the registry and Explore stays curated-only. If the catalogue is disabled
+  (`MCP_CATALOGUE_ENABLED=false`), Nexus states that the catalogue is unavailable and keeps custom
+  MCP and existing connections reachable.
 
 Selecting a catalogue card opens **Connect**. Review publisher, destination, transport, risk,
 authentication and setup notes before saving. The form supports:
@@ -106,8 +119,13 @@ OAuth authentication. For OAuth, an optional scope hint is available when the se
 advertise scopes. The custom form does not expose arbitrary custom headers; use a catalogue entry's
 required-header fields or a bearer token when a server needs a static header.
 
-After connecting, Nexus opens **Review tools** when the connection has no accepted tools. OAuth
-connections can require a callback: Nexus keeps a non-secret pending record (connection ID, name,
+After authorization, Nexus discovers and connects the server's tools automatically.
+A confirmation shows the number of tools available. No additional selection or
+approval is required to finish connecting. The same flow applies to token and
+unauthenticated connections. If discovery fails, Nexus reports the error rather
+than claiming that tools are connected.
+
+OAuth connections can require a callback: Nexus keeps a non-secret pending record (connection ID, name,
 catalogue ID and start time) in tab session storage keyed to the active server and workspace.
 After returning from authorization:
 
@@ -117,9 +135,9 @@ After returning from authorization:
 - Reconnect from **Connected**; **Disconnect** clears stored tokens after confirmation. Insufficient
   permission disables management controls and shows the server error if an action is attempted.
 
-### Review discovered MCP tools
+### Optional tool review in connection settings
 
-Discovery review shows the connection account, host and connection risk in the header and each
+The optional review action shows the connection account and each
 tool's name, description and effect/risk pill. All tools from every discovery page are included.
 Select the tools to accept and use **Accept selected**, or use **Reject pending**.
 
@@ -345,3 +363,12 @@ rolling back an action definition.
 For help with connection failures, permissions, discovery states or missing tools, see
 [Troubleshooting](/nexus/troubleshooting/), [Agents and runs](/nexus/agents-and-runs/),
 [Approvals and reviews](/nexus/approvals/) and [Workspaces and settings](/nexus/workspaces/).
+
+
+### Manage web search from Tools
+
+Select the Web search or Web fetch card in Discover or My tools to open the
+shared web search management dialog. Use Replace key to update credentials and
+Test connection to check the saved key or a replacement before saving.
+Both cards use the same provider settings. These actions require web search
+management permission; Providers exposes the same settings.

@@ -535,6 +535,7 @@ test("shared portal helper mirrors appearance on one ref-counted root", () => {
     assert.equal(root.className, "kt-design product-a public-surface");
     assert.equal(root.attrs[SHARED_DESIGN_PORTAL_ROOT_ATTR], "");
     assert.equal(root.attrs["data-shared-design-portal"], "true");
+    assert.equal(root.style.values.display, "contents");
     assert.equal(root.attrs["data-product"], "agency");
     assert.equal(root.attrs.dir, "ltr");
     assert.equal(root.attrs["data-mode"], undefined);
@@ -573,6 +574,7 @@ test("shared portal helper mirrors appearance on one ref-counted root", () => {
     );
     assert.equal(root.style.values["--kt-ui"], "0.875rem");
     assert.equal(root.style.values["--other"], "1px");
+    assert.equal(root.style.values.display, "contents");
     assert.equal(root.style.values["--custom-gap"], undefined);
     assert.equal(root.style.values["margin-top"], undefined);
     assert.equal(root.style.colorScheme, "light");

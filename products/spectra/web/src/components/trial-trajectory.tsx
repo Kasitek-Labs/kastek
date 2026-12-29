@@ -1,19 +1,11 @@
 import { Button } from "@kasitek-labs/ui/button";
+import { ExecutionTrace } from "@kasitek-labs/ui/chat";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
-import { budgetMetrics } from "../lib/trajectory";
+import { formatJson, trajectoryToExecutionSteps } from "../lib/trajectory";
 import { useMemo, useState } from "react";
 import type { InspectionTrajectory, InspectionTrajectoryAction, InspectionTrajectoryStep } from "../lib/trajectory";
 import { Notice } from "./ui";
-
-function formatJson(value: unknown): string {
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
 
 function compactText(value: unknown): string {
   if (value === undefined || value === null) return "—";
@@ -46,109 +38,33 @@ function stepMatches(step: InspectionTrajectoryStep, filter: string): boolean {
   return true;
 }
 
-function actionSummary(action: InspectionTrajectoryAction): string {
-  const bits = [action.name];
-  if (action.type && action.type !== "tool") bits.push(`(${action.type})`);
-  if (action.denied) bits.push("denied");
-  else if (action.status === "error") bits.push("error");
-  else if (action.status === "pending") bits.push("pending");
-  return bits.join(" ");
-}
-
-function TrajectoryActionCard({ action }: { action: InspectionTrajectoryAction }) {
-  const otlp = action.extensions && typeof action.extensions["com.evals.otlp"] === "object"
-    ? (action.extensions["com.evals.otlp"] as Record<string, unknown>)
-    : null;
-  const nexus = action.extensions && typeof action.extensions["com.kasitek.nexus.run-event"] === "object"
-    ? (action.extensions["com.kasitek.nexus.run-event"] as Record<string, unknown>)
-    : null;
-  const mcpServer = nexus?.mcpServerName ?? otlp?.mcpServerName;
+function renderActionDetails(action: InspectionTrajectoryAction) {
+  const hasExtensions = Boolean(action.extensions && Object.keys(action.extensions).length > 0);
+  if (action.output !== undefined && !hasExtensions) {
+    return undefined;
+  }
   return (
-    <article className={`trajectory-action ${action.status === "error" || action.denied ? "trajectory-action-error" : ""}`}>
-      <header className="trajectory-action-head">
-        <div>
-          <strong>{action.name}</strong>{" "}
-          <code className="muted small">{action.actionId}</code>
-          {mcpServer ? <span className="chip">MCP {String(mcpServer)}</span> : null}
-          {action.startTime ? <span className="muted small"> · {action.startTime}</span> : null}
-          {action.endTime ? <span className="muted small"> → {action.endTime}</span> : null}
-        </div>
-        <span className={`chip ${action.denied ? "chip-regressed" : action.status === "error" ? "chip-regressed" : action.status === "pending" ? "" : "chip-improved"}`}>
-          {actionSummary(action)}
-        </span>
-      </header>
-      {action.errorMessage ? <Notice tone="error">{action.errorMessage}</Notice> : null}
-      <Disclosure className="run-log" summaryClassName="muted small" summary="Arguments">
-        <CodeBlock code={formatJson(action.arguments)} copyable={false} />
-      </Disclosure>
-      {action.output !== undefined ? (
-        <Disclosure className="run-log" summaryClassName="muted small" summary="Observation / output">
-          <CodeBlock code={formatJson(action.output)} copyable={false} />
-        </Disclosure>
-      ) : (
+    <div className="stack">
+      {action.output === undefined ? (
         <p className="muted small">No observation captured for this action.</p>
-      )}
-      {action.eventIds.length > 0 ? (
-        <div className="muted small mono">events: {action.eventIds.join(", ")}</div>
       ) : null}
-      {action.extensions && Object.keys(action.extensions).length > 0 ? (
+      {hasExtensions ? (
         <Disclosure className="run-log" summaryClassName="muted small" summary="Source metadata">
           <CodeBlock code={formatJson(action.extensions)} copyable={false} />
         </Disclosure>
       ) : null}
-    </article>
+    </div>
   );
 }
 
-function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
-  const metrics = step.metrics ?? {};
-  const metricBits = budgetMetrics(step.extensions);
-  if (metrics.prompt_tokens !== undefined || metrics.input_tokens !== undefined) {
-    metricBits.push(`in ${numberLabel(metrics.prompt_tokens ?? metrics.input_tokens)}`);
-  }
-  if (metrics.completion_tokens !== undefined || metrics.output_tokens !== undefined) {
-    metricBits.push(`out ${numberLabel(metrics.completion_tokens ?? metrics.output_tokens)}`);
-  }
-  if (metrics.cached_tokens !== undefined || metrics.cache_read_tokens !== undefined) {
-    metricBits.push(`cached ${numberLabel(metrics.cached_tokens ?? metrics.cache_read_tokens)}`);
-  }
-  if (metrics.cost_usd !== undefined) metricBits.push(`$${Number(metrics.cost_usd).toFixed(4)}`);
-  if (metrics.duration_ms !== undefined) metricBits.push(`${numberLabel(metrics.duration_ms)}ms`);
-  if (metrics.retry_count !== undefined) metricBits.push(`retries ${numberLabel(metrics.retry_count)}`);
-  const nexus = step.extensions && typeof step.extensions["com.kasitek.nexus.run-event"] === "object"
-    ? (step.extensions["com.kasitek.nexus.run-event"] as Record<string, unknown>)
-    : null;
-  const otlp = step.extensions && typeof step.extensions["com.evals.otlp"] === "object"
-    ? (step.extensions["com.evals.otlp"] as Record<string, unknown>)
-    : null;
-  const child = step.extensions && typeof step.extensions["com.kasitek.evals.codex.child"] === "object"
-    ? (step.extensions["com.kasitek.evals.codex.child"] as Record<string, unknown>)
-    : null;
+function renderStepDetails(step: InspectionTrajectoryStep) {
   const longText = (step.text?.length ?? 0) > 600 || (step.reasoning?.length ?? 0) > 600;
+  const hasExtensions = Boolean(step.extensions && Object.keys(step.extensions).length > 0);
+  if (!step.text && !step.reasoning && step.eventIds.length === 0 && !hasExtensions) {
+    return undefined;
+  }
   return (
-    <article className={`trajectory-step step-source-${step.source} ${step.errorMessage || step.incomplete ? "trajectory-step-error" : ""}`}>
-      <header className="trajectory-step-head">
-        <div className="trajectory-step-title">
-          <span className={`chip step-source-chip`}>{step.source}</span>
-          <strong>Step {step.stepId}</strong>
-          {step.modelName ? <span className="muted small"> · {step.modelName}{step.modelProvider ? ` (${step.modelProvider})` : ""}</span> : null}
-          {step.stopReason ? <span className="muted small"> · stop {step.stopReason}</span> : null}
-          {step.incomplete ? <span className="chip chip-regressed">incomplete</span> : null}
-          {step.actions.length > 1 ? <span className="chip">parallel · {step.actions.length} actions</span> : null}
-          {child?.childSessionId ? <span className="chip">child session {String(child.childSessionId).slice(0, 8)}</span> : null}
-          {otlp?.spanId ? <span className="chip">span {String(otlp.spanId).slice(0, 8)}</span> : null}
-        </div>
-        <div className="muted small">
-          {step.timestamp ? <span>{step.timestamp}</span> : null}
-          {nexus?.modelProvider ? <span> · provider {String(nexus.modelProvider)}</span> : null}
-        </div>
-      </header>
-      {step.errorMessage ? <Notice tone="error">{step.errorMessage}</Notice> : null}
-      {metricBits.length > 0 ? (
-        <div className="trajectory-metrics muted small">
-          {metricBits.map((bit) => <span key={bit} className="chip">{bit}</span>)}
-        </div>
-      ) : null}
+    <div className="stack">
       {step.text && longText ? (
         <Disclosure
           className="run-log"
@@ -169,20 +85,15 @@ function TrajectoryStepCard({ step }: { step: InspectionTrajectoryStep }) {
           <CodeBlock code={step.reasoning} copyable={false} />
         </Disclosure>
       ) : null}
-      {step.actions.length > 0 ? (
-        <div className="trajectory-actions">
-          {step.actions.map((action) => <TrajectoryActionCard key={`${step.stepId}:${action.actionId}:${action.name}`} action={action} />)}
-        </div>
-      ) : null}
       {step.eventIds.length > 0 ? (
         <div className="muted small mono">events: {step.eventIds.join(", ")}</div>
       ) : null}
-      {step.extensions && Object.keys(step.extensions).length > 0 ? (
+      {hasExtensions ? (
         <Disclosure className="run-log" summaryClassName="muted small" summary="Step metadata / extensions">
           <CodeBlock code={formatJson(step.extensions)} copyable={false} />
         </Disclosure>
       ) : null}
-    </article>
+    </div>
   );
 }
 
@@ -196,7 +107,11 @@ export function TrajectoryInspect({
   const [filter, setFilter] = useState("all");
   const [showAll, setShowAll] = useState(false);
   const filtered = useMemo(() => trajectory.steps.filter((step) => stepMatches(step, filter)), [trajectory.steps, filter]);
-  const visible = showAll ? filtered : filtered.slice(0, 50);
+  const visible = useMemo(() => (showAll ? filtered : filtered.slice(0, 50)), [filtered, showAll]);
+  const executionSteps = useMemo(
+    () => trajectoryToExecutionSteps(visible, { renderStepDetails, renderActionDetails }),
+    [visible],
+  );
   const coverageEntries = Object.entries(trajectory.coverage);
   const metrics = trajectory.metrics ?? {};
   const totalWork = trajectory.totalWork ?? {};
@@ -305,9 +220,12 @@ export function TrajectoryInspect({
         <p className="muted small">No steps match this filter. Switch back to All to inspect the complete evidence.</p>
       ) : (
         <>
-          <div className="trajectory-steps">
-            {visible.map((step) => <TrajectoryStepCard key={step.stepId} step={step} />)}
-          </div>
+          <ExecutionTrace
+            label="Trajectory steps"
+            steps={executionSteps}
+            inputLabel="Arguments"
+            outputLabel="Observation / output"
+          />
           {!showAll && filtered.length > 50 ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setShowAll(true)}>
               Show all {filtered.length} steps (showing first 50)
