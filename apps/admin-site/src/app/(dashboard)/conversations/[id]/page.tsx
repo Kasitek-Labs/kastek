@@ -1,4 +1,4 @@
-import { AgentMessageContent } from "@kasitek-labs/ui/agent";
+import { PlainMessageContent } from "@/components/admin/plain-message-content";
 import { fetchFromCore } from "@/lib/admin-auth";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -78,7 +78,7 @@ export default async function ConversationDetailPage({
                     : "rounded-br-sm bg-primary/15 text-foreground"
                 }`}
               >
-                <AgentMessageContent text={msg.content} format="plain" />
+                <PlainMessageContent text={msg.content} />
                 <p
                   className={`text-[10px] mt-1 ${
                     msg.role === "user" ? "text-muted-foreground" : "text-primary"

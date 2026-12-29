@@ -26,16 +26,6 @@ export const frontendApps = {
       "/scripts/hosting/vercel-output.mjs",
     ],
   },
-  agents: {
-    projectName: "kasitek-agents",
-    projectEnv: "VERCEL_PROJECT_ID_AGENTS",
-    directory: "products/agents/web",
-    watchPaths: [
-      "/products/agents/web/**",
-      "/packages/**",
-      "/scripts/hosting/vercel-output.mjs",
-    ],
-  },
   admin: {
     projectName: "kasiai-admin",
     projectEnv: "VERCEL_PROJECT_ID_ADMIN",

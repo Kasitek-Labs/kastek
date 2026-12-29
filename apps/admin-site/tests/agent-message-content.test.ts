@@ -2,13 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentMessageContent } from "@kasitek-labs/ui/agent";
+import { PlainMessageContent, numberedCitations } from "../src/components/admin/plain-message-content";
 
-test("plain AgentMessageContent renders without a shared design provider", () => {
+test("plain message content numbers citations without a shared design provider", () => {
   const html = renderToStaticMarkup(
-    React.createElement(AgentMessageContent, { text: "Hello [E123]", format: "plain" }),
+    React.createElement(PlainMessageContent, { text: "Hello [E123] [E123] [E0123456789abcdef0123456789abcdef]" }),
   );
 
-  assert.match(html, /^<p class="[^"]*whitespace-pre-wrap[^"]*">Hello \[1\]<\/p>$/);
+  assert.match(html, /^<p class="[^"]*whitespace-pre-wrap[^"]*">Hello \[1\] \[1\] \[2\]<\/p>$/);
   assert.doesNotMatch(html, /kt-design|data-slot="dialog/);
+  assert.equal(numberedCitations("No citations here"), "No citations here");
 });

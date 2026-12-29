@@ -19,7 +19,6 @@
 !packages/contracts/**
 !packages/ui/**
 !packages/server-support/**
-!products/agents/**
 !products/cloud/api/**
 !products/spectra/api/**
 !products/spectra/worker/**
@@ -41,8 +40,6 @@
 **/*.key
 **/*.sqlite*
 **/*.sql.gz
-products/agents/api/test
-products/agents/docs
 products/cloud/api/tests
 products/spectra/api/tests
 products/spectra/worker/tests

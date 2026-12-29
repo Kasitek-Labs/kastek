@@ -19,8 +19,6 @@ EXPOSE 3001
 CMD ["pnpm", "--filter", "@kasitek/admin-site", "start"]
 
 FROM dependencies AS labs-build
-ARG NEXT_PUBLIC_AGENTS_PUBLIC_URL=https://staging-agents.kasitek.co.za
-ENV NEXT_PUBLIC_AGENTS_PUBLIC_URL=$NEXT_PUBLIC_AGENTS_PUBLIC_URL
 RUN pnpm --filter labs build
 
 FROM labs-build AS labs

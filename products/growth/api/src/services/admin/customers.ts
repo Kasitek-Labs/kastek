@@ -290,7 +290,6 @@ export async function customerOverview(
     customer: { product: "growth", id, name: customer.name, state: "present" },
     observedAt: new Date().toISOString(),
     sections: sections.map(section),
-    relationships: [],
   };
 }
 export async function customerReceipt(

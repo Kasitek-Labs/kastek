@@ -29,7 +29,6 @@ test("Vercel frontend projects preserve existing entries and add the commercial 
   assert.deepEqual(Object.keys(frontendApps), [
     "growth",
     "agency",
-    "agents",
     "admin",
     "labs",
     "docs",
@@ -59,11 +58,6 @@ test("Vercel frontend projects preserve existing entries and add the commercial 
         projectName: "kasitek-portal",
         projectEnv: "VERCEL_PROJECT_ID_AGENCY",
         directory: "products/agency/web",
-      },
-      agents: {
-        projectName: "kasitek-agents",
-        projectEnv: "VERCEL_PROJECT_ID_AGENTS",
-        directory: "products/agents/web",
       },
       admin: {
         projectName: "kasiai-admin",
@@ -137,7 +131,6 @@ test("new projects watch their application sources, shared packages, and Vercel 
   assert.deepEqual(appsForChangedFiles(["scripts/hosting/vercel-output.mjs"]), [
     "growth",
     "agency",
-    "agents",
     "docs",
     "nexus",
     "spectra",

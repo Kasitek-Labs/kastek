@@ -33,7 +33,6 @@ import {
   JsonPreview,
   Markdown,
 } from "@kasitek-labs/ui/code";
-import { AgentMessageContent } from "@kasitek-labs/ui/agent";
 import {
   EmptyState,
   ErrorBanner,
@@ -679,12 +678,4 @@ test("brand, icon and toast adapters use shared design exports", () => {
 
   assert.equal(CommandDialog, CommandPalette);
   assert.equal(typeof ConfirmDialog, "function");
-});
-
-test("admin plain AgentMessageContent stays provider-free", () => {
-  const html = render(
-    h(AgentMessageContent, { text: "Hello [E123]", format: "plain" }),
-  );
-  assert.match(html, /Hello \[1\]/);
-  assert.doesNotMatch(html, /kt-design|data-slot="dialog/);
 });

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export const sourceNames: Record<string,string> = {growth:"Growth",agents:"Agents",agency:"Agency",analytics:"Analytics",operations:"Operations"};
+export const sourceNames: Record<string,string> = {growth:"Growth",agency:"Agency",analytics:"Analytics",operations:"Operations"};
 export const humanize = (value:string) => value.replaceAll("_"," ").replaceAll("."," ");
 export const dateText = (value:string|null|undefined) => value ? new Date(value).toLocaleString() : "Unknown";
 export async function readOperations<T>(path:string,init?:RequestInit):Promise<T> {

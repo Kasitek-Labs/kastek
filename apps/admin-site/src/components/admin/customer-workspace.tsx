@@ -8,7 +8,7 @@ import {Textarea} from "@/components/ui/textarea";
 import {Dialog,DialogContent,DialogHeader,DialogTitle} from "@/components/ui/dialog";
 import {AdminPageHeader} from "./page-header";
 
-const products={growth:"Growth",agents:"Agents",agency:"Agency"};
+const products={growth:"Growth",agency:"Agency"};
 const labelText=(value:string)=>{const text=value.replaceAll("_"," ").replace(/([a-z0-9])([A-Z])/g,"$1 $2");return text.charAt(0).toUpperCase()+text.slice(1);};
 async function read<T>(url:string,init?:RequestInit):Promise<T>{
  const response=await fetch(url,{...init,cache:"no-store"});
@@ -86,7 +86,6 @@ export function CustomerWorkspace({product,customerId,canOperate}:{product:Custo
   {error?<p role="alert" className="rounded-md border border-border p-4 text-sm">{error}</p>:null}
   {!overview&&busy?<div aria-label="Loading customer" className="h-40 animate-pulse rounded-md bg-muted"/>:null}
   {receiptId?<section aria-label="Current operation" className="v-card space-y-2 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-medium">Operation</h2><Button variant="outline" size="sm" onClick={()=>void reconcile(receiptId)}>Check outcome</Button></div><p className="break-all text-xs text-muted-foreground">{receiptId}</p>{receipt?<><p role="status" className="text-sm">{receipt.status.replaceAll("_"," ")}{receipt.code?` · ${receipt.code}`:""}</p><p className="text-xs text-muted-foreground">{receipt.action} · {receipt.targetId}</p></>:null}{receiptError?<p role="alert" className="text-sm">{receiptError}</p>:null}{uncertainCommand?<div className="space-y-2"><p role="status" className="text-sm">Submission outcome unavailable. Reconcile or retry the same request.</p><Button variant="outline" disabled={actionBusy} onClick={()=>void dispatch(uncertainCommand)}>Retry same request</Button></div>:null}</section>:null}
-  {overview?.relationships.length?<section className="v-card space-y-2 p-4"><h2 className="font-medium">Linked execution</h2>{overview.relationships.map(link=><div key={link.mappingId} className="flex flex-wrap items-center gap-3 text-sm"><span>{products[link.product]} · {link.state}</span><Link className="break-all underline underline-offset-4" href={`/customers/${product==="agents"?link.product:"agents"}/${encodeURIComponent(product==="agents"?link.customerId:link.executionOrganizationId)}`}>{product==="agents"?link.customerId:link.executionOrganizationId}</Link></div>)}</section>:null}
   <div className="grid min-w-0 gap-5 xl:grid-cols-2">{overview?.sections.map(section=><section key={section.id} className="v-card min-w-0 overflow-hidden" aria-label={section.title}>
    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3"><h2 className="text-sm font-semibold">{labelText(section.title)}</h2>{section.status!=="available"?<span className="text-xs text-muted-foreground">{section.status}</span>:null}</div>
    {section.status==="available"&&!section.records.length?<p className="p-4 text-sm text-muted-foreground">No records</p>:null}

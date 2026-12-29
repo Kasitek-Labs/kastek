@@ -22,10 +22,15 @@ function visit(directory) {
 for (const area of ['products', 'packages', 'services', 'apps']) visit(resolve(root, area));
 const productOwner = (parts) => parts[0] === 'products' ? parts[1] : null;
 const failures = [];
+const retiredPackages = new Set(['@kasitek/agents', '@kasitek/agent-platform']);
+for (const name of retiredPackages) {
+  if (owners.has(name)) failures.push('Retired standalone package: ' + name);
+}
 for (const { path, pkg } of manifests) {
   const caller = productOwner(relative(root, path).split(sep));
   for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
     for (const name of Object.keys(pkg[section] ?? {})) {
+      if (retiredPackages.has(name)) failures.push(relative(root, path) + ' depends on retired ' + name);
       const target = owners.get(name);
       const destination = target && productOwner(target);
       if (destination && caller !== destination) failures.push(`${relative(root, path)} declares private ${destination} dependency ${name}`);
@@ -60,12 +65,6 @@ for (const file of files) {
       target = owners.get(name);
     }
     if (!target) continue;
-    const agentsSource = ['products', 'agents', 'api', 'src'];
-    const inAgentsPlatform = agentsSource.every((part, index) => location[index] === part) && location[4] === 'platform';
-    const targetsAgentsSource = agentsSource.every((part, index) => target[index] === part);
-    if (inAgentsPlatform && targetsAgentsSource && ['product', 'integrations'].includes(target[4])) {
-      failures.push(`${relative(root, file)} imports product or integration code via ${specifier}`);
-    }
     const destination = productOwner(target);
     if (destination && productOwner(location) !== destination) failures.push(`${relative(root, file)} imports private ${destination} source via ${specifier}`);
   }

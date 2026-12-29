@@ -1,7 +1,7 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {AdminDiagnosticService,AdminReportingDiagnostics} from "@kasitek-labs/contracts";
-const names={growth:"Growth",agents:"Agents",agency:"Agency",analytics:"Analytics"};
+const names={growth:"Growth",agency:"Agency",analytics:"Analytics"};
 const display=(value:string|null|undefined)=>value??"Unknown";
 const date=(value:string|null|undefined)=>value?new Date(value).toLocaleString():"Unknown";
 export function ReportingDiagnosticsPanel(){
