@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { Button } from "@kasitek-labs/ui/button";
 import {
   chatSubjectToQueryParams,
   directListChatSubjects,
@@ -14,7 +15,6 @@ import { useSpectra } from "../state/session";
 import { useWorkflow } from "../state/workflow";
 import { SpectraChatPanel } from "../components/SpectraChatPanel";
 import { EmptyState, ErrorBanner, Loading, StatusPill } from "../components/ui";
-import { PageIntro } from "../components/workflow";
 
 interface SubjectGroup {
   id: string;
@@ -71,9 +71,9 @@ export function ChatPage() {
     const profiles = subjects.filter((subject) => subject.kind === "profile");
     const targets = subjects.filter((subject) => subject.kind === "target");
     return [
-      { id: "installations", label: "Active Profile Installations", subjects: installations },
-      { id: "profiles", label: "Profiles (Not Installed)", subjects: profiles },
-      { id: "targets", label: "Evaluation Targets", subjects: targets },
+      { id: "installations", label: "Installed profiles", subjects: installations },
+      { id: "profiles", label: "Uninstalled profiles", subjects: profiles },
+      { id: "targets", label: "Targets", subjects: targets },
     ].filter((group) => group.subjects.length > 0);
   }, [subjects]);
 
@@ -83,17 +83,26 @@ export function ChatPage() {
 
   return (
     <div className="page">
-      <PageIntro eyebrow="Interactive evaluation" title="Chat">
-        {mode === "direct"
-          ? "Inspect profiles and targets on your self-hosted Direct server. Live interactive chat requires server chat routes."
-          : "Chat directly with installed agent profiles or supported evaluation targets with live activity and optional execution trace inspection."}
-      </PageIntro>
+      <header className="page-head">
+        <div>
+          <h1>Chat</h1>
+        </div>
+      </header>
       <ErrorBanner error={query.error} onRetry={query.reload} />
       {query.loading && !query.data ? (
-        <Loading label="Loading chat subjects…" />
+        <Loading />
       ) : subjects.length === 0 && !query.error ? (
-        <EmptyState title="No chat subjects available">
-          Install an agent profile on a connected server or configure a target before starting a chat session.
+        <EmptyState title="No agents ready for chat">
+          <div className="toolbar" style={{ justifyContent: "center", marginTop: 8 }}>
+            <Button asChild size="sm">
+              <Link to={mode === "direct" ? "/direct/targets" : "/targets/new"}>Add target</Link>
+            </Button>
+            {mode === "managed" ? (
+              <Button asChild variant="outline" size="sm">
+                <Link to="/connections">Connect server</Link>
+              </Button>
+            ) : null}
+          </div>
         </EmptyState>
       ) : (
         <div className="spectra-chat-shell">

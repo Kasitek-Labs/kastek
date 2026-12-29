@@ -609,8 +609,7 @@ export function SpectraChatPanel({
         embedded
         label="Interactive agent chat"
         icon={<Icon name="MessageSquare" size={22} aria-hidden="true" />}
-        heading="Select a profile or target"
-        description="Pick an installed agent profile or evaluation target on the left to inspect its capabilities or start a chat session."
+        heading="Select an agent"
       />
     );
   }
@@ -631,15 +630,7 @@ export function SpectraChatPanel({
             </div>
           </div>
           <Notice tone="warning">
-            <div className="stack" style={{ gap: 6 }}>
-              <span>
-                {subject.unavailableReason ??
-                  "Interactive chat is not available for this subject in the current mode."}
-              </span>
-              {subject.unavailableCode ? (
-                <code className="small">{subject.unavailableCode}</code>
-              ) : null}
-            </div>
+            <span>{subject.unavailableReason ?? "Chat isn't available for this target."}</span>
           </Notice>
           <div className="toolbar">
             <Button asChild variant="outline" size="sm">
@@ -692,9 +683,7 @@ export function SpectraChatPanel({
       header={header}
       icon={<Icon name="Bot" size={22} aria-hidden="true" />}
       heading={subject.label}
-      description={
-        subject.subtitle ?? `Start an interactive ${runtimeKindLabel(subject.runtimeKind)} conversation to probe behavior before running an evaluation.`
-      }
+      description={subject.subtitle}
       suggestions={canRun ? suggestions : undefined}
       loading={loadingSession}
       loadingContent={<Loading label="Loading conversation…" />}
@@ -708,7 +697,7 @@ export function SpectraChatPanel({
           sending={sending}
           stopping={stopping}
           disabled={!canRun || loadingSession || resetting}
-          placeholder={canRun ? `Message ${subject.label}…` : "Read-only workspace role — cannot send messages."}
+          placeholder={canRun ? `Message ${subject.label}…` : "Read-only role"}
           readOnlyModelLabel={`${subject.runtimeKind}${subject.model ? ` · ${subject.model}` : ""}`}
           error={streamError}
           onDismissError={() => setStreamError(null)}
@@ -717,7 +706,7 @@ export function SpectraChatPanel({
     >
       {sessionError ? <Notice tone="error">{sessionError}</Notice> : null}
       {!canRun ? (
-        <Notice tone="info">Your workspace role is read-only. You can inspect past turns and traces but cannot send messages.</Notice>
+        <Notice tone="info">Read-only access.</Notice>
       ) : null}
       {turns.map((turn) => {
         if (turn.role === "user") {
