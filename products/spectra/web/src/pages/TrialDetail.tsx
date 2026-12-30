@@ -204,33 +204,35 @@ export function TrialDetailPage() {
           <h1>
             {trial.caseTitle} <StatusPill status={trial.status} />
           </h1>
-          <dl className="task-stats">
-            <div><dt>Duration</dt><dd>{formatElapsed(metrics.durationMs)}</dd></div>
-            <div><dt>Tokens</dt><dd>{metrics.tokens?.toLocaleString() ?? "—"}</dd></div>
-            <div><dt>Cost</dt><dd>{formatTrialCost(metrics.costUsd)}</dd></div>
-            <div><dt>Model calls</dt><dd>{metrics.modelCalls ?? "—"}</dd></div>
-            <div><dt>Tool calls</dt><dd>{metrics.tools ?? "—"}</dd></div>
-          </dl>
         </div>
       </header>
       {notice ? <Notice tone="error">{notice}</Notice> : null}
 
-      <Disclosure
-        key={trial.id}
-        className="task-conversation"
-        summary={<span className="task-conversation-summary"><strong>Input &amp; response</strong><span className="muted">{trial.input || "—"}</span></span>}
-      >
-        <div className="task-conversation-body">
-          <div className="stack-sm">
-            <span className="muted small">Input</span>
-            <div style={{ whiteSpace: "pre-wrap" }}>{trial.input || "—"}</div>
+      <section className="panel task-summary" aria-label="Task summary">
+        <dl className="task-stats">
+          <div><dt>Duration</dt><dd>{formatElapsed(metrics.durationMs)}</dd></div>
+          <div><dt>Tokens</dt><dd>{metrics.tokens?.toLocaleString() ?? "—"}</dd></div>
+          <div><dt>Cost</dt><dd>{formatTrialCost(metrics.costUsd)}</dd></div>
+          <div><dt>Model calls</dt><dd>{metrics.modelCalls ?? "—"}</dd></div>
+          <div><dt>Tool calls</dt><dd>{metrics.tools ?? "—"}</dd></div>
+        </dl>
+        <Disclosure
+          key={trial.id}
+          className="task-conversation"
+          summary={<span className="task-conversation-summary"><strong>Input &amp; response</strong><span className="muted">{trial.input || "—"}</span></span>}
+        >
+          <div className="task-conversation-body">
+            <div className="stack-sm">
+              <span className="muted small">Input</span>
+              <div style={{ whiteSpace: "pre-wrap" }}>{trial.input || "—"}</div>
+            </div>
+            <div className="stack-sm">
+              <span className="muted small">Response</span>
+              <ChatMessageContent content={outputText} format="markdown" />
+            </div>
           </div>
-          <div className="stack-sm">
-            <span className="muted small">Response</span>
-            <ChatMessageContent content={outputText} format="markdown" />
-          </div>
-        </div>
-      </Disclosure>
+        </Disclosure>
+      </section>
         {trial.setupError ? (
           <Notice tone="error">
             <strong>Setup error:</strong> {trial.setupError}
@@ -255,7 +257,7 @@ export function TrialDetailPage() {
         </div>
 
         <TabsContent value="trajectory" aria-label="Trajectory">
-          <section aria-label="Task trajectory">
+          <section className="panel" aria-label="Task trajectory">
             <ErrorBanner error={trajectoryQuery.error} onRetry={trajectoryQuery.reload} />
             {trajectoryQuery.loading && !trajectoryQuery.data ? (
               <Loading label="Loading trajectory…" />
