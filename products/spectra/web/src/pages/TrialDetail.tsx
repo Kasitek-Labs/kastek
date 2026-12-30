@@ -265,10 +265,7 @@ export function TrialDetailPage() {
         </div>
 
         <TabsContent value="trajectory" aria-label="Trajectory">
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Trajectory</h2>
-            </div>
+          <section aria-label="Task trajectory">
             <ErrorBanner error={trajectoryQuery.error} onRetry={trajectoryQuery.reload} />
             {trajectoryQuery.loading && !trajectoryQuery.data ? (
               <Loading label="Loading trajectory…" />
