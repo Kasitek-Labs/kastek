@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ProviderIcon } from "@kasitek-labs/ui/provider-icon";
 import { Button } from "@kasitek-labs/ui/button";
-import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Textarea } from "@kasitek-labs/ui/textarea";
@@ -11,7 +10,7 @@ import { useQuery } from "../lib/useQuery";
 import { useWorkflow } from "../state/workflow";
 import { useSpectra } from "../state/session";
 import { profileDraftKey, readProfileDraft, saveProfileDraft, clearProfileDraft } from "../lib/profile-create-draft";
-import type { ProviderCatalogueModel } from "../lib/types";
+import type { ProviderCatalogueModel, ToolCatalogueEntry, WorkflowTool } from "../lib/types";
 import {
   PROFILE_CREATE_STEPS,
   buildCatalogueProviderOptions,
@@ -19,18 +18,27 @@ import {
   createProfileCreateState,
   firstInvalidProfileStep,
   formatModelMetadata,
+  groupToolCatalogueEntries,
   modelCatalogueHelper,
   profileProviderId,
   providerOptionDescription,
   reconcileCatalogueModel,
   resolveProfileProvider,
   slugifyProfileId,
+  supportedToolCatalogueEntries,
+  toolCatalogueRequirementSummary,
   validateProfileStep,
   type ProfileCreateState,
   type ProfileCreateStep,
   type ProfileKnowledgeBaseDraft,
 } from "../lib/profile-create";
 import { SearchableCombobox, type SearchableComboboxOption } from "./SearchableCombobox";
+import {
+  ToolPicker,
+  ToolSelectedRow,
+  type ToolPickerOption,
+  type ToolPickerSection,
+} from "./ToolPicker";
 
 function StepIndicator({ step }: { step: ProfileCreateStep }) {
   const currentIndex = PROFILE_CREATE_STEPS.findIndex((item) => item.id === step);
@@ -55,6 +63,61 @@ function StepIndicator({ step }: { step: ProfileCreateStep }) {
   );
 }
 
+function catalogueToolOption(entry: ToolCatalogueEntry): ToolPickerOption {
+  return {
+    id: entry.id,
+    name: entry.name,
+    description: entry.description,
+    kind: entry.kind,
+    ...(entry.icon ? { icon: entry.icon } : {}),
+    badge: entry.kind === "builtin" ? "Built-in" : "Integration",
+    meta: toolCatalogueRequirementSummary(entry),
+    keywords: [
+      entry.installation.runtime,
+      entry.installation.mapping,
+      ...(entry.configurationFields ?? []).flatMap((field) => [field.name, field.label, field.type]),
+      ...(entry.credentialSlots ?? []).flatMap((slot) => [slot.name, slot.label]),
+    ].join(" "),
+  };
+}
+
+function configuredToolOption(tool: WorkflowTool): ToolPickerOption {
+  const meta = [
+    tool.requiresApproval ? "Approval required" : "",
+    tool.hasCredentials ? "Credentials configured on server" : "",
+    ...(tool.requiredGrants?.length ? [`Grants: ${tool.requiredGrants.join(", ")}`] : []),
+  ].filter(Boolean).join(" · ");
+  return {
+    id: tool.id,
+    name: tool.name || tool.id,
+    description: tool.description ?? "",
+    kind: "configured",
+    badge: tool.kind || "Configured",
+    ...(meta ? { meta } : {}),
+    keywords: [tool.kind, tool.url ?? "", ...(tool.credentialNames ?? [])].join(" "),
+  };
+}
+
+function fallbackCatalogueToolOption(id: string): ToolPickerOption {
+  const builtin = id.startsWith("builtin:");
+  return {
+    id,
+    name: id,
+    kind: builtin ? "builtin" : "integration",
+    badge: builtin ? "Built-in" : "Integration",
+  };
+}
+
+function legacyToolConfigOption(id: string): ToolPickerOption {
+  return {
+    id,
+    name: id,
+    kind: "legacy",
+    badge: "Tool config",
+    meta: "Preserved workspace tool config",
+  };
+}
+
 function ProfileCreateWizardForm({
   onClose,
   onCreated,
@@ -74,6 +137,7 @@ function ProfileCreateWizardForm({
   }, [draftKey, state, step]);
   const [attempted, setAttempted] = useState(false);
   const [modelReload, setModelReload] = useState(0);
+  const [toolPickerOpen, setToolPickerOpen] = useState(false);
   const [modelCatalogue, setModelCatalogue] = useState<{
     providerId: string;
     loading: boolean;
@@ -87,15 +151,21 @@ function ProfileCreateWizardForm({
     setState((current) => ({ ...current, ...patch }));
   };
 
+  const managed = mode === "managed";
   const catalogueQuery = useQuery(
     ["profile-create-provider-catalogue", sourceKey, epoch],
     (signal) => client.providerCatalogue(signal),
     step === "model",
   );
-  const toolsQuery = useQuery(
+  const toolCatalogueQuery = useQuery(
+    ["profile-create-tool-catalogue", sourceKey, epoch],
+    (signal) => client.toolCatalogue(signal),
+    managed && (step === "tools" || step === "review"),
+  );
+  const directToolsQuery = useQuery(
     ["profile-create-tools", sourceKey, epoch],
     (signal) => client.listTools(signal),
-    step === "tools" || step === "review",
+    !managed && (step === "tools" || step === "review"),
   );
 
   const providers = useMemo(
@@ -238,7 +308,69 @@ function ProfileCreateWizardForm({
     [models],
   );
 
-  const tools = toolsQuery.data ?? [];
+  const catalogueEntries = useMemo(
+    () => supportedToolCatalogueEntries(toolCatalogueQuery.data?.tools ?? []),
+    [toolCatalogueQuery.data],
+  );
+  const catalogueGroups = useMemo(() => groupToolCatalogueEntries(catalogueEntries), [catalogueEntries]);
+  const catalogueById = useMemo(
+    () => new Map(catalogueEntries.map((entry) => [entry.id, entry])),
+    [catalogueEntries],
+  );
+  const directTools = useMemo(() => directToolsQuery.data ?? [], [directToolsQuery.data]);
+  const directToolsById = useMemo(
+    () => new Map(directTools.map((tool) => [tool.id, tool])),
+    [directTools],
+  );
+  const catalogueLoaded = Boolean(toolCatalogueQuery.data) && !toolCatalogueQuery.loading && !toolCatalogueQuery.error;
+  const directToolsLoaded = Boolean(directToolsQuery.data) && !directToolsQuery.loading && !directToolsQuery.error;
+  const pickerSections = useMemo<ToolPickerSection[]>(() => {
+    if (managed) {
+      return [
+        { id: "builtins", label: "Built-ins", options: catalogueGroups.builtins.map(catalogueToolOption) },
+        { id: "integrations", label: "Integrations", options: catalogueGroups.integrations.map(catalogueToolOption) },
+      ].filter((section) => section.options.length > 0);
+    }
+    return directTools.length > 0
+      ? [{ id: "configured", label: "Configured tools", options: directTools.map(configuredToolOption) }]
+      : [];
+  }, [managed, catalogueGroups, directTools]);
+  const selectedCatalogueRows = useMemo(
+    () =>
+      state.toolCatalogueIds.map((id) => {
+        const entry = catalogueById.get(id);
+        return {
+          id,
+          option: entry ? catalogueToolOption(entry) : fallbackCatalogueToolOption(id),
+          unavailable: catalogueLoaded && !entry,
+        };
+      }),
+    [state.toolCatalogueIds, catalogueById, catalogueLoaded],
+  );
+  const legacyToolRows = useMemo(
+    () => state.toolIds.map((id) => ({ id, option: legacyToolConfigOption(id) })),
+    [state.toolIds],
+  );
+  const selectedDirectRows = useMemo(
+    () =>
+      state.toolIds.map((id) => {
+        const tool = directToolsById.get(id);
+        return {
+          id,
+          option: tool
+            ? configuredToolOption(tool)
+            : { id, name: id, kind: "configured" as const, badge: "Configured" },
+          unavailable: directToolsLoaded && !tool,
+        };
+      }),
+    [state.toolIds, directToolsById, directToolsLoaded],
+  );
+  const toolsLoading = managed
+    ? toolCatalogueQuery.loading && catalogueEntries.length === 0
+    : directToolsQuery.loading && directTools.length === 0;
+  const toolsError = managed ? toolCatalogueQuery.error : directToolsQuery.error;
+  const reloadTools = managed ? toolCatalogueQuery.reload : directToolsQuery.reload;
+  const selectedToolIds = managed ? state.toolCatalogueIds : state.toolIds;
   const errors = attempted ? validateProfileStep(step, state) : {};
   const providerCatalogueLoading = catalogueQuery.loading && providers.length === 0;
 
@@ -259,10 +391,28 @@ function ProfileCreateWizardForm({
     });
   };
 
-  const toggleTool = (id: string, checked: boolean) => {
+  const toggleSelectedTool = (id: string) => {
+    if (managed) {
+      update({
+        toolCatalogueIds: state.toolCatalogueIds.includes(id)
+          ? state.toolCatalogueIds.filter((item) => item !== id)
+          : [...new Set([...state.toolCatalogueIds, id])],
+      });
+      return;
+    }
     update({
-      toolIds: checked ? [...new Set([...state.toolIds, id])] : state.toolIds.filter((item) => item !== id),
+      toolIds: state.toolIds.includes(id)
+        ? state.toolIds.filter((item) => item !== id)
+        : [...new Set([...state.toolIds, id])],
     });
+  };
+
+  const removeCatalogueTool = (id: string) => {
+    update({ toolCatalogueIds: state.toolCatalogueIds.filter((item) => item !== id) });
+  };
+
+  const removeDirectTool = (id: string) => {
+    update({ toolIds: state.toolIds.filter((item) => item !== id) });
   };
 
   const updateKnowledgeBase = (
@@ -325,7 +475,6 @@ function ProfileCreateWizardForm({
     }
   };
 
-  const selectedTools = tools.filter((tool) => state.toolIds.includes(tool.id));
   const namedKnowledgeBases = state.knowledgeBases.filter((entry) => entry.name.trim());
   const directProfileId = slugifyProfileId(state.name);
 
@@ -512,37 +661,63 @@ function ProfileCreateWizardForm({
               <div className="profile-wizard-section-head">
                 <div>
                   <h3 id="profile-create-tools-heading">Tools</h3>
-
                 </div>
+                <ToolPicker
+                  id="profile-create-add-tools"
+                  open={toolPickerOpen}
+                  onOpenChange={setToolPickerOpen}
+                  sections={pickerSections}
+                  selectedIds={selectedToolIds}
+                  onToggle={toggleSelectedTool}
+                  loading={toolsLoading}
+                  loadingMessage="Loading tools…"
+                  emptyMessage={managed ? "No tools available in the catalogue." : "No tools configured on this server."}
+                  disabled={!canEdit}
+                />
               </div>
-              {toolsQuery.loading && !toolsQuery.data ? <Loading label="Loading tools…" /> : null}
-              {toolsQuery.error ? <ErrorBanner error={toolsQuery.error} onRetry={toolsQuery.reload} /> : null}
-              {!toolsQuery.loading && !toolsQuery.error && tools.length === 0 ? (
-                <p className="field-hint">No tools configured yet.</p>
-              ) : null}
-              {tools.length > 0 ? (
-                <div className="profile-wizard-tool-list">
-                  {tools.map((tool) => {
-                    const checkboxId = `profile-create-tool-${tool.id}`;
-                    return (
-                      <label key={tool.id} htmlFor={checkboxId} className="profile-wizard-tool-option">
-                        <Checkbox
-                          id={checkboxId}
-                          checked={state.toolIds.includes(tool.id)}
-                          onCheckedChange={(checked) => toggleTool(tool.id, checked === true)}
+              {toolsError ? <ErrorBanner error={toolsError} onRetry={reloadTools} /> : null}
+              <div className="profile-wizard-tool-selected" aria-label="Selected tools">
+                {managed ? (
+                  selectedCatalogueRows.length === 0 && legacyToolRows.length === 0 ? (
+                    <p className="field-hint">No tools selected.</p>
+                  ) : (
+                    <div className="profile-wizard-tool-selected-list">
+                      {selectedCatalogueRows.map((row) => (
+                        <ToolSelectedRow
+                          key={row.id}
+                          option={row.option}
+                          unavailable={row.unavailable}
+                          disabled={!canEdit}
+                          onRemove={() => removeCatalogueTool(row.id)}
                         />
-                        <span className="profile-wizard-tool-copy">
-                          <span className="profile-wizard-tool-name">
-                            {tool.name}
-                            <span className="chip">{tool.kind}</span>
-                          </span>
-                          {tool.description ? <span className="field-hint">{tool.description}</span> : null}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              ) : null}
+                      ))}
+                      {legacyToolRows.map((row) => (
+                        <ToolSelectedRow
+                          key={`legacy:${row.id}`}
+                          option={row.option}
+                          disabled={!canEdit}
+                          onRemove={() => removeDirectTool(row.id)}
+                        />
+                      ))}
+                    </div>
+                  )
+                ) : selectedDirectRows.length === 0 ? (
+                  <p className="field-hint">No tools selected.</p>
+                ) : (
+                  <div className="profile-wizard-tool-selected-list">
+                    {selectedDirectRows.map((row) => (
+                      <ToolSelectedRow
+                        key={row.id}
+                        option={row.option}
+                        unavailable={row.unavailable}
+                        disabled={!canEdit}
+                        onRemove={() => removeDirectTool(row.id)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+              {managed ? <p className="field-hint">Connections are resolved when installed.</p> : null}
             </section>
 
             <section className="profile-wizard-section" aria-labelledby="profile-create-knowledge-heading">
@@ -654,11 +829,30 @@ function ProfileCreateWizardForm({
                 <div className="profile-wizard-summary-row">
                   <dt>Tools</dt>
                   <dd>
-                    {selectedTools.length > 0 ? (
+                    {managed ? (
+                      selectedCatalogueRows.length > 0 || legacyToolRows.length > 0 ? (
+                        <div className="chip-row">
+                          {selectedCatalogueRows.map((row) => (
+                            <span className="chip" key={row.id} title={row.id}>
+                              {row.option.name}
+                              {row.unavailable ? " · unavailable" : ""}
+                            </span>
+                          ))}
+                          {legacyToolRows.map((row) => (
+                            <span className="chip" key={`legacy:${row.id}`} title={row.id}>
+                              {row.option.name}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="muted">None</span>
+                      )
+                    ) : selectedDirectRows.length > 0 ? (
                       <div className="chip-row">
-                        {selectedTools.map((tool) => (
-                          <span className="chip" key={tool.id}>
-                            {tool.name}
+                        {selectedDirectRows.map((row) => (
+                          <span className="chip" key={row.id} title={row.id}>
+                            {row.option.name}
+                            {row.unavailable ? " · unavailable" : ""}
                           </span>
                         ))}
                       </div>

@@ -18,9 +18,17 @@ export function readProfileDraft(key: string, storage?: Pick<Storage, "getItem">
       if (typeof value.state[field] !== "string") return null;
       state[field] = value.state[field];
     }
-    if (!Array.isArray(value.state.toolIds) || !value.state.toolIds.every((id: unknown) => typeof id === "string")) return null;
+    const readStringArray = (raw: unknown): string[] | null => {
+      if (raw === undefined) return [];
+      if (!Array.isArray(raw) || !raw.every((entry: unknown) => typeof entry === "string")) return null;
+      return raw;
+    };
+    const toolIds = readStringArray(value.state.toolIds);
+    const toolCatalogueIds = readStringArray(value.state.toolCatalogueIds);
+    if (!toolIds || !toolCatalogueIds) return null;
     if (!Array.isArray(value.state.knowledgeBases)) return null;
-    state.toolIds = value.state.toolIds;
+    state.toolIds = toolIds;
+    state.toolCatalogueIds = toolCatalogueIds;
     state.knowledgeBases = value.state.knowledgeBases.map((entry: Record<string, unknown>) => {
       if (!entry || typeof entry.id !== "string" || typeof entry.name !== "string" || typeof entry.description !== "string") throw new Error("Invalid knowledge entry");
       return { id: entry.id, name: entry.name, description: entry.description };

@@ -2,6 +2,7 @@ import type {
   JsonObject,
   ProviderCatalogueModel,
   ProviderCatalogueProvider,
+  ToolCatalogueEntry,
 } from "./types";
 import type { WorkflowMode } from "./workflow";
 
@@ -28,7 +29,10 @@ export interface ProfileCreateState {
   providerPreset: string;
   providerName: string;
   model: string;
+  /** Legacy configured workspace tool ids, preserved as toolConfigIds. */
   toolIds: string[];
+  /** Portable catalogue ids resolved at installation. */
+  toolCatalogueIds: string[];
   knowledgeBases: ProfileKnowledgeBaseDraft[];
 }
 
@@ -53,6 +57,7 @@ export function createProfileCreateState(): ProfileCreateState {
     providerName: "",
     model: "",
     toolIds: [],
+    toolCatalogueIds: [],
     knowledgeBases: [],
   };
 }
@@ -184,6 +189,44 @@ export function filterCatalogueModels(
   );
 }
 
+const SUPPORTED_TOOL_CATALOGUE_MAPPINGS = new Set(["builtinTools", "mcpCatalogueIds"]);
+
+/** Only expose catalogue entries with an installation mapping this console can author. */
+export function isSupportedToolCatalogueEntry(entry: ToolCatalogueEntry): boolean {
+  return entry.installation.runtime === "agent-server" && SUPPORTED_TOOL_CATALOGUE_MAPPINGS.has(entry.installation.mapping);
+}
+
+export function supportedToolCatalogueEntries(entries: readonly ToolCatalogueEntry[]): ToolCatalogueEntry[] {
+  const seen = new Set<string>();
+  const supported: ToolCatalogueEntry[] = [];
+  for (const entry of entries) {
+    const id = entry.id.trim();
+    if (!id || seen.has(id) || !isSupportedToolCatalogueEntry(entry)) continue;
+    seen.add(id);
+    supported.push(entry);
+  }
+  return supported;
+}
+
+export function groupToolCatalogueEntries(entries: readonly ToolCatalogueEntry[]): {
+  builtins: ToolCatalogueEntry[];
+  integrations: ToolCatalogueEntry[];
+} {
+  return {
+    builtins: entries.filter((entry) => entry.kind === "builtin"),
+    integrations: entries.filter((entry) => entry.kind === "integration"),
+  };
+}
+
+export function toolCatalogueRequirementSummary(entry: ToolCatalogueEntry): string {
+  const required = [
+    ...(entry.configurationFields ?? []).filter((field) => field.required).map((field) => field.label || field.name),
+    ...(entry.credentialSlots ?? []).filter((slot) => slot.required).map((slot) => slot.label || slot.name),
+  ].filter(Boolean);
+  const unique = [...new Set(required)];
+  return unique.length > 0 ? `Requires ${unique.join(" · ")}` : "";
+}
+
 function compactTokenCount(value: number): string {
   if (value >= 1_000_000) return `${Math.round((value / 1_000_000) * 10) / 10}M`;
   if (value >= 1_000) return `${Math.round(value / 1_000)}K`;
@@ -280,6 +323,7 @@ export function buildProfileDraft(mode: WorkflowMode, state: ProfileCreateState)
     model: state.model.trim(),
   };
   const toolConfigIds = [...new Set(state.toolIds.map((id) => id.trim()).filter(Boolean))];
+  const toolCatalogueIds = [...new Set(state.toolCatalogueIds.map((id) => id.trim()).filter(Boolean))];
   const knowledgeBases = state.knowledgeBases
     .map((entry) => {
       const kbName = entry.name.trim();
@@ -299,6 +343,7 @@ export function buildProfileDraft(mode: WorkflowMode, state: ProfileCreateState)
       instructions,
       model,
       ...(toolConfigIds.length > 0 ? { toolConfigIds } : {}),
+      ...(toolCatalogueIds.length > 0 ? { toolCatalogueIds } : {}),
       ...(knowledgeBases.length > 0
         ? { knowledgeBases: knowledgeBases.map((entry) => ({ ...entry, documents: [] })) }
         : {}),

@@ -46,6 +46,8 @@ import type {
   ProviderCatalogueModel,
   ProviderCatalogueModels,
   ProviderConnectionRecord,
+  ToolCatalogue,
+  ToolCatalogueEntry,
   Run,
   TrustCheckResult,
   WorkflowCapture,
@@ -340,6 +342,7 @@ export interface WorkflowClient {
   profileProviders(signal?: AbortSignal): Promise<ProviderConnectionRecord[]>;
   providerCatalogue(signal?: AbortSignal): Promise<ProviderCatalogue>;
   providerCatalogueModels(providerId: string, signal?: AbortSignal): Promise<ProviderCatalogueModels>;
+  toolCatalogue(signal?: AbortSignal): Promise<ToolCatalogue>;
   providerPresets(signal?: AbortSignal): Promise<Array<Record<string, unknown>>>;
   providerModels(id: string, signal?: AbortSignal): Promise<{ provider: string; models: Array<{ id: string; name?: string }> }>;
   listTools(signal?: AbortSignal): Promise<WorkflowTool[]>;
@@ -1050,6 +1053,72 @@ export function normalizeProviderCatalogueModels(
     ...(updatedAt ? { updatedAt } : {}),
     ...(error ? { error } : {}),
   };
+}
+
+export function normalizeToolCatalogue(raw: Record<string, unknown>): ToolCatalogue {
+  const version = str(raw.version).trim();
+  const seen = new Set<string>();
+  const tools: ToolCatalogueEntry[] = [];
+  for (const item of arr(raw.tools)) {
+    const entry = rec(item);
+    const id = str(entry.id).trim();
+    if (!id || seen.has(id)) continue;
+    const kind: ToolCatalogueEntry["kind"] | null =
+      entry.kind === "builtin" || entry.kind === "integration" ? entry.kind : null;
+    if (!kind) continue;
+    const installation = rec(entry.installation);
+    const runtime = str(installation.runtime).trim();
+    const mapping = str(installation.mapping).trim();
+    if (!runtime || !mapping) continue;
+    const name = str(entry.name).trim() || id;
+    const description = str(entry.description).trim();
+    const icon = str(entry.icon).trim();
+    const configurationFields = arr(entry.configurationFields)
+      .map((field) => {
+        const rawField = rec(field);
+        const fieldName = str(rawField.name).trim();
+        if (!fieldName) return null;
+        return {
+          name: fieldName,
+          label: str(rawField.label).trim() || fieldName,
+          required: rawField.required === true,
+          type: str(rawField.type).trim() || "text",
+        };
+      })
+      .filter((field): field is NonNullable<typeof field> => Boolean(field));
+    const credentialSlots = arr(entry.credentialSlots)
+      .map((slot) => {
+        const rawSlot = rec(slot);
+        const slotName = str(rawSlot.name).trim();
+        if (!slotName) return null;
+        return {
+          name: slotName,
+          label: str(rawSlot.label).trim() || slotName,
+          required: rawSlot.required === true,
+        };
+      })
+      .filter((slot): slot is NonNullable<typeof slot> => Boolean(slot));
+    const inputSchema = entry.inputSchema && typeof entry.inputSchema === "object" && !Array.isArray(entry.inputSchema)
+      ? rec(entry.inputSchema)
+      : undefined;
+    const outputSchema = entry.outputSchema && typeof entry.outputSchema === "object" && !Array.isArray(entry.outputSchema)
+      ? rec(entry.outputSchema)
+      : undefined;
+    seen.add(id);
+    tools.push({
+      id,
+      name,
+      description,
+      kind,
+      ...(icon ? { icon } : {}),
+      installation: { runtime, mapping },
+      ...(configurationFields.length > 0 ? { configurationFields } : {}),
+      ...(credentialSlots.length > 0 ? { credentialSlots } : {}),
+      ...(inputSchema ? { inputSchema } : {}),
+      ...(outputSchema ? { outputSchema } : {}),
+    });
+  }
+  return { version, tools };
 }
 
 export function normalizeProvider(raw: JsonObject): ProviderConnectionRecord {
@@ -2595,6 +2664,10 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       const result = await managedApi.providerCatalogueModels(workspaceId, providerId, signal);
       return normalizeProviderCatalogueModels(result, providerId);
     },
+    async toolCatalogue(signal) {
+      const result = await managedApi.toolCatalogue(workspaceId, signal);
+      return normalizeToolCatalogue(rec(result));
+    },
     async providerPresets(signal) {
       const result = await managedApi.providerPresets(workspaceId, signal);
       return result.presets.map((item) => rec(item));
@@ -3614,6 +3687,12 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     async providerCatalogueModels(providerId, signal) {
       const result = await directApi.providerModels(connection, token, providerId, directOptions(signal));
       return normalizeProviderCatalogueModels(result as Record<string, unknown>, providerId);
+    },
+    async toolCatalogue() {
+      return unsupported(
+        "The portable tool catalogue is available in managed Spectra workspaces.",
+        "Configured tools on the paired server are listed in the profile wizard instead.",
+      );
     },
     async providerPresets() {
       return unsupported(

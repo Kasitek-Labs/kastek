@@ -1199,6 +1199,44 @@ export interface ProviderCatalogueModels {
   error?: ProviderCatalogueResponseError;
 }
 
+export type ToolCatalogueKind = "builtin" | "integration";
+
+export interface ToolCatalogueConfigurationField {
+  name: string;
+  label: string;
+  required: boolean;
+  type: string;
+}
+
+export interface ToolCatalogueCredentialSlot {
+  name: string;
+  label: string;
+  required: boolean;
+}
+
+export interface ToolCatalogueInstallation {
+  runtime: string;
+  mapping: string;
+}
+
+export interface ToolCatalogueEntry {
+  id: string;
+  name: string;
+  description: string;
+  kind: ToolCatalogueKind;
+  icon?: string;
+  installation: ToolCatalogueInstallation;
+  configurationFields?: ToolCatalogueConfigurationField[];
+  credentialSlots?: ToolCatalogueCredentialSlot[];
+  inputSchema?: JsonObject;
+  outputSchema?: JsonObject;
+}
+
+export interface ToolCatalogue {
+  version: string;
+  tools: ToolCatalogueEntry[];
+}
+
 
 /* --------------------------------------------------- evaluation environments */
 

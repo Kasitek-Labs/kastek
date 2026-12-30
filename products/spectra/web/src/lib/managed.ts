@@ -741,6 +741,11 @@ export const managedApi = {
       `/api/workspaces/${workspaceId}/provider-catalogue`,
       { signal },
     ),
+  toolCatalogue: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ version: string; tools: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/tool-catalogue`,
+      { signal },
+    ),
   providerCatalogueModels: (workspaceId: string, providerId: string, signal?: AbortSignal) =>
     request<{ provider: string; models: Array<Record<string, any>>; source?: string; updatedAt?: string; error?: Record<string, any> }>(
       `/api/workspaces/${workspaceId}/provider-catalogue/${encodeURIComponent(providerId)}/models`,

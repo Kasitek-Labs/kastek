@@ -10,7 +10,7 @@ test("profile progress survives reopening, is scoped, and clears explicitly", ()
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
   try {
     const key = profileDraftKey("user1", "managed:workspace1");
-    const draft = { state: { ...createProfileCreateState(), name: "Support", instructions: "Help customers", knowledgeBases: [{ id: "kb-1", name: "Policy", description: "" }] }, step: "model" as const };
+    const draft = { state: { ...createProfileCreateState(), name: "Support", instructions: "Help customers", toolIds: ["legacy-config"], toolCatalogueIds: ["builtin:web_search"], knowledgeBases: [{ id: "kb-1", name: "Policy", description: "" }] }, step: "tools" as const };
     assert.equal(saveProfileDraft(key, draft), true);
     assert.deepEqual(readProfileDraft(key), draft);
     assert.equal(readProfileDraft(profileDraftKey("user2", "managed:workspace1")), null);
@@ -34,6 +34,25 @@ test("profile progress survives reopening, is scoped, and clears explicitly", ()
     assert.equal(legacy?.state.providerKey, "preset:openai");
     assert.equal(legacy?.state.providerPreset, "openai");
     assert.equal(legacy?.state.model, "old-preset-default");
+    clearProfileDraft(key);
+    entries.set(key, JSON.stringify({
+      version: 1,
+      step: "tools",
+      state: {
+        name: "Legacy tools draft",
+        description: "",
+        instructions: "Help",
+        providerKey: "openai",
+        providerPreset: "openai",
+        providerName: "OpenAI",
+        model: "old-preset-default",
+        toolIds: ["legacy-config"],
+        knowledgeBases: [],
+      },
+    }));
+    const legacyTools = readProfileDraft(key);
+    assert.deepEqual(legacyTools?.state.toolIds, ["legacy-config"]);
+    assert.deepEqual(legacyTools?.state.toolCatalogueIds, []);
     clearProfileDraft(key);
     entries.set(key, "invalid JSON");
     assert.equal(readProfileDraft(key), null);

@@ -14,18 +14,47 @@ import {
 } from "../src/lib/profile-create";
 
 test("profile wizard preserves configuration in managed and direct drafts", () => {
-  const state = { ...createProfileCreateState(), name: "Support agent", instructions: "Help customers", providerKey: "connection:p1", providerPreset: "openai", model: "test-model", toolIds: ["orders", "orders"], knowledgeBases: [{ id: "kb-1", name: "Policy", description: "Support policies" }] };
+  const state = {
+    ...createProfileCreateState(),
+    name: "Support agent",
+    instructions: "Help customers",
+    providerKey: "connection:p1",
+    providerPreset: "openai",
+    model: "test-model",
+    toolIds: ["orders", "orders"],
+    toolCatalogueIds: ["builtin:web_search", "integration:linear", "builtin:web_search"],
+    knowledgeBases: [{ id: "kb-1", name: "Policy", description: "Support policies" }],
+  };
   assert.equal(firstInvalidProfileStep(state), null);
   const managed = buildProfileDraft("managed", state);
   const direct = buildProfileDraft("direct", state);
   assert.deepEqual(managed.model, { provider: "openai", model: "test-model" });
   assert.deepEqual(managed.toolConfigIds, ["orders"]);
+  assert.deepEqual(managed.toolCatalogueIds, ["builtin:web_search", "integration:linear"]);
   assert.deepEqual(managed.knowledgeBases, [{ name: "Policy", description: "Support policies", documents: [] }]);
   const agent = direct.agent as Record<string, unknown>;
   assert.deepEqual(agent.model, managed.model);
   assert.deepEqual(agent.knowledgeBases, managed.knowledgeBases);
+  assert.deepEqual(agent.toolConfigIds, ["orders"]);
+  assert.equal("toolCatalogueIds" in direct, false);
+  assert.equal("toolCatalogueIds" in agent, false);
   assert.equal(direct.id, "support-agent");
   assert.equal(firstInvalidProfileStep(createProfileCreateState())?.step, "basics");
+});
+
+test("managed drafts preserve legacy toolConfigIds without adding portable refs", () => {
+  const state = {
+    ...createProfileCreateState(),
+    name: "Legacy agent",
+    instructions: "Help customers",
+    providerKey: "openai",
+    providerPreset: "openai",
+    model: "test-model",
+    toolIds: ["legacy-config", "legacy-config"],
+  };
+  const draft = buildProfileDraft("managed", state);
+  assert.deepEqual(draft.toolConfigIds, ["legacy-config"]);
+  assert.equal("toolCatalogueIds" in draft, false);
 });
 
 test("provider catalogue options preserve canonical IDs and resolve legacy draft keys", () => {
