@@ -45,6 +45,6 @@ pnpm exec tsx --test tests/native-evaluations.test.ts tests/nexus-target.test.ts
 - Legacy single-turn, no-requirement Nexus suites keep queue-then-fail behavior for compatibility; canonical suites with requirements or multi-turn/multi-grader tasks enforce submission admission and worker-start recheck.
 - Text grader `trim` is supported by the installed evals runtime/types but not accepted by its JSON schema; API canonical validation follows the schema and legacy conversion does not emit `trim`.
 
-## Native task environment support
+## Evaluation resources
 
-Deployed Agent Server targets currently use their configured tools and knowledge resources. Local temp-dir, mock-http and mock-mcp task fixtures cannot be injected into those sessions and are rejected during readiness with NATIVE_FIXTURE_BINDING_UNSUPPORTED. They must not be treated as evidence about the deployed agent's effects. The native trial host uses the existing environment registry, but admission permits only the none environment until session fixture binding is implemented.
+Native evaluations use the selected agent deployment's configured tools and knowledge, including service sandbox accounts and test data. Spectra does not provision or bind local task fixture environments. Imported tasks containing those settings are rejected explicitly. Cross-server resource mapping is deferred.

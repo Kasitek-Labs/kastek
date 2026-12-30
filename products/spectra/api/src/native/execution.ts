@@ -1,5 +1,4 @@
 import { compilePlan, executeTrial, redactValue, sha256Json } from "@kasitek/evals-core";
-import { createEnvironmentRegistry } from "@kasitek/evals-environments";
 import type {
   FrozenPlan,
   GraderResult,
@@ -82,20 +81,30 @@ export interface CanonicalTrialExecutionInput {
   trial: number;
   now?: () => string;
   extraSecrets?: string[];
-  environmentResolver?: TrialHost["environmentResolver"];
 }
 
-const defaultEnvironmentResolver = createEnvironmentRegistry();
+const sessionEnvironmentResolver: TrialHost["environmentResolver"] = {
+  async prepare(context) {
+    if (context.environment.kind !== "none") {
+      throw new Error("Local fixture environments are not supported for deployed Agent Server evaluations");
+    }
+    return {
+      id: `agent-session-${context.runId}-${context.taskId}-${context.trial}`,
+      provider: "none",
+      env: {},
+      async snapshot() { return { state: {}, sideEffects: [] }; },
+      async teardown() {},
+    };
+  },
+};
 
 export async function executeCanonicalTrial(input: CanonicalTrialExecutionInput): Promise<TrialResult> {
-  const environmentResolver: TrialHost["environmentResolver"] =
-    input.environmentResolver ?? defaultEnvironmentResolver;
   const extraSecrets = (input.extraSecrets ?? []).filter((value) => typeof value === "string" && value.length > 0);
   const host: TrialHost = {
     runId: input.runId,
     target: input.target,
     targetAdapter: input.targetAdapter,
-    environmentResolver,
+    environmentResolver: sessionEnvironmentResolver,
     evidenceSink: {
       async recordTrial() {},
     },

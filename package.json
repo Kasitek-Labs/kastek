@@ -92,7 +92,6 @@
       "@kasitek/design": "file:packages/ui/vendor/kasitek-design-0.1.0-alpha.1.tgz",
       "@kasitek/evals-contracts": "file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz",
       "@kasitek/evals-core": "file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz",
-      "@kasitek/evals-environments": "file:products/spectra/vendor/kasitek-evals-environments-0.2.0.tgz",
       "@kasitek/evals-host": "file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz",
       "@kasitek/evals-targets": "file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz"
     }
