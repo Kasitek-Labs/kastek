@@ -26,7 +26,7 @@ import { parseSuiteFile } from "../lib/suite-import";
 import { EmptyState, ErrorBanner, Loading, Modal, Notice } from "./ui";
 import { managedInputFromCanonicalSuite, readinessFromError, workflowSuiteToManagedPayload } from "../lib/workflow";
 import { ReadinessPanel } from "./suite-readiness";
-import type { NexusTargetConfig, ReadinessResult, SuiteInput } from "../lib/types";
+import type { ReadinessResult, SuiteInput } from "../lib/types";
 
 const MANAGED_RUNNER_VALUE = "__managed_workers__";
 const NO_ENVIRONMENT_VALUE = "__none__";
@@ -280,6 +280,15 @@ function NewRunModalDialog({
   );
 
   const activeSuiteSelected = suiteSource === "local" ? Boolean(localSuite) : Boolean(chosenSuite);
+  const suiteTaskCount =
+    suiteSource === "local"
+      ? localSuite?.tasks.length ?? 0
+      : chosenSuite
+        ? chosenSuite.cases.length > 0
+          ? chosenSuite.cases.length
+          : chosenSuite.tasks?.length ?? 0
+        : 0;
+  const suiteIsEmpty = activeSuiteSelected && suiteTaskCount === 0;
   const localSuiteReady = Boolean(localSuite) && !localSuiteLoading && !localSuiteError;
   const activeSuiteKey =
     suiteSource === "local"
@@ -310,7 +319,7 @@ function NewRunModalDialog({
         )
         .then((value) => ({ key: activeSuiteKey, value }));
     },
-    tab === "quick" && activeSuiteSelected && (suiteSource !== "local" || localSuiteReady),
+    tab === "quick" && activeSuiteSelected && !suiteIsEmpty && (suiteSource !== "local" || localSuiteReady),
   );
   const suitePreview = activeSuiteKey && suitePreviewQuery.data?.key === activeSuiteKey ? suitePreviewQuery.data.value : null;
 
@@ -321,7 +330,7 @@ function NewRunModalDialog({
         ? client.draftSuiteReadiness(localSuite!.input, chosenTarget!.id, undefined, signal)
         : client.suiteReadiness(chosenSuite!.id, chosenTarget!.id, undefined, signal)
       ).then((value) => ({ key: activeSuiteKey, value })),
-    tab === "quick" && activeSuiteSelected && (suiteSource !== "local" || localSuiteReady) && Boolean(chosenTarget),
+    tab === "quick" && activeSuiteSelected && !suiteIsEmpty && (suiteSource !== "local" || localSuiteReady) && Boolean(chosenTarget),
   );
   const [conflictReadiness, setConflictReadiness] = useState<ReadinessResult | null>(null);
   const readinessValue = activeSuiteKey && readinessQuery.data?.key === activeSuiteKey ? readinessQuery.data.value : null;
@@ -683,38 +692,11 @@ function NewRunModalDialog({
                 ) : null}
               </div>
 
-              {chosenTarget?.kind === "codex" || chosenTarget?.kind === "opencode" ? (() => {
-                const config = chosenTarget.config as { command?: string; version?: string; model?: string };
-                return (
-                  <Notice tone="info">
-                    <strong>{chosenTarget.kind === "codex" ? "Codex" : "OpenCode"} CLI runtime:</strong> {config.command ?? chosenTarget.kind}
-                    {config.version ? ` · pinned ${config.version}` : ""}
-                    {config.model ? ` · model ${config.model}` : ""}
-                    <br />
-                    <span className="muted small">
-                      Requires an authorized local/private runner (or ephemeral environment) to execute in an isolated workspace with native ATIF v2 capture.
-                    </span>
-                  </Notice>
-                );
-              })() : chosenTarget?.kind === "nexus" ? (() => {
-                const config = chosenTarget.config as NexusTargetConfig;
-                const runners = activeRunners.find((runner) => runner.id === runnerId);
-                return (
-                  <Notice tone="info">
-                    <strong>Nexus execution target:</strong> {config.agentName ?? config.agentId} ·{" "}
-                    {config.agentVersion !== undefined ? `revision v${config.agentVersion}` : `revision ${config.versionId.slice(0, 8)}`} · deployment{" "}
-                    <span className="mono">{config.deploymentId.slice(0, 8)}</span>
-                    {config.model ? ` · model ${config.model}` : ""} · server <span className="mono">{config.baseUrl ?? config.connectionId}</span>
-                    <br />
-                    <span className="muted small">
-                      Isolated temporary session per trial · execution:{" "}
-                      {runners ? `private runner ${runners.name}` : "hosted managed worker (localhost/private servers require assigning a private runner)"}
-                    </span>
-                  </Notice>
-                );
-              })() : null}
+              {suiteIsEmpty ? (
+                <Notice tone="info">This suite has no tasks yet. Add tasks in Suites before running.</Notice>
+              ) : null}
 
-              {activeSuiteSelected && chosenTarget ? (
+              {activeSuiteSelected && chosenTarget && !suiteIsEmpty ? (
                 <div className="new-run-summary">
                   {readinessQuery.loading && !readiness ? <Loading label="Checking target readiness…" /> : null}
                   {readinessQuery.error ? (
@@ -732,7 +714,7 @@ function NewRunModalDialog({
               ) : null}
 
               <div className="field">
-                <Label htmlFor="new-run-environment">Evaluation environment (optional)</Label>
+                <Label htmlFor="new-run-environment">Environment (optional)</Label>
                 <Select
                   value={environmentId || NO_ENVIRONMENT_VALUE}
                   onValueChange={(value) => setEnvironmentId(value === NO_ENVIRONMENT_VALUE ? "" : value)}
@@ -741,7 +723,7 @@ function NewRunModalDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={NO_ENVIRONMENT_VALUE}>None · run the selected target directly</SelectItem>
+                    <SelectItem value={NO_ENVIRONMENT_VALUE}>None — run target directly</SelectItem>
                     {environments.map((environment) => (
                       <SelectItem key={String(environment.id)} value={String(environment.id)}>
                         {String(environment.name ?? environment.id)} · r{String(environment.revision ?? 1)} · {String(environment.lifecycle ?? "")} / {String(environment.adapterId ?? "")}
@@ -811,35 +793,22 @@ function NewRunModalDialog({
                 </div>
               ) : null}
 
-              {activeSuiteSelected ? (
+              {activeSuiteSelected && !suiteIsEmpty ? (
                 <div className="new-run-summary">
                   {suitePreviewQuery.loading && !suitePreview ? <Loading label="Checking suite…" /> : null}
                   {suitePreviewQuery.error ? <ErrorBanner error={suitePreviewQuery.error} onRetry={suitePreviewQuery.reload} /> : null}
-                  {suitePreview ? (
-                    <>
-                      <p className="muted small" style={{ margin: 0 }}>
-                        {suitePreview.ok
-                          ? `Ready: ${suitePreview.trialIds.length} planned trial(s)`
-                          : "Plan compilation found blockers. Resolve them in the suite before submitting."}
-                      </p>
-                      {suitePreview.blockers.length > 0 ? (
-                        <Notice tone="error">
-                          <strong>Blockers:</strong> {suitePreview.blockers.map((blocker) => blocker.message).join(" ")}
-                        </Notice>
-                      ) : null}
-                      {suitePreview.warnings.length > 0 ? (
-                        <Notice tone="warning">
-                          <strong>Warnings:</strong> {suitePreview.warnings.map((warning) => warning.message).join(" ")}
-                        </Notice>
-                      ) : null}
-                    </>
+                  {suitePreview && !suitePreview.ok && !readinessBlocked ? (
+                    <Notice tone="error">{suitePreview.blockers.map((blocker) => blocker.message).join(" ")}</Notice>
+                  ) : null}
+                  {suitePreview && suitePreview.warnings.length > 0 ? (
+                    <Notice tone="warning">{suitePreview.warnings.map((warning) => warning.message).join(" ")}</Notice>
                   ) : null}
                   {suiteTasks.length > 0 ? (
                     <Disclosure
                       className="new-run-cases"
                       summary={
                         <>
-                          Preview {suiteTasks.length} task{suiteTasks.length === 1 ? "" : "s"}
+                          Tasks ({suiteTasks.length})
                         </>
                       }
                     >
@@ -848,9 +817,6 @@ function NewRunModalDialog({
                           <li key={item.id}>{item.title || item.id}</li>
                         ))}
                       </ul>
-                      {suitePreview?.digest ? (
-                        <div className="muted small mono">digest {suitePreview.digest.slice(0, 16)}…</div>
-                      ) : null}
                     </Disclosure>
                   ) : null}
                 </div>
@@ -866,7 +832,7 @@ function NewRunModalDialog({
                     variant="outline"
                     loading={busy}
                     loadingLabel="Submitting…"
-                    disabled={!canRun || busy || !activeSuiteSelected || !chosenTarget || (environmentNeedsProfile && !profileId)}
+                    disabled={!canRun || busy || !activeSuiteSelected || suiteIsEmpty || !chosenTarget || (environmentNeedsProfile && !profileId)}
                     onClick={() => void submitQuickRun(null, true)}
                   >
                     Run compatible tasks ({compatibleTaskIds.length})
@@ -880,6 +846,7 @@ function NewRunModalDialog({
                     !canRun ||
                     busy ||
                     !activeSuiteSelected ||
+                    suiteIsEmpty ||
                     !chosenTarget ||
                     (environmentNeedsProfile && !profileId) ||
                     Boolean(suitePreview && !suitePreview.ok) ||
