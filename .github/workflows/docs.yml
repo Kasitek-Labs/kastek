@@ -71,35 +71,6 @@ jobs:
       - name: Verify internal docs site
         run: node scripts/verify-internal-docs.mjs --skip-build
 
-  public:
-    name: Build public documentation
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: products/growth/docs/public
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.30.1
-
-      - name: Install Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: products/growth/docs/public/.nvmrc
-          cache: pnpm
-          cache-dependency-path: products/growth/docs/public/pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm --ignore-workspace install --frozen-lockfile
-
-      - name: Build site
-        run: pnpm --ignore-workspace build
-
   public_site:
     name: Build public docs site
     runs-on: ubuntu-latest
