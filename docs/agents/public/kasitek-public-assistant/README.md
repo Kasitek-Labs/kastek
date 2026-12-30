@@ -1,6 +1,6 @@
 # KasiTek Public Assistant Corpus
 
-Version: **1.0.1** · Status: **complete** · Audience: **public** · Last reviewed: **2026-12-30**
+Version: **1.0.2** · Status: **complete** · Audience: **public** · Last reviewed: **2026-12-30**
 
 Curated, upload-ready knowledge base, system prompt, and evaluation assets for a public-facing AI assistant representing **KasiTek Labs** to prospective customers, current customers, agencies, and developers.
 
@@ -14,7 +14,7 @@ See [docs/agents/README.md](../../README.md) for the multi-agent layout and vers
 | `corpus.json` | **No** | Machine-readable corpus descriptor (`id`, `version`, `status`, `audience`, paths). |
 | `README.md` | **No** | Operator setup, chunking notes, and maintenance guide (this file). |
 | `system-prompt.md` | **No** | Ready-to-paste agent **Instructions** for voice, routing, honesty boundaries, secret safety, and approved CTAs. |
-| `evals/retrieval-checks.jsonl` | **No** | **42** structured retrieval & content checks (`id`, `category`, `question`, `expected_sources`, `expected_facts`, `must_not_claim`). |
+| `evals/retrieval-checks.jsonl` | **No** | **43** structured retrieval & content checks (`id`, `category`, `question`, `expected_sources`, `expected_facts`, `must_not_claim`). |
 | `evals/spectra-suite.yaml` | **No** | **19**-task declarative regression suite (`schemaVersion: "1.0"`) for validating assistant behavior in Spectra / KasiTek Evals. |
 
 ## How to wire this assistant in Nexus
