@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { ChatMessageContent } from "@kasitek-labs/ui/chat";
@@ -38,29 +38,6 @@ function graderSummary(grader: Grader | undefined): string {
   if (grader.type === "contains") return `contains "${String(grader.value ?? "")}"${suffix}`;
   if (grader.type === "regex") return `matches /${String(grader.value ?? "")}/${grader.ignoreCase === false ? "" : "i"}`;
   return `equals expected${suffix}`;
-}
-
-function TaskOutput({ text }: { text: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const [overflow, setOverflow] = useState(false);
-  const body = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = body.current;
-    if (!element) return;
-    const measure = () => setOverflow(element.scrollHeight > 176);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [text]);
-  return (
-    <div className="task-output">
-      <div id="task-output-body" ref={body} className={expanded ? "task-output-body expanded" : "task-output-body"}>
-        <ChatMessageContent content={text} format="markdown" />
-      </div>
-      {overflow ? <Button type="button" variant="ghost" size="sm" aria-expanded={expanded} aria-controls="task-output-body" onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show more"}</Button> : null}
-    </div>
-  );
 }
 
 function RuntimeEvidencePanel({ info }: { info: Record<string, unknown> }) {
@@ -238,15 +215,22 @@ export function TrialDetailPage() {
       </header>
       {notice ? <Notice tone="error">{notice}</Notice> : null}
 
-      <section className="panel stack-sm" aria-label="Task input and output">
-        <div className="task-prompt">
-          <span className="muted small">Input</span>
-          <div style={{ whiteSpace: "pre-wrap" }}>{trial.input || "—"}</div>
+      <Disclosure
+        key={trial.id}
+        className="task-conversation"
+        summary={<span className="task-conversation-summary"><strong>Input &amp; response</strong><span className="muted">{trial.input || "—"}</span></span>}
+      >
+        <div className="task-conversation-body">
+          <div className="stack-sm">
+            <span className="muted small">Input</span>
+            <div style={{ whiteSpace: "pre-wrap" }}>{trial.input || "—"}</div>
+          </div>
+          <div className="stack-sm">
+            <span className="muted small">Response</span>
+            <ChatMessageContent content={outputText} format="markdown" />
+          </div>
         </div>
-        <div className="stack-sm">
-          <span className="muted small">Output</span>
-          <TaskOutput key={trial.id} text={outputText} />
-        </div>
+      </Disclosure>
         {trial.setupError ? (
           <Notice tone="error">
             <strong>Setup error:</strong> {trial.setupError}
@@ -259,7 +243,6 @@ export function TrialDetailPage() {
           </Notice>
         ) : null}
 
-      </section>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as TaskTab)}>
         <div className="run-tabs-bar">

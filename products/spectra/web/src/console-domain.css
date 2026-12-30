@@ -3005,16 +3005,27 @@
   box-shadow: none;
 }
 
-:where(.spectra-console-root) .task-prompt {
-  display: grid;
-  gap: 6px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
+:where(.spectra-console-root) .task-conversation {
+  border-block: 1px solid var(--border);
+  padding-block: 12px;
 }
-:where(.spectra-console-root) .task-output-body {
-  max-height: 176px;
+:where(.spectra-console-root) .task-conversation-summary {
+  display: inline-flex;
+  gap: 16px;
+  max-width: calc(100% - 24px);
+  vertical-align: middle;
+  align-items: center;
+}
+:where(.spectra-console-root) .task-conversation-summary strong { flex-shrink: 0; }
+:where(.spectra-console-root) .task-conversation-summary > .muted {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.spectra-console-root) .task-conversation-body {
+  display: grid;
+  gap: 20px;
+  max-width: 80ch;
+  padding-block: 20px 8px;
   overflow-wrap: anywhere;
 }
-:where(.spectra-console-root) .task-output-body.expanded { max-height: none; }
-:where(.spectra-console-root) .task-output > button { margin-top: 8px; }
