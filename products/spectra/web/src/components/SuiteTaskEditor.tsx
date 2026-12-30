@@ -7,7 +7,7 @@ import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { Textarea } from "@kasitek-labs/ui/textarea";
-import type { JsonObject } from "../lib/types";
+import type { JsonObject, SuiteRequirement } from "../lib/types";
 import type { DraftCase, LocalIssue } from "../lib/suite-draft";
 import {
   effectiveRegexFlags,
@@ -509,7 +509,7 @@ function TurnEditor({
           </div>
         </Disclosure>
       ) : (
-        <span className="field-hint">Hosted tasks run one turn.</span>
+        <span className="field-hint">This workspace runs one turn per task.</span>
       )}
     </div>
   );
@@ -688,7 +688,7 @@ function EnvironmentEditor({
           </div>
         </Disclosure>
       ) : null}
-      <span className="field-hint">Stored with direct suite tasks; evaluation depends on runner environment support.</span>
+      <span className="field-hint">Stored with the task; evaluation depends on runtime environment support.</span>
     </section>
   );
 }
@@ -877,7 +877,7 @@ function ExtraGraderEditor({
       </div>
       {type === "llm_rubric" ? (
         <span className="field-hint">
-          Rubric judging is not configured in direct server previews; keep the definition for hosts that provide a judge.
+          Rubric judging requires a configured judge; keep the definition for runtimes that provide one.
         </span>
       ) : null}
       {type === "text" && trimPresent ? (
@@ -1308,6 +1308,7 @@ function PrimaryGrader({
   const base = `cases[${index}]`;
   const editable = item.primaryGraderEditable !== false;
   const grader = item.grader ?? { type: "equals" as const, ignoreCase: true };
+  const chosen = item.gradingChosen !== false;
   const raw = rec(item.primaryGraderRaw);
   const expectedError = errors.find((issue) => issue.path === `${base}.expected`)?.message;
   const valueError = errors.find((issue) => issue.path === `${base}.grader.value`)?.message;
@@ -1354,6 +1355,7 @@ function PrimaryGrader({
                   onChange({
                     ...item,
                     primaryGraderEditable: true,
+                    gradingChosen: true,
                     grader: { type: "equals", ignoreCase: true },
                   })
                 }
@@ -1373,11 +1375,11 @@ function PrimaryGrader({
       <div className="field">
         <Label htmlFor={`suite-grader-binding-${index}`}>Grader binding</Label>
         <Select
-          value={grader.type}
+          value={chosen ? grader.type : ""}
           disabled={readOnly}
           onValueChange={(value) => {
             const type = value as "equals" | "contains" | "regex";
-            const metadata = direct ? metadataOnly(raw) : {};
+            const metadata = metadataOnly(raw);
             const nextGrader =
               type === "equals"
                 ? { type, ignoreCase: true }
@@ -1386,19 +1388,22 @@ function PrimaryGrader({
                   : { type, value: "", ignoreCase: false };
             onChange({
               ...item,
+              gradingChosen: true,
               grader: nextGrader,
               primaryGraderRaw: Object.keys(metadata).length > 0 ? metadata : undefined,
             });
-            onTouch(base);
+            onTouch(`${base}.graders`);
           }}
         >
           <SelectTrigger
             id={`suite-grader-binding-${index}`}
             aria-label="Grader binding"
             className="w-full"
-            onBlur={() => onTouch(base)}
+            onBlur={() => {
+              if (chosen) onTouch(`${base}.graders`);
+            }}
           >
-            <SelectValue />
+            <SelectValue placeholder="Choose a grading check…" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="equals">Exact match (equals)</SelectItem>
@@ -1406,10 +1411,11 @@ function PrimaryGrader({
             <SelectItem value="regex">Matches regular expression</SelectItem>
           </SelectContent>
         </Select>
+        <span className="field-hint">Choose the check deliberately. Exact match suits fixed replies; contains or regex suit flexible wording.</span>
         <InlineError message={gradersError} />
       </div>
 
-      {grader.type === "equals" ? (
+      {chosen && grader.type === "equals" ? (
         <div className="field">
           <Label htmlFor={`suite-case-expected-${index}`}>Expected reply</Label>
           <Textarea
@@ -1425,7 +1431,7 @@ function PrimaryGrader({
         </div>
       ) : null}
 
-      {grader.type === "contains" ? (
+      {chosen && grader.type === "contains" ? (
         <div className="field">
           <Label htmlFor={`suite-grader-value-${index}`}>Required substring</Label>
           <Input
@@ -1445,7 +1451,7 @@ function PrimaryGrader({
         </div>
       ) : null}
 
-      {grader.type === "regex" ? (
+      {chosen && grader.type === "regex" ? (
         <div className="field-row">
           <div className="field">
             <Label htmlFor={`suite-grader-value-${index}`}>Regular expression</Label>
@@ -1488,7 +1494,7 @@ function PrimaryGrader({
         </div>
       ) : null}
 
-      {grader.type === "equals" || grader.type === "contains" ? (
+      {chosen && (grader.type === "equals" || grader.type === "contains") ? (
         <label className="field-check-inline">
           <Checkbox
             id={`suite-ignore-case-${index}`}
@@ -1496,14 +1502,14 @@ function PrimaryGrader({
             disabled={readOnly}
             onCheckedChange={(checked) => {
               onChange({ ...item, grader: { ...grader, ignoreCase: checked === true } });
-              onTouch(base);
+              onTouch(`${base}.graders`);
             }}
           />
           <span>Ignore letter case</span>
         </label>
       ) : null}
 
-      {direct ? (
+      {chosen ? (
         <Disclosure className="task-disclosure" summary="Grader options">
           <div className="task-disclosure-body">
             <GraderMetaFields
@@ -1638,7 +1644,7 @@ function GradingSection({
     <section className="task-section" aria-labelledby={`task-grading-${index}`}>
       <div className="task-section-head">
         <h3 id={`task-grading-${index}`}>Grading</h3>
-        <span className="muted small">{direct ? "Primary, additional graders, scoring and references" : "One deterministic text grader"}</span>
+        <span className="muted small">Primary, additional graders, scoring and references</span>
       </div>
       <PrimaryGrader
         item={item}
@@ -1650,8 +1656,6 @@ function GradingSection({
         onTouch={onTouch}
       />
 
-      {direct ? (
-        <>
           <div className="grader-list-block">
             <div className="grader-list-head">
               <h4>Additional graders</h4>
@@ -1736,10 +1740,6 @@ function GradingSection({
             onChange={onChange}
             onTouch={onTouch}
           />
-        </>
-      ) : (
-        <span className="field-hint">Hosted workspaces bind one deterministic text grader per task.</span>
-      )}
     </section>
   );
 }
@@ -1792,97 +1792,148 @@ function TaskOptions({
             </span>
             <InlineError message={errorFor(`${base}.id`)} />
           </div>
-          {direct ? (
-            <div className="field">
-              <Label htmlFor={`suite-case-description-${index}`}>Description</Label>
-              <Input
-                id={`suite-case-description-${index}`}
-                type="text"
-                value={item.description ?? ""}
-                disabled={readOnly}
-                onChange={(event) => onChange({ ...item, description: event.target.value || undefined })}
-              />
-            </div>
-          ) : null}
+          <div className="field">
+            <Label htmlFor={`suite-case-description-${index}`}>Description</Label>
+            <Input
+              id={`suite-case-description-${index}`}
+              type="text"
+              value={item.description ?? ""}
+              disabled={readOnly}
+              onChange={(event) => onChange({ ...item, description: event.target.value || undefined })}
+            />
+          </div>
         </div>
-        {direct ? (
-          <>
-            <div className="field-row">
-              <div className="field">
-                <Label htmlFor={`suite-case-tags-${index}`}>Task tags</Label>
-                <StringListInput
-                  key={`task-tags-${index}-${resetKey}`}
-                  id={`suite-case-tags-${index}`}
-                  value={item.tags ?? []}
-                  disabled={readOnly}
-                  placeholder="billing, support"
-                  onChange={(next) => onChange({ ...item, tags: next.length > 0 ? next : [] })}
-                />
-              </div>
-              <div className="field">
-                <Label htmlFor={`suite-case-polarity-${index}`}>Polarity</Label>
-                <Select
-                  value={item.polarity ?? DEFAULT_OPTION}
-                  disabled={readOnly}
-                  onValueChange={(value) =>
-                    onChange({ ...item, polarity: value === DEFAULT_OPTION ? undefined : (value as "positive" | "negative") })
-                  }
-                >
-                  <SelectTrigger id={`suite-case-polarity-${index}`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={DEFAULT_OPTION}>Default</SelectItem>
-                    <SelectItem value="positive">Positive</SelectItem>
-                    <SelectItem value="negative">Negative</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <label className="field-check-inline">
-              <Checkbox
-                checked={item.critical === true}
+          <div className="field-row">
+            <div className="field">
+              <Label htmlFor={`suite-case-tags-${index}`}>Task tags</Label>
+              <StringListInput
+                key={`task-tags-${index}-${resetKey}`}
+                id={`suite-case-tags-${index}`}
+                value={item.tags ?? []}
                 disabled={readOnly}
-                onCheckedChange={(checked) => onChange({ ...item, critical: checked === true ? true : item.critical === false ? false : undefined })}
+                placeholder="billing, support"
+                onChange={(next) => onChange({ ...item, tags: next.length > 0 ? next : [] })}
               />
-              <span>Critical task</span>
-            </label>
-            <JsonField
-              key={`${index}:datasetRef:${resetKey}`}
-              id={`suite-case-dataset-${index}`}
-              label="Dataset reference (JSON)"
-              value={item.datasetRef}
-              kind="object"
-              rows={2}
+            </div>
+            <div className="field">
+              <Label htmlFor={`suite-case-polarity-${index}`}>Polarity</Label>
+              <Select
+                value={item.polarity ?? DEFAULT_OPTION}
+                disabled={readOnly}
+                onValueChange={(value) =>
+                  onChange({ ...item, polarity: value === DEFAULT_OPTION ? undefined : (value as "positive" | "negative") })
+                }
+              >
+                <SelectTrigger id={`suite-case-polarity-${index}`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT_OPTION}>Default</SelectItem>
+                  <SelectItem value="positive">Positive</SelectItem>
+                  <SelectItem value="negative">Negative</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <label className="field-check-inline">
+            <Checkbox
+              checked={item.critical === true}
               disabled={readOnly}
-              path={`${base}.datasetRef`}
-              onTouch={onTouch}
-              onJsonError={onJsonError}
-              submitted={submitted}
-              onChange={(next) => onChange({ ...item, datasetRef: next as JsonObject | undefined })}
-              hint="Optional dataset name, version, digest and row ids."
+              onCheckedChange={(checked) => onChange({ ...item, critical: checked === true ? true : item.critical === false ? false : undefined })}
             />
-            <InlineError message={errorFor(`${base}.datasetRef`)} />
-            <JsonField
-              key={`${index}:graderRefs:${resetKey}`}
-              id={`suite-case-grader-refs-${index}`}
-              label="Grader references (JSON)"
-              value={item.graderRefs}
-              kind="array"
-              rows={2}
-              disabled={readOnly}
-              path={`${base}.graderRefs`}
-              onTouch={onTouch}
-              onJsonError={onJsonError}
-              submitted={submitted}
-              onChange={(next) => onChange({ ...item, graderRefs: next as JsonObject[] | undefined })}
-              hint="Optional list of referenced grader ids."
-            />
-            <InlineError message={errorFor(`${base}.graderRefs`)} />
-          </>
-        ) : null}
+            <span>Critical task</span>
+          </label>
+          <JsonField
+            key={`${index}:datasetRef:${resetKey}`}
+            id={`suite-case-dataset-${index}`}
+            label="Dataset reference (JSON)"
+            value={item.datasetRef}
+            kind="object"
+            rows={2}
+            disabled={readOnly}
+            path={`${base}.datasetRef`}
+            onTouch={onTouch}
+            onJsonError={onJsonError}
+            submitted={submitted}
+            onChange={(next) => onChange({ ...item, datasetRef: next as JsonObject | undefined })}
+            hint="Optional dataset name, version, digest and row ids."
+          />
+          <InlineError message={errorFor(`${base}.datasetRef`)} />
+          <JsonField
+            key={`${index}:graderRefs:${resetKey}`}
+            id={`suite-case-grader-refs-${index}`}
+            label="Grader references (JSON)"
+            value={item.graderRefs}
+            kind="array"
+            rows={2}
+            disabled={readOnly}
+            path={`${base}.graderRefs`}
+            onTouch={onTouch}
+            onJsonError={onJsonError}
+            submitted={submitted}
+            onChange={(next) => onChange({ ...item, graderRefs: next as JsonObject[] | undefined })}
+            hint="Optional list of referenced grader ids."
+          />
+          <InlineError message={errorFor(`${base}.graderRefs`)} />
       </div>
     </Disclosure>
+  );
+}
+
+function RequirementRefsEditor({
+  item,
+  index,
+  requirements,
+  readOnly,
+  error,
+  onChange,
+  onTouch,
+}: {
+  item: DraftCase;
+  index: number;
+  requirements: SuiteRequirement[];
+  readOnly: boolean;
+  error?: string;
+  onChange: (next: DraftCase) => void;
+  onTouch: (path: string) => void;
+}) {
+  const selected = new Set(item.requirementIds ?? []);
+  const toggle = (id: string, checked: boolean) => {
+    const next = checked ? [...new Set([...selected, id])] : [...selected].filter((entry) => entry !== id);
+    onChange({ ...item, requirementIds: next });
+    onTouch(`cases[${index}].requirementIds`);
+  };
+  return (
+    <section className="task-section" aria-labelledby={`task-requirements-${index}`}>
+      <div className="task-section-head">
+        <h3 id={`task-requirements-${index}`}>Requirements</h3>
+        <span className="muted small">Resources this task depends on</span>
+      </div>
+      {requirements.length === 0 ? (
+        <p className="muted small">No suite requirements defined. Add them in the Requirements tab to reference them here.</p>
+      ) : (
+        <div className="effect-grid">
+          {requirements.map((requirement) => {
+            const id = requirement.id;
+            if (!id) return null;
+            return (
+              <label key={id} className="field-check-inline">
+                <Checkbox
+                  checked={selected.has(id)}
+                  disabled={readOnly}
+                  onCheckedChange={(checked) => toggle(id, checked === true)}
+                />
+                <span>
+                  {requirement.label || id}{" "}
+                  <code className="muted small">{id}</code>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+      <InlineError message={error} />
+    </section>
   );
 }
 
@@ -1895,6 +1946,7 @@ export function SuiteTaskEditor({
   direct,
   errors,
   otherIds,
+  requirements,
   submitted,
   resetKey,
   onChange,
@@ -1911,6 +1963,7 @@ export function SuiteTaskEditor({
   direct: boolean;
   errors: LocalIssue[];
   otherIds: string[];
+  requirements: SuiteRequirement[];
   submitted: boolean;
   resetKey: number;
   onChange: (next: DraftCase) => void;
@@ -1945,7 +1998,7 @@ export function SuiteTaskEditor({
 
       <section className="task-section task-section-first" aria-labelledby={`task-conversation-${index}`}>
         <div className="task-section-head">
-          <h3 id={`task-conversation-${index}`}>Task</h3>
+          <h3 id={`task-conversation-${index}`}>Instructions</h3>
           <span className="muted small">Name and conversation</span>
         </div>
         <div className="field">
@@ -1978,6 +2031,15 @@ export function SuiteTaskEditor({
           onChange={onChange}
           onTouch={onTouch}
         />
+        <RequirementRefsEditor
+          item={item}
+          index={index}
+          requirements={requirements}
+          readOnly={readOnly}
+          error={errors.find((issue) => issue.path === `${base}.requirementIds`)?.message}
+          onChange={onChange}
+          onTouch={onTouch}
+        />
         <TaskOptions
           item={item}
           index={index}
@@ -1993,18 +2055,16 @@ export function SuiteTaskEditor({
         />
       </section>
 
-      {direct ? (
-        <EnvironmentEditor
-          item={item}
-          index={index}
-          readOnly={readOnly}
-          errors={errors}
-          onChange={onChange}
-          onTouch={onTouch}
-          onJsonError={onJsonError}
-          submitted={submitted}
-        />
-      ) : null}
+      <EnvironmentEditor
+        item={item}
+        index={index}
+        readOnly={readOnly}
+        errors={errors}
+        onChange={onChange}
+        onTouch={onTouch}
+        onJsonError={onJsonError}
+        submitted={submitted}
+      />
 
       <GradingSection
         item={item}

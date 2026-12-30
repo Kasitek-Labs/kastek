@@ -10,6 +10,7 @@ import {
   renderHostedRequestTemplate,
   readHostedOutputPath,
   runHostedTarget,
+  sha256Json,
   validateHostTargetUrl,
   type HostedRunSnapshot,
   type HostedTrialRecord,
@@ -152,6 +153,30 @@ function hostedTrialRecords(trials: TrialRecord[]): HostedTrialRecord[] {
   }));
 }
 
+function comparisonTaskSelection(run: RunRecord, trials: TrialRecord[]): { requestedTaskIds: string[]; executedTaskIds: string[]; skippedTaskIds: string[]; complete: boolean } {
+  const executedTaskIds = run.executedTaskIds ?? trials.map((trial) => trial.caseId);
+  const requestedTaskIds = run.requestedTaskIds ?? executedTaskIds;
+  const skippedTaskIds = run.skippedTasks?.map((task) => task.taskId) ?? [];
+  return {
+    requestedTaskIds: [...requestedTaskIds].sort(),
+    executedTaskIds: [...executedTaskIds].sort(),
+    skippedTaskIds: [...skippedTaskIds].sort(),
+    complete: run.coverage?.complete ?? skippedTaskIds.length === 0,
+  };
+}
+
+function stablePinnedResources(resources: RunRecord["pinnedResources"]): { deployment?: Record<string, unknown>; digest?: string } | undefined {
+  if (!resources) return undefined;
+  const rawResources = resources.resources && typeof resources.resources === "object"
+    ? { ...(resources.resources as Record<string, unknown>) }
+    : undefined;
+  if (rawResources) delete rawResources.observedAt;
+  return {
+    deployment: resources.deployment as unknown as Record<string, unknown>,
+    ...(rawResources ? { digest: sha256Json(rawResources as never) } : {}),
+  };
+}
+
 /** Compare runs through the canonical comparison engine. */
 export function compareRunToBaseline(
   candidateRun: RunRecord,
@@ -159,12 +184,80 @@ export function compareRunToBaseline(
   baselineRun: RunRecord | null,
   baselineTrials: TrialRecord[],
 ): RunComparison {
-  return compareHostedRuns({
+  const comparison = compareHostedRuns({
     candidateRun: hostedRunSnapshot(candidateRun) as any,
     candidateTrials: hostedTrialRecords(candidateTrials),
     baselineRun: baselineRun ? hostedRunSnapshot(baselineRun) as any : null,
     baselineTrials: hostedTrialRecords(baselineTrials),
-  });
+  }) as RunComparison;
+  if (!baselineRun) return comparison;
+  const reasons = [...comparison.reasons];
+  const canonicalBlockers = [...(comparison.canonical?.blockers ?? [])];
+  const candidateCoverage = comparisonTaskSelection(candidateRun, candidateTrials);
+  const baselineCoverage = comparisonTaskSelection(baselineRun, baselineTrials);
+  const sharedTaskIds = candidateCoverage.executedTaskIds.filter((taskId) => baselineCoverage.executedTaskIds.includes(taskId));
+  const onlyCandidateTaskIds = candidateCoverage.executedTaskIds.filter((taskId) => !baselineCoverage.executedTaskIds.includes(taskId));
+  const onlyBaselineTaskIds = baselineCoverage.executedTaskIds.filter((taskId) => !candidateCoverage.executedTaskIds.includes(taskId));
+  const coverageCompatible =
+    onlyCandidateTaskIds.length === 0 &&
+    onlyBaselineTaskIds.length === 0 &&
+    candidateCoverage.complete === baselineCoverage.complete &&
+    JSON.stringify(candidateCoverage.skippedTaskIds) === JSON.stringify(baselineCoverage.skippedTaskIds);
+  if (!coverageCompatible) {
+    const message =
+      `Executed task coverage differs (baseline ${baselineCoverage.executedTaskIds.length}/${baselineCoverage.requestedTaskIds.length} tasks` +
+      `${baselineCoverage.complete ? "" : ", incomplete"}; candidate ${candidateCoverage.executedTaskIds.length}/${candidateCoverage.requestedTaskIds.length} tasks` +
+      `${candidateCoverage.complete ? "" : ", incomplete"}; shared tasks: ${sharedTaskIds.length > 0 ? sharedTaskIds.join(", ") : "none"}).`;
+    reasons.push(message);
+    canonicalBlockers.push(message);
+  }
+  const candidateResources = stablePinnedResources(candidateRun.pinnedResources);
+  const baselineResources = stablePinnedResources(baselineRun.pinnedResources);
+  const resourceReasons: string[] = [];
+  if (candidateResources || baselineResources) {
+    if (!candidateResources || !baselineResources) {
+      resourceReasons.push("Only one run records pinned deployment resources; resource equivalence cannot be established.");
+    } else {
+      const candidateDeployment = candidateResources.deployment ?? {};
+      const baselineDeployment = baselineResources.deployment ?? {};
+      for (const key of ["versionId", "deploymentId", "configHash"]) {
+        if (candidateDeployment[key] !== baselineDeployment[key]) {
+          resourceReasons.push(
+            `Pinned deployment ${key} differs (baseline ${String(baselineDeployment[key] ?? "unknown")}, candidate ${String(candidateDeployment[key] ?? "unknown")}).`,
+          );
+        }
+      }
+      if (candidateResources.digest !== baselineResources.digest) {
+        resourceReasons.push("Resolved deployment resource snapshots differ between baseline and candidate.");
+      }
+    }
+  }
+  const resourcesCompatible = resourceReasons.length === 0;
+  if (!resourcesCompatible) {
+    reasons.push(...resourceReasons);
+    canonicalBlockers.push(...resourceReasons);
+  }
+  const compatible = comparison.compatible && coverageCompatible && resourcesCompatible;
+  return {
+    ...comparison,
+    compatible,
+    reasons,
+    coverage: {
+      candidate: candidateCoverage,
+      baseline: baselineCoverage,
+      sharedTaskIds,
+      onlyCandidateTaskIds,
+      onlyBaselineTaskIds,
+      compatible: coverageCompatible,
+    },
+    resources: {
+      ...(candidateResources ? { candidate: candidateResources } : {}),
+      ...(baselineResources ? { baseline: baselineResources } : {}),
+      compatible: resourcesCompatible,
+      reasons: resourceReasons,
+    },
+    ...(comparison.canonical ? { canonical: { ...comparison.canonical, blockers: canonicalBlockers } } : {}),
+  };
 }
 
 export interface SuiteCaseValidationIssue {

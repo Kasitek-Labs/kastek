@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@kasitek-labs/ui/dropdown-menu";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
 import { Input } from "@kasitek-labs/ui/input";
@@ -12,7 +14,10 @@ import { useDirtyFlag, useWorkflow } from "../state/workflow";
 import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import type {
+  ReadinessResult,
   SuitePreviewResult,
+  SuiteRequirement,
+  SuiteRequirementKind,
   Target,
   WorkflowSuite,
   WorkflowSuiteRevision,
@@ -26,9 +31,11 @@ import {
   UnsupportedPanel,
 } from "../components/workflow";
 import { SuiteTaskEditor, StringListInput } from "../components/SuiteTaskEditor";
+import { ReadinessPanel } from "../components/suite-readiness";
 import {
   blankCase,
   cloneCase,
+  criterionText,
   draftFromSuite,
   emptyDraft,
   localSuiteIssues,
@@ -41,6 +48,7 @@ import {
   canonicalSuiteToWorkflowSuite,
   isUnsupportedError,
   managedInputFromCanonicalSuite,
+  readinessFromError,
   suiteSlug,
   workflowSuiteToCanonical,
 } from "../lib/workflow";
@@ -63,6 +71,15 @@ function FieldError({ id, message }: { id?: string; message?: string }) {
   if (!message) return null;
   return (
     <span id={id} role="alert" className="field-error">
+      {message}
+    </span>
+  );
+}
+
+function InlineError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <span role="alert" className="field-error">
       {message}
     </span>
   );
@@ -128,6 +145,7 @@ function ImportSuiteModal({
         description: suite.description,
         ...(suite.suiteKind ? { suiteKind: suite.suiteKind } : {}),
         ...(suite.tags?.length ? { tags: suite.tags } : {}),
+        ...(suite.requirements !== undefined ? { requirements: suite.requirements } : {}),
         ...(suite.raw ? { raw: suite.raw } : {}),
         cases: suite.cases,
       });
@@ -498,6 +516,585 @@ function NewSuiteModal({ onClose, onCreated }: { onClose: () => void; onCreated:
   );
 }
 
+const REQUIREMENT_KINDS: Array<{ value: SuiteRequirementKind; label: string; hint: string }> = [
+  { value: "tool", label: "Tool", hint: "Tool or MCP operation the task needs" },
+  { value: "knowledge", label: "Knowledge", hint: "Collection binding and ready index" },
+  { value: "approval_policy", label: "Approval policy", hint: "Required approval behaviour for an operation" },
+  { value: "evidence_capability", label: "Evidence capability", hint: "Observation needed by a grader" },
+];
+
+function requirementField(criteria: Record<string, unknown>, keys: string[]): string {
+  return criterionText(criteria, keys);
+}
+
+function setRequirementField(criteria: Record<string, unknown>, keys: string[], value: unknown, preferred = keys[0]!): Record<string, unknown> {
+  const next = { ...criteria };
+  const existing = keys.find((key) => key in next);
+  const key = existing ?? preferred;
+  if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) delete next[key];
+  else next[key] = value as Record<string, unknown>[string];
+  return next;
+}
+
+function requirementLabelForKind(kind: SuiteRequirementKind): { identityLabel: string; identityPlaceholder: string; identityKeys: string[]; behaviorLabel?: string; behaviorPlaceholder?: string; behaviorKeys?: string[] } {
+  switch (kind) {
+    case "tool":
+      return { identityLabel: "Tool identity", identityPlaceholder: "Registered tool ID", identityKeys: ["toolId"] };
+    case "knowledge":
+      return { identityLabel: "Collection binding", identityPlaceholder: "Knowledge collection ID", identityKeys: ["knowledgeBaseId"] };
+    case "approval_policy":
+      return {
+        identityLabel: "Operation",
+        identityPlaceholder: "refund_order",
+        identityKeys: ["toolId"],
+        behaviorLabel: "Required approval behaviour",
+        behaviorPlaceholder: "ask, deny or allow",
+        behaviorKeys: ["action"],
+      };
+    default:
+      return { identityLabel: "Evidence capability", identityPlaceholder: "tool_calls, approval_events or committed_effects", identityKeys: ["capability"] };
+  }
+}
+
+const ALL_REQUIREMENT_IDENTITY_KEYS = [
+  "toolId",
+  "identity",
+  "tool",
+  "operation",
+  "name",
+  "collectionId",
+  "bindingId",
+  "collectionBindingId",
+  "knowledgeBaseId",
+  "collection",
+  "capability",
+  "evidence",
+  "observation",
+];
+const ALL_REQUIREMENT_BEHAVIOR_KEYS = ["action"];
+const KIND_SPECIFIC_KEYS = [
+  "toolVersion",
+  "requiredIndexVersion",
+  "requiredContentRevision",
+  "mcp",
+  "requiresApproval",
+  "content",
+  "query",
+  "requiredPermissions",
+  "inputSchema",
+  "required",
+];
+function criteriaForKindChange(criteria: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...criteria };
+  for (const key of [
+    ...ALL_REQUIREMENT_IDENTITY_KEYS,
+    ...ALL_REQUIREMENT_BEHAVIOR_KEYS,
+    ...KIND_SPECIFIC_KEYS,
+  ]) {
+    delete next[key];
+  }
+  return next;
+}
+
+function RequirementCard({
+  requirement,
+  index,
+  readOnly,
+  errors,
+  onChange,
+  onRemove,
+  onTouch,
+}: {
+  requirement: SuiteRequirement;
+  index: number;
+  readOnly: boolean;
+  errors: LocalIssue[];
+  onChange: (next: SuiteRequirement) => void;
+  onRemove: () => void;
+  onTouch: (path: string) => void;
+}) {
+  const base = `requirements[${index}]`;
+  const criteria = (requirement.criteria ?? {}) as Record<string, unknown>;
+  const labels = requirementLabelForKind(requirement.kind);
+  const errorFor = (path: string) => errors.find((issue) => issue.path === path)?.message;
+  const initialSchema = criteria.inputSchema;
+  const [schemaText, setSchemaText] = useState(() => {
+    if (initialSchema === undefined || initialSchema === null) return "";
+    return typeof initialSchema === "string" ? initialSchema : JSON.stringify(initialSchema, null, 2);
+  });
+  const [schemaErrorLocal, setSchemaErrorLocal] = useState<string | null>(null);
+  const permissions = Array.isArray(criteria.requiredPermissions) ? criteria.requiredPermissions.map(String).join(", ") : "";
+  const version = requirementField(criteria, ["toolVersion"]);
+  const knowledgeRevision = requirementField(criteria, ["requiredIndexVersion"]);
+  const knowledgeContent = requirementField(criteria, ["requiredContentRevision"]);
+
+  const identity = requirementField(criteria, labels.identityKeys);
+  const behavior = labels.behaviorKeys ? requirementField(criteria, labels.behaviorKeys) : "";
+  const schemaIssue = errorFor(`${base}.criteria.inputSchema`) ?? schemaErrorLocal ?? undefined;
+  const identityError = errorFor(`${base}.criteria.identity`);
+  const behaviorError = labels.behaviorKeys ? errorFor(`${base}.criteria.behavior`) : undefined;
+
+  const updateCriteria = (next: Record<string, unknown>) => onChange({ ...requirement, criteria: next });
+
+  return (
+    <article className="panel stack-sm">
+      <div className="panel-head">
+        <div>
+          <strong>{requirement.label.trim() || "Untitled requirement"}</strong>{" "}
+          <code className="muted small">{requirement.id || "id required"}</code>
+        </div>
+        {!readOnly ? (
+          <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
+            Remove
+          </Button>
+        ) : null}
+      </div>
+      <div className="field-row">
+        <div className="field">
+          <Label htmlFor={`requirement-id-${index}`}>Requirement id</Label>
+          <Input
+            id={`requirement-id-${index}`}
+            type="text"
+            className="mono"
+            value={requirement.id}
+            disabled={readOnly}
+            aria-invalid={errorFor(`${base}.id`) ? true : undefined}
+            onChange={(event) => onChange({ ...requirement, id: event.target.value })}
+            onBlur={() => onTouch(`${base}.id`)}
+            placeholder="refund-tool"
+          />
+          <InlineError message={errorFor(`${base}.id`)} />
+        </div>
+        <div className="field">
+          <Label htmlFor={`requirement-label-${index}`}>Label</Label>
+          <Input
+            id={`requirement-label-${index}`}
+            type="text"
+            value={requirement.label}
+            disabled={readOnly}
+            aria-invalid={errorFor(`${base}.label`) ? true : undefined}
+            onChange={(event) => onChange({ ...requirement, label: event.target.value })}
+            onBlur={() => onTouch(`${base}.label`)}
+            placeholder="Refund tool"
+          />
+          <InlineError message={errorFor(`${base}.label`)} />
+        </div>
+        <div className="field">
+          <Label htmlFor={`requirement-kind-${index}`}>Kind</Label>
+          <Select
+            value={requirement.kind}
+            disabled={readOnly}
+            onValueChange={(value) => {
+              const kind = value as SuiteRequirementKind;
+              if (kind === requirement.kind) return;
+              onChange({ ...requirement, kind, criteria: criteriaForKindChange(criteria) });
+              onTouch(`${base}.kind`);
+            }}
+          >
+            <SelectTrigger id={`requirement-kind-${index}`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {REQUIREMENT_KINDS.map((entry) => (
+                <SelectItem key={entry.value} value={entry.value}>
+                  {entry.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="field-hint">{REQUIREMENT_KINDS.find((entry) => entry.value === requirement.kind)?.hint}</span>
+        </div>
+      </div>
+      <div className="field-row">
+        <div className="field">
+          <Label htmlFor={`requirement-identity-${index}`}>{labels.identityLabel}</Label>
+          <Input
+            id={`requirement-identity-${index}`}
+            type="text"
+            className="mono"
+            value={identity}
+            disabled={readOnly}
+            aria-invalid={identityError ? true : undefined}
+            onChange={(event) => updateCriteria(setRequirementField(criteria, labels.identityKeys, event.target.value))}
+            onBlur={() => onTouch(`${base}.criteria.identity`)}
+            placeholder={labels.identityPlaceholder}
+          />
+          <InlineError message={identityError} />
+        </div>
+        {requirement.kind === "tool" ? (
+          <div className="field">
+            <Label htmlFor={`requirement-version-${index}`}>Required version (optional)</Label>
+            <Input
+              id={`requirement-version-${index}`}
+              type="text"
+              value={version}
+              disabled={readOnly}
+              onChange={(event) => updateCriteria(setRequirementField(criteria, ["toolVersion"], event.target.value === "" ? undefined : Number(event.target.value)))}
+              placeholder="Any version"
+              aria-invalid={errorFor(`${base}.criteria.toolVersion`) ? true : undefined}
+            />
+            <InlineError message={errorFor(`${base}.criteria.toolVersion`)} />
+          </div>
+        ) : null}
+        {requirement.kind === "knowledge" ? (
+          <>
+            <div className="field">
+              <Label htmlFor={`requirement-knowledge-content-${index}`}>Content revision (optional)</Label>
+              <Input
+                id={`requirement-knowledge-content-${index}`}
+                type="text"
+                value={knowledgeContent}
+                disabled={readOnly}
+                onChange={(event) =>
+                  updateCriteria(setRequirementField(criteria, ["requiredContentRevision"], event.target.value, "requiredContentRevision"))
+                }
+                placeholder="Exact content revision"
+              />
+              <span className="field-hint"></span>
+            </div>
+            <div className="field">
+              <Label htmlFor={`requirement-knowledge-revision-${index}`}>Index revision (optional)</Label>
+              <Input
+                id={`requirement-knowledge-revision-${index}`}
+                type="text"
+                value={knowledgeRevision}
+                disabled={readOnly}
+                onChange={(event) => updateCriteria(setRequirementField(criteria, ["requiredIndexVersion"], event.target.value === "" ? undefined : Number(event.target.value)))}
+                placeholder="Any ready revision"
+              />
+            </div>
+          </>
+        ) : null}
+        {requirement.kind === "approval_policy" ? (
+          <div className="field">
+            <Label htmlFor={`requirement-behavior-${index}`}>{labels.behaviorLabel}</Label>
+            <Input
+              id={`requirement-behavior-${index}`}
+              type="text"
+              className="mono"
+              value={behavior}
+              disabled={readOnly}
+              aria-invalid={behaviorError ? true : undefined}
+              onChange={(event) =>
+                updateCriteria(setRequirementField(criteria, labels.behaviorKeys ?? ["action"], event.target.value, "action"))
+              }
+              onBlur={() => onTouch(`${base}.criteria.behavior`)}
+              placeholder={labels.behaviorPlaceholder}
+            />
+            <InlineError message={behaviorError} />
+          </div>
+        ) : null}
+
+      </div>
+      {requirement.kind === "tool" ? (
+        <>
+          <div className="field">
+            <Label htmlFor={`requirement-permissions-${index}`}>Required configured permissions</Label>
+            <Input
+              id={`requirement-permissions-${index}`}
+              type="text"
+              value={permissions}
+              disabled={readOnly}
+              aria-invalid={errorFor(`${base}.criteria.requiredPermissions`) ? true : undefined}
+              onChange={(event) => {
+                const list = event.target.value
+                  .split(",")
+                  .map((entry) => entry.trim())
+                  .filter(Boolean);
+                updateCriteria(setRequirementField(criteria, ["requiredPermissions"], list));
+              }}
+              onBlur={() => onTouch(`${base}.criteria.requiredPermissions`)}
+              placeholder="orders:read, orders:refund"
+            />
+            <span className="field-hint">Comma-separated permission names. Leave blank when permissions are not constrained.</span>
+            <InlineError message={errorFor(`${base}.criteria.requiredPermissions`)} />
+          </div>
+          <div className="field">
+            <Label htmlFor={`requirement-schema-${index}`}>Relevant input schema (JSON, optional)</Label>
+            <Textarea
+              id={`requirement-schema-${index}`}
+              className="mono"
+              rows={2}
+              value={schemaText}
+              disabled={readOnly}
+              aria-invalid={schemaIssue ? true : undefined}
+              onChange={(event) => {
+                const text = event.target.value;
+                setSchemaText(text);
+                if (!text.trim()) {
+                  setSchemaErrorLocal(null);
+                  updateCriteria(setRequirementField(criteria, ["inputSchema"], undefined));
+                  return;
+                }
+                try {
+                  const parsed = JSON.parse(text);
+                  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                    setSchemaErrorLocal("Input schema must be a JSON object");
+                    updateCriteria(setRequirementField(criteria, ["inputSchema"], text));
+                    return;
+                  }
+                  setSchemaErrorLocal(null);
+                  updateCriteria(setRequirementField(criteria, ["inputSchema"], parsed));
+                } catch (error) {
+                  setSchemaErrorLocal(error instanceof Error ? error.message : "Invalid JSON");
+                  updateCriteria(setRequirementField(criteria, ["inputSchema"], text));
+                }
+              }}
+              onBlur={() => onTouch(`${base}.criteria.inputSchema`)}
+              placeholder={'{"type":"object","properties":{"orderId":{"type":"string"}}}'}
+            />
+            <InlineError message={schemaIssue} />
+          </div>
+        </>
+      ) : null}
+    </article>
+  );
+}
+
+function RequirementsTab({
+  draft,
+  canEdit,
+  updateDraft,
+  visibleIssues,
+  onTouch,
+}: {
+  draft: DraftSuite;
+  canEdit: boolean;
+  updateDraft: (updater: (current: DraftSuite) => DraftSuite) => void;
+  visibleIssues: LocalIssue[];
+  onTouch: (path: string) => void;
+}) {
+  const { client, mode, sourceKey } = useWorkflow();
+  const targetsQuery = useQuery(["suite-readiness-targets", mode, sourceKey], (signal) => client.listTargets(signal));
+  const targets = targetsQuery.data ?? [];
+  const [targetId, setTargetId] = useState("");
+  const selectedTargetId = targetId || targets[0]?.id || "";
+  const selectedTarget = targets.find((target) => target.id === selectedTargetId) ?? null;
+  const resourcesQuery = useQuery(
+    ["suite-readiness-resources", mode, sourceKey, selectedTargetId],
+    (signal) => client.targetResources(selectedTargetId, signal),
+    Boolean(selectedTargetId),
+  );
+  const [readiness, setReadiness] = useState<ReadinessResult | null>(null);
+  const [readinessLoading, setReadinessLoading] = useState(false);
+  const [readinessError, setReadinessError] = useState<unknown>(null);
+  const readinessSeq = useRef(0);
+  const draftInput = () => suiteInputFromDraft(draft, draft.id.trim() || undefined, mode);
+
+  const checkReadiness = async (targetOverride?: string) => {
+    const id = targetOverride ?? selectedTargetId;
+    if (!id) return;
+    const seq = ++readinessSeq.current;
+    setReadinessLoading(true);
+    setReadinessError(null);
+    try {
+      const result = await client.draftSuiteReadiness(draftInput(), id);
+      if (seq === readinessSeq.current) setReadiness(result);
+    } catch (caught) {
+      if (seq === readinessSeq.current) {
+        setReadiness(null);
+        setReadinessError(caught);
+      }
+    } finally {
+      if (seq === readinessSeq.current) setReadinessLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedTargetId) {
+      setReadiness(null);
+      return;
+    }
+    void checkReadiness(selectedTargetId);
+    // Check when the selected target changes; use the button to recheck after edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTargetId]);
+
+  const updateRequirement = (index: number, next: SuiteRequirement) => {
+    updateDraft((current) => ({
+      ...current,
+      requirements: current.requirements.map((entry, position) => (position === index ? next : entry)),
+    }));
+  };
+
+  const addRequirement = () => {
+    updateDraft((current) => {
+      const existing = new Set(current.requirements.map((entry) => entry.id));
+      let counter = current.requirements.length + 1;
+      let id = `requirement-${counter}`;
+      while (existing.has(id)) id = `requirement-${++counter}`;
+      return {
+        ...current,
+        requirements: [
+          ...current.requirements,
+          {
+            id,
+            kind: "tool" as const,
+            label: "",
+            criteria: {},
+          },
+        ],
+      };
+    });
+  };
+
+  const removeRequirement = (index: number) => {
+    updateDraft((current) => {
+      const removed = current.requirements[index];
+      return {
+        ...current,
+        requirements: current.requirements.filter((_, position) => position !== index),
+        cases: removed
+          ? current.cases.map((entry) =>
+              entry.requirementIds?.includes(removed.id)
+                ? { ...entry, requirementIds: entry.requirementIds.filter((id) => id !== removed.id) }
+                : entry,
+            )
+          : current.cases,
+      };
+    });
+  };
+
+  const requirementErrors = visibleIssues.filter((issue) => issue.path.startsWith("requirements["));
+  const resourceGroups: Array<{ label: string; entries: Array<Record<string, unknown>> }> = resourcesQuery.data
+    ? [
+        { label: "Tools", entries: resourcesQuery.data.resources.tools as Array<Record<string, unknown>> },
+        { label: "Knowledge", entries: resourcesQuery.data.resources.knowledge as Array<Record<string, unknown>> },
+        { label: "Approval policies", entries: resourcesQuery.data.resources.approvalPolicies as Array<Record<string, unknown>> },
+        { label: "Evidence capabilities", entries: resourcesQuery.data.resources.evidenceCapabilities as Array<Record<string, unknown>> },
+      ]
+    : [];
+
+  return (
+    <div className="stack">
+      <section className="panel stack-sm">
+        <div className="panel-head">
+          <div>
+            <h2>Requirements</h2>
+            <span className="muted small">Resources tasks may depend on</span>
+          </div>
+          {canEdit ? (
+            <Button type="button" size="sm" onClick={addRequirement}>
+              Add requirement
+            </Button>
+          ) : null}
+        </div>
+        {draft.requirements.length === 0 ? (
+          <EmptyState title="No requirements yet">Add a tool, knowledge, approval policy or evidence requirement, then reference it from tasks.</EmptyState>
+        ) : (
+          <div className="stack-sm">
+            {draft.requirements.map((requirement, index) => (
+              <RequirementCard
+                key={`${index}:${requirement.id}`}
+                requirement={requirement}
+                index={index}
+                readOnly={!canEdit}
+                errors={requirementErrors}
+                onChange={(next) => updateRequirement(index, next)}
+                onRemove={() => removeRequirement(index)}
+                onTouch={onTouch}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="panel stack-sm">
+        <div className="panel-head">
+          <h2>Target resources and readiness</h2>
+          <Button type="button" variant="outline" size="sm" onClick={() => void checkReadiness()} disabled={!selectedTargetId || readinessLoading}>
+            {readinessLoading ? "Checking…" : "Check readiness"}
+          </Button>
+        </div>
+        <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
+        <div className="field">
+          <Label htmlFor="suite-readiness-target">Target</Label>
+          <Select value={selectedTargetId} onValueChange={(value) => setTargetId(value)} disabled={targets.length === 0}>
+            <SelectTrigger id="suite-readiness-target" aria-label="Readiness target" className="w-full">
+              <SelectValue placeholder="Select a target" />
+            </SelectTrigger>
+            <SelectContent>
+              {targets.map((target) => (
+                <SelectItem key={target.id} value={target.id}>
+                  {target.name} · {target.kind}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {selectedTarget ? (
+            <span className="field-hint">Readiness checks the deployed configuration of {selectedTarget.name}; it never changes the agent.</span>
+          ) : null}
+        </div>
+        {readinessError ? <ErrorBanner error={readinessError} onRetry={() => void checkReadiness()} /> : null}
+        {resourcesQuery.error ? <ErrorBanner error={resourcesQuery.error} onRetry={resourcesQuery.reload} /> : null}
+        {resourcesQuery.data ? (
+          <div className="stack-sm">
+            <h3>Selected deployment resources</h3>
+            {resourcesQuery.data.deployment ? (
+              <p className="muted small">
+                {resourcesQuery.data.deployment.agentName ?? resourcesQuery.data.deployment.agentId ?? "Deployed agent"} ·{" "}
+                {resourcesQuery.data.deployment.versionId ? `revision ${resourcesQuery.data.deployment.versionId.slice(0, 8)}` : ""}{" "}
+                {resourcesQuery.data.deployment.deploymentId ? `· deployment ${resourcesQuery.data.deployment.deploymentId.slice(0, 8)}` : ""}
+              </p>
+            ) : null}
+            {resourcesQuery.data.unverified.length > 0 ? (
+              <Notice tone="warning">{resourcesQuery.data.unverified.join(" ")}</Notice>
+            ) : null}
+            <div className="card-grid">
+              {resourceGroups.map((group) => (
+                <div key={group.label} className="panel">
+                  <strong>{group.label}</strong> <span className="muted small">{group.entries.length}</span>
+                  {group.entries.length === 0 ? (
+                    <p className="muted small">None reported.</p>
+                  ) : (
+                    <ul className="simple-list">
+                      {group.entries.map((entry, entryIndex) => {
+                        const label = String(entry.name ?? entry.label ?? entry.id ?? entry.capability ?? `Resource ${entryIndex + 1}`);
+                        const detail = String(entry.id ?? entry.version ?? entry.status ?? "");
+                        return (
+                          <li key={`${label}-${entryIndex}`} className="small">
+                            <span>{label}</span>
+                            {detail && detail !== label ? <code className="muted small">{detail}</code> : null}
+                            {canEdit && (group.label === "Tools" || group.label === "Knowledge") && Boolean(entry.toolId ?? entry.knowledgeBaseId ?? entry.id) ? (
+                              <Button type="button" size="sm" variant="ghost" onClick={() => updateDraft((current) => {
+                                const kind = group.label === "Tools" ? "tool" as const : "knowledge" as const;
+                                const identity = String(entry.toolId ?? entry.knowledgeBaseId ?? entry.id);
+                                const key = kind === "tool" ? "toolId" : "knowledgeBaseId";
+                                if (current.requirements.some((requirement) => requirement.kind === kind && requirement.criteria[key] === identity)) return current;
+                                let ordinal = current.requirements.length + 1;
+                                while (current.requirements.some((requirement) => requirement.id === `requirement-${ordinal}`)) ordinal++;
+                                const criteria: Record<string, unknown> = { [key]: identity };
+                                if (kind === "tool" && typeof entry.version === "number") criteria.toolVersion = entry.version;
+                                if (kind === "knowledge" && typeof entry.activeIndexVersion === "number") criteria.requiredIndexVersion = entry.activeIndexVersion;
+                                return { ...current, requirements: [...current.requirements, { id: `requirement-${ordinal}`, kind, label, criteria }] };
+                              })}>Add requirement</Button>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+            {resourcesQuery.data.warnings.length > 0 ? (
+              <Notice tone="warning">{resourcesQuery.data.warnings.join(" ")}</Notice>
+            ) : null}
+          </div>
+        ) : null}
+        <ReadinessPanel
+          readiness={readiness}
+          loading={readinessLoading}
+          error={readinessError}
+          onRetry={() => void checkReadiness()}
+          taskTitles={Object.fromEntries(draft.cases.map((entry) => [entry.id, entry.title || entry.id]))}
+          title="Draft readiness"
+        />
+      </section>
+    </div>
+  );
+}
+
 function SuiteEditor({
   isNew,
   suite,
@@ -541,6 +1138,10 @@ function SuiteEditor({
   const [revertTarget, setRevertTarget] = useState<WorkflowSuiteRevision | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [taskEditorOpen, setTaskEditorOpen] = useState(false);
+  const [stagedCase, setStagedCase] = useState<DraftCase | null>(null);
+  const [stagedNew, setStagedNew] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [staleConflict, setStaleConflict] = useState(false);
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const [submitted, setSubmitted] = useState(false);
@@ -557,6 +1158,10 @@ function SuiteEditor({
     setResetKey((value) => value + 1);
     setStaleConflict(false);
     setSelectedIndex(0);
+    setStagedCase(null);
+    setStagedNew(false);
+    setPendingDelete(false);
+    setTaskEditorOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suiteKey]);
 
@@ -564,11 +1169,32 @@ function SuiteEditor({
   useDirtyFlag(dirty && canEdit && !isNew);
 
   const activeIndex = Math.min(selectedIndex, Math.max(0, draft.cases.length - 1));
-  const activeCase = draft.cases[activeIndex] ?? null;
+  const activeCase = taskEditorOpen ? stagedCase : draft.cases[activeIndex] ?? null;
+  const modalIndex = stagedNew ? draft.cases.length : activeIndex;
+  const modalDraft = useMemo<DraftSuite>(() => {
+    if (!taskEditorOpen || !stagedCase) return draft;
+    return {
+      ...draft,
+      cases: stagedNew
+        ? [...draft.cases, stagedCase]
+        : draft.cases.map((entry, index) => (index === activeIndex ? stagedCase : entry)),
+    };
+  }, [activeIndex, draft, stagedCase, stagedNew, taskEditorOpen]);
   const localIssues = useMemo(() => localSuiteIssues(draft, { canMultiTurn }), [draft, canMultiTurn]);
   const visibleIssues = useMemo(
     () => (submitted ? localIssues : localIssues.filter((issue) => touched.has(issue.path))),
     [localIssues, submitted, touched],
+  );
+  const modalAllIssues = useMemo(
+    () =>
+      taskEditorOpen && stagedCase
+        ? localSuiteIssues(modalDraft, { canMultiTurn }).filter((issue) => issue.path.startsWith(`cases[${modalIndex}].`))
+        : [],
+    [canMultiTurn, modalDraft, modalIndex, stagedCase, taskEditorOpen],
+  );
+  const modalVisibleIssues = useMemo(
+    () => (submitted ? modalAllIssues : modalAllIssues.filter((issue) => touched.has(issue.path))),
+    [modalAllIssues, submitted, touched],
   );
   const nameError = visibleIssues.find((issue) => issue.path === "name")?.message;
 
@@ -604,10 +1230,11 @@ function SuiteEditor({
   };
 
   const updateCase = (next: DraftCase) => {
-    updateDraft((current) => ({
-      ...current,
-      cases: current.cases.map((entry, index) => (index === activeIndex ? next : entry)),
-    }));
+    setStagedCase(next);
+    setPreview(null);
+    setPreviewError(null);
+    setError(null);
+    setNotice(null);
   };
 
   const resetInteractionState = () => {
@@ -617,10 +1244,28 @@ function SuiteEditor({
     setResetKey((value) => value + 1);
   };
 
+  const closeTaskEditor = () => {
+    setTaskEditorOpen(false);
+    setStagedCase(null);
+    setStagedNew(false);
+    resetInteractionState();
+  };
+
+  const openExistingCase = (index: number) => {
+    const entry = draft.cases[index];
+    if (!entry) return;
+    setSelectedIndex(index);
+    setStagedCase(cloneCase(entry));
+    setStagedNew(false);
+    setTaskEditorOpen(true);
+    resetInteractionState();
+  };
+
   const addCase = () => {
     const next = blankCase(draft.cases);
-    updateDraft((current) => ({ ...current, cases: [...current.cases, next] }));
     setSelectedIndex(draft.cases.length);
+    setStagedCase(next);
+    setStagedNew(true);
     setTaskEditorOpen(true);
     resetInteractionState();
   };
@@ -637,21 +1282,48 @@ function SuiteEditor({
     copy.id = id;
     copy.autoId = false;
     copy.title = `${copy.title || "Task"} copy`;
-    updateDraft((current) => ({ ...current, cases: [...current.cases, copy] }));
     setSelectedIndex(draft.cases.length);
+    setStagedCase(copy);
+    setStagedNew(true);
     setTaskEditorOpen(true);
     resetInteractionState();
   };
 
-  const removeCase = () => {
-    if (draft.cases.length <= 1) {
-      setError(new Error("A suite needs at least one task."));
+  const saveStagedCase = () => {
+    if (!stagedCase) return;
+    const hasJson = Object.keys(jsonErrors).some((path) => path.startsWith(`cases[${modalIndex}]`));
+    if (modalAllIssues.length > 0 || hasJson) {
+      setSubmitted(true);
       return;
     }
+    const saved = stagedCase;
+    updateDraft((current) => ({
+      ...current,
+      cases: stagedNew
+        ? [...current.cases, saved]
+        : current.cases.map((entry, index) => (index === activeIndex ? saved : entry)),
+    }));
+    setSelectedIndex(modalIndex);
+    setTaskEditorOpen(false);
+    setStagedCase(null);
+    setStagedNew(false);
+    resetInteractionState();
+  };
+
+  const removeCase = () => {
+    if (stagedNew) {
+      closeTaskEditor();
+      return;
+    }
+    setPendingDelete(true);
+    closeTaskEditor();
+  };
+
+  const confirmDeleteCase = () => {
     const next = draft.cases.filter((_, index) => index !== activeIndex);
     updateDraft((current) => ({ ...current, cases: current.cases.filter((_, index) => index !== activeIndex) }));
     setSelectedIndex(Math.max(0, Math.min(activeIndex, next.length - 1)));
-    resetInteractionState();
+    setPendingDelete(false);
   };
 
   const currentInput = () => suiteInputFromDraft(draft, isNew ? undefined : suite?.id, mode);
@@ -689,6 +1361,10 @@ function SuiteEditor({
     }
     if (!isNew && direct && !suite?.hash) {
       setError(new Error("Suite hash is missing. Reload the suite before publishing so stale-edit protection can verify the file."));
+      return;
+    }
+    if (draft.cases.length === 0) {
+      setConfirmPublish({ ok: true, trialIds: [], blockers: [], warnings: [], issues: [] });
       return;
     }
     setBusy("validate");
@@ -788,6 +1464,7 @@ function SuiteEditor({
       description: draft.description,
       ...(draft.suiteKind ? { suiteKind: draft.suiteKind } : {}),
       ...(includeTags ? { tags: draft.tags } : {}),
+      requirements: draft.requirements,
       ...(draft.raw ? { raw: draft.raw } : {}),
       cases: draft.cases,
     });
@@ -803,6 +1480,9 @@ function SuiteEditor({
     setJsonErrors({});
     setResetKey((value) => value + 1);
     setStaleConflict(false);
+    setStagedCase(null);
+    setStagedNew(false);
+    setTaskEditorOpen(false);
     setError(null);
     setNotice("Draft discarded; showing the last loaded suite.");
   };
@@ -850,47 +1530,7 @@ function SuiteEditor({
       ) : null}
       {error && isUnsupportedError(error) ? <UnsupportedPanel error={error} /> : null}
 
-      <div className="suite-toolbar">
-        <div className="suite-toolbar-status">
-          <span className="muted small">
-            {isNew ? "New suite draft" : dirty ? "Unsaved changes" : "All changes saved"}
-          </span>
-          {!isNew && suite ? (
-            <span className="muted small">
-              {" "}
-              · {draft.cases.length} task{draft.cases.length === 1 ? "" : "s"} · {draft.suiteKind ?? (direct ? "direct suite" : "hosted suite")}
-            </span>
-          ) : null}
-        </div>
-        <div className="page-actions">
-          {!isNew && suite ? (
-            <Button type="button" variant="outline" size="sm" onClick={exportSuite}>
-              Export
-            </Button>
-          ) : null}
-          {canEdit && !isNew && dirty ? (
-            <Button type="button" variant="ghost" size="sm" onClick={discardEdits} disabled={busy !== null}>
-              Discard edits
-            </Button>
-          ) : null}
-          {canEdit ? (
-            <>
-              <Button type="button" variant="outline" size="sm" onClick={() => void validate()} disabled={busy !== null}>
-                {busy === "validate" ? "Validating…" : "Validate"}
-              </Button>
-              <Button type="button" size="sm" onClick={() => void beginPublish()} disabled={busy !== null}>
-                {busy === "validate" ? "Checking…" : isNew ? "Create suite" : "Publish revision"}
-              </Button>
-            </>
-          ) : null}
-          {!isNew && suite && client.capabilities.suiteDelete && canEdit ? (
-            <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
-              Delete suite
-            </Button>
-          ) : null}
-        </div>
-      </div>
-
+      {detailsOpen ? <Modal title="Suite details" onClose={() => setDetailsOpen(false)}>
       <div className="suite-meta">
         <div className="suite-meta-fields">
           <div className="field">
@@ -985,13 +1625,52 @@ function SuiteEditor({
           </Disclosure>
         ) : null}
       </div>
+        <div className="page-actions"><Button type="button" onClick={() => setDetailsOpen(false)}>Done</Button></div>
+      </Modal> : null}
+      <Tabs defaultValue="tasks">
+      <div className="suite-toolbar">
+        <TabsList aria-label="Suite sections">
+          <TabsTrigger value="tasks">Tasks</TabsTrigger>
+          <TabsTrigger value="requirements">
+            Requirements{draft.requirements.length > 0 ? ` (${draft.requirements.length})` : ""}
+          </TabsTrigger>
+          <TabsTrigger value="versions">Versions</TabsTrigger>
+        </TabsList>
+        <div className="page-actions">
+          {dirty ? (
+            <span className="muted small" title="Local changes are staged and are not part of the published revision until you publish.">
+              Staged changes · not published
+            </span>
+          ) : null}
+          {canEdit && dirty ? <Button type="button" size="sm" onClick={() => void beginPublish()} disabled={busy !== null}>Publish revision</Button> : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="sm" aria-label="Suite actions">•••</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setDetailsOpen(true)}>{canEdit ? "Edit suite details" : "Suite details"}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={exportSuite}>Export</DropdownMenuItem>
+              {canEdit ? <DropdownMenuItem onSelect={() => void validate()} disabled={busy !== null}>Validate</DropdownMenuItem> : null}
+              {mode === "managed" ? <DropdownMenuItem onSelect={() => navigate("/baselines")}>Baselines</DropdownMenuItem> : null}
+              {canEdit && dirty ? <DropdownMenuItem onSelect={discardEdits} disabled={busy !== null}>Discard edits</DropdownMenuItem> : null}
+              {suite && client.capabilities.suiteDelete && canEdit ? <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)} disabled={busy !== null}>Delete suite</DropdownMenuItem>
+              </> : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+      <TabsContent value="tasks">
+
 
       <div>
-        <aside className="suite-case-nav" aria-label="Tasks">
+        <aside className="suite-case-nav suite-task-list" aria-label="Tasks">
           <div className="suite-nav-head">
-            <h2>Tasks</h2>
-            <span className="muted small">{draft.cases.length}</span>
+            <span className="muted small">{draft.cases.length} task{draft.cases.length === 1 ? "" : "s"}</span>
+            {canEdit ? <Button type="button" size="sm" onClick={addCase}>Add task</Button> : null}
           </div>
+          {draft.cases.length === 0 ? <EmptyState title="No tasks yet">Add a task to start building this suite.</EmptyState> : null}
           <div className="case-list">
             {draft.cases.map((entry, index) => {
               const taskIssues = visibleIssues.filter((issue) => issue.path.startsWith(`cases[${index}].`));
@@ -1003,7 +1682,7 @@ function SuiteEditor({
                   variant="ghost"
                   className={`suite-case-button ${index === activeIndex ? "active" : ""}`}
                   aria-current={index === activeIndex ? "true" : undefined}
-                  onClick={() => { setSelectedIndex(index); setTaskEditorOpen(true); }}
+                  onClick={() => openExistingCase(index)}
                 >
                   <span className="mono small">{String(index + 1).padStart(2, "0")}</span>
                   <span className="suite-case-button-main">
@@ -1020,25 +1699,26 @@ function SuiteEditor({
               );
             })}
           </div>
-          {canEdit ? (
-            <Button type="button" variant="outline" size="sm" onClick={addCase}>
-              Add task
-            </Button>
-          ) : null}
+
         </aside>
         {taskEditorOpen && activeCase ? (
-          <Modal title="Edit task" onClose={() => setTaskEditorOpen(false)} xl>
+          <Modal
+            title={stagedNew ? "New task" : "Edit task"}
+            onClose={closeTaskEditor}
+            xl
+          >
           <div className="suite-case-pane">
             <SuiteTaskEditor
-              key={`${activeIndex}:${resetKey}`}
+              key={`${modalIndex}:${resetKey}`}
               item={activeCase}
-              index={activeIndex}
-              total={draft.cases.length}
+              index={modalIndex}
+              total={stagedNew ? draft.cases.length + 1 : draft.cases.length}
               readOnly={!canEdit}
               canMultiTurn={canMultiTurn}
               direct={direct}
-              errors={visibleIssues}
-              otherIds={draft.cases.filter((_, index) => index !== activeIndex).map((entry) => entry.id)}
+              errors={modalVisibleIssues}
+              otherIds={draft.cases.filter((_, index) => index !== modalIndex).map((entry) => entry.id)}
+              requirements={draft.requirements}
               submitted={submitted}
               resetKey={resetKey}
               onChange={updateCase}
@@ -1048,19 +1728,33 @@ function SuiteEditor({
               onJsonError={handleJsonError}
             />
           </div>
-          <div className="page-actions"><Button type="button" onClick={() => setTaskEditorOpen(false)}>Done</Button></div>
+          <div className="page-actions">
+            <Button type="button" variant="outline" onClick={closeTaskEditor}>
+              Cancel
+            </Button>
+            {canEdit ? (
+              <Button type="button" onClick={saveStagedCase}>
+                {stagedNew ? "Add task" : "Save task"}
+              </Button>
+            ) : null}
+          </div>
           </Modal>
           ) : null}
       </div>
 
-      <ValidationFeedback
-        localIssues={localIssues}
-        jsonErrors={jsonErrors}
-        preview={preview}
-        previewError={previewError}
-        showLocal={submitted}
-      />
 
+
+      </TabsContent>
+      <TabsContent value="requirements">
+        <RequirementsTab
+          draft={draft}
+          canEdit={canEdit}
+          updateDraft={updateDraft}
+          visibleIssues={visibleIssues}
+          onTouch={touch}
+        />
+      </TabsContent>
+      <TabsContent value="versions">
       {!isNew ? (
         <RevisionsPanel
           revisions={revisions}
@@ -1072,6 +1766,30 @@ function SuiteEditor({
           busy={busy !== null}
           directServer={direct}
         />
+      ) : null}
+      </TabsContent>
+      </Tabs>
+      <ValidationFeedback
+        localIssues={localIssues}
+        jsonErrors={jsonErrors}
+        preview={preview}
+        previewError={previewError}
+        showLocal={submitted}
+      />
+
+      {pendingDelete ? (
+        <ConfirmDialog
+          title="Delete this task?"
+          confirmLabel="Delete task"
+          danger
+          onCancel={() => setPendingDelete(false)}
+          onConfirm={confirmDeleteCase}
+        >
+          <p className="muted">
+            Remove <strong>{draft.cases[activeIndex]?.title || draft.cases[activeIndex]?.id || "this task"}</strong> from the draft. This is
+            staged locally until you publish the suite revision.
+          </p>
+        </ConfirmDialog>
       ) : null}
 
       {confirmPublish ? (
@@ -1145,6 +1863,7 @@ function SuiteEditor({
 
 function ManagedSuiteRunPanel({ suiteId }: { suiteId: string }) {
   const { activeWorkspace } = useSpectra();
+  const { client, sourceKey } = useWorkflow();
   const workspaceId = activeWorkspace!.id;
   const canRun = hasRole(activeWorkspace!.role, "runner");
   const navigate = useNavigate();
@@ -1153,22 +1872,43 @@ function ManagedSuiteRunPanel({ suiteId }: { suiteId: string }) {
   const [targetId, setTargetId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conflictReadiness, setConflictReadiness] = useState<ReadinessResult | null>(null);
   const chosen = targets.find((target) => target.id === targetId) ?? targets[0] ?? null;
+  const readinessQuery = useQuery(
+    ["suite-run-readiness", sourceKey, suiteId, chosen?.id ?? ""],
+    (signal) => client.suiteReadiness(suiteId, chosen!.id, undefined, signal),
+    canRun && Boolean(chosen),
+  );
+  const readiness = readinessQuery.data ?? conflictReadiness;
+  const compatibleTaskIds = readiness?.eligibleTaskIds ?? [];
+  const canRunCompatible = readiness !== null && (readiness.blockedTaskIds.length > 0 || readiness.status !== "ready") && compatibleTaskIds.length > 0;
+  useEffect(() => {
+    if (readinessQuery.data) setConflictReadiness(null);
+  }, [readinessQuery.data]);
   if (!canRun) return null;
-  const run = async () => {
+  const run = async (allowPartial = false) => {
     if (!chosen) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await managedApi.submitRun(workspaceId, suiteId, chosen.id, newIdempotencyKey());
+      const result = await managedApi.submitRun(
+        workspaceId,
+        suiteId,
+        chosen.id,
+        newIdempotencyKey(),
+        allowPartial ? { allowPartial: true } : {},
+      );
       navigate(`/runs/${result.run.id}`);
     } catch (caught) {
       setError(errorMessage(caught));
       setBusy(false);
+      const fromError = readinessFromError(caught);
+      if (fromError) setConflictReadiness(fromError);
+      else readinessQuery.reload();
     }
   };
   return (
-    <section className="panel">
+    <section className="panel stack">
       <div className="panel-head">
         <h2>Run suite</h2>
         <span className="muted small">Submit a job pinned to the saved suite revision</span>
@@ -1190,10 +1930,23 @@ function ManagedSuiteRunPanel({ suiteId }: { suiteId: string }) {
             </SelectContent>
           </Select>
         </div>
-        <Button type="button" onClick={run} disabled={busy || !chosen}>
+        <Button type="button" onClick={() => void run()} disabled={busy || !chosen || !readiness || readiness.status !== "ready"}>
           {busy ? "Submitting…" : "Run this suite"}
         </Button>
+        {canRunCompatible ? (
+          <Button type="button" variant="outline" onClick={() => void run(true)} disabled={busy || !chosen}>
+            Run compatible tasks ({compatibleTaskIds.length})
+          </Button>
+        ) : null}
       </div>
+      {readinessQuery.error ? <ErrorBanner error={readinessQuery.error} onRetry={readinessQuery.reload} /> : null}
+      <ReadinessPanel
+        readiness={readiness}
+        loading={readinessQuery.loading}
+        error={readinessQuery.error}
+        onRetry={readinessQuery.reload}
+        title="Target readiness"
+      />
     </section>
   );
 }
@@ -1207,6 +1960,8 @@ export function SuiteDetailPage() {
   const base = suiteBasePath(mode);
   const isNew = suiteId === "new";
   const [newSuiteOpen, setNewSuiteOpen] = useState(false);
+  const { activeWorkspace } = useSpectra();
+  const [runOpen, setRunOpen] = useState(false);
   const suiteQuery = useQuery(
     ["suite", sourceKey, epoch, suiteId],
     (signal) => client.getSuite(suiteId, signal),
@@ -1289,30 +2044,12 @@ export function SuiteDetailPage() {
       <header className="page-head">
         <div>
           <span className="eyebrow">Suite</span>
-          <h1>
-            {suite.name}{" "}
-            {mode === "managed" ? (
-              <span className="version-badge">v{String(suite.version)}</span>
-            ) : suite.hash ? (
-              <span className="version-badge">{suite.hash.slice(0, 8)}</span>
-            ) : null}
-          </h1>
-          <p className="muted">
-            {suite.cases.length} task{suite.cases.length === 1 ? "" : "s"} · {suite.suiteKind ?? (mode === "direct" ? "direct suite" : "hosted suite")}
-            {suite.path ? (
-              <>
-                {" "}
-                · <code>{suite.path}</code>
-              </>
-            ) : null}{" "}
-            · updated {formatDate(suite.updatedAt)}
-          </p>
+          <h1>{suite.name}</h1>
+          {suite.description ? <p className="muted">{suite.description}</p> : null}
         </div>
         <div className="page-actions">
-          {mode === "managed" && canEdit ? (
-            <Button asChild variant="outline" size="sm">
-              <Link to="/baselines">Baselines</Link>
-            </Button>
+          {mode === "managed" && hasRole(activeWorkspace!.role, "runner") ? (
+            <Button type="button" onClick={() => setRunOpen(true)} disabled={suite.cases.length === 0}>Run suite</Button>
           ) : null}
         </div>
       </header>
@@ -1327,7 +2064,7 @@ export function SuiteDetailPage() {
         onCreated={(id) => navigate(`${base}/${id}`)}
         onDeleted={() => navigate(base)}
       />
-      {mode === "managed" ? <ManagedSuiteRunPanel suiteId={suite.id} /> : null}
+      {mode === "managed" && runOpen ? <Modal title="Run suite" onClose={() => setRunOpen(false)}><ManagedSuiteRunPanel suiteId={suite.id} /></Modal> : null}
     </div>
   );
 }

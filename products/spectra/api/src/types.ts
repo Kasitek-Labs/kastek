@@ -1,3 +1,35 @@
+import type {
+  AdmissionResult,
+  DeploymentIdentity,
+  ReadinessBlocker,
+  ReadinessResult,
+  ReadinessWarning,
+  RequirementReadiness,
+  RequirementStatus,
+  SkippedTaskRecord,
+  SuiteRequirement,
+  SuiteRequirementKind,
+  TaskReadiness,
+  TaskReadinessBlocker,
+  UnverifiedReadiness,
+} from "@kasitek/evals-contracts";
+
+export type {
+  AdmissionResult,
+  DeploymentIdentity,
+  ReadinessBlocker,
+  ReadinessResult,
+  ReadinessWarning,
+  RequirementReadiness,
+  RequirementStatus,
+  SkippedTaskRecord,
+  SuiteRequirement,
+  SuiteRequirementKind,
+  TaskReadiness,
+  TaskReadinessBlocker,
+  UnverifiedReadiness,
+};
+
 export type WorkspaceRole = "owner" | "editor" | "runner" | "viewer";
 
 export interface SpectraAccount {
@@ -65,6 +97,28 @@ export interface SuiteCase {
   grader?: Grader;
 }
 
+export interface CanonicalTaskTurn {
+  content: string;
+  action?: "send" | "cancel";
+  approvalPolicy?: "ask" | "auto" | "full" | "custom";
+  approvals?: Array<{ tool?: string; decision: "approve" | "deny"; scope?: string }>;
+}
+
+export interface CanonicalTask {
+  id: string;
+  title: string;
+  description?: string;
+  tags?: string[];
+  turns: CanonicalTaskTurn[];
+  graders: Array<Record<string, unknown>>;
+  environment?: Record<string, unknown>;
+  scoring?: Record<string, unknown>;
+  limits?: Record<string, unknown>;
+  requirementIds?: string[];
+  referenceSolution?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 export interface SuiteRecord {
   id: string;
   workspaceId: string;
@@ -72,6 +126,8 @@ export interface SuiteRecord {
   description: string;
   version: number;
   cases: SuiteCase[];
+  requirements: SuiteRequirement[];
+  tasks: CanonicalTask[];
   sample: boolean;
   createdAt: string;
   updatedAt: string;
@@ -149,6 +205,48 @@ export type TrialStatus = "queued" | "running" | "passed" | "failed" | "error" |
 export interface Grade {
   passed: boolean;
   message: string;
+  status?: "passed" | "failed" | "error" | "skipped";
+  score?: number;
+  graderType?: string;
+  label?: string;
+  weight?: number;
+  hardGate?: boolean;
+  required?: boolean;
+  evidence?: Record<string, unknown>;
+  blocker?: { code: string; message: string };
+}
+
+export interface RunCoverage {
+  selected: number;
+  executed: number;
+  skipped: number;
+  complete: boolean;
+  skippedTaskIds: string[];
+}
+
+export interface ExecutionRecheck {
+  checkedAt: string;
+  status: "ready" | "blocked" | "changed";
+  reasons: Array<{ code: string; message: string }>;
+  deployment?: DeploymentIdentity;
+  resources?: Record<string, unknown>;
+}
+
+export interface PinnedResources {
+  deployment: DeploymentIdentity;
+  resources: Record<string, unknown>;
+  observedAt: string;
+  limitations?: string[];
+}
+
+export interface SuiteSnapshot {
+  id: string;
+  name: string;
+  version: number;
+  description?: string;
+  cases: SuiteCase[];
+  requirements?: SuiteRequirement[];
+  tasks?: CanonicalTask[];
 }
 
 export interface RunRecord {
@@ -156,7 +254,7 @@ export interface RunRecord {
   workspaceId: string;
   suiteId: string;
   suiteVersion: number;
-  suiteSnapshot: { id: string; name: string; version: number; cases: SuiteCase[] };
+  suiteSnapshot: SuiteSnapshot;
   targetId: string;
   targetSnapshot: SafeTargetSnapshot;
   status: RunStatus;
@@ -178,6 +276,13 @@ export interface RunRecord {
   /** Managed runs are executed by hosted workers; private runs are leased only to the assigned runner. */
   executionMode?: "managed" | "private";
   privateRunnerId?: string | null;
+  requestedTaskIds?: string[];
+  executedTaskIds?: string[];
+  skippedTasks?: SkippedTaskRecord[];
+  coverage?: RunCoverage;
+  admission?: AdmissionResult | null;
+  executionRecheck?: ExecutionRecheck | null;
+  pinnedResources?: PinnedResources | null;
 }
 
 /** Canonical engine output retained per trial for provenance and parity. */
@@ -198,6 +303,7 @@ export interface TrialRecord {
   workspaceId: string;
   runId: string;
   caseId: string;
+  taskId?: string;
   caseTitle: string;
   position: number;
   input: string;
@@ -214,6 +320,8 @@ export interface TrialRecord {
   latencyMs: number | null;
   costUsd: number | null;
   error: string | null;
+  errorKind?: "setup" | "infrastructure" | "agent" | null;
+  setupError?: Record<string, unknown> | null;
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
@@ -289,12 +397,30 @@ export interface CaseComparison {
   candidateActual: string | null;
 }
 
+export interface RunComparisonCoverage {
+  candidate: { requestedTaskIds: string[]; executedTaskIds: string[]; skippedTaskIds: string[]; complete: boolean };
+  baseline: { requestedTaskIds: string[]; executedTaskIds: string[]; skippedTaskIds: string[]; complete: boolean };
+  sharedTaskIds: string[];
+  onlyCandidateTaskIds: string[];
+  onlyBaselineTaskIds: string[];
+  compatible: boolean;
+}
+
+export interface RunComparisonResources {
+  candidate?: { deployment?: Record<string, unknown>; digest?: string };
+  baseline?: { deployment?: Record<string, unknown>; digest?: string };
+  compatible: boolean;
+  reasons: string[];
+}
+
 export interface RunComparison {
   runId: string;
   baselineRunId: string | null;
   suiteId: string;
   compatible: boolean;
   reasons: string[];
+  coverage?: RunComparisonCoverage;
+  resources?: RunComparisonResources;
   summary: {
     total: number;
     passed: number;
@@ -329,6 +455,8 @@ export interface CreateSuiteInput {
   name: string;
   description?: string;
   cases: SuiteCase[];
+  requirements?: SuiteRequirement[];
+  tasks?: CanonicalTask[];
   sample?: boolean;
   createdBy?: string | null;
 }
@@ -337,6 +465,8 @@ export interface UpdateSuiteInput {
   name?: string;
   description?: string;
   cases?: SuiteCase[];
+  requirements?: SuiteRequirement[];
+  tasks?: CanonicalTask[];
 }
 
 export interface CreateTargetInput {
@@ -357,6 +487,12 @@ export interface CreateRunInput {
   createdByEmail: string;
   createdByName: string;
   privateRunnerId?: string | null;
+  requestedTaskIds?: string[];
+  executedTaskIds?: string[];
+  skippedTasks?: SkippedTaskRecord[];
+  coverage?: RunCoverage;
+  admission?: AdmissionResult | null;
+  pinnedResources?: PinnedResources | null;
 }
 
 export interface CompleteTrialInput {
@@ -371,6 +507,8 @@ export interface CompleteTrialInput {
   error: string | null;
   completedAt: string;
   canonical?: CanonicalTrialEvidence;
+  errorKind?: "setup" | "infrastructure" | "agent" | null;
+  setupError?: Record<string, unknown> | null;
 }
 
 export interface PromoteBaselineInput {

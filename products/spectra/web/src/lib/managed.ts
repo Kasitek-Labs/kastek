@@ -16,6 +16,8 @@ import type {
   Suite,
   SuiteCase,
   SuitePreviewResult,
+  ReadinessResult,
+  TargetResources,
   WorkflowSuiteRevision,
   Target,
   TargetKind,
@@ -31,13 +33,21 @@ export class ApiError extends Error {
   status: number;
   code: string;
   issues?: Array<{ path: string; message: string }>;
+  payload?: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string, issues?: Array<{ path: string; message: string }>) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    issues?: Array<{ path: string; message: string }>,
+    payload?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.issues = issues;
+    this.payload = payload;
   }
 }
 
@@ -54,10 +64,12 @@ async function parseError(response: Response): Promise<ApiError> {
   let code = `HTTP_${response.status}`;
   let message = response.statusText || `Request failed (${response.status})`;
   let issues: Array<{ path: string; message: string }> | undefined;
+  let payload: Record<string, unknown> | undefined;
   try {
     const text = await response.text();
     if (text) {
       const body = JSON.parse(text) as { error?: { code?: string; message?: string; issues?: Array<{ path: string; message: string }> } };
+      payload = body as Record<string, unknown>;
       if (body.error?.code) code = body.error.code;
       if (body.error?.message) message = body.error.message;
       if (Array.isArray(body.error?.issues)) issues = body.error.issues;
@@ -65,7 +77,7 @@ async function parseError(response: Response): Promise<ApiError> {
   } catch {
     // Keep generic message.
   }
-  return new ApiError(response.status, code, message, issues);
+  return new ApiError(response.status, code, message, issues, payload);
 }
 
 export async function managedFetch(path: string, options: RequestOptions = {}): Promise<Response> {
@@ -229,17 +241,28 @@ export const managedApi = {
   suites: (workspaceId: string, signal?: AbortSignal) => request<{ suites: Suite[] }>(`/api/workspaces/${workspaceId}/suites`, { signal }),
   suite: (workspaceId: string, suiteId: string, signal?: AbortSignal) =>
     request<{ suite: Suite; baselines: Baseline[] }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { signal }),
-  createSuite: (workspaceId: string, body: { name: string; description?: string; cases: SuiteCase[] }) =>
+  createSuite: (workspaceId: string, body: Record<string, unknown>) =>
     request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites`, { method: "POST", body }),
   updateSuite: (
     workspaceId: string,
     suiteId: string,
-    body: { name?: string; description?: string; cases?: SuiteCase[]; expectedVersion?: number },
+    body: Record<string, unknown>,
   ) => request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "PUT", body }),
   deleteSuite: (workspaceId: string, suiteId: string) =>
     request<{ ok: boolean }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "DELETE" }),
-  previewSuite: (workspaceId: string, body: { name?: string; description?: string; cases: SuiteCase[] }, signal?: AbortSignal) =>
+  previewSuite: (workspaceId: string, body: Record<string, unknown>, signal?: AbortSignal) =>
     request<SuitePreviewResult>(`/api/workspaces/${workspaceId}/suites/preview`, { method: "POST", body, signal }),
+  suiteReadiness: (workspaceId: string, suiteId: string, body: { targetId: string; taskIds?: string[] }, signal?: AbortSignal) =>
+    request<{ readiness: ReadinessResult }>(
+      `/api/workspaces/${workspaceId}/suites/${encodeURIComponent(suiteId)}/readiness`,
+      { method: "POST", body, signal },
+    ),
+  draftSuiteReadiness: (
+    workspaceId: string,
+    body: { targetId: string; suite: Record<string, unknown>; taskIds?: string[] },
+    signal?: AbortSignal,
+  ) =>
+    request<{ readiness: ReadinessResult }>(`/api/workspaces/${workspaceId}/suites/readiness`, { method: "POST", body, signal }),
   suiteRevisions: (workspaceId: string, suiteId: string, signal?: AbortSignal) =>
     request<{ suiteId: string; currentVersion: number; revisions: WorkflowSuiteRevision[] }>(
       `/api/workspaces/${workspaceId}/suites/${suiteId}/revisions`,
@@ -263,6 +286,8 @@ export const managedApi = {
       `/api/workspaces/${workspaceId}/targets/${targetId}/test`,
       { method: "POST", body: { input } },
     ),
+  targetResources: (workspaceId: string, targetId: string, signal?: AbortSignal) =>
+    request<TargetResources>(`/api/workspaces/${workspaceId}/targets/${encodeURIComponent(targetId)}/resources`, { signal }),
 
   runs: (workspaceId: string, limit = 50, signal?: AbortSignal) =>
     request<{ runs: Run[]; limit: number }>(`/api/workspaces/${workspaceId}/runs?limit=${limit}`, { signal }),
@@ -874,7 +899,7 @@ export const managedApi = {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.issues?.length) return `${error.message}: ${error.issues.map((issue) => issue.message).join("; ")}`;
+    if (error.issues?.length) return `${error.message}: ${error.issues.map((issue) => issue.path ? `${issue.path}: ${issue.message}` : issue.message).join("; ")}`;
     return error.message;
   }
   if (error instanceof Error) return error.message;

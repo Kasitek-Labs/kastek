@@ -1,16 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { badRequest, conflict, notFound, quotaExceeded } from "../errors.js";
 import { estimateTrialCostUsd } from "../engine.js";
+import {
+  canonicalTaskTrialFields,
+  casesToCanonicalTasks,
+} from "../native/requirements.js";
 import type {
   ArtifactRecord,
   AuditInput,
   AuditRecord,
   BaselineRecord,
+  CanonicalTask,
   CompleteTrialInput,
   CreateRunInput,
   CreateSuiteInput,
   CreateTargetInput,
   EnsureAccountInput,
+  ExecutionRecheck,
   InvitationRecord,
   PairingSigningKeyRecord,
   PromoteBaselineInput,
@@ -23,6 +29,7 @@ import type {
   SpectraWorkspace,
   SuiteCase,
   SuiteRecord,
+  SuiteRequirement,
   TargetConfig,
   TargetKind,
   TargetRecord,
@@ -363,18 +370,24 @@ export class MemorySpectraStore implements SpectraStore {
 
   async getSuite(workspaceId: string, suiteId: string): Promise<SuiteRecord | null> {
     const suite = this.suites.get(suiteId);
-    return suite && suite.workspaceId === workspaceId ? suite : null;
+    if (!suite || suite.workspaceId !== workspaceId) return null;
+    suite.requirements ??= [];
+    suite.tasks ??= casesToCanonicalTasks(suite.cases ?? []);
+    return suite;
   }
 
   async createSuite(input: CreateSuiteInput): Promise<SuiteRecord> {
     const timestamp = nowIso();
+    const cases = clone(input.cases ?? []);
     const suite: SuiteRecord = {
       id: randomUUID(),
       workspaceId: input.workspaceId,
       name: input.name,
       description: input.description ?? "",
       version: 1,
-      cases: clone(input.cases),
+      cases,
+      requirements: clone(input.requirements ?? []),
+      tasks: clone(input.tasks && input.tasks.length > 0 ? input.tasks : casesToCanonicalTasks(cases)),
       sample: input.sample ?? false,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -383,15 +396,29 @@ export class MemorySpectraStore implements SpectraStore {
     return suite;
   }
 
-  async updateSuite(workspaceId: string, suiteId: string, patch: { name?: string; description?: string; cases?: SuiteCase[] }): Promise<SuiteRecord | null> {
+  async updateSuite(
+    workspaceId: string,
+    suiteId: string,
+    patch: { name?: string; description?: string; cases?: SuiteCase[]; requirements?: SuiteRequirement[]; tasks?: CanonicalTask[] },
+  ): Promise<SuiteRecord | null> {
     const suite = await this.getSuite(workspaceId, suiteId);
     if (!suite) return null;
     if (patch.name !== undefined) suite.name = patch.name;
     if (patch.description !== undefined) suite.description = patch.description;
+    let changed = false;
     if (patch.cases !== undefined) {
       suite.cases = clone(patch.cases);
-      suite.version += 1;
+      changed = true;
     }
+    if (patch.requirements !== undefined) {
+      suite.requirements = clone(patch.requirements);
+      changed = true;
+    }
+    if (patch.tasks !== undefined) {
+      suite.tasks = clone(patch.tasks);
+      changed = true;
+    }
+    if (changed) suite.version += 1;
     suite.updatedAt = nowIso();
     return suite;
   }
@@ -478,8 +505,21 @@ export class MemorySpectraStore implements SpectraStore {
     if (this.runsToday(input.workspaceId) >= workspace.limits.maxRunsPerDay) {
       throw quotaExceeded("Workspace daily run limit reached");
     }
+    const canonicalTasks = suite.tasks && suite.tasks.length > 0 ? suite.tasks : casesToCanonicalTasks(suite.cases);
+    const executedTaskIds = input.executedTaskIds ?? canonicalTasks.map((task) => task.id);
+    const executedSet = new Set(executedTaskIds);
+    const executedTasks = canonicalTasks.filter((task) => executedSet.has(task.id));
+    const requestedTaskIds = input.requestedTaskIds ?? canonicalTasks.map((task) => task.id);
+    const skippedTasks = input.skippedTasks ?? [];
+    const coverage = input.coverage ?? {
+      selected: requestedTaskIds.length,
+      executed: executedTasks.length,
+      skipped: skippedTasks.length,
+      complete: skippedTasks.length === 0 && executedTasks.length === requestedTaskIds.length,
+      skippedTaskIds: skippedTasks.map((task) => task.taskId),
+    };
     const unitCost = estimateTrialCostUsd(target.kind);
-    const reservedCostUsd = Number((unitCost * suite.cases.length).toFixed(6));
+    const reservedCostUsd = Number((unitCost * executedTasks.length).toFixed(6));
     const spentCostUsd = Number([...this.runs.values()].filter((r) => r.workspaceId === input.workspaceId).reduce((sum, r) => sum + r.costUsd, 0).toFixed(6));
     const reservedBefore = [...this.runs.values()].filter((r) => r.workspaceId === input.workspaceId && (r.status === "queued" || r.status === "running")).reduce((sum, r) => sum + r.reservedCostUsd, 0);
     if (spentCostUsd + reservedBefore + reservedCostUsd > workspace.limits.maxCostUsd) {
@@ -492,17 +532,25 @@ export class MemorySpectraStore implements SpectraStore {
       workspaceId: input.workspaceId,
       suiteId: suite.id,
       suiteVersion: suite.version,
-      suiteSnapshot: { id: suite.id, name: suite.name, version: suite.version, cases: clone(suite.cases) },
+      suiteSnapshot: {
+        id: suite.id,
+        name: suite.name,
+        version: suite.version,
+        ...(suite.description ? { description: suite.description } : {}),
+        cases: clone(suite.cases),
+        requirements: clone(suite.requirements ?? []),
+        tasks: clone(canonicalTasks),
+      },
       targetId: target.id,
       targetSnapshot: { id: target.id, name: target.name, kind: target.kind, config: clone(target.config) },
       status: "queued",
       idempotencyKey: input.idempotencyKey,
-      totalCases: suite.cases.length,
+      totalCases: executedTasks.length,
       completedCases: 0,
       passedCases: 0,
       passRate: null,
       costUsd: 0,
-      reservedCases: suite.cases.length,
+      reservedCases: executedTasks.length,
       reservedCostUsd,
       createdBy: input.createdBy,
       createdAt: timestamp,
@@ -513,19 +561,28 @@ export class MemorySpectraStore implements SpectraStore {
       baselineRunId: activeBaseline?.runId ?? null,
       executionMode: input.privateRunnerId ? "private" : "managed",
       privateRunnerId: input.privateRunnerId ?? null,
+      requestedTaskIds: clone(requestedTaskIds),
+      executedTaskIds: clone(executedTaskIds),
+      skippedTasks: clone(skippedTasks),
+      coverage,
+      admission: input.admission ? clone(input.admission) : null,
+      executionRecheck: null,
+      pinnedResources: input.pinnedResources ? clone(input.pinnedResources) : null,
     };
     this.runs.set(run.id, run);
-    suite.cases.forEach((item, index) => {
+    executedTasks.forEach((task, index) => {
+      const fields = canonicalTaskTrialFields(task);
       const trial: TrialRecord = {
         id: randomUUID(),
         workspaceId: input.workspaceId,
         runId: run.id,
-        caseId: item.id,
-        caseTitle: item.title,
+        caseId: fields.caseId,
+        taskId: fields.caseId,
+        caseTitle: fields.title,
         position: index,
-        input: item.input,
-        expected: item.expected,
-        grader: item.grader ?? { type: "equals", ignoreCase: true },
+        input: fields.input,
+        expected: fields.expected,
+        grader: fields.grader,
         status: "queued",
         attempt: 0,
         dispatchAttemptedAt: null,
@@ -550,6 +607,13 @@ export class MemorySpectraStore implements SpectraStore {
 
   private activeRunCount(workspaceId: string): number {
     return [...this.runs.values()].filter((run) => run.workspaceId === workspaceId && (run.status === "queued" || run.status === "running")).length;
+  }
+
+  async getRunByIdempotencyKey(workspaceId: string, idempotencyKey: string): Promise<RunRecord | null> {
+    for (const run of this.runs.values()) {
+      if (run.workspaceId === workspaceId && run.idempotencyKey === idempotencyKey) return clone(run);
+    }
+    return null;
   }
 
   async getRun(workspaceId: string, runId: string): Promise<RunRecord | null> {
@@ -665,6 +729,8 @@ export class MemorySpectraStore implements SpectraStore {
     trial.completedAt = input.completedAt;
     trial.updatedAt = input.completedAt;
     trial.leaseExpiresAt = null;
+    if (input.errorKind !== undefined) trial.errorKind = input.errorKind;
+    if (input.setupError !== undefined) trial.setupError = input.setupError ? clone(input.setupError) : null;
     if (input.canonical) trial.canonical = clone(input.canonical);
     this.recordTrialUsage(run, trial);
     await this.appendEvent(run.id, "trial.completed", {
@@ -719,6 +785,18 @@ export class MemorySpectraStore implements SpectraStore {
         passRate: run.passRate,
       });
     }
+  }
+
+  async setRunExecutionRecheck(workspaceId: string, runId: string, recheck: ExecutionRecheck): Promise<RunRecord | null> {
+    const run = await this.getRun(workspaceId, runId);
+    if (!run) return null;
+    run.executionRecheck = clone(recheck);
+    await this.appendEvent(runId, "run.execution_recheck", {
+      status: recheck.status,
+      reasons: recheck.reasons,
+      checkedAt: recheck.checkedAt,
+    });
+    return clone(run);
   }
 
   async expireLeases(now: Date, maxAttempts: number): Promise<number> {

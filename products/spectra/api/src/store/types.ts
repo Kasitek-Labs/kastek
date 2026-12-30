@@ -3,11 +3,13 @@ import type {
   AuditInput,
   AuditRecord,
   BaselineRecord,
+  CanonicalTask,
   CompleteTrialInput,
   CreateRunInput,
   CreateSuiteInput,
   CreateTargetInput,
   EnsureAccountInput,
+  ExecutionRecheck,
   InvitationRecord,
   PairingPermission,
   PairingSigningKeyRecord,
@@ -21,6 +23,7 @@ import type {
   SpectraWorkspace,
   SuiteCase,
   SuiteRecord,
+  SuiteRequirement,
   TargetConfig,
   TargetKind,
   TargetRecord,
@@ -110,7 +113,7 @@ export interface SpectraStore {
   listSuites(workspaceId: string): Promise<SuiteRecord[]>;
   getSuite(workspaceId: string, suiteId: string): Promise<SuiteRecord | null>;
   createSuite(input: CreateSuiteInput): Promise<SuiteRecord>;
-  updateSuite(workspaceId: string, suiteId: string, patch: { name?: string; description?: string; cases?: SuiteCase[] }): Promise<SuiteRecord | null>;
+  updateSuite(workspaceId: string, suiteId: string, patch: { name?: string; description?: string; cases?: SuiteCase[]; requirements?: SuiteRequirement[]; tasks?: CanonicalTask[] }): Promise<SuiteRecord | null>;
   deleteSuite(workspaceId: string, suiteId: string): Promise<boolean>;
 
   listTargets(workspaceId: string): Promise<TargetRecord[]>;
@@ -120,6 +123,7 @@ export interface SpectraStore {
   deleteTarget(workspaceId: string, targetId: string): Promise<boolean>;
 
   createRun(input: CreateRunInput): Promise<{ run: RunRecord; created: boolean }>;
+  getRunByIdempotencyKey(workspaceId: string, idempotencyKey: string): Promise<RunRecord | null>;
   getRun(workspaceId: string, runId: string): Promise<RunRecord | null>;
   getRunById(runId: string): Promise<RunRecord | null>;
   listRuns(workspaceId: string, limit: number): Promise<RunRecord[]>;
@@ -130,6 +134,7 @@ export interface SpectraStore {
   markDispatchAttempted(trialId: string, workerId: string): Promise<void>;
   heartbeatTrial(trialId: string, workerId: string, leaseMs: number): Promise<void>;
   completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }>;
+  setRunExecutionRecheck(workspaceId: string, runId: string, recheck: ExecutionRecheck): Promise<RunRecord | null>;
   expireLeases(now: Date, maxAttempts: number): Promise<number>;
   cancelRun(workspaceId: string, runId: string): Promise<RunRecord | null>;
   cancelRunsByCreator(workspaceId: string, accountId: string): Promise<number>;

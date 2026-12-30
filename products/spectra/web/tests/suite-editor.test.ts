@@ -3,8 +3,12 @@ import { test } from "node:test";
 import {
   canonicalSuiteToWorkflowSuite,
   managedInputFromCanonicalSuite,
+  normalizeReadiness,
+  readinessFromError,
   workflowSuiteToCanonical,
+  workflowSuiteToManagedPayload,
 } from "../src/lib/workflow";
+import { blankCase, emptyDraft, localSuiteIssues } from "../src/lib/suite-draft";
 import type { JsonObject } from "../src/lib/types";
 
 function richCanonicalSuite(): JsonObject {
@@ -15,6 +19,20 @@ function richCanonicalSuite(): JsonObject {
     description: "Imported rich suite",
     suiteKind: "capability",
     tags: ["support", "imported"],
+    requirements: [
+      {
+        id: "support-tools",
+        kind: "tool",
+        label: "Support tools",
+        criteria: { toolId: "lookup_order", requiredPermissions: ["orders:read"] },
+      },
+      {
+        id: "refund-policy",
+        kind: "knowledge",
+        label: "Refund policy",
+        criteria: { knowledgeBaseId: "support-policies", requiredIndexVersion: 3 },
+      },
+    ],
     tasks: [
       {
         id: "refund-window-rich",
@@ -83,6 +101,7 @@ function richCanonicalSuite(): JsonObject {
         scoring: { mode: "hybrid", passThreshold: 0.75 },
         datasetRef: { name: "refund-cases", version: "1", rowIds: ["row-1"] },
         graderRefs: [{ id: "tone", revision: "2", digest: "sha256:abc" }],
+        requirementIds: ["support-tools", "refund-policy"],
         referenceSolution: {
           finalOutput: "Refunds are available within 30 days.",
           status: "completed",
@@ -173,67 +192,167 @@ test("direct serialization keeps added turns within the canonical turn shape", (
   ]);
 });
 
-test("managed import validates hosted capability limits before conversion", () => {
-  const converted = managedInputFromCanonicalSuite(richCanonicalSuite());
-  assert.ok(
-    converted.issues.some((issue) => issue.path === "tasks[0].turns" && /single-turn/i.test(issue.message)),
-    "multi-turn task must be reported for hosted workspaces",
-  );
-  assert.ok(
-    converted.issues.some((issue) => issue.path === "tasks[0].graders" && /hosted|managed/i.test(issue.message)),
-    "non-text graders must be reported for hosted workspaces",
-  );
-  assert.equal(converted.input.cases[0]?.id, "refund-window-rich");
-  assert.deepEqual(converted.input.cases[0]?.turns, ["What is the refund window?"]);
-  assert.deepEqual(converted.input.cases[0]?.grader, { type: "equals", ignoreCase: false });
+test("managed canonical import preserves requirements, turns, graders and task references without loss", () => {
+  const canonical = richCanonicalSuite();
+  const converted = managedInputFromCanonicalSuite(canonical);
+  assert.deepEqual(converted.issues, []);
+  assert.deepEqual(converted.input.requirements, canonical.requirements);
+  const first = converted.input.cases[0]!;
+  assert.deepEqual(first.turns, ["What is the refund window?", "Cancel that request."]);
+  assert.equal(first.extraGraders?.length, 9);
+  assert.deepEqual(first.requirementIds, ["support-tools", "refund-policy"]);
+  assert.equal(first.primaryGraderEditable, true);
 
-  const valid = managedInputFromCanonicalSuite(hostedValidSuite());
-  assert.deepEqual(valid.issues, []);
-  assert.deepEqual(valid.input.cases, [
-    {
-      id: "greeting",
-      title: "Greets the customer",
-      turns: ["Say hello."],
-      expected: "hello",
-      grader: { type: "contains", value: "hello", ignoreCase: true },
-      primaryGraderEditable: true,
-    },
-  ]);
+  const payload = workflowSuiteToManagedPayload(converted.input);
+  assert.deepEqual(payload.requirements, canonical.requirements);
+  assert.deepEqual(payload.tasks, canonical.tasks);
+  const serialized = workflowSuiteToCanonical({
+    id: "refund-policy-rich",
+    name: "Refund policy rich",
+    description: "Imported rich suite",
+    version: "1.0",
+    suiteKind: "capability",
+    tags: ["support", "imported"],
+    requirements: converted.input.requirements,
+    cases: converted.input.cases,
+    raw: converted.input.raw,
+  });
+  assert.deepEqual(serialized, canonical);
+});
 
-  const missingTextGrader = hostedValidSuite();
-  missingTextGrader.tasks = [
-    {
-      id: "no-text",
-      title: "No text grader",
-      turns: [{ content: "Do it." }],
-      graders: [{ type: "tool_calls", op: "must_call", name: "http" }],
-    },
+test("managed canonical import accepts an empty suite draft", () => {
+  const converted = managedInputFromCanonicalSuite({
+    schemaVersion: "1.0",
+    id: "empty-suite",
+    title: "Empty suite",
+    requirements: [],
+    tasks: [],
+  });
+  assert.deepEqual(converted.issues, []);
+  assert.deepEqual(converted.input.requirements, []);
+  const payload = workflowSuiteToManagedPayload(converted.input);
+  assert.equal(payload.name, "Empty suite");
+  assert.deepEqual(payload.requirements, []);
+  assert.deepEqual(payload.tasks, []);
+});
+
+test("suite validation rejects duplicate requirements, invalid task references and contradictions", () => {
+  const draft = emptyDraft();
+  draft.name = "Refund suite";
+  draft.requirements = [
+    { id: "refund-tool", kind: "tool", label: "Refund tool", criteria: { toolId: "refund_order" } },
+    { id: "refund-tool", kind: "tool", label: "Duplicate", criteria: { toolId: "refund_order" } },
+    { id: "policy", kind: "approval_policy", label: "Require approval", criteria: { toolId: "refund_order", action: "ask" } },
+    { id: "policy-2", kind: "approval_policy", label: "Deny", criteria: { toolId: "refund_order", action: "deny" } },
   ];
-  assert.ok(managedInputFromCanonicalSuite(missingTextGrader).issues.some((issue) => issue.path === "tasks[0].graders"));
+  const task = blankCase([], "Refund window");
+  task.id = "refund-window";
+  task.title = "Refund window";
+  task.turns = ["What is the refund window?"];
+  task.requirementIds = ["refund-tool", "missing-requirement"];
+  draft.cases = [task];
 
-  const twoTextGraders = hostedValidSuite();
-  twoTextGraders.tasks = [
-    {
-      id: "two-text",
-      title: "Two text graders",
-      turns: [{ content: "Say hello." }],
-      graders: [
-        { type: "text", op: "contains", value: "hello" },
-        { type: "text", op: "contains", value: "world" },
-      ],
-    },
-  ];
-  assert.ok(
-    managedInputFromCanonicalSuite(twoTextGraders).issues.some((issue) => issue.path === "tasks[0].graders"),
-    "hosted workspaces bind one text grader per task; extra text graders must not be silently dropped",
-  );
+  const issues = localSuiteIssues(draft, { canMultiTurn: true });
+  assert.ok(issues.some((issue) => issue.path === "requirements[1].id" && /duplicate requirement id/i.test(issue.message)));
+  assert.ok(issues.some((issue) => issue.path === "cases[0].requirementIds" && /unknown requirement reference/i.test(issue.message)));
+  assert.ok(issues.some((issue) => issue.path === "requirements[3]" && /contradictory approval policy/i.test(issue.message)));
+  assert.ok(issues.some((issue) => issue.path === "cases[0].graders" && /choose a grader/i.test(issue.message)));
+  assert.ok(!issues.some((issue) => issue.path === "cases[0].expected"));
+});
 
-  const tooManyTasks = hostedValidSuite();
-  tooManyTasks.tasks = Array.from({ length: 501 }, (_, index) => ({
-    id: `task-${index + 1}`,
-    title: `Task ${index + 1}`,
-    turns: [{ content: "Say hello." }],
-    graders: [{ type: "text", op: "contains", value: "hello" }],
-  }));
-  assert.ok(managedInputFromCanonicalSuite(tooManyTasks).issues.some((issue) => issue.path === "tasks"));
+test("new tasks require a deliberate grader and panel/workspace limits for turns", () => {
+  const draft = emptyDraft();
+  draft.name = "Grader choice";
+  const task = blankCase([], "Greeting");
+  task.title = "Greeting";
+  task.turns = ["Say hello."];
+  draft.cases = [task];
+
+  let issues = localSuiteIssues(draft, { canMultiTurn: false });
+  assert.ok(issues.some((issue) => issue.path === "cases[0].graders" && /choose a grader/i.test(issue.message)));
+
+  task.gradingChosen = true;
+  task.grader = { type: "equals", ignoreCase: true };
+  task.expected = "";
+  issues = localSuiteIssues(draft, { canMultiTurn: false });
+  assert.ok(issues.some((issue) => issue.path === "cases[0].expected" && /expected reply is required/i.test(issue.message)));
+  assert.ok(!issues.some((issue) => /choose a grader/i.test(issue.message)));
+
+  task.expected = "hello";
+  task.turns = ["First", "Second"];
+  issues = localSuiteIssues(draft, { canMultiTurn: false });
+  assert.ok(issues.some((issue) => issue.path === "cases[0].turns" && /single-turn/i.test(issue.message)));
+  issues = localSuiteIssues(draft, { canMultiTurn: true });
+  assert.ok(!issues.some((issue) => issue.path === "cases[0].turns"));
+
+  const blank = emptyDraft();
+  blank.name = "Authoring";
+  blank.cases = [blankCase([], "")];
+  issues = localSuiteIssues(blank, { canMultiTurn: true });
+  assert.ok(issues.some((issue) => issue.path === "cases[0].title"));
+  assert.ok(issues.some((issue) => issue.path === "cases[0].graders"));
+});
+
+test("readiness responses and 409 error payloads normalize both envelope and direct shapes", () => {
+  const body = {
+    suiteId: "refund-policy-rich",
+    suiteVersion: 2,
+    targetId: "target-1",
+    status: "blocked",
+    requirements: [
+      {
+        requirementId: "support-tools",
+        kind: "tool",
+        label: "Support tools",
+        status: "missing",
+        reason: "Tool lookup_order is not bound to this deployment",
+        taskIds: ["refund-window-rich"],
+      },
+      {
+        requirementId: "refund-policy",
+        kind: "knowledge",
+        label: "Refund policy",
+        status: "unverified",
+        reason: "Index readiness could not be inspected",
+        taskIds: ["refund-window-rich"],
+      },
+    ],
+    tasks: [
+      {
+        taskId: "refund-window-rich",
+        title: "Refund window rich",
+        status: "blocked",
+        requirementIds: ["support-tools", "refund-policy"],
+        blockers: [{ code: "MISSING_TOOL", message: "Tool lookup_order is missing" }],
+      },
+      {
+        taskId: "compatible-task",
+        title: "Compatible task",
+        status: "ready",
+        requirementIds: [],
+        blockers: [],
+      },
+    ],
+    eligibleTaskIds: ["compatible-task"],
+    blockedTaskIds: ["refund-window-rich"],
+    blockers: [{ code: "MISSING_TOOL", message: "Tool lookup_order is missing", taskIds: ["refund-window-rich"] }],
+    warnings: [{ code: "UNVERIFIED_KNOWLEDGE", message: "Knowledge index was not inspected" }],
+    observedAt: "2026-12-30T12:00:00.000Z",
+    unverified: [{ code: "UNVERIFIED_KNOWLEDGE", message: "Knowledge index was not inspected", taskIds: ["refund-window-rich"] }],
+  };
+  const normalized = normalizeReadiness({ readiness: body });
+  assert.equal(normalized.status, "blocked");
+  assert.deepEqual(normalized.eligibleTaskIds, ["compatible-task"]);
+  assert.deepEqual(normalized.blockedTaskIds, ["refund-window-rich"]);
+  assert.equal(normalized.requirements[0]?.status, "missing");
+  assert.equal(normalized.requirements[1]?.status, "unverified");
+  assert.equal(normalized.unverified[0]?.code, "UNVERIFIED_KNOWLEDGE");
+
+  const fromError = readinessFromError({ payload: { error: { code: "READINESS_BLOCKED", message: "blocked", readiness: body } } });
+  assert.equal(fromError?.status, "blocked");
+  assert.deepEqual(fromError?.eligibleTaskIds, ["compatible-task"]);
+
+  const unavailable = normalizeReadiness({ status: "ready", targetId: "target-2", blockers: [{ code: "EMPTY_SELECTION", message: "Select at least one task" }] });
+  assert.equal(unavailable.status, "blocked", "blockers override a ready status");
+  assert.equal(unavailable.requirements.length, 0);
 });

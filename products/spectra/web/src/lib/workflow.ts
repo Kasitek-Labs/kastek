@@ -25,6 +25,14 @@ import type {
   Grader,
   JsonObject,
   PlanPreviewResult,
+  ReadinessBlocker,
+  ReadinessResult,
+  ResourceEntry,
+  RequirementReadiness,
+  SuiteRequirement,
+  SuiteRequirementKind,
+  TargetResources,
+  TaskReadiness,
   SuiteCase,
   SuiteInput,
   SuitePreviewResult,
@@ -231,6 +239,9 @@ export interface WorkflowClient {
   deleteSuite(id: string): Promise<void>;
   revertSuite(id: string, revisionId: string): Promise<{ id: string; version?: number }>;
   suiteRevisions(id: string, signal?: AbortSignal): Promise<WorkflowSuiteRevision[]>;
+  targetResources(targetId: string, signal?: AbortSignal): Promise<TargetResources>;
+  suiteReadiness(suiteId: string, targetId: string, taskIds?: string[], signal?: AbortSignal): Promise<ReadinessResult>;
+  draftSuiteReadiness(input: SuiteInput, targetId: string, taskIds?: string[], signal?: AbortSignal): Promise<ReadinessResult>;
 
   listPlanPresets(signal?: AbortSignal): Promise<WorkflowPreset[]>;
   listPlans(includeArchived?: boolean, signal?: AbortSignal): Promise<WorkflowPlan[]>;
@@ -1025,8 +1036,46 @@ function cleanManagedGrader(grader: Grader): Grader {
   };
 }
 
+export function normalizeSuiteRequirement(raw: unknown, index = 0): SuiteRequirement {
+  const source = rec(raw);
+  const kindRaw = str(source.kind, "tool");
+  const kind: SuiteRequirementKind = ["tool", "knowledge", "approval_policy", "evidence_capability"].includes(kindRaw)
+    ? (kindRaw as SuiteRequirementKind)
+    : "tool";
+  return {
+    id: str(source.id, `requirement-${index + 1}`),
+    kind,
+    label: str(source.label ?? source.name, str(source.id, `Requirement ${index + 1}`)),
+    criteria: rec(source.criteria),
+  };
+}
+
+export function normalizeSuiteRequirements(value: unknown): SuiteRequirement[] {
+  return arr(value).map((item, index) => normalizeSuiteRequirement(item, index));
+}
+
 export function managedSuiteToWorkflowSuite(raw: JsonObject): WorkflowSuite {
   const id = str(raw.id);
+  const requirements = normalizeSuiteRequirements(raw.requirements);
+  if (Array.isArray(raw.tasks)) {
+    const canonical = canonicalSuiteToWorkflowSuite(
+      { ...raw, id: str(raw.id, id), title: str(raw.title ?? raw.name, str(raw.name, id)), tasks: raw.tasks, requirements },
+      {
+        id,
+        title: str(raw.name, id),
+        updatedAt: raw.updatedAt ? str(raw.updatedAt) : null,
+      },
+    );
+    return {
+      ...canonical,
+      version: raw.version !== undefined ? num(raw.version, 1) : canonical.version,
+      description: str(raw.description),
+      ...(raw.sample === true ? { sample: true } : {}),
+      ...(raw.createdAt ? { createdAt: str(raw.createdAt) } : {}),
+      ...(raw.requirements !== undefined || requirements.length > 0 ? { requirements } : {}),
+      raw,
+    };
+  }
   const cases: WorkflowSuiteCase[] = arr(raw.cases).map((item, index) => {
     const entry = rec(item);
     const caseId = str(entry.id, `case-${index + 1}`);
@@ -1047,6 +1096,7 @@ export function managedSuiteToWorkflowSuite(raw: JsonObject): WorkflowSuite {
     version: num(raw.version, 1),
     cases,
     caseCount: cases.length,
+    ...(raw.requirements !== undefined || requirements.length > 0 ? { requirements } : {}),
     ...(raw.sample === true ? { sample: true } : {}),
     ...(raw.createdAt ? { createdAt: str(raw.createdAt) } : {}),
     updatedAt: raw.updatedAt ? str(raw.updatedAt) : null,
@@ -1144,8 +1194,14 @@ function canonicalTaskToWorkflowCase(task: JsonObject, index: number): WorkflowS
     ...(typeof task.critical === "boolean" ? { critical: task.critical } : {}),
     ...(optionalObject(task.environment) ? { environment: optionalObject(task.environment) } : {}),
     ...(optionalObject(task.scoring) ? { scoring: optionalObject(task.scoring) } : {}),
+    ...(optionalObject(task.limits) ? { limits: optionalObject(task.limits) } : {}),
     ...(optionalObject(task.datasetRef) ? { datasetRef: optionalObject(task.datasetRef) } : {}),
     ...(Array.isArray(task.graderRefs) ? { graderRefs: cloneJson(task.graderRefs.map(rec)) } : {}),
+    ...(Array.isArray(task.requirementIds)
+      ? { requirementIds: task.requirementIds.map((entry) => String(entry)) }
+      : task.requirementRefs !== undefined
+        ? { requirementIds: arr(task.requirementRefs).map((entry) => String(entry)) }
+        : {}),
     ...(optionalObject(task.referenceSolution) ? { referenceSolution: optionalObject(task.referenceSolution) } : {}),
     rawTask: cloneJson(task),
   };
@@ -1167,6 +1223,7 @@ export function canonicalSuiteToWorkflowSuite(
     ...(meta.hash ? { hash: meta.hash } : {}),
     suiteKind: str(raw.suiteKind, "capability"),
     ...(meta.tags?.length ? { tags: meta.tags } : Array.isArray(raw.tags) ? { tags: raw.tags.map(String) } : {}),
+    ...(raw.requirements !== undefined ? { requirements: normalizeSuiteRequirements(raw.requirements) } : {}),
     cases,
     caseCount: cases.length,
     updatedAt: meta.updatedAt ?? null,
@@ -1316,8 +1373,11 @@ function canonicalTaskBase(source: JsonObject): JsonObject {
     "critical",
     "environment",
     "scoring",
+    "limits",
     "datasetRef",
     "graderRefs",
+    "requirementIds",
+    "requirementRefs",
     "referenceSolution",
   ] as const) {
     if (source[key] !== undefined) out[key] = cloneJson(source[key]);
@@ -1344,7 +1404,32 @@ export function workflowSuiteToCanonical(suite: WorkflowSuite): JsonObject {
     if (entry.primaryGraderEditable !== false) graders.push(serializePrimaryGrader(entry, previous));
     graders.push(...(entry.extraGraders ?? []).map((grader) => cloneJson(grader)));
 
+    const preserved: JsonObject = {};
+    const reserved = new Set([
+      "id",
+      "title",
+      "turns",
+      "graders",
+      "description",
+      "tags",
+      "polarity",
+      "critical",
+      "environment",
+      "scoring",
+      "limits",
+      "datasetRef",
+      "graderRefs",
+      "requirementIds",
+      "requirementRefs",
+      "referenceSolution",
+    ]);
+    for (const origin of [source, rec(entry.rawTask)]) {
+      for (const [key, value] of Object.entries(origin)) {
+        if (!reserved.has(key) && value !== undefined) preserved[key] = cloneJson(value);
+      }
+    }
     const task: JsonObject = {
+      ...preserved,
       id: entry.id.trim() || `case-${index + 1}`,
       title: entry.title.trim() || entry.id.trim() || "case",
       turns,
@@ -1358,8 +1443,10 @@ export function workflowSuiteToCanonical(suite: WorkflowSuite): JsonObject {
     if (entry.critical !== undefined) task.critical = entry.critical;
     if (entry.environment !== undefined) task.environment = cloneJson(entry.environment);
     if (entry.scoring !== undefined) task.scoring = cloneJson(entry.scoring);
+    if (entry.limits !== undefined) task.limits = cloneJson(entry.limits);
     if (entry.datasetRef !== undefined) task.datasetRef = cloneJson(entry.datasetRef);
     if (entry.graderRefs !== undefined) task.graderRefs = cloneJson(entry.graderRefs);
+    if (entry.requirementIds !== undefined) task.requirementIds = [...entry.requirementIds];
     if (entry.referenceSolution !== undefined) {
       const nextReference = cloneJson(entry.referenceSolution);
       if (
@@ -1382,28 +1469,41 @@ export function workflowSuiteToCanonical(suite: WorkflowSuite): JsonObject {
   };
   if (suite.description) next.description = suite.description;
   if (suite.tags !== undefined) next.tags = [...suite.tags];
+  const rawRequirements = suite.requirements !== undefined ? suite.requirements : raw.requirements;
+  if (rawRequirements !== undefined) {
+    next.requirements = normalizeSuiteRequirements(rawRequirements).map((requirement) => ({
+      id: requirement.id,
+      kind: requirement.kind,
+      label: requirement.label,
+      criteria: cloneJson(requirement.criteria),
+    }));
+  }
   return next;
 }
 
 export function workflowSuiteToManagedPayload(input: SuiteInput): {
   name: string;
   description: string;
-  cases: SuiteCase[];
+  requirements?: SuiteRequirement[];
+  tasks: JsonObject[];
 } {
+  const canonical = workflowSuiteToCanonical({
+    id: input.id?.trim() || suiteSlug(input.name),
+    name: input.name.trim(),
+    description: (input.description ?? "").trim(),
+    version: "1.0",
+    ...(input.suiteKind ? { suiteKind: input.suiteKind } : {}),
+    ...(input.tags !== undefined ? { tags: input.tags } : {}),
+    ...(input.requirements !== undefined ? { requirements: input.requirements } : {}),
+    ...(input.raw ? { raw: input.raw } : {}),
+    cases: input.cases,
+  });
+  const requirements = canonical.requirements !== undefined ? normalizeSuiteRequirements(canonical.requirements) : undefined;
   return {
     name: input.name.trim(),
     description: (input.description ?? "").trim(),
-    cases: input.cases.map((entry, index) => {
-      const id = entry.id.trim() || `case-${index + 1}`;
-      const title = entry.title.trim() || id;
-      return {
-        id,
-        title,
-        input: entry.turns[0] ?? "",
-        expected: entry.expected,
-        grader: cleanManagedGrader(entry.grader),
-      };
-    }),
+    ...(requirements !== undefined ? { requirements } : {}),
+    tasks: arr(canonical.tasks).map(rec),
   };
 }
 
@@ -1414,143 +1514,20 @@ export function managedInputFromCanonicalSuite(raw: JsonObject): { input: SuiteI
   const name = str(source.title).trim() || id;
   if (!id) issues.push({ path: "id", message: "Suite id is required" });
   if (!name) issues.push({ path: "title", message: "Suite title is required" });
-  const tasks = arr(source.tasks);
-  if (tasks.length === 0) issues.push({ path: "tasks", message: "Suite must contain at least one task" });
-  if (tasks.length > 500) issues.push({ path: "tasks", message: "Suite cannot exceed 500 tasks on hosted workspaces" });
-  const cases: WorkflowSuiteCase[] = [];
-  tasks.forEach((item, index) => {
-    const task = rec(item);
-    const taskId = str(task.id, `case-${index + 1}`);
-    const base = `tasks[${index}]`;
-    if (task.environment !== undefined) {
-      issues.push({
-        path: `${base}.environment`,
-        message: `Task ${taskId} defines an environment; hosted managed workspaces do not store task environments. Use a direct self-hosted server.`,
-      });
-    }
-    if (task.scoring !== undefined && Object.keys(rec(task.scoring)).length > 0) {
-      issues.push({
-        path: `${base}.scoring`,
-        message: `Task ${taskId} defines scoring; hosted managed workspaces use fixed text grading. Use a direct self-hosted server.`,
-      });
-    }
-    if (task.datasetRef !== undefined) {
-      issues.push({
-        path: `${base}.datasetRef`,
-        message: `Task ${taskId} defines a dataset reference; hosted managed workspaces do not store dataset references. Use a direct self-hosted server.`,
-      });
-    }
-    if (Array.isArray(task.graderRefs) && task.graderRefs.length > 0) {
-      issues.push({
-        path: `${base}.graderRefs`,
-        message: `Task ${taskId} defines grader references; hosted managed workspaces do not store grader references. Use a direct self-hosted server.`,
-      });
-    }
-    const reference = rec(task.referenceSolution);
-    const referenceKeys = Object.keys(reference).filter((key) => key !== "finalOutput");
-    if (referenceKeys.length > 0) {
-      issues.push({
-        path: `${base}.referenceSolution`,
-        message: `Task ${taskId} has reference solution fields hosted managed workspaces cannot store (${referenceKeys.join(", ")}). Use a direct self-hosted server.`,
-      });
-    }
-    const turns = arr(task.turns);
-    if (turns.length !== 1) {
-      issues.push({
-        path: `${base}.turns`,
-        message: `Task ${taskId} has ${turns.length} turns; hosted managed workspaces support single-turn tasks. Use a direct self-hosted server for multi-turn suites.`,
-      });
-    }
-    const graders = arr(task.graders).map(rec);
-    const supportedText = graders.filter((grader) => {
-      const type = str(grader.type);
-      if (type === "text") return ["exact", "contains", "regex"].includes(str(grader.op));
-      return ["equals", "contains", "regex"].includes(type);
-    });
-    const otherGraders = graders.filter((grader) => !supportedText.includes(grader));
-    if (supportedText.length === 0) {
-      issues.push({
-        path: `${base}.graders`,
-        message: `Task ${taskId} has no text grader (equals/contains/regex). Non-text graders are only supported on direct self-hosted servers.`,
-      });
-    }
-    if (supportedText.length > 1) {
-      issues.push({
-        path: `${base}.graders`,
-        message: `Task ${taskId} has ${supportedText.length} text graders; hosted managed workspaces bind one text grader per task. Use a direct self-hosted server for multiple graders.`,
-      });
-    }
-    if (otherGraders.length > 0) {
-      issues.push({
-        path: `${base}.graders`,
-        message: `Task ${taskId} has ${otherGraders.length} grader(s) that hosted managed workspaces cannot bind. Use a direct self-hosted server for advanced graders.`,
-      });
-    }
-    const primary = supportedText[0];
-    if (!primary) return;
-    const primaryType = str(primary.type);
-    const op = primaryType === "text" ? str(primary.op) : primaryType === "equals" ? "exact" : primaryType;
-    const ref = rec(task.referenceSolution);
-    let grader: Grader;
-    let expected = ref.finalOutput !== undefined ? str(ref.finalOutput) : "";
-    if (op === "exact") {
-      if (typeof primary.value === "string" && !expected) expected = primary.value;
-      if (typeof primary.value !== "string" && primary.value !== undefined && !ref.finalOutput) {
-        issues.push({
-          path: `${base}.graders`,
-          message: `Task ${taskId} uses a non-string exact-match value that hosted managed workspaces cannot store. Use a direct self-hosted server.`,
-        });
-      }
-      grader = {
-        type: "equals",
-        ignoreCase: primaryType === "text" ? primary.caseSensitive === false : primary.ignoreCase !== false,
-      };
-    } else if (op === "contains") {
-      const value = primary.value;
-      if (typeof value !== "string") {
-        issues.push({
-          path: `${base}.graders`,
-          message: `Task ${taskId} uses a contains grader that is not a single string; hosted managed workspaces cannot preserve multiple or non-string values. Use a direct self-hosted server.`,
-        });
-      }
-      grader = {
-        type: "contains",
-        value: typeof value === "string" ? value : "",
-        ignoreCase: primaryType === "text" ? (primary.caseSensitive === undefined ? true : primary.caseSensitive === false) : primary.ignoreCase !== false,
-      };
-      if (!expected && grader.value) expected = grader.value;
-    } else {
-      const flags = primaryType === "text" ? str(primary.flags) : primary.ignoreCase === true ? "i" : "";
-      if (/[^i]/.test(flags)) {
-        issues.push({
-          path: `${base}.graders`,
-          message: `Task ${taskId} uses regex flags "${flags}" that hosted managed workspaces cannot preserve (only case-insensitive matching). Use a direct self-hosted server.`,
-        });
-      }
-      if (typeof primary.value !== "string") {
-        issues.push({
-          path: `${base}.graders`,
-          message: `Task ${taskId} uses a regex grader without a string pattern. Hosted managed workspaces require a string pattern.`,
-        });
-      }
-      grader = { type: "regex", value: str(primary.value), ignoreCase: flags.includes("i") };
-    }
-    const firstTurn = turns[0];
-    cases.push({
-      id: taskId,
-      title: str(task.title, taskId),
-      turns: [typeof firstTurn === "string" ? firstTurn : str(rec(firstTurn).content)],
-      expected,
-      grader,
-      primaryGraderEditable: true,
-    });
+  const workflow = canonicalSuiteToWorkflowSuite(source, {
+    ...(id ? { id } : {}),
+    ...(name ? { title: name } : {}),
   });
   return {
     input: {
-      id,
+      ...(id ? { id } : {}),
       name,
       description: str(source.description),
-      cases,
+      ...(source.suiteKind ? { suiteKind: str(source.suiteKind) } : {}),
+      ...(Array.isArray(source.tags) ? { tags: source.tags.map(String) } : {}),
+      ...(source.requirements !== undefined ? { requirements: normalizeSuiteRequirements(source.requirements) } : {}),
+      raw: source,
+      cases: workflow.cases,
     },
     issues,
   };
@@ -1604,6 +1581,145 @@ export function normalizeSuitePreview(raw: unknown): SuitePreviewResult {
     ...(manifest.length ? { manifest } : {}),
     raw: envelope,
   };
+}
+
+function normalizeReadinessBlockers(value: unknown): ReadinessBlocker[] {
+  return arr(value).map((item) => {
+    if (typeof item === "string") return { code: "BLOCKED", message: item };
+    const entry = rec(item);
+    return {
+      code: str(entry.code, "BLOCKED"),
+      message: str(entry.message ?? entry.reason ?? entry.code, "Blocked"),
+      ...(Array.isArray(entry.taskIds) ? { taskIds: entry.taskIds.map(String) } : {}),
+      ...(typeof entry.requirementId === "string" ? { requirementId: entry.requirementId } : {}),
+      ...(typeof entry.kind === "string" ? { kind: entry.kind } : {}),
+    };
+  });
+}
+
+export function normalizeReadiness(raw: unknown): ReadinessResult {
+  const envelope = rec(raw);
+  const source = rec(envelope.readiness ?? envelope);
+  const requirements: RequirementReadiness[] = arr(source.requirements).map((item, index) => {
+    const entry = rec(item);
+    const status = entry.status === "ready" || entry.status === "missing" || entry.status === "unverified" ? entry.status : "unverified";
+    return {
+      requirementId: str(entry.requirementId ?? entry.id, `requirement-${index + 1}`),
+      kind: str(entry.kind, "tool"),
+      label: str(entry.label, str(entry.requirementId ?? entry.id, `Requirement ${index + 1}`)),
+      status,
+      reason: str(entry.reason, status === "ready" ? "Ready" : status === "missing" ? "Missing" : "Unverified"),
+      taskIds: arr(entry.taskIds).map(String),
+      ...(entry.observed && typeof entry.observed === "object" && !Array.isArray(entry.observed) ? { observed: rec(entry.observed) } : {}),
+    };
+  });
+  const tasks: TaskReadiness[] = arr(source.tasks).map((item, index) => {
+    const entry = rec(item);
+    return {
+      taskId: str(entry.taskId ?? entry.id, `task-${index + 1}`),
+      ...(typeof entry.title === "string" ? { title: entry.title } : {}),
+      status: entry.status === "ready" ? "ready" : "blocked",
+      requirementIds: arr(entry.requirementIds).map(String),
+      blockers: normalizeReadinessBlockers(entry.blockers),
+    };
+  });
+  const blockers = normalizeReadinessBlockers(source.blockers);
+  const unverified = normalizeReadinessBlockers(source.unverified);
+  const status = source.status === "ready" && blockers.length === 0 ? "ready" : "blocked";
+  const blockedTaskIds = Array.isArray(source.blockedTaskIds)
+    ? source.blockedTaskIds.map(String)
+    : tasks.filter((task) => task.status === "blocked").map((task) => task.taskId);
+  const eligibleTaskIds = Array.isArray(source.eligibleTaskIds)
+    ? source.eligibleTaskIds.map(String)
+    : tasks.filter((task) => task.status === "ready").map((task) => task.taskId);
+  return {
+    ...(typeof source.suiteId === "string" ? { suiteId: source.suiteId } : {}),
+    ...(typeof source.suiteVersion === "number" ? { suiteVersion: source.suiteVersion } : {}),
+    targetId: str(source.targetId, str(envelope.targetId)),
+    ...(source.deployment && typeof source.deployment === "object" && !Array.isArray(source.deployment)
+      ? { deployment: rec(source.deployment) as ReadinessResult["deployment"] }
+      : {}),
+    status,
+    requirements,
+    tasks,
+    eligibleTaskIds,
+    blockedTaskIds,
+    blockers,
+    warnings: arr(source.warnings).map((item) => {
+      if (typeof item === "string") return { message: item };
+      const entry = rec(item);
+      return {
+        ...(typeof entry.code === "string" ? { code: entry.code } : {}),
+        message: str(entry.message ?? entry.code, "Warning"),
+      };
+    }),
+    ...(typeof source.observedAt === "string" ? { observedAt: source.observedAt } : {}),
+    unverified,
+    raw: source,
+  };
+}
+
+export function readinessFromError(error: unknown): ReadinessResult | null {
+  if (!error || typeof error !== "object") return null;
+  const record = error as { payload?: unknown; readiness?: unknown };
+  const payload = rec(record.payload);
+  const body = rec(payload.error);
+  const candidate = body.readiness ?? payload.readiness ?? record.readiness;
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
+  return normalizeReadiness(candidate);
+}
+
+function normalizeResourceEntries(value: unknown): ResourceEntry[] {
+  return arr(value).map((item, index) => {
+    if (typeof item === "string") return { id: item, name: item };
+    const entry = rec(item);
+    return {
+      ...entry,
+      ...(entry.id !== undefined ? { id: str(entry.id) } : {}),
+      ...(entry.name !== undefined ? { name: str(entry.name) } : {}),
+      ...(entry.label === undefined && entry.name === undefined && entry.id === undefined
+        ? { name: `Resource ${index + 1}` }
+        : {}),
+    };
+  });
+}
+
+export function normalizeTargetResources(raw: unknown): TargetResources {
+  const source = rec(raw);
+  const resources = rec(source.resources);
+  return {
+    targetId: str(source.targetId),
+    ...(typeof source.kind === "string" ? { kind: source.kind } : {}),
+    ...(source.deployment && typeof source.deployment === "object" && !Array.isArray(source.deployment)
+      ? { deployment: rec(source.deployment) as TargetResources["deployment"] }
+      : {}),
+    resources: {
+      ...resources,
+      tools: normalizeResourceEntries(resources.tools),
+      knowledge: normalizeResourceEntries(resources.knowledge),
+      approvalPolicies: normalizeResourceEntries(resources.approvalPolicies ?? resources.approval_policies),
+      evidenceCapabilities: normalizeResourceEntries(resources.evidenceCapabilities ?? resources.evidence_capabilities),
+    },
+    ...(typeof source.observedAt === "string" ? { observedAt: source.observedAt } : {}),
+    warnings: arr(source.warnings).map((item) => (typeof item === "string" ? item : str(rec(item).message ?? rec(item).code, "Warning"))),
+    unverified: arr(source.unverified).map((item) => (typeof item === "string" ? item : str(rec(item).message ?? rec(item).code, "Unverified"))),
+    raw: source,
+  };
+}
+
+function unavailableReadiness(targetId: string, message: string): ReadinessResult {
+  return normalizeReadiness({
+    targetId,
+    status: "blocked",
+    deployment: {},
+    requirements: [],
+    tasks: [],
+    eligibleTaskIds: [],
+    blockedTaskIds: [],
+    blockers: [{ code: "READINESS_UNAVAILABLE", message }],
+    warnings: [],
+    unverified: [{ code: "READINESS_UNAVAILABLE", message }],
+  });
 }
 
 export function normalizeSuiteRevisions(raw: Record<string, unknown>, mode: WorkflowMode): WorkflowSuiteRevision[] {
@@ -1853,7 +1969,7 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       preflightRequiresConnection: false,
       restoreProfileToDraft: true,
       suiteEdit: true,
-      suiteMultiTurn: false,
+      suiteMultiTurn: true,
       suiteDelete: true,
       suiteRevert: true,
       suitePreview: true,
@@ -2054,6 +2170,23 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
     async suiteRevisions(id, signal) {
       const result = await managedApi.suiteRevisions(workspaceId, id, signal);
       return normalizeSuiteRevisions(result as unknown as Record<string, unknown>, "managed");
+    },
+    async targetResources(targetId, signal) {
+      const result = await managedApi.targetResources(workspaceId, targetId, signal);
+      return normalizeTargetResources(result);
+    },
+    async suiteReadiness(suiteId, targetId, taskIds, signal) {
+      const result = await managedApi.suiteReadiness(workspaceId, suiteId, { targetId, ...(taskIds ? { taskIds } : {}) }, signal);
+      return normalizeReadiness(result);
+    },
+    async draftSuiteReadiness(input, targetId, taskIds, signal) {
+      const suite = workflowSuiteToManagedPayload(input);
+      const result = await managedApi.draftSuiteReadiness(
+        workspaceId,
+        { targetId, suite: { ...suite, ...(input.id ? { id: input.id } : {}) }, ...(taskIds ? { taskIds } : {}) },
+        signal,
+      );
+      return normalizeReadiness(result);
     },
 
     async listPlanPresets(signal) {
@@ -2753,6 +2886,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
         version: "1.0",
         ...(input.suiteKind ? { suiteKind: input.suiteKind } : {}),
         ...(input.tags?.length ? { tags: input.tags } : {}),
+        ...(input.requirements !== undefined ? { requirements: input.requirements } : {}),
         ...(input.raw ? { raw: input.raw } : {}),
         cases: input.cases,
       });
@@ -2783,6 +2917,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
         version: "1.0",
         ...(input.suiteKind ? { suiteKind: input.suiteKind } : {}),
         ...(input.tags?.length ? { tags: input.tags } : {}),
+        ...(input.requirements !== undefined ? { requirements: input.requirements } : {}),
         ...(input.raw ? { raw: input.raw } : {}),
         cases: input.cases,
       });
@@ -2797,6 +2932,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
         version: "1.0",
         ...(input.suiteKind ? { suiteKind: input.suiteKind } : {}),
         ...(input.tags?.length ? { tags: input.tags } : {}),
+        ...(input.requirements !== undefined ? { requirements: input.requirements } : {}),
         ...(input.raw ? { raw: input.raw } : {}),
         cases: input.cases,
       });
@@ -2822,6 +2958,69 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     async suiteRevisions(id, signal) {
       const result = await directApi.suiteRevisions(connection, token, id, directOptions(signal));
       return normalizeSuiteRevisions(result as unknown as Record<string, unknown>, "direct");
+    },
+    async targetResources(targetId, signal) {
+      try {
+        const result = await directRequest<Record<string, unknown>>(
+          connection,
+          token,
+          `/api/targets/${encodeURIComponent(targetId)}/resources`,
+          directOptions(signal),
+        );
+        return normalizeTargetResources(result);
+      } catch (error) {
+        if (error instanceof DirectError && (error.status === 404 || error.status === 405)) {
+          return normalizeTargetResources({
+            targetId,
+            resources: { tools: [], knowledge: [], approvalPolicies: [], evidenceCapabilities: [] },
+            unverified: ["Resource inspection is not available on this direct server."],
+          });
+        }
+        throw error;
+      }
+    },
+    async suiteReadiness(suiteId, targetId, taskIds, signal) {
+      try {
+        const result = await directRequest<Record<string, unknown>>(
+          connection,
+          token,
+          `/api/suites/${encodeURIComponent(suiteId)}/readiness`,
+          { ...directOptions(signal), method: "POST", body: { targetId, ...(taskIds ? { taskIds } : {}) } },
+        );
+        return normalizeReadiness(result);
+      } catch (error) {
+        if (error instanceof DirectError && (error.status === 404 || error.status === 405)) {
+          return unavailableReadiness(targetId, "Readiness checks are not available on this direct server.");
+        }
+        throw error;
+      }
+    },
+    async draftSuiteReadiness(input, targetId, taskIds, signal) {
+      const suite = workflowSuiteToCanonical({
+        id: input.id?.trim() || suiteSlug(input.name),
+        name: input.name,
+        description: input.description ?? "",
+        version: "1.0",
+        ...(input.suiteKind ? { suiteKind: input.suiteKind } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.requirements !== undefined ? { requirements: input.requirements } : {}),
+        ...(input.raw ? { raw: input.raw } : {}),
+        cases: input.cases,
+      });
+      try {
+        const result = await directRequest<Record<string, unknown>>(
+          connection,
+          token,
+          "/api/suites/readiness",
+          { ...directOptions(signal), method: "POST", body: { targetId, suite, ...(taskIds ? { taskIds } : {}) } },
+        );
+        return normalizeReadiness(result);
+      } catch (error) {
+        if (error instanceof DirectError && (error.status === 404 || error.status === 405)) {
+          return unavailableReadiness(targetId, "Readiness checks are not available on this direct server.");
+        }
+        throw error;
+      }
     },
 
     async listPlanPresets(signal) {

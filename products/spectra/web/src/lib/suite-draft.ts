@@ -1,9 +1,11 @@
-import type { JsonObject, WorkflowSuite, WorkflowSuiteCase } from "./types";
-import { suiteSlug } from "./workflow";
+import type { JsonObject, SuiteRequirement, WorkflowSuite, WorkflowSuiteCase } from "./types";
+import { normalizeSuiteRequirements, suiteSlug } from "./workflow";
 
 export interface DraftCase extends WorkflowSuiteCase {
   /** True while the task id still follows the auto-generated value from its title. */
   autoId?: boolean;
+  /** False for a new task until the author deliberately chooses a grading check. */
+  gradingChosen?: boolean;
 }
 
 export interface DraftSuite {
@@ -12,6 +14,7 @@ export interface DraftSuite {
   description: string;
   suiteKind?: string;
   tags: string[];
+  requirements: SuiteRequirement[];
   raw?: JsonObject;
   cases: DraftCase[];
 }
@@ -51,11 +54,14 @@ export function cloneCase(entry: WorkflowSuiteCase): DraftCase {
     ...(entry.tags ? { tags: [...entry.tags] } : {}),
     ...(entry.environment ? { environment: clone(entry.environment) } : {}),
     ...(entry.scoring ? { scoring: clone(entry.scoring) } : {}),
+    ...(entry.limits ? { limits: clone(entry.limits) } : {}),
     ...(entry.datasetRef ? { datasetRef: clone(entry.datasetRef) } : {}),
     ...(entry.graderRefs ? { graderRefs: clone(entry.graderRefs) } : {}),
+    ...(entry.requirementIds ? { requirementIds: [...entry.requirementIds] } : {}),
     ...(entry.referenceSolution ? { referenceSolution: clone(entry.referenceSolution) } : {}),
     ...(entry.rawTask ? { rawTask: clone(entry.rawTask) } : {}),
     ...(draft.autoId !== undefined ? { autoId: draft.autoId } : {}),
+    ...(draft.gradingChosen !== undefined ? { gradingChosen: draft.gradingChosen } : {}),
   };
 }
 
@@ -89,6 +95,7 @@ export function blankCase(existing: DraftCase[], title?: string): DraftCase {
     grader: { type: "equals", ignoreCase: true },
     primaryGraderEditable: true,
     autoId: true,
+    gradingChosen: false,
   };
 }
 
@@ -99,7 +106,8 @@ export function emptyDraft(): DraftSuite {
     description: "",
     suiteKind: "capability",
     tags: [],
-    cases: [blankCase([], "")],
+    requirements: [],
+    cases: [],
   };
 }
 
@@ -110,6 +118,10 @@ export function draftFromSuite(suite: WorkflowSuite): DraftSuite {
     description: suite.description,
     suiteKind: suite.suiteKind,
     tags: suite.tags ? [...suite.tags] : [],
+    requirements: normalizeSuiteRequirements(suite.requirements ?? []).map((requirement) => ({
+      ...requirement,
+      criteria: clone(requirement.criteria),
+    })),
     ...(suite.raw ? { raw: suite.raw } : {}),
     cases: suite.cases.map((entry) => ({ ...cloneCase(entry), autoId: false })),
   };
@@ -123,9 +135,12 @@ export function suiteInputFromDraft(draft: DraftSuite, suiteId: string | undefin
     description: draft.description.trim(),
     ...(draft.suiteKind ? { suiteKind: draft.suiteKind } : {}),
     ...(draft.tags.length ? { tags: draft.tags } : {}),
+    ...(draft.requirements.length || draft.raw?.requirements !== undefined
+      ? { requirements: clone(draft.requirements) }
+      : {}),
     ...(draft.raw ? { raw: draft.raw } : {}),
     cases: draft.cases.map((entry, index) => {
-      const { autoId: _autoId, ...clean } = cloneCase(entry);
+      const { autoId: _autoId, gradingChosen: _gradingChosen, ...clean } = cloneCase(entry);
       return {
         ...clean,
         id: entry.id.trim() || `case-${index + 1}`,
@@ -139,6 +154,33 @@ export function primaryHasListValue(entry: WorkflowSuiteCase): boolean {
   const raw = rec(entry.primaryGraderRaw);
   if (raw.type !== "text" || !["contains", "not_contains"].includes(str(raw.op))) return false;
   return Array.isArray(raw.value) && raw.value.length > 0;
+}
+
+export const REQUIREMENT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/;
+
+export function criterionText(criteria: JsonObject | undefined, keys: string[]): string {
+  const source = rec(criteria);
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return "";
+}
+
+export function requirementIdentity(requirement: Pick<SuiteRequirement, "kind" | "criteria">): string {
+  const criteria = rec(requirement.criteria);
+  if (requirement.kind === "tool") {
+    const mcp = rec(criteria.mcp);
+    return criterionText(criteria, ["toolId"]) || (str(mcp.toolName) && (str(mcp.connectionId) || str(mcp.serverName)) ? `${str(mcp.connectionId) || str(mcp.serverName)}:${str(mcp.toolName)}` : "");
+  }
+  if (requirement.kind === "knowledge") return criterionText(criteria, ["knowledgeBaseId"]);
+  if (requirement.kind === "approval_policy") return criterionText(criteria, ["toolId", "toolName"]);
+  return criterionText(criteria, ["capability"]);
+}
+
+export function requirementBehavior(criteria: JsonObject | undefined): string {
+  return criterionText(criteria, ["action"]);
 }
 
 export function effectiveRegexFlags(entry: WorkflowSuiteCase): string {
@@ -156,7 +198,75 @@ export function localSuiteIssues(
   const issues: LocalIssue[] = [];
   const maxId = options.maxCaseIdLength ?? 120;
   if (!draft.name.trim()) issues.push({ path: "name", message: "Suite name is required" });
-  if (draft.cases.length === 0) issues.push({ path: "cases", message: "Add at least one task" });
+  const requirementIds = new Set<string>();
+  const requirementSignatures = new Map<string, { path: string; value: string; label: string }>();
+  (draft.requirements ?? []).forEach((requirement, index) => {
+    const base = `requirements[${index}]`;
+    const id = requirement.id.trim();
+    if (!id) issues.push({ path: `${base}.id`, message: "Requirement id is required" });
+    else if (!REQUIREMENT_ID_PATTERN.test(id)) {
+      issues.push({ path: `${base}.id`, message: "Use lowercase letters, digits, dots, dashes or underscores (maximum 120 characters)" });
+    } else if (requirementIds.has(id)) {
+      issues.push({ path: `${base}.id`, message: `Duplicate requirement id: ${id}` });
+    } else {
+      requirementIds.add(id);
+    }
+    if (!requirement.label.trim()) issues.push({ path: `${base}.label`, message: "Requirement label is required" });
+    const criteria = rec(requirement.criteria);
+    const identity = requirementIdentity(requirement);
+    if (!identity) {
+      const field =
+        requirement.kind === "tool"
+          ? "Tool identity"
+          : requirement.kind === "knowledge"
+            ? "Collection binding"
+            : requirement.kind === "approval_policy"
+              ? "Operation"
+              : "Evidence capability";
+      issues.push({ path: `${base}.criteria.identity`, message: `${field} is required` });
+    }
+    if (requirement.kind === "approval_policy" && !requirementBehavior(criteria)) {
+      issues.push({ path: `${base}.criteria.behavior`, message: "Required approval behavior is required" });
+    }
+    if (requirement.kind === "evidence_capability" && !["transcript", "tool_calls", "approval_events", "committed_effects", "cost", "multi_turn", "mcp_endpoint", "outcome_state", "judge"].includes(str(criteria.capability))) {
+      issues.push({ path: `${base}.criteria.identity`, message: "Choose a valid evidence capability" });
+    }
+    if (requirement.kind === "approval_policy" && !["allow", "ask", "deny"].includes(requirementBehavior(criteria))) {
+      issues.push({ path: `${base}.criteria.behavior`, message: "Choose allow, ask or deny" });
+    }
+    for (const key of requirement.kind === "tool" ? ["toolVersion"] : requirement.kind === "knowledge" ? ["requiredIndexVersion"] : []) {
+      if (criteria[key] !== undefined && (typeof criteria[key] !== "number" || !Number.isInteger(criteria[key]) || Number(criteria[key]) < 1)) {
+        issues.push({ path: `${base}.criteria.${key}`, message: "Version must be a positive integer" });
+      }
+    }
+    if (requirement.kind === "tool" && criteria.requiredPermissions !== undefined) {
+      if (!Array.isArray(criteria.requiredPermissions) || criteria.requiredPermissions.some((item) => typeof item !== "string" || !item.trim())) {
+        issues.push({ path: `${base}.criteria.requiredPermissions`, message: "Required permissions must be a list of non-empty names" });
+      }
+    }
+    if (requirement.kind === "tool" && criteria.inputSchema !== undefined) {
+      if (!criteria.inputSchema || typeof criteria.inputSchema !== "object" || Array.isArray(criteria.inputSchema)) {
+        issues.push({ path: `${base}.criteria.inputSchema`, message: "Input schema must be a JSON object" });
+      }
+    }
+    if (identity) {
+      let comparison = "";
+      if (requirement.kind === "tool") comparison = str(criteria.toolVersion);
+      if (requirement.kind === "knowledge") comparison = str(criteria.requiredIndexVersion);
+      if (requirement.kind === "approval_policy") comparison = requirementBehavior(criteria);
+      if (requirement.kind === "evidence_capability") comparison = str(criteria.capability);
+      const key = `${requirement.kind}:${identity}`;
+      const previous = requirementSignatures.get(key);
+      if (previous && comparison && previous.value && previous.value !== comparison) {
+        issues.push({
+          path: base,
+          message: `Contradictory ${requirement.kind.replaceAll("_", " ")} requirement for ${identity}`,
+        });
+      } else if (!previous) {
+        requirementSignatures.set(key, { path: base, value: comparison, label: requirement.label });
+      }
+    }
+  });
   const seen = new Set<string>();
   draft.cases.forEach((entry, index) => {
     const base = `cases[${index}]`;
@@ -173,15 +283,26 @@ export function localSuiteIssues(
       seen.add(id);
     }
     if (!entry.title.trim()) issues.push({ path: `${base}.title`, message: "Task title is required" });
+    if (entry.requirementIds !== undefined) {
+      const seenRefs = new Set<string>();
+      (entry.requirementIds ?? []).forEach((requirementId) => {
+        if (!requirementIds.has(requirementId)) {
+          issues.push({ path: `${base}.requirementIds`, message: `Unknown requirement reference: ${requirementId}` });
+        } else if (seenRefs.has(requirementId)) {
+          issues.push({ path: `${base}.requirementIds`, message: `Duplicate requirement reference: ${requirementId}` });
+        }
+        seenRefs.add(requirementId);
+      });
+    }
     if (entry.turns.length === 0) issues.push({ path: `${base}.turns`, message: "Add at least one user message" });
     if (!options.canMultiTurn && entry.turns.length > 1) {
       issues.push({
         path: `${base}.turns`,
-        message: "Hosted workspaces run single-turn tasks; remove extra turns or use a direct server",
+        message: "This workspace supports single-turn tasks; remove extra turns",
       });
     }
     if (options.canMultiTurn && entry.turns.length > 20) {
-      issues.push({ path: `${base}.turns`, message: "Direct suite tasks support up to 20 turns" });
+      issues.push({ path: `${base}.turns`, message: "Tasks support up to 20 turns" });
     }
     entry.turns.forEach((turn, turnIndex) => {
       if (!turn.trim()) issues.push({ path: `${base}.turns[${turnIndex}]`, message: `Turn ${turnIndex + 1} is empty` });
@@ -193,6 +314,8 @@ export function localSuiteIssues(
       if (!entry.extraGraders || entry.extraGraders.length === 0) {
         issues.push({ path: `${base}.graders`, message: "Add at least one grader" });
       }
+    } else if (entry.gradingChosen === false) {
+      issues.push({ path: `${base}.graders`, message: "Choose a grader" });
     } else if (primary.type === "equals") {
       if (!entry.expected.trim()) {
         issues.push({ path: `${base}.expected`, message: "Expected reply is required for an exact-match grader" });

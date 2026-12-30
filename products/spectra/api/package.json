@@ -41,6 +41,7 @@
     "@kasitek-labs/server-support": "workspace:*",
     "@kasitek/evals-contracts": "file:../vendor/kasitek-evals-contracts-0.2.0.tgz",
     "@kasitek/evals-core": "file:../vendor/kasitek-evals-core-0.2.0.tgz",
+    "@kasitek/evals-environments": "file:../vendor/kasitek-evals-environments-0.2.0.tgz",
     "@kasitek/evals-host": "0.2.0",
     "@kasitek/evals-targets": "0.2.0",
     "fastify": "5.12.6",

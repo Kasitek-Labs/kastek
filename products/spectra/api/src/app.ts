@@ -132,7 +132,9 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
       });
     }
     if (error instanceof SpectraError) {
-      return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
+      return reply.code(error.statusCode).send({
+        error: { code: error.code, message: error.message, ...(error.details ?? {}) },
+      });
     }
     if (error instanceof TargetExecutionError) {
       return reply.code(400).send({ error: { code: error.code, message: error.message } });

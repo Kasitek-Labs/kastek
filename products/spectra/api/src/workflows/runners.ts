@@ -12,6 +12,8 @@ import {
 import { sha256Hex } from "../crypto.js";
 import { badRequest, conflict, forbidden, notFound, SpectraError } from "../errors.js";
 import { createRunEvidence, resolveAgentConnectionCredential } from "../worker.js";
+import { compileNativeTrialPlan, executeCanonicalTrial, nativeTrialOutcome } from "../native/execution.js";
+import { NATIVE_AGENT_SERVER_CAPABILITIES } from "../native/readiness.js";
 import {
   type WorkflowDeps,
   asRecord,
@@ -410,6 +412,113 @@ async function completeRunnerResult(
     : uploadedError.trim().slice(0, 400) || "Runner execution error";
   const actual = typeof body.actual === "string" ? body.actual : null;
   if (!failed && actual === null) throw badRequest("actual output must be a string");
+  if (run.targetSnapshot.kind === "nexus") {
+    const { compiled, target: canonicalTarget } = compileNativeTrialPlan({
+      suite: run.suiteSnapshot as never,
+      target: run.targetSnapshot as never,
+      planId: `run:${run.id}:${trial.caseId}:1`,
+      now: run.startedAt ?? run.createdAt,
+      taskId: trial.caseId,
+    });
+    if (!compiled.ok || !compiled.plan) throw conflict("WORKER_ERROR", "Could not compile canonical replay plan for runner result");
+    const targetAdapter = {
+      id: run.targetSnapshot.id,
+      capabilities: { ...NATIVE_AGENT_SERVER_CAPABILITIES },
+      async healthCheck() {
+        return {
+          ok: uploadedExecution ? uploadedExecution.status === "completed" : !failed,
+          message: uploadedExecution
+            ? uploadedExecution.status === "completed" ? "runner execution evidence accepted" : failureMessage
+            : failed ? failureMessage : "runner output accepted",
+        };
+      },
+      async runTrial(task: { turns?: Array<{ content?: string }> }) {
+        if (uploadedExecution) return structuredClone(uploadedExecution) as never;
+        if (failed) {
+          return {
+            status: "failed" as const,
+            finalOutput: "",
+            transcript: [],
+            toolCalls: [],
+            approvals: [],
+            metrics: { latencyMs: 0, turns: task.turns?.length ?? 1, modelCalls: 1, toolCalls: 0, costUsd: 0 },
+            error: failureMessage,
+          } as never;
+        }
+        return {
+          status: "completed" as const,
+          finalOutput: actual ?? "",
+          transcript: [
+            ...(task.turns ?? []).map((turn) => ({ role: "user" as const, content: String(turn.content ?? "") })),
+            { role: "assistant" as const, content: actual ?? "" },
+          ],
+          toolCalls: [],
+          approvals: [],
+          metrics: {
+            latencyMs,
+            turns: task.turns?.length ?? 1,
+            modelCalls: 1,
+            toolCalls: 0,
+            costUsd,
+          },
+        } as never;
+      },
+    };
+    const canonical = await executeCanonicalTrial({
+      plan: compiled.plan,
+      runId: run.id,
+      target: canonicalTarget,
+      targetAdapter: targetAdapter as never,
+      taskId: trial.caseId,
+      trial: 1,
+      extraSecrets: connectionCredential?.token ? [connectionCredential.token] : [],
+    });
+    const outcome = nativeTrialOutcome(canonical);
+    const fingerprint = canonicalTrialFingerprint(canonical);
+    if (typeof body.canonicalFingerprint === "string" && body.canonicalFingerprint && body.canonicalFingerprint !== fingerprint) {
+      throw conflict("RUNNER_FINGERPRINT_MISMATCH", "Runner result fingerprint does not match canonical hosted grading");
+    }
+    const storedActual = failed
+      ? null
+      : uploadedExecution
+        ? (typeof uploadedExecution.finalOutput === "string" ? uploadedExecution.finalOutput : outcome.actual)
+        : actual;
+    const rawErrorKind = body.errorKind;
+    const errorKind = rawErrorKind === "setup" || rawErrorKind === "infrastructure" || rawErrorKind === "agent"
+      ? rawErrorKind
+      : failed
+        ? uploadedExecution ? "infrastructure" : "setup"
+        : outcome.errorKind;
+    const completed = await deps.store.completeTrial({
+      trialId,
+      workerId,
+      status: outcome.status,
+      actual: storedActual,
+      grades: outcome.grades,
+      passed: outcome.passed,
+      latencyMs,
+      costUsd,
+      error: outcome.error,
+      completedAt: nowIso(),
+      canonical: {
+        engineVersion: "0.2.0",
+        planId: compiled.plan.planId,
+        planDigest: compiled.plan.digest ?? sha256Json(compiled.plan as never),
+        suiteHash: compiled.plan.suiteHash,
+        trialFingerprint: fingerprint,
+        score: outcome.score,
+        passAtK: null,
+        verdict: outcome.status,
+        trial: canonical,
+      },
+      ...(errorKind ? { errorKind } : {}),
+      ...(errorKind === "setup" ? { setupError: { code: "RUNNER_SETUP_ERROR", message: failureMessage } } : {}),
+    });
+    if (deps.evidenceStore && ["completed", "failed"].includes(completed.run.status)) {
+      await createRunEvidence(deps.store, deps.evidenceStore, record.workspaceId, run.id).catch(() => undefined);
+    }
+    return { trial: completed.trial, run: completed.run };
+  }
   // Recompute canonical grading/fingerprint on the hosted side from the
   // runner's evidence (or failure) so private provenance matches managed/CLI
   // runs and a runner cannot forge passes, verdicts or fingerprints. Newer

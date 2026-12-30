@@ -23,7 +23,9 @@ import { useQuery } from "../lib/useQuery";
 import { resolveInitialNewRunTab, type NewRunTab } from "../lib/runs-ledger";
 import { defaultSuite, defaultTarget, targetOptionLabel } from "../lib/targets";
 import { EmptyState, ErrorBanner, Loading, Modal, Notice } from "./ui";
-import type { NexusTargetConfig } from "../lib/types";
+import { readinessFromError } from "../lib/workflow";
+import { ReadinessPanel } from "./suite-readiness";
+import type { NexusTargetConfig, ReadinessResult } from "../lib/types";
 
 const MANAGED_RUNNER_VALUE = "__managed_workers__";
 const NO_ENVIRONMENT_VALUE = "__none__";
@@ -231,11 +233,44 @@ function NewRunModalDialog({
     (signal) =>
       managedApi.previewSuite(
         workspaceId,
-        { name: chosenSuite!.name, description: chosenSuite!.description, cases: chosenSuite!.cases },
+        {
+          name: chosenSuite!.name,
+          description: chosenSuite!.description,
+          ...(chosenSuite!.requirements !== undefined ? { requirements: chosenSuite!.requirements } : {}),
+          ...(Array.isArray(chosenSuite!.tasks) && chosenSuite!.tasks.length > 0
+            ? { tasks: chosenSuite!.tasks }
+            : { cases: chosenSuite!.cases }),
+        },
         signal,
       ),
     tab === "quick" && Boolean(chosenSuite),
   );
+
+  const readinessQuery = useQuery(
+    ["new-run-suite-readiness", workspaceId, chosenSuite?.id ?? "", chosenSuite?.version ?? 0, chosenTarget?.id ?? ""],
+    (signal) => client.suiteReadiness(chosenSuite!.id, chosenTarget!.id, undefined, signal),
+    tab === "quick" && Boolean(chosenSuite && chosenTarget),
+  );
+  const [conflictReadiness, setConflictReadiness] = useState<ReadinessResult | null>(null);
+  const readiness = readinessQuery.data ?? conflictReadiness;
+  const readinessBlocked = readiness ? readiness.status !== "ready" : true;
+  useEffect(() => {
+    if (readinessQuery.data) setConflictReadiness(null);
+  }, [readinessQuery.data]);
+  const compatibleTaskIds = readiness?.eligibleTaskIds ?? [];
+  const canRunCompatible =
+    readiness !== null &&
+    readiness.blockedTaskIds.length > 0 &&
+    compatibleTaskIds.length > 0;
+
+  const suiteTasks = chosenSuite
+    ? chosenSuite.cases.length > 0
+      ? chosenSuite.cases.map((entry) => ({ id: entry.id, title: entry.title }))
+      : (chosenSuite.tasks ?? []).map((task, index) => ({
+          id: typeof task.id === "string" ? task.id : `task-${index + 1}`,
+          title: typeof task.title === "string" ? task.title : "",
+        }))
+    : [];
 
   const selectTab = (next: NewRunTab) => {
     setUserPickedTab(true);
@@ -264,13 +299,17 @@ function NewRunModalDialog({
     } catch (caught) {
       setSubmitError(errorMessage(caught));
       setBusy(false);
+      const fromError = readinessFromError(caught);
+      if (fromError) setConflictReadiness(fromError);
+      else readinessQuery.reload();
     }
   };
 
-  const submitQuickRun = async (event: FormEvent) => {
-    event.preventDefault();
+  const submitQuickRun = async (event: FormEvent | null, allowPartial = false) => {
+    event?.preventDefault();
     if (!chosenSuite || !chosenTarget || !canRun) return;
     if (environmentNeedsProfile && !profileId) return;
+    if (allowPartial && !canRunCompatible) return;
     setBusy(true);
     setSubmitError(null);
     try {
@@ -285,6 +324,7 @@ function NewRunModalDialog({
         }
         if (providerConnectionId) extra.providerConnectionId = providerConnectionId;
       }
+      if (allowPartial) extra.allowPartial = true;
       const result = await managedApi.submitRun(workspaceId, chosenSuite.id, chosenTarget.id, newIdempotencyKey(), extra);
       onLaunched();
       onClose();
@@ -448,7 +488,7 @@ function NewRunModalDialog({
 
         <TabsContent value="quick">
           {tab === "quick" ? (
-            <form className="stack" onSubmit={submitQuickRun}>
+            <form className="stack" onSubmit={(event) => void submitQuickRun(event)}>
               <ErrorBanner error={suitesQuery.error} onRetry={suitesQuery.reload} />
               <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
               <div className="field">
@@ -512,6 +552,23 @@ function NewRunModalDialog({
                   </Notice>
                 );
               })() : null}
+
+              {chosenSuite && chosenTarget ? (
+                <div className="new-run-summary">
+                  {readinessQuery.loading && !readiness ? <Loading label="Checking target readiness…" /> : null}
+                  {readinessQuery.error ? (
+                    <ErrorBanner error={readinessQuery.error} onRetry={readinessQuery.reload} />
+                  ) : null}
+                  <ReadinessPanel
+                    readiness={readiness}
+                    loading={readinessQuery.loading}
+                    error={readinessQuery.error}
+                    onRetry={readinessQuery.reload}
+                    taskTitles={Object.fromEntries(suiteTasks.map((task) => [task.id, task.title || task.id]))}
+                    title="Target readiness"
+                  />
+                </div>
+              ) : null}
 
               <div className="field">
                 <Label htmlFor="new-run-environment">Evaluation environment (optional)</Label>
@@ -616,17 +673,17 @@ function NewRunModalDialog({
                       ) : null}
                     </>
                   ) : null}
-                  {chosenSuite.cases.length > 0 ? (
+                  {suiteTasks.length > 0 ? (
                     <Disclosure
                       className="new-run-cases"
                       summary={
                         <>
-                          Preview {chosenSuite.cases.length} task{chosenSuite.cases.length === 1 ? "" : "s"}
+                          Preview {suiteTasks.length} task{suiteTasks.length === 1 ? "" : "s"}
                         </>
                       }
                     >
                       <ul>
-                        {chosenSuite.cases.map((item) => (
+                        {suiteTasks.map((item) => (
                           <li key={item.id}>{item.title || item.id}</li>
                         ))}
                       </ul>
@@ -642,11 +699,31 @@ function NewRunModalDialog({
                 <Button type="button" variant="outline" onClick={requestClose}>
                   Cancel
                 </Button>
+                {canRunCompatible ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    loading={busy}
+                    loadingLabel="Submitting…"
+                    disabled={!canRun || busy || !chosenSuite || !chosenTarget || (environmentNeedsProfile && !profileId)}
+                    onClick={() => void submitQuickRun(null, true)}
+                  >
+                    Run compatible tasks ({compatibleTaskIds.length})
+                  </Button>
+                ) : null}
                 <Button
                   type="submit"
                   loading={busy}
                   loadingLabel="Submitting…"
-                  disabled={!canRun || busy || !chosenSuite || !chosenTarget || (environmentNeedsProfile && !profileId) || Boolean(suitePreview && !suitePreview.ok)}
+                  disabled={
+                    !canRun ||
+                    busy ||
+                    !chosenSuite ||
+                    !chosenTarget ||
+                    (environmentNeedsProfile && !profileId) ||
+                    Boolean(suitePreview && !suitePreview.ok) ||
+                    readinessBlocked
+                  }
                 >
                   Run evaluation
                 </Button>

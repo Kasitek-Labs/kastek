@@ -10,8 +10,9 @@ import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { useSpectra } from "../state/session";
-import { DirectError, directApi, downloadDirectFile } from "../lib/direct";
+import { DirectError, directApi, downloadDirectFile, type DirectRunStatus } from "../lib/direct";
 import { useQuery } from "../lib/useQuery";
+import { normalizeReadiness, readinessFromError } from "../lib/workflow";
 import type {
   DirectBaseline,
   DirectCompareOutput,
@@ -19,11 +20,14 @@ import type {
   DirectResultDetail,
   DirectResultEntry,
   DirectSuiteDetail,
+  ReadinessResult,
 } from "../lib/types";
 import { EmptyState, ErrorBanner, errorText, formatDate, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
+import { ReadinessPanel } from "../components/suite-readiness";
 import { ConfirmDialog, MetaGrid, PageIntro, downloadTextFile } from "../components/workflow";
 import {
   ComparisonInspect,
+  RunCoveragePanel,
   TrialInspectList,
   inspectionComparisonFromDirect,
   inspectionTrialFromRaw,
@@ -44,6 +48,42 @@ function useDirectSession() {
     }
     return caught;
   };
+}
+
+function directSuiteRequiresNativeReadiness(suite: unknown, adapter?: string): boolean {
+  if (adapter === "agent-server") return true;
+  if (!suite || typeof suite !== "object" || Array.isArray(suite)) return false;
+  const record = suite as Record<string, unknown>;
+  if (Array.isArray(record.requirements) && record.requirements.length > 0) return true;
+  const tasks = Array.isArray(record.tasks) ? record.tasks : [];
+  return tasks.some((task) => {
+    if (!task || typeof task !== "object" || Array.isArray(task)) return false;
+    const entry = task as Record<string, unknown>;
+    return (
+      (Array.isArray(entry.requirementRefs) && entry.requirementRefs.length > 0)
+      || (Array.isArray(entry.requirementIds) && entry.requirementIds.length > 0)
+    );
+  });
+}
+
+function directRunSummaryWithProvenance(
+  summary: Record<string, unknown> | null | undefined,
+  status: DirectRunStatus | null | undefined,
+): Record<string, unknown> | null | undefined {
+  if (!summary) return summary;
+  const merged: Record<string, unknown> = { ...summary };
+  for (const key of [
+    "requestedTaskIds",
+    "executedTaskIds",
+    "skippedTasks",
+    "coverage",
+    "admission",
+    "pinnedResources",
+    "executionRecheck",
+  ] as const) {
+    if (merged[key] === undefined && status?.[key] !== undefined) merged[key] = status[key];
+  }
+  return merged;
 }
 
 function DirectSummary({
@@ -79,6 +119,12 @@ function DirectSummary({
           <small>{summary.targetId ? `target ${String(summary.targetId)}` : ""}</small>
         </Card>
       </div>
+      <RunCoveragePanel
+        coverage={summary.coverage}
+        skippedTasks={summary.skippedTasks}
+        admission={summary.admission}
+        executionRecheck={summary.executionRecheck}
+      />
       {tasks.length > 0 ? (
         <Table className="data-table">
           <TableHeader>
@@ -215,16 +261,62 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
     },
     Boolean(detailQuery.data && chosenTarget),
   );
+  const readinessRequired = directSuiteRequiresNativeReadiness(detailQuery.data?.suite, chosenTarget?.adapter);
+  const readinessQuery = useQuery(
+    [
+      "direct-suite-readiness",
+      connection.id,
+      selectedSuiteKey,
+      detailQuery.data?.hash ?? "",
+      chosenTarget?.id ?? "",
+      chosenTarget?.path ?? "",
+    ],
+    async (signal) => {
+      const currentDetail = detailQuery.data;
+      if (!currentDetail || !chosenTarget) return null;
+      try {
+        const result = await directApi.suiteReadiness(
+          connection,
+          token,
+          currentDetail.suite.id,
+          { targetId: chosenTarget.id },
+          { signal },
+        );
+        return normalizeReadiness(result);
+      } catch (caught) {
+        throw handle(caught);
+      }
+    },
+    readinessRequired,
+  );
+  const [conflictReadiness, setConflictReadiness] = useState<ReadinessResult | null>(null);
+  useEffect(() => {
+    setConflictReadiness(null);
+  }, [selectedSuiteKey, chosenTarget?.path]);
+  useEffect(() => {
+    if (readinessQuery.data) setConflictReadiness(null);
+  }, [readinessQuery.data]);
+  const currentReadiness = readinessQuery.data
+    && readinessQuery.data.targetId === (chosenTarget?.id ?? "")
+    && (!readinessQuery.data.suiteId || readinessQuery.data.suiteId === detailQuery.data?.suite.id)
+    ? readinessQuery.data
+    : null;
+  const readiness = readinessRequired ? conflictReadiness ?? currentReadiness : null;
+  const readinessBlocked = readinessRequired ? (readiness ? readiness.status !== "ready" : true) : false;
+  const compatibleTaskIds = readinessRequired ? (readiness?.eligibleTaskIds ?? []) : [];
+  const canRunCompatible =
+    readinessRequired
+    && readiness !== null
+    && (readiness.blockedTaskIds.length > 0 || readiness.status !== "ready")
+    && compatibleTaskIds.length > 0;
+  const readinessTaskTitles = Object.fromEntries(
+    (detailQuery.data?.suite.tasks ?? []).map((task) => [task.id, task.title || task.id]),
+  );
+
   const [trials, setTrials] = useState("1");
   const [starting, setStarting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
-  const [runStatus, setRunStatus] = useState<{
-    id: string;
-    status: string;
-    summary?: Record<string, unknown> | null;
-    bundle?: string | null;
-    log?: string[];
-  } | null>(null);
+  const [runStatus, setRunStatus] = useState<DirectRunStatus | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [promoting, setPromoting] = useState(false);
@@ -256,14 +348,16 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId, connection.id, token]);
 
-  const startRun = async (event: FormEvent) => {
-    event.preventDefault();
+  const startRun = async (event?: FormEvent | null, allowPartial = false) => {
+    event?.preventDefault();
     const detail = detailQuery.data;
     if (!detail || !chosenTarget) return;
     if (!canRun) {
       setRunError("This pairing does not include the run permission.");
       return;
     }
+    if (readinessBlocked) return;
+    if (allowPartial && !canRunCompatible) return;
     setStarting(true);
     setNotice(null);
     setRunError(null);
@@ -274,11 +368,17 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
         suite: detail.path,
         target: chosenTarget.path,
         trials: Math.max(1, Math.min(10, Number(trials) || 1)),
+        ...(allowPartial ? { allowPartial: true, taskIds: compatibleTaskIds } : {}),
       });
       setRunId(result.id);
-      setRunStatus({ id: result.id, status: "running" });
+      setRunStatus({ ...result, status: "running" });
     } catch (caught) {
       const handled = handle(caught);
+      const fromError = readinessFromError(caught);
+      if (readinessRequired) {
+        if (fromError) setConflictReadiness(fromError);
+        readinessQuery.reload();
+      }
       setRunError(errorText(handled));
     } finally {
       setStarting(false);
@@ -446,7 +546,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                 Add a target file under <code>targets/</code> in the server workspace, then refresh.
               </EmptyState>
             ) : (
-              <form className="form-stack" onSubmit={startRun}>
+              <form className="form-stack" onSubmit={(event) => void startRun(event)}>
                 <div className="field">
                   <Label htmlFor="direct-suite-display">Suite</Label>
                   <Input
@@ -482,9 +582,35 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                     onChange={(event) => setTrials(event.target.value)}
                   />
                 </div>
+                {readinessRequired ? (
+                  <ReadinessPanel
+                    readiness={readiness}
+                    loading={readinessQuery.loading}
+                    error={readinessQuery.error}
+                    onRetry={readinessQuery.reload}
+                    taskTitles={readinessTaskTitles}
+                    title="Target readiness"
+                  />
+                ) : null}
                 <div className="page-actions">
-                  <Button type="submit" disabled={starting || !detail || !chosenTarget || !canRun}>
-                    {starting ? "Starting job on server…" : canRun ? "Run suite on this server" : "Read-only pairing"}
+                  {canRunCompatible ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={starting || !detail || !chosenTarget || !canRun}
+                      onClick={() => void startRun(null, true)}
+                    >
+                      {starting ? "Starting job on server…" : `Run compatible tasks (${compatibleTaskIds.length})`}
+                    </Button>
+                  ) : null}
+                  <Button type="submit" disabled={starting || !detail || !chosenTarget || !canRun || readinessBlocked}>
+                    {starting
+                      ? "Starting job on server…"
+                      : canRun
+                        ? readinessRequired && readinessQuery.loading && !readiness
+                          ? "Checking target readiness…"
+                          : "Run suite on this server"
+                        : "Read-only pairing"}
                   </Button>
                   {runId && runStatus && !["completed", "failed", "cancelled"].includes(runStatus.status) ? (
                     <Button type="button" variant="destructive" onClick={stopRun}>
@@ -531,7 +657,18 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                     </Button>
                   ) : null}
                 </div>
-                {runStatus.status === "completed" ? <DirectSummary summary={runStatus.summary} /> : null}
+                {runStatus.status === "completed" ? (
+                  <DirectSummary summary={directRunSummaryWithProvenance(runStatus.summary, runStatus)} />
+                ) : null}
+                {runStatus.status !== "completed"
+                  && (runStatus.coverage || runStatus.skippedTasks || runStatus.admission || runStatus.executionRecheck) ? (
+                  <RunCoveragePanel
+                    coverage={runStatus.coverage}
+                    skippedTasks={runStatus.skippedTasks}
+                    admission={runStatus.admission}
+                    executionRecheck={runStatus.executionRecheck}
+                  />
+                ) : null}
                 {runStatus.status === "failed" ? (
                   <Notice tone="error">
                     Job failed on the server. {runStatus.log?.length ? `Last line: ${runStatus.log[runStatus.log.length - 1]}` : "Check the server log."}

@@ -38,6 +38,7 @@ import { ConfirmDialog, downloadTextFile, JsonPreview } from "../components/work
 import { useNewRunModal } from "../components/NewRunModal";
 import {
   ComparisonInspect,
+  RunCoveragePanel,
   TrialInspectList,
   inspectionComparisonFromManaged,
   inspectionTrialFromManaged,
@@ -754,6 +755,12 @@ export function RunDetailPage() {
           Job is <strong>{run.status}</strong>. This page refreshes automatically as trials finish.
         </Notice>
       ) : null}
+      <RunCoveragePanel
+        coverage={run.coverage}
+        skippedTasks={run.skippedTasks}
+        admission={run.admission}
+        executionRecheck={run.executionRecheck}
+      />
       {run.status === "cancelled" ? <Notice tone="warning">This job was cancelled. Partial results remain readable.</Notice> : null}
       {run.status === "failed" ? <Notice tone="error">Job failed: {run.error ?? "worker reported a failure"}</Notice> : null}
       {run.status === "completed" && (run.passRate ?? 0) < 1 ? (

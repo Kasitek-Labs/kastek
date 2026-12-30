@@ -385,7 +385,7 @@ function ManagedShellContent() {
             </Button>
           ) : null}
           <div className="managed-banner">
-            <span className="dot-live" aria-hidden="true" /> Managed workspace · {activeWorkspace.name}
+            <span className="dot-live" aria-hidden="true" /><span className="managed-banner-label">Managed workspace · {activeWorkspace.name}</span>
           </div>
           <span className="spacer" />
           <Button
