@@ -35,13 +35,13 @@
     text-decoration: none;
   }
 
-  /* Shared button anchors keep their canonical component colors and never
-     inherit the plain-link accent/underline treatment. */
-  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn)) {
+  /* Shared button and navigation anchors own their component colors.
+     Plain content-link styles must not override inactive or active navigation. */
+  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn):not(.kt-nav-item)) {
     color: var(--kt-accent);
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn)):hover {
+  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn):not(.kt-nav-item)):hover {
     text-decoration: underline;
   }
 
