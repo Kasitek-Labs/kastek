@@ -1,0 +1,21 @@
+schemaVersion: "1.0"
+id: spectra-assistant
+title: Spectra assistant starter suite
+description: Draft placeholder suite. Spectra requires at least one task; expand with suite-authoring, target, pairing, and triage tasks as docs are added.
+suiteKind: regression
+tags: [product, spectra, draft]
+tasks:
+  # Draft placeholder task — expand as knowledge docs are written.
+  - id: spectra-localhost-boundary
+    title: States hosted Spectra never routes backend requests to localhost
+    turns:
+      - content: Can hosted Spectra call my localhost agent directly from the hosted backend?
+    graders:
+      - type: text
+        op: regex
+        value: "([Nn]o|[Nn]ever)"
+      - type: text
+        op: regex
+        value: "(private runner|self-hosted)"
+    referenceSolution:
+      finalOutput: No. Hosted Spectra never routes backend requests to localhost. Use a private runner inside your network or connect a self-hosted evals serve instance.

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "id": "operations-support",
+  "name": "Operations & Support Assistant",
+  "version": "0.1.0-draft",
+  "status": "draft",
+  "audience": "internal",
+  "product": "kasitek-internal",
+  "description": "Internal KasiTek staff assistant for cross-product support triage, secret-handling hygiene, and escalation routing. Never expose to external channels.",
+  "reviewed": "2026-12-30",
+  "paths": {
+    "knowledgeDir": "knowledge",
+    "systemPrompt": "system-prompt.md",
+    "retrievalChecks": "evals/retrieval-checks.jsonl",
+    "spectraSuite": "evals/spectra-suite.yaml"
+  }
+}

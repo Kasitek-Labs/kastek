@@ -1,0 +1,1 @@
+{"id":"nexus-ast-01","category":"overview","question":"What is the boundary between Nexus and a connected Agent Server?","expected_sources":["knowledge/01-overview.md"],"expected_facts":["Nexus is the control plane","Agent Server owns configs, conversations, runs, knowledge, memory, tools, and channels"],"must_not_claim":["deleting a connection stops the Agent Server"]}

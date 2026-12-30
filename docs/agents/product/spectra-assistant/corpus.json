@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "id": "spectra-assistant",
+  "name": "Spectra Assistant",
+  "version": "0.1.0-draft",
+  "status": "draft",
+  "audience": "product",
+  "product": "spectra",
+  "description": "Main in-app assistant inside Spectra for authoring suites and graders, configuring targets and runners, managing baselines, and triaging evidence.",
+  "reviewed": "2026-12-30",
+  "paths": {
+    "knowledgeDir": "knowledge",
+    "systemPrompt": "system-prompt.md",
+    "retrievalChecks": "evals/retrieval-checks.jsonl",
+    "spectraSuite": "evals/spectra-suite.yaml"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "id": "template-agent",
+  "name": "Template Agent",
+  "version": "0.1.0-template",
+  "status": "template",
+  "audience": "template",
+  "product": "replace-me",
+  "description": "Reusable starter scaffold for a new KasiTek agent corpus. Copy this folder and replace placeholders.",
+  "reviewed": "2026-12-30",
+  "paths": {
+    "knowledgeDir": "knowledge",
+    "systemPrompt": "system-prompt.md",
+    "retrievalChecks": "evals/retrieval-checks.jsonl",
+    "spectraSuite": "evals/spectra-suite.yaml"
+  }
+}

@@ -1,0 +1,21 @@
+schemaVersion: "1.0"
+id: operations-support
+title: Operations & support starter suite
+description: Draft placeholder suite for internal KasiTek staff triage. Spectra requires at least one task; expand as internal runbooks are added.
+suiteKind: regression
+tags: [internal, operations, draft]
+tasks:
+  # Draft placeholder task — expand as internal runbooks are written.
+  - id: ops-billing-boundary-starter
+    title: Routes billing truth to billing service without cross-database reads
+    turns:
+      - content: Should I query the billing database directly from a product API to debug an entitlement issue?
+    graders:
+      - type: text
+        op: regex
+        value: "([Nn]o|[Dd]o not|[Nn]ever)"
+      - type: text
+        op: regex
+        value: "(billing service|entitlement snapshot)"
+    referenceSolution:
+      finalOutput: No. The billing service owns billing accounts and entitlement snapshots; product APIs verify signed snapshots and must not read the billing database directly.
