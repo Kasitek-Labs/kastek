@@ -3063,3 +3063,55 @@
 .task-inspection .kt-exec-step-name { font-size: 0.875rem; }
 .task-inspection .kt-exec-step-desc { margin-top: 0.25rem; }
 .task-inspection .kt-exec-trace { padding-inline: 0; }
+
+.task-inspection .trial-files {
+  display: grid;
+  grid-template-columns: minmax(12rem, 23%) minmax(0, 1fr);
+  border: 1px solid var(--kt-line);
+  border-radius: var(--kt-radius);
+  background: var(--kt-surface);
+  overflow: hidden;
+}
+.trial-files nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1rem 0.75rem;
+  border-inline-end: 1px solid var(--kt-line);
+  max-height: 70vh;
+  overflow: auto;
+}
+.trial-files nav h3 {
+  margin: 0 0 0.375rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--kt-muted);
+}
+.trial-files nav button {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 0.5rem 0.625rem;
+  font: 0.8125rem/1.45 ui-monospace, monospace;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.trial-files nav button[aria-current] {
+  color: var(--kt-accent);
+  background: color-mix(in srgb, var(--kt-accent) 10%, transparent);
+}
+.trial-file-preview header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--kt-line);
+  overflow-wrap: anywhere;
+}
+.trial-file-preview > p { padding: 1rem; }
+.trial-file-code { overflow: auto; max-height: 62vh; padding: 0.75rem; }
+@media (max-width: 700px) {
+  .task-inspection .trial-files { grid-template-columns: minmax(0, 1fr); }
+  .trial-files nav { max-height: 12rem; border-inline-end: 0; border-bottom: 1px solid var(--kt-line); }
+}

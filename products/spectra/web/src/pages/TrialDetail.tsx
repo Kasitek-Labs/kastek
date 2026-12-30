@@ -8,16 +8,17 @@ import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/descripti
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { useSpectra } from "../state/session";
-import { errorMessage, managedApi } from "../lib/managed";
+import { managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { trajectoryFromResponse } from "../lib/trajectory";
 import type { Grader } from "../lib/types";
-import { EmptyState, ErrorBanner, formatDate, Loading, Notice, StatusPill } from "../components/ui";
+import { EmptyState, ErrorBanner, Loading, Notice, StatusPill } from "../components/ui";
 import { inspectionTrialFromManaged } from "../components/run-inspection";
+import { TrialFiles } from "../components/TrialFiles";
 import { TrajectoryInspect } from "../components/trial-trajectory";
 import { TrialVerificationList } from "../components/trial-verification";
 
-type TaskTab = "trajectory" | "grading" | "files" | "raw";
+type TaskTab = "trajectory" | "grading" | "files";
 
 function rec(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -98,9 +99,6 @@ export function TrialDetailPage() {
   const workspaceId = activeWorkspace!.id;
   const [tick, setTick] = useState(0);
   const [tab, setTab] = useState<TaskTab>("trajectory");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
   const runQuery = useQuery(
     ["run-trial-detail", workspaceId, epoch, runId, tick],
     (signal) => managedApi.run(workspaceId, runId, signal),
@@ -118,13 +116,7 @@ export function TrialDetailPage() {
     (signal) => managedApi.trialTrajectory(workspaceId, runId, trial!.id, signal),
     Boolean(runId && trial?.id),
   );
-  const artifactsQuery = useQuery(
-    ["run-artifacts", workspaceId, epoch, runId, tick],
-    (signal) => managedApi.artifacts(workspaceId, runId, signal),
-    Boolean(runId),
-  );
-
-  const queriesBusy = runQuery.loading || trajectoryQuery.loading || artifactsQuery.loading;
+  const queriesBusy = runQuery.loading || trajectoryQuery.loading;
   useEffect(() => {
     if (!pendingTrial || queriesBusy) return;
     const timer = window.setTimeout(() => setTick((value) => value + 1), 3000);
@@ -157,15 +149,7 @@ export function TrialDetailPage() {
 
   const inspection = inspectionTrialFromManaged(trial, graderSummary(trial.grader), detail.trialRuntimes?.[trial.id]);
   const trajectory = trajectoryQuery.data ? trajectoryFromResponse(trajectoryQuery.data) : inspection.trajectory;
-  const documents = trajectoryQuery.data ? (trajectoryQuery.data.atifV2?.documents ?? []) : trajectory.documents;
-  const canDownloadTrajectory = Boolean(
-    trajectoryQuery.data?.available && documents.some((document) => document.format === "trajectories"),
-  );
-  const canDownloadEvents = Boolean(
-    trajectoryQuery.data?.available && documents.some((document) => document.format === "events"),
-  );
   const verifications = trajectory.verifications.length > 0 ? trajectory.verifications : inspection.verifications;
-  const artifacts = artifactsQuery.data?.artifacts ?? [];
   const runtime = inspection.runtimeInfo ? rec(inspection.runtimeInfo) : null;
   const metrics = trialMetricValues({ ...inspection, trajectory });
   const outputText =
@@ -176,23 +160,6 @@ export function TrialDetailPage() {
         : pendingTrial
           ? "(pending)"
           : "(no reply)";
-
-  const runDownload = async (key: string, action: () => Promise<void>) => {
-    setBusy(key);
-    setNotice(null);
-    try {
-      await action();
-    } catch (caught) {
-      setNotice(errorMessage(caught));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const downloadTrajectory = (format: "atif-v2" | "atif-v2-events") =>
-    runDownload(format === "atif-v2" ? "trajectory" : "events", () =>
-      managedApi.downloadTrialTrajectory(workspaceId, runId, trial.id, format),
-    );
 
   return (
     <div className="page task-inspection">
@@ -206,7 +173,7 @@ export function TrialDetailPage() {
           </h1>
         </div>
       </header>
-      {notice ? <Notice tone="error">{notice}</Notice> : null}
+
 
       <section className="panel task-summary" aria-label="Task summary">
         <dl className="task-stats">
@@ -252,7 +219,6 @@ export function TrialDetailPage() {
             <TabsTrigger value="trajectory">Trajectory</TabsTrigger>
             <TabsTrigger value="grading">Grading</TabsTrigger>
             <TabsTrigger value="files">Files</TabsTrigger>
-            <TabsTrigger value="raw">Raw data</TabsTrigger>
           </TabsList>
         </div>
 
@@ -313,130 +279,8 @@ export function TrialDetailPage() {
         </TabsContent>
 
         <TabsContent value="files" aria-label="Files">
-          <div className="stack">
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Trajectory files</h2>
-              </div>
-              <ErrorBanner error={trajectoryQuery.error} onRetry={trajectoryQuery.reload} />
-              {trajectoryQuery.loading && !trajectoryQuery.data ? (
-                <Loading label="Loading trajectory files…" />
-              ) : documents.length === 0 ? (
-                <p className="muted small">No trajectory files available.</p>
-              ) : (
-                <div className="artifact-list">
-                  {documents.map((document, index) => {
-                    const format = document.format ?? "document";
-                    const downloadable =
-                      (format === "trajectories" && canDownloadTrajectory) || (format === "events" && canDownloadEvents);
-                    const downloadKey = format === "trajectories" ? "trajectory" : format === "events" ? "events" : null;
-                    return (
-                      <div key={`${format}-${index}`} className="artifact-row">
-                        <div>
-                          <strong>{format === "trajectories" ? "Trajectory" : format === "events" ? "Events" : format}</strong>
-                          <small className="muted">
-                            {document.schemaVersion ?? "schema unknown"}
-                            {typeof document.recordCount === "number" ? ` · ${document.recordCount} records` : ""}
-                          </small>
-                        </div>
-                        {downloadable && downloadKey ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={busy === downloadKey}
-                            onClick={() => void downloadTrajectory(downloadKey === "trajectory" ? "atif-v2" : "atif-v2-events")}
-                          >
-                            {busy === downloadKey ? "Downloading…" : "Download"}
-                          </Button>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Job artifacts</h2>
-              </div>
-              <ErrorBanner error={artifactsQuery.error} onRetry={artifactsQuery.reload} />
-              {artifactsQuery.loading && !artifactsQuery.data ? (
-                <Loading label="Loading artifacts…" />
-              ) : artifacts.length === 0 ? (
-                <p className="muted small">No stored artifacts.</p>
-              ) : (
-                <div className="artifact-list">
-                  {artifacts.map((artifact) => {
-                    const key = `artifact:${artifact.id}`;
-                    return (
-                      <div key={artifact.id} className="artifact-row">
-                        <div>
-                          <strong>{artifact.name}</strong>
-                          <small className="muted">
-                            {artifact.sizeBytes} bytes · sha256 <span className="mono">{artifact.sha256.slice(0, 16)}…</span> ·{" "}
-                            {formatDate(artifact.createdAt)}
-                          </small>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={busy === key}
-                          onClick={() =>
-                            void runDownload(key, () => managedApi.downloadArtifact(workspaceId, artifact.id, artifact.name))
-                          }
-                        >
-                          {busy === key ? "Downloading…" : "Download"}
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Job evidence</h2>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy === "evidence"}
-                  onClick={() => void runDownload("evidence", () => managedApi.downloadEvidence(workspaceId, runId))}
-                >
-                  {busy === "evidence" ? "Downloading…" : "Download evidence"}
-                </Button>
-              </div>
-              <p className="muted small">JSON report for all tasks in this job.</p>
-            </section>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="raw" aria-label="Raw data">
-          <div className="stack">
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Trial record</h2>
-              </div>
-              <CodeBlock code={JSON.stringify(trial, null, 2)} language="json" copyable={false} />
-            </section>
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Trajectory response</h2>
-              </div>
-              <ErrorBanner error={trajectoryQuery.error} onRetry={trajectoryQuery.reload} />
-              {trajectoryQuery.data ? (
-                <CodeBlock code={JSON.stringify(trajectoryQuery.data, null, 2)} language="json" copyable={false} />
-              ) : trajectoryQuery.loading ? (
-                <Loading label="Loading trajectory…" />
-              ) : (
-                <p className="muted small">No trajectory response.</p>
-              )}
-            </section>
-          </div>
+          <ErrorBanner error={trajectoryQuery.error} onRetry={trajectoryQuery.reload} />
+          <TrialFiles key={trial.id} workspaceId={workspaceId} trial={trial} trajectory={trajectoryQuery.data} />
         </TabsContent>
       </Tabs>
     </div>
