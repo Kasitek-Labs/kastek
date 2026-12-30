@@ -257,3 +257,16 @@ test("collects only newly entered credentials and reads hints only from server d
   assert.equal(credentialFieldHint(fields[0]!, undefined), undefined);
   assert.equal(credentialFieldHint(fields[2]!, { verifyToken: "••••token" }), undefined);
 });
+
+test("preserves Meta OAuth binding metadata without leaking tokens", () => {
+  const bound: AgentChannel = {
+    ...baseChannel(),
+    agentName: "Support Agent",
+    oauthAppSource: "deployment",
+    webhookUrl: "https://agents.example/v1/webhooks/meta",
+  };
+  const created = channelCreateResult({ channel: bound });
+  assert.equal(created.channel.oauthAppSource, "deployment");
+  assert.equal(created.channel.agentName, "Support Agent");
+  assert.equal("webhookVerifyToken" in created, false);
+});

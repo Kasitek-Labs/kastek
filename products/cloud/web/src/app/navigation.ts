@@ -23,7 +23,7 @@ export function nexusNavigation(
       active: cloudPath === "/overview" || !!pick("overview")[0]?.active,
       onSelect: () => go("/overview"),
     }] },
-    { id: "build", label: "Build", items: pick("agents", "providers", "tools", "knowledge", "memory", "workflows") },
+    { id: "build", label: "Build", items: pick("agents", "providers", "tools", "connections", "knowledge", "memory", "workflows") },
     { id: "monitor", label: "Monitor", items: pick("activity", "approvals", "evaluations", "usage") },
     { id: "manage", label: "Manage", items: [
       { id: "servers", label: "Servers", icon: Server, active: cloudPath.startsWith("/settings/connections"),

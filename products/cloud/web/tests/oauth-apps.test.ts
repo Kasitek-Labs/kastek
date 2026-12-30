@@ -125,3 +125,26 @@ test("OAuth app warnings explain reconnect and fallback consequences", () => {
   assert.match(oauthAppRemoveWarning({ deploymentConfigured: true }), /deployment app/);
   assert.match(oauthAppRemoveWarning({ deploymentConfigured: false }), /must reconnect/);
 });
+
+test("validateOAuthAppForm validates optional Meta Embedded Signup Config ID", () => {
+  assert.equal(
+    validateOAuthAppForm({
+      mode: "configure",
+      clientId: "meta-app-id",
+      clientSecret: "meta-secret",
+      supportsEmbeddedSignup: true,
+      embeddedSignupConfigId: "1234567890_cfg",
+    }),
+    null,
+  );
+  assert.match(
+    validateOAuthAppForm({
+      mode: "configure",
+      clientId: "meta-app-id",
+      clientSecret: "meta-secret",
+      supportsEmbeddedSignup: true,
+      embeddedSignupConfigId: "bad config id!",
+    }) ?? "",
+    /Config ID/,
+  );
+});

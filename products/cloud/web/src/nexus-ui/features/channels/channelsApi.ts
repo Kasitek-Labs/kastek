@@ -66,6 +66,18 @@ export const channelsApi = {
     return apiV1<ChannelCatalogue>("GET", "/v1/channels/catalogue", undefined, { signal });
   },
 
+  async listAll(signal?: AbortSignal): Promise<AgentChannel[]> {
+    const response = await apiV1<{ channels: RawChannel[] }>(
+      "GET",
+      "/v1/channels",
+      undefined,
+      { signal },
+    );
+    return Array.isArray(response.channels)
+      ? response.channels.map(sanitizeChannel)
+      : [];
+  },
+
   async list(agentId: string, signal?: AbortSignal): Promise<AgentChannel[]> {
     const response = await apiV1<{ channels: RawChannel[] }>(
       "GET",
@@ -86,6 +98,20 @@ export const channelsApi = {
     const response = await apiV1<RawChannelResponse>(
       "POST",
       `/v1/agents/${encodeURIComponent(agentId)}/channels`,
+      input,
+      { signal },
+    );
+    return channelCreateResult(response);
+  },
+
+  async completeWhatsappEmbeddedSignup(
+    agentId: string,
+    input: { code: string; wabaId?: string; phoneNumberId?: string; name?: string; apiVersion?: string },
+    signal?: AbortSignal,
+  ): Promise<ChannelCreateResult> {
+    const response = await apiV1<RawChannelResponse>(
+      "POST",
+      `/v1/agents/${encodeURIComponent(agentId)}/channels/whatsapp/embedded-signup`,
       input,
       { signal },
     );

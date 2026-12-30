@@ -3,7 +3,9 @@ import { Button } from "@kasitek-labs/ui/button";
 import { Card } from "@kasitek-labs/ui/card";
 import { ConfirmDialog } from "@kasitek-labs/ui/confirm-dialog";
 import { CopyField } from "@kasitek-labs/ui/copy-field";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { Notice } from "@kasitek-labs/ui/feedback";
+import { useAgentsUi } from "../../context";
 import {
   channelErrorMessage,
   channelFieldErrorMap,
@@ -44,7 +46,11 @@ export function MessagingChannelEditor({
   notify: (message: string, tone?: "success" | "info" | "danger") => void;
 }) {
   const idPrefix = useId();
+  const { navigate } = useAgentsUi();
   const kind = entry.kind as MessagingChannelKind;
+  const managedByOAuthApp =
+    channel.oauthAppSource === "deployment" || channel.oauthAppSource === "workspace";
+  const [manualCredsOpen, setManualCredsOpen] = useState(false);
   const [routingDraft, setRoutingDraft] = useState<MessagingRoutingDraft>(() =>
     routingDraftFromConfig(kind, channel.config.routing),
   );
@@ -180,6 +186,25 @@ export function MessagingChannelEditor({
       ) : null}
 
       <div className="stack" style={{ gap: 12, marginBottom: 14 }}>
+        {managedByOAuthApp ? (
+          <Notice tone="info">
+            <div className="row-between wrap" style={{ gap: 8 }}>
+              <span>
+                {channel.oauthAppSource === "deployment"
+                  ? "Connected via deployment Meta app."
+                  : "Connected via workspace Meta app."}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate("/connections/oauth-apps")}
+              >
+                Manage Meta app
+              </Button>
+            </div>
+          </Notice>
+        ) : null}
         {channel.webhookUrl ? (
           <CopyField value={channel.webhookUrl} label="webhook URL" copyLabel="Copy URL" />
         ) : (
@@ -188,23 +213,25 @@ export function MessagingChannelEditor({
             {channel.readiness.reason ? ` · ${readinessLabel(channel.readiness.reason)}` : ""}
           </Notice>
         )}
-        <div className="row-between wrap" style={{ gap: 10 }}>
-          <div className="muted" style={{ fontSize: 12 }}>
-            Verify token:{" "}
-            {channel.webhookSecretConfigured ? "Configured" : "Not configured"}
+        {!managedByOAuthApp ? (
+          <div className="row-between wrap" style={{ gap: 10 }}>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Verify token:{" "}
+              {channel.webhookSecretConfigured ? "Configured" : "Not configured"}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canEdit || saving}
+              loading={rotating}
+              loadingLabel="Rotating…"
+              onClick={() => setRotateOpen(true)}
+            >
+              Rotate verify token
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!canEdit || saving}
-            loading={rotating}
-            loadingLabel="Rotating…"
-            onClick={() => setRotateOpen(true)}
-          >
-            Rotate verify token
-          </Button>
-        </div>
+        ) : null}
       </div>
 
       <form
@@ -229,24 +256,50 @@ export function MessagingChannelEditor({
         />
 
         {entry.credentialFields.length > 0 ? (
-          <>
-            <div className="field-label" style={{ margin: "14px 0 8px" }}>
-              Credentials
-            </div>
-            <MessagingCredentialFields
-              fields={entry.credentialFields}
-              values={credentialValues}
-              onChange={(key, value) => {
-                setCredentialValues((current) => ({ ...current, [key]: value }));
-                clearError(`credentials.${key}`);
-                clearError("credentials");
-              }}
-              errors={errors}
-              idPrefix={`${idPrefix}-connection`}
-              disabled={!canEdit || saving || rotating}
-              channel={channel}
-            />
-          </>
+          managedByOAuthApp ? (
+            <Disclosure
+              summary="Advanced · Manual credentials"
+              open={manualCredsOpen}
+              onToggle={(event) => setManualCredsOpen(event.currentTarget.open)}
+              className="channel-advanced-disclosure"
+              style={{ marginTop: 14 }}
+            >
+              <div style={{ paddingTop: 10 }}>
+                <MessagingCredentialFields
+                  fields={entry.credentialFields}
+                  values={credentialValues}
+                  onChange={(key, value) => {
+                    setCredentialValues((current) => ({ ...current, [key]: value }));
+                    clearError(`credentials.${key}`);
+                    clearError("credentials");
+                  }}
+                  errors={errors}
+                  idPrefix={`${idPrefix}-connection`}
+                  disabled={!canEdit || saving || rotating}
+                  channel={channel}
+                />
+              </div>
+            </Disclosure>
+          ) : (
+            <>
+              <div className="field-label" style={{ margin: "14px 0 8px" }}>
+                Credentials
+              </div>
+              <MessagingCredentialFields
+                fields={entry.credentialFields}
+                values={credentialValues}
+                onChange={(key, value) => {
+                  setCredentialValues((current) => ({ ...current, [key]: value }));
+                  clearError(`credentials.${key}`);
+                  clearError("credentials");
+                }}
+                errors={errors}
+                idPrefix={`${idPrefix}-connection`}
+                disabled={!canEdit || saving || rotating}
+                channel={channel}
+              />
+            </>
+          )
         ) : null}
       </form>
 

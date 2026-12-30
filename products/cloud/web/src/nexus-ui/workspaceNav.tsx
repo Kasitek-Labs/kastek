@@ -7,6 +7,7 @@ import {
   Cpu,
   House,
   ListChecks,
+  Plug,
   Settings,
   ShieldCheck,
   Workflow,
@@ -62,6 +63,13 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroupDef[] = [
           path.startsWith("/tools/") ||
           path === "/applications" ||
           path.startsWith("/applications/"),
+      },
+      {
+        id: "connections",
+        label: "Connections",
+        path: "/connections",
+        icon: Plug,
+        match: (path) => path === "/connections" || path.startsWith("/connections/"),
       },
       { id: "knowledge", label: "Knowledge", path: "/knowledge", icon: BookOpen, match: (path) => path.startsWith("/knowledge") },
       {
@@ -164,6 +172,8 @@ export function workspaceRouteTitle(route: string): string {
     case "tools":
     case "applications":
       return segments[1] ? "Tool" : "Tools";
+    case "connections":
+      return "Connections";
     case "knowledge":
       return "Knowledge";
     case "workflows":
