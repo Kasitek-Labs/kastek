@@ -684,7 +684,7 @@ export function ChannelCreateDialog({
                           className="channel-inline-link"
                           onClick={() => {
                             close();
-                            navigate("/connections/oauth-apps");
+                            navigate("/connections");
                           }}
                         >
                           Manage
@@ -742,7 +742,7 @@ export function ChannelCreateDialog({
                         variant="outline"
                         onClick={() => {
                           close();
-                          navigate("/connections/oauth-apps");
+                          navigate("/connections");
                         }}
                       >
                         Configure Meta app

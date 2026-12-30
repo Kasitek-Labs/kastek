@@ -5,7 +5,6 @@ import { useAgentsUi } from "./context";
 import { AgentsDirectory } from "./features/AgentsDirectory";
 import { AgentDetail } from "./features/AgentDetail";
 import { OverviewScreen } from "./features/OverviewScreen";
-import type { ConnectionsTab } from "./features/ConnectionsScreen";
 import type { MemoryTab } from "./features/MemoryScreen";
 import type { DeveloperTab } from "./features/DevelopersScreen";
 import type { SettingsTab } from "./features/SettingsScreen";
@@ -94,11 +93,8 @@ export function AgentsRouteView({ route }: { route: string }) {
       }
       case "providers":
         return <ProvidersScreen />;
-      case "connections": {
-        const rawTab = segments[1];
-        const tab: ConnectionsTab = rawTab === "oauth-apps" ? "oauth-apps" : "channels";
-        return <ConnectionsScreen tab={tab} />;
-      }
+      case "connections":
+        return <ConnectionsScreen />;
       case "knowledge":
         return <KnowledgeScreen />;
       case "workflows":
@@ -131,7 +127,7 @@ export function AgentsRouteView({ route }: { route: string }) {
       case "settings": {
         const rawTab = segments[1];
         if (rawTab === "providers") return <RouteRedirect to="/providers" />;
-        if (rawTab === "oauth-apps") return <RouteRedirect to="/connections/oauth-apps" />;
+        if (rawTab === "oauth-apps") return <RouteRedirect to="/connections" />;
         const tab: SettingsTab =
           rawTab && settingsTabs.includes(rawTab as SettingsTab) ? (rawTab as SettingsTab) : "account";
         return <SettingsScreen tab={tab} />;

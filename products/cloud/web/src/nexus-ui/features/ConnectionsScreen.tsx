@@ -11,7 +11,6 @@ import {
   PageHeaderContent,
   PageHeaderTitle,
 } from "@kasitek-labs/ui/page-header";
-import { Tabs, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { useAgentsUi } from "../context";
 import { useTransportEpoch } from "../providerConnections";
 import { OAuthAppsPanel } from "./OAuthAppsPanel";
@@ -25,8 +24,6 @@ import type {
   ChannelKind,
 } from "./channels/types";
 
-export type ConnectionsTab = "channels" | "oauth-apps";
-
 function ChannelBadgeIcon({ kind }: { kind: ChannelKind }) {
   return (
     <span className="channel-kind-logo" data-kind={kind} aria-hidden="true">
@@ -39,7 +36,7 @@ function ChannelBadgeIcon({ kind }: { kind: ChannelKind }) {
   );
 }
 
-export function ConnectionsScreen({ tab }: { tab: ConnectionsTab }) {
+export function ConnectionsScreen() {
   const { navigate, runtimeMode, isAdmin, permissions, role, agents, pushToast } = useAgentsUi();
   const epoch = useTransportEpoch();
   const canEditChannels =
@@ -64,7 +61,7 @@ export function ConnectionsScreen({ tab }: { tab: ConnectionsTab }) {
     setCatalogue(null);
     setChannels([]);
     setCreateOpen(false);
-    if (runtimeMode !== "live" || tab !== "channels") {
+    if (runtimeMode !== "live") {
       setLoading(false);
       return;
     }
@@ -88,7 +85,7 @@ export function ConnectionsScreen({ tab }: { tab: ConnectionsTab }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [epoch, reloadKey, runtimeMode, tab]);
+  }, [epoch, reloadKey, runtimeMode]);
 
   const entries = catalogue?.kinds.filter((entry) => entry.implemented) ?? [];
   const createEntry = entries.find((entry) => entry.kind === createKind) ?? entries[0] ?? null;
@@ -121,182 +118,192 @@ export function ConnectionsScreen({ tab }: { tab: ConnectionsTab }) {
         <PageHeaderContent>
           <PageHeaderTitle>Connections</PageHeaderTitle>
         </PageHeaderContent>
-        {tab === "channels" && runtimeMode === "live" && catalogue && entries.length > 0 ? (
-          <PageHeaderActions>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!canEditChannels || selectableAgents.length === 0}
-              onClick={() => openCreate()}
-              title={
-                selectableAgents.length === 0
-                  ? "Create an agent first"
-                  : !canEditChannels
-                    ? "Author access is required"
-                    : undefined
-              }
-            >
-              <Icon name="Plus" size={14} /> Add channel
-            </Button>
-          </PageHeaderActions>
-        ) : null}
       </PageHeader>
 
-      <Tabs value={tab} onValueChange={(next) => navigate(`/connections/${next}`)}>
-        <TabsList aria-label="Connections sections">
-          <TabsTrigger value="channels">Channels</TabsTrigger>
-          <TabsTrigger value="oauth-apps">OAuth apps</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="stack" style={{ gap: 24 }}>
+        <section className="stack" style={{ gap: 10 }}>
+          <div className="row-between wrap" style={{ gap: 10 }}>
+            <h2 className="card-title" style={{ margin: 0 }}>
+              Channels
+            </h2>
+            {runtimeMode === "live" && catalogue && entries.length > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={!canEditChannels || selectableAgents.length === 0}
+                onClick={() => openCreate()}
+                title={
+                  selectableAgents.length === 0
+                    ? "Create an agent first"
+                    : !canEditChannels
+                      ? "Author access is required"
+                      : undefined
+                }
+              >
+                <Icon name="Plus" size={14} /> Add channel
+              </Button>
+            ) : null}
+          </div>
 
-      {tab === "oauth-apps" ? (
-        canManageOAuthApps ? (
-          <OAuthAppsPanel />
-        ) : (
-          <Card className="card card-pad">
-            <Notice tone="info">
-              {runtimeMode !== "live"
-                ? "OAuth apps require a live Agent Server connection."
-                : "Provider management access is required to view or edit OAuth apps."}
-            </Notice>
-          </Card>
-        )
-      ) : runtimeMode !== "live" ? (
-        <Card className="card card-pad">
-          <Notice tone="info">Channels require a live Agent Server connection.</Notice>
-        </Card>
-      ) : (
-        <div className="stack" style={{ gap: 12 }}>
-          {oneTimeVerifyToken ? (
+          {runtimeMode !== "live" ? (
             <Card className="card card-pad">
-              <div className="row-between wrap" style={{ marginBottom: 8 }}>
-                <div>
-                  <h3 className="card-title">{oneTimeVerifyToken.channelName} verify token</h3>
-                  <p className="card-subtitle">Shown once. Copy before leaving.</p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setOneTimeVerifyToken(null)}
-                >
-                  Dismiss
-                </Button>
-              </div>
-              <CopyField
-                value={oneTimeVerifyToken.token}
-                label="verify token"
-                copyLabel="Copy token"
-              />
-            </Card>
-          ) : null}
-
-          {loadError ? (
-            <Notice tone="error">
-              <div className="row-between wrap" style={{ gap: 8 }}>
-                <span>{loadError}</span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setReloadKey((key) => key + 1)}
-                >
-                  Retry
-                </Button>
-              </div>
-            </Notice>
-          ) : null}
-
-          {loading && !catalogue ? (
-            <Card className="card card-pad">
-              <Loading label="Loading channels…" />
-            </Card>
-          ) : channels.length === 0 ? (
-            <Card className="card card-pad">
-              {selectableAgents.length === 0 ? (
-                <EmptyState
-                  title="No agents yet"
-                  description="Create an agent before connecting a channel."
-                  actions={
-                    <Button type="button" size="sm" onClick={() => navigate("/agents?new=1")}>
-                      New agent
-                    </Button>
-                  }
-                />
-              ) : (
-                <div className="stack" style={{ gap: 12 }}>
-                  {!canEditChannels ? (
-                    <Notice tone="info">Author access is required to create channels.</Notice>
-                  ) : null}
-                  <ChannelKindLauncher
-                    entries={entries}
-                    canEdit={canEditChannels}
-                    onSelect={(kind) => openCreate(kind)}
-                  />
-                </div>
-              )}
+              <Notice tone="info">Channels require a live Agent Server connection.</Notice>
             </Card>
           ) : (
-            <div className="connections-channel-list">
-              {channels.map((channel) => (
-                <div key={channel.id} className="connections-channel-row">
-                  <div className="row" style={{ gap: 12, alignItems: "center", minWidth: 0 }}>
-                    <ChannelBadgeIcon kind={channel.kind} />
-                    <div style={{ minWidth: 0 }}>
-                      <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
-                        <span className="oauth-app-name truncate">{channel.name}</span>
-                        <StatusPill
-                          status={channel.status}
-                          tone={readinessTone(channel.readiness.reason)}
-                          label={
-                            channel.readiness.ready
-                              ? "Ready"
-                              : readinessLabel(channel.readiness.reason)
-                          }
-                        />
-                        {channel.oauthAppSource ? (
-                          <span className="connections-meta-badge">
-                            {channel.oauthAppSource === "deployment" ? "Meta app" : "Custom Meta app"}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="cell-sub truncate">
-                        {channel.agentName ?? channel.agentId} · Last event{" "}
-                        {formatLastEvent(channel.lastEventAt)}
-                      </div>
+            <div className="stack" style={{ gap: 12 }}>
+              {oneTimeVerifyToken ? (
+                <Card className="card card-pad">
+                  <div className="row-between wrap" style={{ marginBottom: 8 }}>
+                    <div>
+                      <h3 className="card-title">{oneTimeVerifyToken.channelName} verify token</h3>
+                      <p className="card-subtitle">Shown once. Copy before leaving.</p>
                     </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setOneTimeVerifyToken(null)}
+                    >
+                      Dismiss
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => navigate(`/agents/${encodeURIComponent(channel.agentId)}/channels`)}
-                  >
-                    Open
-                  </Button>
+                  <CopyField
+                    value={oneTimeVerifyToken.token}
+                    label="verify token"
+                    copyLabel="Copy token"
+                  />
+                </Card>
+              ) : null}
+
+              {loadError ? (
+                <Notice tone="error">
+                  <div className="row-between wrap" style={{ gap: 8 }}>
+                    <span>{loadError}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setReloadKey((key) => key + 1)}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                </Notice>
+              ) : null}
+
+              {loading && !catalogue ? (
+                <Card className="card card-pad">
+                  <Loading label="Loading channels…" />
+                </Card>
+              ) : channels.length === 0 ? (
+                <Card className="card card-pad">
+                  {selectableAgents.length === 0 ? (
+                    <EmptyState
+                      title="No agents yet"
+                      description="Create an agent before connecting a channel."
+                      actions={
+                        <Button type="button" size="sm" onClick={() => navigate("/agents?new=1")}>
+                          New agent
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <div className="stack" style={{ gap: 12 }}>
+                      {!canEditChannels ? (
+                        <Notice tone="info">Author access is required to create channels.</Notice>
+                      ) : null}
+                      <ChannelKindLauncher
+                        entries={entries}
+                        canEdit={canEditChannels}
+                        onSelect={(kind) => openCreate(kind)}
+                      />
+                    </div>
+                  )}
+                </Card>
+              ) : (
+                <div className="connections-channel-list">
+                  {channels.map((channel) => (
+                    <div key={channel.id} className="connections-channel-row">
+                      <div className="row" style={{ gap: 12, alignItems: "center", minWidth: 0 }}>
+                        <ChannelBadgeIcon kind={channel.kind} />
+                        <div style={{ minWidth: 0 }}>
+                          <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+                            <span className="oauth-app-name truncate">{channel.name}</span>
+                            <StatusPill
+                              status={channel.status}
+                              tone={readinessTone(channel.readiness.reason)}
+                              label={
+                                channel.readiness.ready
+                                  ? "Ready"
+                                  : readinessLabel(channel.readiness.reason)
+                              }
+                            />
+                            {channel.oauthAppSource ? (
+                              <span className="connections-meta-badge">
+                                {channel.oauthAppSource === "deployment"
+                                  ? "Meta app"
+                                  : "Custom Meta app"}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="cell-sub truncate">
+                            {channel.agentName ?? channel.agentId} · Last event{" "}
+                            {formatLastEvent(channel.lastEventAt)}
+                          </div>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          navigate(`/agents/${encodeURIComponent(channel.agentId)}/channels`)
+                        }
+                      >
+                        Open
+                      </Button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+
+              {createOpen && catalogue && createEntry && selectableAgents.length > 0 ? (
+                <ChannelCreateDialog
+                  key={createEntry.kind}
+                  agentId={selectableAgents[0]!.id}
+                  agents={selectableAgents}
+                  entry={createEntry}
+                  entries={entries}
+                  catalogue={catalogue}
+                  canEdit={canEditChannels}
+                  showKindPicker={showKindPicker}
+                  onKindChange={setCreateKind}
+                  onCreated={handleCreated}
+                  onClose={() => setCreateOpen(false)}
+                  notify={pushToast}
+                />
+              ) : null}
             </div>
           )}
+        </section>
 
-          {createOpen && catalogue && createEntry && selectableAgents.length > 0 ? (
-            <ChannelCreateDialog
-              key={createEntry.kind}
-              agentId={selectableAgents[0]!.id}
-              agents={selectableAgents}
-              entry={createEntry}
-              entries={entries}
-              catalogue={catalogue}
-              canEdit={canEditChannels}
-              showKindPicker={showKindPicker}
-              onKindChange={setCreateKind}
-              onCreated={handleCreated}
-              onClose={() => setCreateOpen(false)}
-              notify={pushToast}
-            />
-          ) : null}
-        </div>
-      )}
+        <section className="stack" style={{ gap: 10 }}>
+          <h2 className="card-title" style={{ margin: 0 }}>
+            OAuth apps
+          </h2>
+          {canManageOAuthApps ? (
+            <OAuthAppsPanel />
+          ) : (
+            <Card className="card card-pad">
+              <Notice tone="info">
+                {runtimeMode !== "live"
+                  ? "OAuth apps require a live Agent Server connection."
+                  : "Provider management access is required to view or edit OAuth apps."}
+              </Notice>
+            </Card>
+          )}
+        </section>
+      </div>
     </>
   );
 }
