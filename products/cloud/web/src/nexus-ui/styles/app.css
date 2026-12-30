@@ -814,3 +814,23 @@ button.shell-server:hover, .shell-server.is-open { background: var(--kt-hover); 
 .channel-preview-frame { height: 560px; }
 .channel-code-row { flex-direction: column; align-items: stretch; }
 }
+
+
+@layer nexus-domain {
+  .channel-kind-picker { border: 0; padding: 0; margin: 0 0 20px; min-width: 0; }
+  .channel-kind-picker legend { padding: 0; margin-bottom: 10px; }
+  .channel-kind-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
+  .channel-kind-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-surface); cursor: pointer; }
+  .channel-kind-card:hover { background: var(--kt-hover); }
+  .channel-kind-card[data-selected="true"] { border-color: var(--kt-accent); box-shadow: inset 0 0 0 1px var(--kt-accent); background: var(--kt-hover); }
+  .channel-kind-card:focus-within { outline: 2px solid var(--kt-accent); outline-offset: 3px; }
+  .channel-kind-card input { position: absolute; top: 16px; right: 16px; accent-color: var(--kt-accent); }
+  .channel-kind-logo { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 10px; background: var(--kt-hover); color: var(--kt-ink); }
+  .channel-kind-logo[data-kind="whatsapp"] { color: #25d366; }
+  .channel-kind-logo[data-kind="facebook"] { color: #5689ff; }
+  .channel-kind-logo[data-kind="instagram"] { color: #e85b9a; }
+  .channel-kind-logo[data-kind="telegram"] { color: #29a9e8; }
+  .channel-kind-label { font-weight: 600; font-size: 13px; padding-right: 16px; }
+  .channel-kind-description { color: var(--kt-muted); font-size: 12px; line-height: 1.5; }
+  .channel-kind-picker:disabled .channel-kind-card { cursor: wait; opacity: .6; }
+}

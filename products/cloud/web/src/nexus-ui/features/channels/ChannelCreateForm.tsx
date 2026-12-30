@@ -3,13 +3,8 @@ import { Button } from "@kasitek-labs/ui/button";
 import { Card } from "@kasitek-labs/ui/card";
 import { Notice } from "@kasitek-labs/ui/feedback";
 import { Field } from "@kasitek-labs/ui/fields";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@kasitek-labs/ui/select";
+import { SocialBrandIcon } from "@kasitek-labs/ui/brand";
+import { Icon } from "@kasitek-labs/ui/icons";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import {
   channelErrorMessage,
@@ -137,35 +132,38 @@ export function ChannelCreateForm({
         <Notice tone="info">Author access is required to create channels.</Notice>
       ) : (
         <form onSubmit={(event) => void createChannel(event)} noValidate>
-          {entries.length > 1 ? (
-            <div style={{ marginBottom: 12 }}>
-              <Field label="Channel type" htmlFor={`${idPrefix}-kind`}>
-                <Select
-                  value={entry.kind}
-                  onValueChange={(value) => {
-                    if (value === entry.kind) return;
-                    onKindChange(value as ChannelKind);
-                  }}
-                  disabled={busy}
+          <fieldset className="channel-kind-picker" disabled={busy}>
+            <legend className="field-label">Channel type</legend>
+            <div className="channel-kind-grid">
+              {entries.map((item) => (
+                <label
+                  key={item.kind}
+                  className="channel-kind-card"
+                  data-selected={item.kind === entry.kind}
                 >
-                  <SelectTrigger
-                    id={`${idPrefix}-kind`}
-                    className="select-input"
-                    aria-label="Channel type"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {entries.map((item) => (
-                      <SelectItem key={item.kind} value={item.kind}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+                  <input
+                    type="radio"
+                    name={`${idPrefix}-kind`}
+                    value={item.kind}
+                    checked={item.kind === entry.kind}
+                    onChange={() => onKindChange(item.kind)}
+                  />
+                  <span className="channel-kind-logo" data-kind={item.kind}>
+                    {item.kind === "website" ? (
+                      <Icon name="Globe" size={26} />
+                    ) : (
+                      <SocialBrandIcon
+                        brand={item.kind === "facebook" ? "messenger" : item.kind}
+                        size={26}
+                      />
+                    )}
+                  </span>
+                  <span className="channel-kind-label">{item.label}</span>
+                  <span className="channel-kind-description">{item.description}</span>
+                </label>
+              ))}
             </div>
-          ) : null}
+          </fieldset>
 
           {entry.requiresOrigins ? (
             <Field
