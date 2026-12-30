@@ -73,6 +73,7 @@ import { registerLibraryRoutes } from "./workflows/library.js";
 import { registerQualityRoutes } from "./workflows/quality.js";
 import { registerConnectionRoutes, resolveNexusTargetBinding } from "./workflows/connections.js";
 import { registerProviderCatalogueRoutes } from "./workflows/provider-catalogue.js";
+import { registerToolCatalogueRoutes } from "./workflows/tool-catalogue.js";
 import { registerRunnerRoutes } from "./workflows/runners.js";
 import { registerIntegrationRoutes } from "./workflows/integrations.js";
 import { registerEnvironmentRoutes } from "./workflows/environments.js";
@@ -1706,6 +1707,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   registerQualityRoutes(app, workflowDeps);
   registerConnectionRoutes(app, workflowDeps);
   registerProviderCatalogueRoutes(app, workflowDeps);
+  registerToolCatalogueRoutes(app, workflowDeps);
   registerRunnerRoutes(app, workflowDeps);
   registerIntegrationRoutes(app, workflowDeps);
   registerEnvironmentRoutes(app, workflowDeps);

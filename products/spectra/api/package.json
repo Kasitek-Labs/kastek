@@ -35,6 +35,8 @@
     "start": "node --env-file-if-exists=.env dist/composition/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "migrate": "node --env-file-if-exists=.env --import tsx src/composition/migrate.ts",
+    "catalogue:sync": "node scripts/sync-agent-tool-catalogue.mjs",
+    "catalogue:check": "node scripts/sync-agent-tool-catalogue.mjs --check",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {

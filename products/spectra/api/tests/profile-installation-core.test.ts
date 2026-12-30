@@ -738,6 +738,94 @@ test("global web search setup is blocked unless already configured and never mut
   assert.equal(client.calls.includes("saveWebSearch"), false);
 });
 
+test("portable catalogue selections resolve to builtins and MCP integration refs and block missing configuration", async () => {
+  const { store, view, client } = await setup();
+  const draft = {
+    name: "Catalogue Agent",
+    runtimeKind: "nexus",
+    instructions: "Use catalogue tools.",
+    model: { provider: "openai", model: "gpt-4.1-mini" },
+    toolCatalogueIds: ["builtin:current_time", "integration:linear"],
+  };
+  await publishRevision(store, PROFILE_ID, 1, draft);
+
+  const projected = await view.getAgentProfile(PROFILE_ID, 1);
+  assert.deepEqual(projected?.agent.builtinTools, ["current_time"]);
+  assert.deepEqual(projected?.agent.mcpCatalogueIds, ["linear"]);
+
+  const missing = await preflightProfileInstallation({
+    view,
+    profileId: PROFILE_ID,
+    revision: 1,
+    connectionId: CONNECTION_ID,
+    client: client as unknown as AgentServerClient,
+  });
+  assert.equal(missing.ok, false);
+  const missingRequirement = missing.requirements.find((entry) => entry.requirementId === "mcpCatalogue:linear");
+  assert.equal(missingRequirement?.label, "Linear");
+  assert.equal(missingRequirement?.status, "connect");
+  assert.match(missingRequirement?.detail ?? "", /not connected/i);
+  assert.match(missing.blockers.join(" "), /mcpCatalogue:linear/);
+  assert.equal(client.agentsMap.size, 0);
+
+  client.mcpRows = [{ id: "mcp-linear", name: "Linear", status: "connected", catalogue_id: "linear" }];
+  client.toolsValue.push({
+    id: "dest-linear",
+    name: "linear_tool",
+    kind: "mcp",
+    schema: { type: "object", properties: {} },
+    config: { mcp: { connectionId: "mcp-linear" } },
+  });
+  const ready = await preflightProfileInstallation({
+    view,
+    profileId: PROFILE_ID,
+    revision: 1,
+    connectionId: CONNECTION_ID,
+    client: client as unknown as AgentServerClient,
+  });
+  assert.equal(ready.ok, true, ready.blockers.join("; "));
+  const readyRequirement = ready.requirements.find((entry) => entry.requirementId === "mcpCatalogue:linear");
+  assert.equal(readyRequirement?.status, "ready");
+  assert.equal(readyRequirement?.selected?.destinationToolId, "dest-linear");
+
+  const installed = await installProfile({
+    view,
+    profileId: PROFILE_ID,
+    revision: 1,
+    connectionId: CONNECTION_ID,
+    client: client as unknown as AgentServerClient,
+    idempotencyKey: "catalogue-install",
+  });
+  assert.equal(installed.installation.status, "installed");
+  const deployedConfig = client.agentsMap.get(installed.installation.agentId)!.versions[0]!.config as Record<string, unknown>;
+  assert.deepEqual(deployedConfig.builtinTools, ["current_time"]);
+  assert.deepEqual(deployedConfig.toolIds, ["dest-linear"]);
+});
+
+test("unknown portable catalogue selections produce an explicit installation blocker", async () => {
+  const { store, view, client } = await setup();
+  await publishRevision(store, PROFILE_ID, 1, {
+    name: "Unknown catalogue Agent",
+    runtimeKind: "nexus",
+    instructions: "Use an unknown tool.",
+    model: { provider: "openai", model: "gpt-4.1-mini" },
+    toolCatalogueIds: ["builtin:not_a_real_tool"],
+  });
+  const preflight = await preflightProfileInstallation({
+    view,
+    profileId: PROFILE_ID,
+    revision: 1,
+    connectionId: CONNECTION_ID,
+    client: client as unknown as AgentServerClient,
+  });
+  assert.equal(preflight.ok, false);
+  const requirement = preflight.requirements.find((entry) => entry.requirementId === "toolCatalogue:builtin:not_a_real_tool");
+  assert.equal(requirement?.status, "unsupported");
+  assert.match(requirement?.detail ?? "", /not available in this Spectra catalogue version/i);
+  assert.match(preflight.blockers.join(" "), /toolCatalogue:builtin:not_a_real_tool/);
+  assert.equal(client.agentsMap.size, 0);
+});
+
 test("upgrade and rebind require fresh approval for changed permissions and mutate only the installation-owned agent", async () => {
   const { store, view, client } = await setup();
   await publishRevision(store, PROFILE_ID, 1, baseDraft());

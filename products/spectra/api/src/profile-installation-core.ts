@@ -24,6 +24,7 @@ import type {
   WorkspaceConnectionRecord,
 } from "@kasitek/evals-contracts";
 import type { SpectraEvalStoreView } from "./environment-store.js";
+import { toolCatalogueEntry } from "./tool-catalogue.js";
 
 /* ------------------------------------------------------------------ errors */
 
@@ -1090,6 +1091,21 @@ async function buildInstallationPlan(input: InstallationPlanInput): Promise<Inst
   for (const id of skippedInput) {
     if (!toolConfigIds.includes(id)) warnings.push(`Skipped tool config ${id} is not present in this profile revision.`);
   }
+  for (const unknownCatalogueId of stringArray(profile.agent.metadata?.spectraUnknownToolCatalogueIds)) {
+    const requirementId = `toolCatalogue:${unknownCatalogueId}`;
+    const detail = `Tool catalogue selection ${unknownCatalogueId} is not available in this Spectra catalogue version; update the profile tool selection.`;
+    requirements.push({
+      requirementId,
+      kind: "tool",
+      label: unknownCatalogueId,
+      required: true,
+      status: "unsupported",
+      options: [],
+      detail,
+      action: { kind: "manual_setup", label: "Update profile tools" },
+    });
+    addUnique(blockers, `${requirementId}: ${detail}`);
+  }
 
   const installationId = input.installationId ?? existingInstallation?.id;
   if (!existingInstallation && input.mode === "install" && raw.destinationId) {
@@ -1458,10 +1474,12 @@ async function buildInstallationPlan(input: InstallationPlanInput): Promise<Inst
   /* ------------------------------------------------------- mcpCatalogueIds */
   for (const catalogueId of stringArray(profile.agent.mcpCatalogueIds)) {
     const requirementId = `mcpCatalogue:${catalogueId}`;
+    const catalogueEntry = toolCatalogueEntry(`integration:${catalogueId}`);
+    const catalogueLabel = catalogueEntry?.name ?? catalogueId;
     const baseRequirement = {
       requirementId,
       kind: "mcp_catalogue" as const,
-      label: catalogueId,
+      label: catalogueLabel,
       required: true,
       options: [] as InstallationRequirementOption[],
     };
@@ -1482,7 +1500,7 @@ async function buildInstallationPlan(input: InstallationPlanInput): Promise<Inst
       const requirement: InstallationRequirement = {
         ...baseRequirement,
         status: "connect",
-        detail: `MCP catalogue connection ${catalogueId} is not connected on this server.`,
+        detail: `MCP catalogue integration ${catalogueLabel} (${catalogueId}) is not connected on this server.`,
         action: { kind: "connect", label: "Connect catalogue MCP", ...(raw.endpoint ? { url: raw.endpoint } : {}), note: "Connect and finish setup on the destination server." },
       };
       requirements.push(requirement);

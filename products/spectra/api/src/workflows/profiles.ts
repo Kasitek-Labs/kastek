@@ -272,6 +272,15 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
       issues.push({ path: "toolRefs", message: error instanceof Error ? error.message : "Invalid toolRefs" });
     }
   }
+  if (input.toolCatalogueIds !== undefined) {
+    try {
+      const ids = arrayOfStrings(input.toolCatalogueIds, "toolCatalogueIds", { max: 128 });
+      if (ids?.some((id) => id.length > 200)) issues.push({ path: "toolCatalogueIds", message: "toolCatalogueIds contains an entry that is too long" });
+      else if (ids) draft.toolCatalogueIds = ids;
+    } catch (error) {
+      issues.push({ path: "toolCatalogueIds", message: error instanceof Error ? error.message : "Invalid toolCatalogueIds" });
+    }
+  }
   let declaredToolConfigIds: string[] | undefined;
   if (input.toolConfigIds !== undefined) {
     try {
