@@ -229,9 +229,8 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
 
       await page.getByRole("link", { name: "← Suites" }).click();
       await page.waitForURL("**/direct/suites");
-      await page.getByRole("link", { name: "New suite" }).click();
-      await page.waitForURL("**/direct/suites/new");
-      await page.getByRole("heading", { name: "New suite", level: 1 }).waitFor();
+      await page.getByRole("button", { name: "New suite" }).click();
+      await page.getByRole("dialog", { name: "New suite" }).waitFor();
       await page.locator("summary").filter({ hasText: /^Suite options$/ }).click();
       await page.getByLabel("Suite id").fill("refund-check");
       await page.getByLabel("Suite name", { exact: true }).fill("Refund policy replies");

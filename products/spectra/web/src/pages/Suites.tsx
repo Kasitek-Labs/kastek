@@ -186,6 +186,7 @@ export function SuitesPage() {
   const base = suiteBasePath(mode);
   const query = useQuery(["suites", sourceKey, epoch], (signal) => client.listSuites(signal));
   const [importOpen, setImportOpen] = useState(false);
+  const [newSuiteOpen, setNewSuiteOpen] = useState(false);
 
   return (
     <div className="page">
@@ -200,8 +201,8 @@ export function SuitesPage() {
             Import
           </Button>
           {canEdit ? (
-            <Button asChild>
-              <Link to={`${base}/new`}>New suite</Link>
+            <Button type="button" onClick={() => setNewSuiteOpen(true)}>
+              New suite
             </Button>
           ) : null}
         </div>
@@ -243,6 +244,15 @@ export function SuitesPage() {
           onClose={() => setImportOpen(false)}
           onImported={(id) => {
             setImportOpen(false);
+            navigate(`${base}/${id}`);
+          }}
+        />
+      ) : null}
+      {newSuiteOpen ? (
+        <NewSuiteModal
+          onClose={() => setNewSuiteOpen(false)}
+          onCreated={(id) => {
+            setNewSuiteOpen(false);
             navigate(`${base}/${id}`);
           }}
         />
@@ -442,6 +452,24 @@ function RevisionsPanel({
         </p>
       ) : null}
     </section>
+  );
+}
+
+function NewSuiteModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+  return (
+    <Modal title="New suite" onClose={onClose} xl>
+      <SuiteEditor
+        isNew
+        suite={null}
+        revisions={[]}
+        revisionsLoading={false}
+        revisionsError={null}
+        onReload={() => undefined}
+        onReloadRevisions={() => undefined}
+        onCreated={onCreated}
+        onDeleted={onClose}
+      />
+    </Modal>
   );
 }
 
@@ -1149,6 +1177,7 @@ export function SuiteDetailPage() {
   const navigate = useNavigate();
   const base = suiteBasePath(mode);
   const isNew = suiteId === "new";
+  const [newSuiteOpen, setNewSuiteOpen] = useState(false);
   const suiteQuery = useQuery(
     ["suite", sourceKey, epoch, suiteId],
     (signal) => client.getSuite(suiteId, signal),
@@ -1170,20 +1199,32 @@ export function SuiteDetailPage() {
           <div>
             <span className="eyebrow">Suite authoring</span>
             <h1>New suite</h1>
-            <p className="muted">Define tasks, conversation messages and graders, then validate before publishing.</p>
+            <p className="muted">Define tasks, messages and graders, then publish.</p>
           </div>
         </header>
-        <SuiteEditor
-          isNew
-          suite={null}
-          revisions={[]}
-          revisionsLoading={false}
-          revisionsError={null}
-          onReload={() => undefined}
-          onReloadRevisions={() => undefined}
-          onCreated={(id) => navigate(`${base}/${id}`)}
-          onDeleted={() => navigate(base)}
-        />
+        {canEdit ? (
+          <EmptyState
+            title="No draft open"
+            actions={
+              <Button type="button" onClick={() => setNewSuiteOpen(true)}>
+                New suite
+              </Button>
+            }
+          >
+            Open the editor to create a suite.
+          </EmptyState>
+        ) : (
+          <EmptyState title="Read only">Editing suites requires author access.</EmptyState>
+        )}
+        {newSuiteOpen ? (
+          <NewSuiteModal
+            onClose={() => setNewSuiteOpen(false)}
+            onCreated={(id) => {
+              setNewSuiteOpen(false);
+              navigate(`${base}/${id}`);
+            }}
+          />
+        ) : null}
       </div>
     );
   }
