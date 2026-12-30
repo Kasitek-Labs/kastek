@@ -155,6 +155,8 @@ function NewRunModalDialog({
   const [providerConnectionId, setProviderConnectionId] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [syncingTargets, setSyncingTargets] = useState(false);
+  const syncedConnectionsRef = useRef("");
 
   const requestClose = () => {
     if (busy) return;
@@ -169,6 +171,41 @@ function NewRunModalDialog({
   );
   const suitesQuery = useQuery(["new-run-suites", workspaceId, epoch], (signal) => managedApi.suites(workspaceId, signal), true);
   const targetsQuery = useQuery(["new-run-targets", workspaceId, epoch], (signal) => managedApi.targets(workspaceId, signal), true);
+  const agentConnectionsQuery = useQuery(
+    ["new-run-agent-connections", workspaceId, epoch],
+    (signal) => managedApi.connections(workspaceId, signal),
+    tab === "quick",
+  );
+  const agentServerConnections: Array<Record<string, unknown>> = Array.isArray(agentConnectionsQuery.data?.agentServers)
+    ? (agentConnectionsQuery.data.agentServers as Array<Record<string, unknown>>)
+    : [];
+  const agentServerSyncKey = agentServerConnections
+    .map((connection) => String(connection.id ?? ""))
+    .filter(Boolean)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (tab !== "quick" || !agentServerSyncKey || syncedConnectionsRef.current === agentServerSyncKey) return;
+    syncedConnectionsRef.current = agentServerSyncKey;
+    let cancelled = false;
+    setSyncingTargets(true);
+    void Promise.all(
+      agentServerConnections
+        .map((connection) => String(connection.id ?? ""))
+        .filter(Boolean)
+        .map((connectionId) => managedApi.syncConnectionTargets(workspaceId, connectionId).catch(() => null)),
+    )
+      .then((results) => {
+        if (cancelled) return;
+        if (results.some((result) => result && result.created > 0)) targetsQuery.reload();
+      })
+      .finally(() => {
+        if (!cancelled) setSyncingTargets(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentServerConnections, agentServerSyncKey, tab, targetsQuery.reload, workspaceId]);
 
   const activePlans = useMemo(
     () => (plansQuery.data ?? []).filter((plan) => plan.status !== "archived"),
@@ -630,7 +667,7 @@ function NewRunModalDialog({
                 <Label htmlFor="new-run-target">Target</Label>
                 <Select value={chosenTarget?.id ?? ""} onValueChange={setTargetId}>
                   <SelectTrigger id="new-run-target" aria-label="Run target" disabled={targets.length === 0} className="w-full">
-                    <SelectValue />
+                    <SelectValue placeholder={syncingTargets ? "Loading connected agents…" : targets.length === 0 ? "No targets yet" : undefined} />
                   </SelectTrigger>
                   <SelectContent>
                     {targets.map((target) => (
@@ -640,6 +677,10 @@ function NewRunModalDialog({
                     ))}
                   </SelectContent>
                 </Select>
+                {syncingTargets ? <span className="muted small">Adding connected agents as targets…</span> : null}
+                {!syncingTargets && targets.length === 0 ? (
+                  <span className="muted small">Connect an agent server or add a target first.</span>
+                ) : null}
               </div>
 
               {chosenTarget?.kind === "codex" || chosenTarget?.kind === "opencode" ? (() => {

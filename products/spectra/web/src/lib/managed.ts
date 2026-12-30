@@ -802,6 +802,11 @@ export const managedApi = {
     ),
   connectAgentServer: (workspaceId: string, input: Record<string, unknown>) =>
     request<Record<string, any>>(`/api/workspaces/${workspaceId}/connections/agent-servers`, { method: "POST", body: input }),
+  syncConnectionTargets: (workspaceId: string, connectionId: string) =>
+    request<{ created: number; targets: Array<Record<string, unknown>> }>(
+      `/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}/sync-targets`,
+      { method: "POST", body: {} },
+    ),
   connectionHealth: (workspaceId: string, connectionId?: string, signal?: AbortSignal) =>
     request<{ connections: Array<Record<string, any>> }>(
       `/api/workspaces/${workspaceId}/connections/health${connectionId ? `?id=${encodeURIComponent(connectionId)}` : ""}`,

@@ -427,6 +427,74 @@ export async function resolveAgentConnectionCredentials(
   return { record, baseUrl, token: agentTokenOf(deps, record) };
 }
 
+export async function syncAgentConnectionTargets(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  connectionId: string,
+  createdBy: string | null = null,
+): Promise<{ created: number; targets: Array<Record<string, unknown>> }> {
+  const record = await getData(deps, workspaceId, "agent_connections", connectionId);
+  if (!record) throw notFound("Connection");
+  const baseUrl = String(record.baseUrl ?? "").replace(/\/+$/, "");
+  if (!baseUrl) throw badRequest("Agent server connection has no base URL");
+  const token = agentTokenOf(deps, record);
+  const probe = await probeAgentServer(deps, baseUrl, token);
+  const summaries = probe.agents
+    .slice(0, 50)
+    .map(publicAgentRow)
+    .filter((agent) => typeof agent.id === "string" && agent.id.length > 0);
+  await putData(deps, workspaceId, "agent_connections", connectionId, {
+    ...record,
+    agents: summaries,
+    updatedAt: nowIso(),
+  });
+  const existingTargets = await deps.store.listTargets(workspaceId);
+  const coveredAgents = new Set<string>();
+  for (const target of existingTargets) {
+    if (target.kind !== "nexus") continue;
+    const config = target.config as NexusTargetConfig;
+    if (config.connectionId === connectionId) coveredAgents.add(config.agentId);
+  }
+  let created = 0;
+  const targets: Array<Record<string, unknown>> = [];
+  for (const agent of summaries) {
+    const agentId = String(agent.id);
+    if (coveredAgents.has(agentId)) continue;
+    let detail: Awaited<ReturnType<typeof fetchAgentServerDetail>>;
+    try {
+      detail = await fetchAgentServerDetail(deps, baseUrl, token, agentId);
+    } catch {
+      continue;
+    }
+    const versionById = new Map(detail.versions.map((version) => [version.id, version]));
+    const deployment = detail.deployments
+      .filter((entry) => versionById.has(entry.version_id))
+      .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
+    const version = deployment ? versionById.get(deployment.version_id) : undefined;
+    if (!deployment || !version) continue;
+    const name = typeof agent.name === "string" && agent.name.trim() ? agent.name.trim() : agentId;
+    const model = typeof agent.model === "string" && agent.model.trim() ? agent.model.trim() : undefined;
+    const target = await deps.store.createTarget({
+      workspaceId,
+      name,
+      kind: "nexus",
+      config: {
+        connectionId,
+        agentId,
+        versionId: version.id,
+        deploymentId: deployment.id,
+        agentName: name,
+        agentVersion: version.version,
+        ...(model ? { model } : {}),
+      },
+      createdBy,
+    });
+    created += 1;
+    targets.push({ ...target, kind: "agent-target" });
+  }
+  return { created, targets };
+}
+
 async function storeAgentConnection(
   deps: WorkflowDeps,
   workspaceId: string,
@@ -672,6 +740,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       authType: "apiKey",
       agentCount: probe.agents.length,
     });
+    await syncAgentConnectionTargets(deps, workspaceId, String(record.id), ctx.account.id).catch(() => undefined);
     return reply.code(201).send({ connection: publicAgentConnection(record), agents: probe.agents });
   });
 
@@ -796,6 +865,8 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
         error: null,
         updatedAt: nowIso(),
       });
+      const createdBy = typeof session.createdBy === "string" && session.createdBy ? session.createdBy : null;
+      await syncAgentConnectionTargets(deps, workspaceId, String(record.id), createdBy).catch(() => undefined);
       return html(200, "Connected — you can close this window.");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -960,6 +1031,13 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       },
       agents,
     };
+  });
+
+  app.post("/api/workspaces/:workspaceId/connections/:connectionId/sync-targets", async (request) => {
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canEdit(request, workspaceId);
+    const connectionId = String(getParams(request).connectionId ?? "");
+    return await syncAgentConnectionTargets(deps, workspaceId, connectionId, ctx.account.id);
   });
 
   app.get("/api/workspaces/:workspaceId/connections/:connectionId/agents/:agentId", async (request) => {
