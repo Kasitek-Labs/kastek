@@ -27,6 +27,7 @@ import {
   channelFieldErrorMap,
   channelsApi,
 } from "./channelsApi";
+import { normalizeOriginInput } from "./channelUtils";
 import { MessagingCredentialFields } from "./MessagingCredentialFields";
 import { MessagingRoutingFields } from "./MessagingRoutingFields";
 import { launchWhatsappEmbeddedSignup } from "./metaEmbeddedSignup";
@@ -50,7 +51,7 @@ import type {
 function originsFromText(value: string): string[] {
   return value
     .split(/[\n,]+/)
-    .map((entry) => entry.trim())
+    .map((entry) => normalizeOriginInput(entry))
     .filter(Boolean);
 }
 
@@ -430,7 +431,7 @@ export function ChannelCreateDialog({
               setErrors({});
               setFormError(null);
             }}
-            placeholder="https://example.com"
+            placeholder="example.com"
             rows={3}
             disabled={anyBusy}
           />

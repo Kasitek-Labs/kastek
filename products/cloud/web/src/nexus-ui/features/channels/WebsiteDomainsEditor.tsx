@@ -10,6 +10,7 @@ import {
   channelsApi,
   isChannelRevisionConflict,
 } from "./channelsApi";
+import { normalizeOriginInput } from "./channelUtils";
 import type { AgentChannel, ChannelCatalogue } from "./types";
 
 export function WebsiteDomainsEditor({
@@ -49,7 +50,7 @@ export function WebsiteDomainsEditor({
   const addOrigin = (event?: FormEvent) => {
     event?.preventDefault();
     if (!canEdit || atLimit) return;
-    const value = pendingOrigin.trim();
+    const value = normalizeOriginInput(pendingOrigin);
     if (!value) return;
     setOrigins((current) => [...current, value]);
     setPendingOrigin("");
@@ -157,7 +158,7 @@ export function WebsiteDomainsEditor({
           aria-label="Origin"
           value={pendingOrigin}
           onChange={(event) => setPendingOrigin(event.target.value)}
-          placeholder="https://example.com"
+          placeholder="example.com"
           disabled={!canEdit || atLimit}
           style={{ flex: "1 1 260px", minWidth: 0 }}
         />

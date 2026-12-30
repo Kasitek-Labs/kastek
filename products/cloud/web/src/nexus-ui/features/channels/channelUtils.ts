@@ -61,6 +61,22 @@ export function formatLastEvent(value: string | null | undefined): string {
   return date.toLocaleString();
 }
 
+/** Normalize a user-entered domain or URL into an exact HTTP(S) origin. */
+export function normalizeOriginInput(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return trimmed;
+    return url.origin;
+  } catch {
+    return candidate;
+  }
+}
+
 /** Wrap the server-delivered preview script in a minimal isolated iframe document. */
 export function buildPreviewDocument(script: string): string {
   const safeScript = script.replace(/<\/script/gi, "<\\/script");
