@@ -1,0 +1,1 @@
+{"id":"template-01","category":"overview","question":"What is the purpose and scope of this agent?","expected_sources":["knowledge/01-overview.md"],"expected_facts":["replace with grounded overview fact"],"must_not_claim":["replace with forbidden claim"]}

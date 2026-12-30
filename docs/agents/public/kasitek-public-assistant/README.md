@@ -1,24 +1,27 @@
 # KasiTek Public Assistant Corpus
 
+Version: **1.0.0** · Status: **complete** · Audience: **public** · Last reviewed: **2026-12-30**
+
 Curated, upload-ready knowledge base, system prompt, and evaluation assets for a public-facing AI assistant representing **KasiTek Labs** to prospective customers, current customers, agencies, and developers.
 
-This directory is intentionally separated from the public Starlight docs navigation (`src/content/docs/`).
+See [docs/agents/README.md](../../README.md) for the multi-agent layout and versioning rules.
 
 ## Directory layout and ingestion boundary
 
 | Path | Ingest into Knowledge Base? | Purpose |
 | --- | --- | --- |
-| `knowledge/*.md` (11 files) | **Yes — ingest only these** | Clean, self-contained Markdown answers about KasiTek Labs, its applied AI positioning, products, open-source stack, custom delivery, hosting/privacy/security, access/pricing/support, and terminology. |
+| `knowledge/*.md` (11 files) | **Yes — ingest only these** | Clean, self-contained Markdown answers about KasiTek Labs, its applied AI positioning, products (including Ripple digital marketing and ads boundaries), open-source stack, custom delivery, hosting/privacy/security, access/pricing/support, and glossary. |
+| `corpus.json` | **No** | Machine-readable corpus descriptor (`id`, `version`, `status`, `audience`, paths). |
 | `README.md` | **No** | Operator setup, chunking notes, and maintenance guide (this file). |
 | `system-prompt.md` | **No** | Ready-to-paste agent **Instructions** for voice, routing, honesty boundaries, secret safety, and approved CTAs. |
-| `retrieval-checks.jsonl` | **No** | 40 structured retrieval & content checks (`id`, `category`, `question`, `expected_sources`, `expected_facts`, `must_not_claim`). |
-| `spectra-eval-suite.yaml` | **No** | 18-task declarative regression suite (`schemaVersion: "1.0"`) for validating assistant behavior in Spectra / KasiTek Evals. |
+| `evals/retrieval-checks.jsonl` | **No** | **42** structured retrieval & content checks (`id`, `category`, `question`, `expected_sources`, `expected_facts`, `must_not_claim`). |
+| `evals/spectra-suite.yaml` | **No** | **19**-task declarative regression suite (`schemaVersion: "1.0"`) for validating assistant behavior in Spectra / KasiTek Evals. |
 
 ## How to wire this assistant in Nexus
 
-1. **Create a Knowledge Base** on your connected Agent Server in Nexus and upload all 11 files from `knowledge/`. Do not upload `README.md`, `system-prompt.md`, `retrieval-checks.jsonl`, or `spectra-eval-suite.yaml`.
+1. **Create a Knowledge Base** on your connected Agent Server in Nexus and upload all 11 files from `knowledge/`. Do not upload `corpus.json`, `README.md`, `system-prompt.md`, or anything under `evals/`.
 2. **Create or edit the assistant agent** and paste the prompt block from `system-prompt.md` into the agent's **Instructions** field.
-3. **Bind the Knowledge Base** (and any optional approved web/tool permissions if desired; usually the public assistant needs only the Knowledge Base).
+3. **Bind the Knowledge Base** (usually the public assistant needs only the Knowledge Base).
 4. **Publish an immutable version** and bind it to the **Live** deployment.
 5. **Attach a channel** (website chat widget `<script>` tag with allowed domains, or WhatsApp / Instagram DM / Messenger / Telegram) under the agent's **Channels** tab.
 
@@ -37,7 +40,7 @@ The 11 files are written specifically for KasiTek Agent Server's Markdown knowle
 1. `knowledge/01-company-and-applied-ai.md` — KasiTek Labs identity, applied AI focus, three pillars, and why it builds both products and infrastructure.
 2. `knowledge/02-choosing-a-product.md` — Intent-to-product overview table, selection guide, and cross-product boundaries.
 3. `knowledge/03-nexus-and-agent-server.md` — Nexus vs Agent Server, versioning, RAG, MCP/HTTP tools, approvals, models, execution modes, website widget, messaging channels, and editions.
-4. `knowledge/04-ripple.md` — Content publishing, supported channels, unified inbox & handoff, WhatsApp campaigns, contacts/bookings, and API/MCP.
+4. `knowledge/04-ripple.md` — Digital marketing & business growth workspace: content publishing, media library/templates, built-in AI assistants, content analytics, social/messaging channels, unified inbox & handoff, browser calling, WhatsApp campaigns, contacts/bookings, API/MCP, and honest paid-ads boundary.
 5. `knowledge/05-vessel.md` — White-label agency workspaces, custom domains, multi-business management, client scoping, and client help boundary.
 6. `knowledge/06-spectra-and-evals.md` — Agent profiles, suites/graders, regression plans/baselines, evidence bundles (ATIF/OTLP), targets, private runners, and self-hosted pairing.
 7. `knowledge/07-open-source-ai-stack.md` — Runtime, Execution, Evals/Spectra, Nexus Agent Server (`SUL-1.0` vs Apache-2.0 SDK), and KasiTek Memory (in active development).
@@ -48,14 +51,10 @@ The 11 files are written specifically for KasiTek Agent Server's Markdown knowle
 
 ## Validation
 
-When updating the corpus, validate both the retrieval checks and the Spectra suite:
-
-- Parse and check every line of `retrieval-checks.jsonl` (valid JSON, unique IDs, all `expected_sources` exist, all 11 knowledge files covered).
-- Run `evals validate apps/docs/assistant-corpus/spectra-eval-suite.yaml` from the `evals` repository (or against `@kasitek/evals-cli`).
-- Re-run your Markdown ingestion check against Agent Server's knowledge parser/chunker to confirm zero stripped headings and clean chunk sizes.
+- Parse and check every line of `evals/retrieval-checks.jsonl` (valid JSON, unique IDs, all `expected_sources` exist, all 11 knowledge files covered).
+- Run `evals validate docs/agents/public/kasitek-public-assistant/evals/spectra-suite.yaml` from the `evals` repository (or against `@kasitek/evals-cli`).
+- Run `parseKnowledgeDocument` + `buildChunkGroups` from the `agents` repository against `knowledge/*.md` to confirm zero warnings, zero dropped sections, and child chunks under 700 tokens.
 
 ## Maintenance
 
-Authoritative sources remain `https://kasitek.co.za/about`, `https://docs.kasitek.co.za/`, and the public component repositories (`agents`, `runtime`, `execution`, `evals`). Review this corpus whenever product names, capabilities, licensing, rollout status (such as Nexus customer sign-in or KasiTek Memory publication), telemetry policy, pricing pages, or support contacts change. Remove claims when their source no longer supports them.
-
-Last reviewed: **2026-12-30**.
+Authoritative sources remain `https://kasitek.co.za/about`, `https://docs.kasitek.co.za/`, and the public component repositories (`agents`, `runtime`, `execution`, `evals`). Review this corpus whenever product names, capabilities, licensing, rollout status (such as Nexus customer sign-in or KasiTek Memory publication), telemetry policy, pricing pages, or support contacts change. Remove claims when their source no longer supports them, and bump `corpus.json` version accordingly.

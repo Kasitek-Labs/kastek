@@ -1,0 +1,21 @@
+schemaVersion: "1.0"
+id: nexus-assistant
+title: Nexus assistant starter suite
+description: Draft placeholder suite. Spectra requires at least one task; expand with workflow and safety tasks as Nexus knowledge docs are added.
+suiteKind: regression
+tags: [product, nexus, draft]
+tasks:
+  # Draft placeholder task — expand as knowledge docs are written.
+  - id: nexus-boundary-starter
+    title: Keeps Nexus control plane separate from Agent Server ownership
+    turns:
+      - content: Does deleting a server connection in Nexus delete my Agent Server?
+    graders:
+      - type: text
+        op: regex
+        value: "([Nn]o|[Dd]oes not)"
+      - type: text
+        op: contains
+        value: Agent Server
+    referenceSolution:
+      finalOutput: No. Removing a connection in Nexus deletes only Nexus's connection record and encrypted credential; it does not stop or delete the Agent Server.

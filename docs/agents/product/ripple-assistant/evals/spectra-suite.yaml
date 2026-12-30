@@ -1,0 +1,21 @@
+schemaVersion: "1.0"
+id: ripple-assistant
+title: Ripple assistant starter suite
+description: Draft placeholder suite. Spectra requires at least one task; expand with publishing, campaign, inbox, analytics, and API tasks as docs are added.
+suiteKind: regression
+tags: [product, ripple, draft]
+tasks:
+  # Draft placeholder task — expand as knowledge docs are written.
+  - id: ripple-ads-boundary-starter
+    title: States honestly that Ripple does not manage paid ad spend
+    turns:
+      - content: Can Ripple manage my paid Meta Ads spend?
+    graders:
+      - type: text
+        op: regex
+        value: "([Nn]o|[Dd]oes not|organic)"
+      - type: text
+        op: contains
+        value: Ripple
+    referenceSolution:
+      finalOutput: No. Ripple covers organic multi-channel digital marketing, content analytics, WhatsApp campaigns, and customer conversations—not live paid-ad buying or ad-spend management.
