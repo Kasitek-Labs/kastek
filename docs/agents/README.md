@@ -15,7 +15,7 @@ This directory lives under `docs/agents/` (separate from `apps/docs/`, which bui
 
 | ID | Audience | Product | Version | Status | Path | Focus |
 | --- | --- | --- | --- | --- | --- | --- |
-| `kasitek-public-assistant` | `public` | `kasitek-labs` | `1.0.0` | `complete` | [`public/kasitek-public-assistant/`](public/kasitek-public-assistant/) | Public-facing assistant for prospects, customers, agencies, and developers (11 docs, 42 retrieval checks, 19 Spectra tasks). |
+| `kasitek-public-assistant` | `public` | `kasitek-labs` | `1.0.1` | `complete` | [`public/kasitek-public-assistant/`](public/kasitek-public-assistant/) | Public-facing assistant for prospects, customers, agencies, and developers (11 docs, 42 retrieval checks, 19 Spectra tasks). |
 | `nexus-assistant` | `product` | `nexus` | `0.1.0-draft` | `draft` | [`product/nexus-assistant/`](product/nexus-assistant/) | In-app assistant for connecting Agent Servers, configuring agents/tools/approvals/channels, and troubleshooting runs. |
 | `spectra-assistant` | `product` | `spectra` | `0.1.0-draft` | `draft` | [`product/spectra-assistant/`](product/spectra-assistant/) | In-app assistant for authoring suites/graders, managing baselines and targets, triaging evidence, and pairing runners. |
 | `ripple-assistant` | `product` | `ripple` | `0.1.0-draft` | `draft` | [`product/ripple-assistant/`](product/ripple-assistant/) | In-app assistant for digital marketing workflows, content publishing, analytics, WhatsApp campaigns, inbox, calls, and API/MCP. |
