@@ -68,7 +68,7 @@ function integrationEntries(): ToolCatalogueEntry[] {
   return AGENT_TOOL_CATALOGUE_SNAPSHOT.integrations.map((entry) => ({
     id: `${INTEGRATION_CATALOGUE_PREFIX}${entry.id}`,
     name: entry.name,
-    description: `${entry.description} Tools are discovered on the destination Agent Server during installation.`,
+    description: entry.description,
     kind: "integration",
     icon: entry.icon.text,
     installation: {

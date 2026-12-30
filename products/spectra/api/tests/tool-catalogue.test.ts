@@ -49,7 +49,8 @@ test("tool catalogue exposes real builtin and MCP integration definitions with w
     for (const tool of integrations) {
       assert.equal(tool.installation.runtime, "agent-server");
       assert.equal(tool.installation.mapping, "mcpCatalogueIds");
-      assert.match(tool.description, /discovered on the destination Agent Server during installation/i);
+      assert.ok(tool.description.length > 0);
+      assert.equal(tool.description.includes("discovered on the destination Agent Server"), false);
       assert.equal(tool.inputSchema, undefined);
       assert.equal(tool.outputSchema, undefined);
       assert.equal(tool.configurationFields[0].name, "connection");
