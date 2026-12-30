@@ -846,14 +846,6 @@
     min-width: 0;
   }
 
-  /* The product wrapper owns the border and scrolling for wrapped tables. */
-  :where(.spectra-console-root:not(.spectra-public-surface)) .table-wrap > [data-slot="table-container"] {
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    overflow: visible;
-  }
-
   :where(.spectra-console-root:not(.spectra-public-surface)) .data-table {
     width: 100%;
     border-collapse: collapse;
@@ -3122,4 +3114,15 @@
 @media (max-width: 700px) {
   .task-inspection .trial-files { grid-template-columns: minmax(0, 1fr); }
   .trial-files nav { max-height: 12rem; border-inline-end: 0; border-bottom: 1px solid var(--kt-line); }
+}
+
+/* Wrapped tables use the product wrapper as their sole frame and scroll area.
+   This belongs with component adapters so the shared shell cannot override it. */
+@layer components {
+  :where(.spectra-console-root:not(.spectra-public-surface)) .table-wrap > [data-slot="table-container"] {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
 }
