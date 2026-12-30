@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@kasitek-labs/ui/dialog";
 import { Icon } from "@kasitek-labs/ui/icons";
 import { Input } from "@kasitek-labs/ui/input";
-import { Popover } from "@kasitek-labs/ui/popover";
 import { ToolIcon } from "@kasitek-labs/ui/tool-icon";
 
 export type ToolPickerOptionKind = "builtin" | "integration" | "configured" | "legacy";
@@ -34,7 +34,7 @@ export interface ToolPickerProps {
   noMatchMessage?: string;
   disabled?: boolean;
   addLabel?: string;
-  popoverLabel?: string;
+  dialogLabel?: string;
   searchLabel?: string;
   searchPlaceholder?: string;
 }
@@ -88,7 +88,7 @@ export function ToolPicker({
   noMatchMessage = "No matching tools.",
   disabled = false,
   addLabel = "Add tools",
-  popoverLabel = "Add tools",
+  dialogLabel = "Add tools",
   searchLabel = "Search tools",
   searchPlaceholder,
 }: ToolPickerProps) {
@@ -121,17 +121,8 @@ export function ToolPicker({
   const hasOptions = sections.some((section) => section.options.length > 0);
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={onOpenChange}
-      placement="bottom-end"
-      offset={6}
-      role="dialog"
-      label={popoverLabel}
-      initialFocusRef={searchRef}
-      className="profile-wizard-tool-picker-popover"
-      style={{ width: "min(720px, calc(100vw - 32px))", height: "min(600px, calc(100dvh - 32px))" }}
-      trigger={
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger asChild>
         <Button
           id={id}
           type="button"
@@ -143,9 +134,29 @@ export function ToolPicker({
           <Icon name="Plus" size={14} aria-hidden="true" />
           {addLabel}
         </Button>
-      }
-    >
-      <div className="profile-wizard-tool-picker-panel">
+      </DialogTrigger>
+      <DialogContent
+        showCloseButton
+        aria-describedby={undefined}
+        className="profile-wizard-tool-picker-dialog"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 0,
+          padding: 0,
+          overflow: "hidden",
+          width: "min(1040px, calc(100vw - 48px))",
+          height: "min(720px, calc(100dvh - 48px))",
+          maxWidth: "none",
+        }}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          searchRef.current?.focus();
+        }}
+      >
+        <DialogHeader className="profile-wizard-tool-picker-header">
+          <DialogTitle>{dialogLabel}</DialogTitle>
+        </DialogHeader>
         <div className="profile-wizard-tool-picker-search">
           <Input
             ref={searchRef}
@@ -162,7 +173,7 @@ export function ToolPicker({
         <div
           className="profile-wizard-tool-picker-list"
           role="listbox"
-          aria-label={popoverLabel}
+          aria-label={dialogLabel}
           aria-multiselectable="true"
         >
           {loading ? (
@@ -207,12 +218,7 @@ export function ToolPicker({
             ))
           )}
         </div>
-        <div className="profile-wizard-tool-picker-footer">
-          <Button variant="ghost" size="sm" type="button" onClick={() => onOpenChange(false)}>
-            Done
-          </Button>
-        </div>
-      </div>
-    </Popover>
+      </DialogContent>
+    </Dialog>
   );
 }
