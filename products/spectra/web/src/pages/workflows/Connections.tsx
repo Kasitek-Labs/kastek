@@ -452,7 +452,7 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
   const addLabel = variant === "direct" ? "Add connection" : "Add agent server";
 
   const [connectOpen, setConnectOpen] = useState(false);
-  const [connectTab, setConnectTab] = useState<"apiKey" | "oauth">("apiKey");
+  const [connectTab, setConnectTab] = useState<"apiKey" | "oauth">("oauth");
   const [label, setLabel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -468,7 +468,7 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
 
   const openConnect = () => {
     action.clear();
-    setConnectTab("apiKey");
+    setConnectTab("oauth");
     setConnectOpen(true);
   };
 
@@ -647,34 +647,9 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
         >
           <Tabs value={connectTab} onValueChange={(value) => setConnectTab(value as "apiKey" | "oauth")}>
             <TabsList aria-label="Connection method">
-              <TabsTrigger value="apiKey">API key</TabsTrigger>
               <TabsTrigger value="oauth">OAuth</TabsTrigger>
+              <TabsTrigger value="apiKey">API key</TabsTrigger>
             </TabsList>
-            <TabsContent value="apiKey">
-              <form className="stack" onSubmit={connectAgent}>
-                <Label className="field">
-                  <span>Base URL</span>
-                  <Input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
-                </Label>
-                <Label className="field">
-                  <span>API key</span>
-                  <Input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" />
-                </Label>
-                <Label className="field">
-                  <span>Name (optional)</span>
-                  <Input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Local Agent Server" />
-                </Label>
-                <ActionFeedback error={action.error} />
-                <div className="modal-actions">
-                  <Button variant="outline" type="button" onClick={closeConnect}>
-                    Cancel
-                  </Button>
-                  <Button variant="default" type="submit" disabled={action.busy || !baseUrl.trim() || !apiKey}>
-                    Connect agent server
-                  </Button>
-                </div>
-              </form>
-            </TabsContent>
             <TabsContent value="oauth">
               <div className="stack">
                 {oauthState?.status === "ready" ? (() => {
@@ -711,7 +686,7 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
                       <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
                         <Button asChild variant="default" size="sm">
                           <a href={String(oauthState.authUrl)} target="_blank" rel="noopener noreferrer">
-                            Open authorization page
+                            Connect
                           </a>
                         </Button>
                       </div>
@@ -750,6 +725,31 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
                   </form>
                 )}
               </div>
+            </TabsContent>
+            <TabsContent value="apiKey">
+              <form className="stack" onSubmit={connectAgent}>
+                <Label className="field">
+                  <span>Base URL</span>
+                  <Input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
+                </Label>
+                <Label className="field">
+                  <span>API key</span>
+                  <Input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" />
+                </Label>
+                <Label className="field">
+                  <span>Name (optional)</span>
+                  <Input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Local Agent Server" />
+                </Label>
+                <ActionFeedback error={action.error} />
+                <div className="modal-actions">
+                  <Button variant="outline" type="button" onClick={closeConnect}>
+                    Cancel
+                  </Button>
+                  <Button variant="default" type="submit" disabled={action.busy || !baseUrl.trim() || !apiKey}>
+                    Connect agent server
+                  </Button>
+                </div>
+              </form>
             </TabsContent>
           </Tabs>
         </Modal>
