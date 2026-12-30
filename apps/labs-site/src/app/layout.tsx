@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
+import { widgetScriptUrl } from "@/lib/site-config";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -29,6 +30,7 @@ export default function RootLayout({
       <body>
         {children}
         <Analytics />
+        {widgetScriptUrl ? <script async src={widgetScriptUrl} /> : null}
       </body>
     </html>
   );
