@@ -6,10 +6,10 @@
 
 ## What agencies can do in Vessel
 
-- **Branded workspaces and custom domains** — Create one or more private businesses under an agency partner account, each with its own business name, logo, colors, hosted portal address, or custom portal domain (for example, `portal.youragency.com`), plus configured email sending for branded invitations.
-- **Multi-business management** — Switch between businesses from a single partner account and keep each business's branding, staff access, and client records isolated.
-- **Scoped client accounts and invitations** — Separate agency staff roles from client user roles and invite client users via email activation links (`/activate?token=...`). Each client user sees only the records linked to their own client account—never another client's workspace or data.
-- **Agency workflows and modules** — Manage clients, leads, content, reporting, nurturing, AEO, voice, reputation, and ad creatives according to team roles and enabled modules.
+- **Branded workspaces and custom domains:** Create one or more private businesses under an agency partner account, each with its own business name, logo, colors, hosted portal address, or custom portal domain (for example, `portal.youragency.com`), plus configured email sending for branded invitations.
+- **Multi-business management:** Switch between businesses from a single partner account and keep each business's branding, staff access, and client records isolated.
+- **Scoped client accounts and invitations:** Separate agency staff roles from client user roles and invite client users via email activation links (`/activate?token=...`). Each client user sees only the records linked to their own client account, never another client's workspace or data.
+- **Agency workflows and modules:** Manage clients, leads, content, reporting, nurturing, AEO, voice, reputation, and ad creatives according to team roles and enabled modules.
 
 ## What invited agency clients see and how they get help
 

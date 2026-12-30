@@ -15,7 +15,7 @@ Start with the business or engineering goal you want to solve:
 
 ## Choosing between Nexus, Ripple, Vessel, Spectra, and Studio
 
-- **Choose Nexus and Agent Server** when you want to configure, deploy, monitor, and govern AI agents—binding tools, MCP servers, HTTP actions, knowledge documents, approvals, website chat widgets, and messaging channels like WhatsApp, Instagram DM, Facebook Messenger, or Telegram.
+- **Choose Nexus and Agent Server** when you want to configure, deploy, monitor, and govern AI agents, binding tools, MCP servers, HTTP actions, knowledge documents, approvals, website chat widgets, and messaging channels like WhatsApp, Instagram DM, Facebook Messenger, or Telegram.
 - **Choose Ripple** when your team needs a digital marketing and business growth workspace to schedule and publish social content, track content analytics, use built-in AI Research/Content/Campaign assistants, run WhatsApp template campaigns, manage contacts, bookings, and browser calling, and answer customer enquiries in a unified inbox with human handoff.
 - **Choose Vessel** when you run an agency or service business and need private, branded workspaces and custom-domain portals where invited clients can view only their own leads and conversations.
 - **Choose Spectra** when you already build or operate AI agents and want declarative test suites, saved baselines, task-level trajectory evidence, and deterministic CI regression gates.
@@ -25,7 +25,7 @@ Start with the business or engineering goal you want to solve:
 
 Yes, the products are designed to complement one another across the lifecycle of AI systems and business operations. For example, a team can evaluate an agent revision in **Spectra** against a saved baseline before promoting or updating that agent on a **Nexus**-connected Agent Server, or integrate **Ripple** into external workflows and agents via its public REST API, CLI, and OAuth MCP support.
 
-At the same time, every product maintains its own workspace, database, and authorization boundary. Using one KasiTek product—or sharing a KasiTek Identity account—does not merge data across Nexus, Ripple, Vessel, or Spectra.
+At the same time, every product maintains its own workspace, database, and authorization boundary. Using one KasiTek product (or sharing a KasiTek Identity account) does not merge data across Nexus, Ripple, Vessel, or Spectra.
 
 ## Further reading
 
