@@ -17,6 +17,24 @@ test("profile progress survives reopening, is scoped, and clears explicitly", ()
     assert.equal(readProfileDraft(profileDraftKey("user1", "managed:workspace2")), null);
     clearProfileDraft(key);
     assert.equal(readProfileDraft(key), null);
+    entries.set(key, JSON.stringify({
+      version: 1,
+      step: "model",
+      state: {
+        ...createProfileCreateState(),
+        name: "Old draft",
+        instructions: "Help",
+        providerKey: "preset:openai",
+        providerPreset: "openai",
+        providerName: "OpenAI",
+        model: "old-preset-default",
+      },
+    }));
+    const legacy = readProfileDraft(key);
+    assert.equal(legacy?.state.providerKey, "preset:openai");
+    assert.equal(legacy?.state.providerPreset, "openai");
+    assert.equal(legacy?.state.model, "old-preset-default");
+    clearProfileDraft(key);
     entries.set(key, "invalid JSON");
     assert.equal(readProfileDraft(key), null);
     Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("Unavailable"); } });

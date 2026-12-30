@@ -1,4 +1,8 @@
-import type { JsonObject, ProviderConnectionRecord } from "./types";
+import type {
+  JsonObject,
+  ProviderCatalogueModel,
+  ProviderCatalogueProvider,
+} from "./types";
 import type { WorkflowMode } from "./workflow";
 
 export type ProfileCreateStep = "basics" | "model" | "tools" | "review";
@@ -28,15 +32,13 @@ export interface ProfileCreateState {
   knowledgeBases: ProfileKnowledgeBaseDraft[];
 }
 
-export interface ProfileProviderChoice {
+export interface ProfileProviderOption {
   key: string;
-  source: "connection" | "preset";
-  id: string;
+  providerId: string;
+  profileProvider: string;
   name: string;
-  preset: string;
-  defaultModel: string;
-  configuredModel: string;
-  hasApiKey?: boolean;
+  protocol?: string;
+  modelsAvailable: boolean;
 }
 
 export type ProfileFieldErrors = Record<string, string>;
@@ -83,44 +85,139 @@ export function parseProviderChoiceKey(value: string): { source: "connection" | 
   return { source, id };
 }
 
-function textValue(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
+/** Provider IDs may arrive from older drafts as "preset:<id>" or "connection:<id>" keys. */
+export function canonicalProviderId(value: string): string {
+  const trimmed = value.trim();
+  const parsed = parseProviderChoiceKey(trimmed);
+  return parsed.source ? parsed.id : trimmed;
 }
 
-export function buildProviderChoices(
+export function profileProviderId(state: Pick<ProfileCreateState, "providerPreset">): string {
+  return canonicalProviderId(state.providerPreset);
+}
+
+export function buildCatalogueProviderOptions(
   mode: WorkflowMode,
-  providers: ProviderConnectionRecord[],
-  presets: Array<Record<string, unknown>>,
-): { configured: ProfileProviderChoice[]; presets: ProfileProviderChoice[] } {
-  const configured = providers.map((provider) => ({
-    key: providerChoiceKey("connection", provider.id),
-    source: "connection" as const,
-    id: provider.id,
-    name: provider.name || provider.id,
-    preset: provider.preset,
-    defaultModel: provider.model ?? "",
-    configuredModel: provider.model ?? "",
-    ...(provider.hasApiKey !== undefined ? { hasApiKey: provider.hasApiKey } : {}),
-  }));
-  if (mode !== "managed") return { configured, presets: [] };
-  const representedPresets = new Set(configured.map((choice) => choice.preset));
-  const presetChoices: ProfileProviderChoice[] = [];
-  for (const raw of presets) {
-    const id = textValue(raw.id);
-    if (!id || representedPresets.has(id)) continue;
-    const defaultModel = textValue(raw.defaultModel);
-    if (!defaultModel) continue;
-    presetChoices.push({
-      key: providerChoiceKey("preset", id),
-      source: "preset",
-      id,
-      name: textValue(raw.name) || id,
-      preset: id,
-      defaultModel,
-      configuredModel: "",
+  providers: ProviderCatalogueProvider[],
+): ProfileProviderOption[] {
+  const options: ProfileProviderOption[] = [];
+  const seen = new Set<string>();
+  for (const provider of providers) {
+    const providerId = provider.id.trim();
+    if (!providerId) continue;
+    const key = mode === "direct" ? providerChoiceKey("connection", providerId) : providerId;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const profileProvider = provider.profileProvider?.trim() || providerId;
+    options.push({
+      key,
+      providerId,
+      profileProvider,
+      name: provider.name?.trim() || providerId,
+      ...(provider.protocol?.trim() ? { protocol: provider.protocol.trim() } : {}),
+      modelsAvailable: provider.modelsAvailable !== false,
     });
   }
-  return { configured, presets: presetChoices };
+  return options;
+}
+
+export function resolveProfileProvider(
+  state: Pick<ProfileCreateState, "providerKey" | "providerPreset">,
+  providers: ProfileProviderOption[],
+): ProfileProviderOption | null {
+  const key = state.providerKey.trim();
+  if (key) {
+    const exact = providers.find((provider) => provider.key === key);
+    if (exact) return exact;
+    const candidate = canonicalProviderId(key);
+    const byKey = providers.find(
+      (provider) => provider.providerId === candidate || provider.profileProvider === candidate,
+    );
+    if (byKey) return byKey;
+  }
+  const preset = canonicalProviderId(state.providerPreset);
+  if (preset) {
+    return (
+      providers.find(
+        (provider) => provider.profileProvider === preset || provider.providerId === preset,
+      ) ?? null
+    );
+  }
+  return null;
+}
+
+export function modelCatalogueHelper(mode: WorkflowMode): string {
+  return mode === "direct"
+    ? "Live providers configured on this server; destination availability is verified on install."
+    : "Advertised in the provider catalogue; destination availability is verified on install.";
+}
+
+function searchTerms(query: string): string[] {
+  return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+export function matchesCatalogueSearch(values: Array<string | undefined>, query: string): boolean {
+  const terms = searchTerms(query);
+  if (terms.length === 0) return true;
+  const haystack = values.filter(Boolean).join(" ").toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
+export function filterCatalogueProviders(
+  providers: ProfileProviderOption[],
+  query: string,
+): ProfileProviderOption[] {
+  return providers.filter((provider) =>
+    matchesCatalogueSearch(
+      [provider.name, provider.providerId, provider.profileProvider, provider.protocol, provider.key],
+      query,
+    ),
+  );
+}
+
+export function filterCatalogueModels(
+  models: ProviderCatalogueModel[],
+  query: string,
+): ProviderCatalogueModel[] {
+  return models.filter((model) =>
+    matchesCatalogueSearch([model.id, model.name], query),
+  );
+}
+
+function compactTokenCount(value: number): string {
+  if (value >= 1_000_000) return `${Math.round((value / 1_000_000) * 10) / 10}M`;
+  if (value >= 1_000) return `${Math.round(value / 1_000)}K`;
+  return String(value);
+}
+
+export function formatModelMetadata(model: ProviderCatalogueModel): string {
+  const parts: string[] = [];
+  if (typeof model.contextLength === "number" && model.contextLength > 0) {
+    parts.push(`${compactTokenCount(model.contextLength)} context`);
+  }
+  if (typeof model.maxOutputTokens === "number" && model.maxOutputTokens > 0) {
+    parts.push(`${compactTokenCount(model.maxOutputTokens)} output`);
+  }
+  if (model.supportsTools === true) parts.push("Tools");
+  else if (model.supportsTools === false) parts.push("No tools");
+  return parts.join(" · ");
+}
+
+export function providerOptionDescription(provider: ProfileProviderOption): string {
+  const parts: string[] = [];
+  if (provider.protocol) parts.push(provider.protocol);
+  if (!provider.modelsAvailable) parts.push("No published models");
+  return parts.join(" · ");
+}
+
+/** Keep a restored model only when it is present in the fetched published catalogue. */
+export function reconcileCatalogueModel(
+  currentModel: string,
+  models: ProviderCatalogueModel[],
+): string {
+  const trimmed = currentModel.trim();
+  if (!trimmed) return "";
+  return models.some((model) => model.id === trimmed) ? trimmed : "";
 }
 
 export function validateProfileBasics(state: ProfileCreateState): ProfileFieldErrors {
@@ -134,7 +231,7 @@ export function validateProfileBasics(state: ProfileCreateState): ProfileFieldEr
 
 export function validateProfileModel(state: ProfileCreateState): ProfileFieldErrors {
   const errors: ProfileFieldErrors = {};
-  if (!state.providerKey || !state.providerPreset.trim()) errors.provider = "Select a provider.";
+  if (!state.providerKey || !profileProviderId(state)) errors.provider = "Select a provider.";
   if (!state.model.trim()) errors.model = "Select a model.";
   return errors;
 }
@@ -179,7 +276,7 @@ export function buildProfileDraft(mode: WorkflowMode, state: ProfileCreateState)
   const description = state.description.trim();
   const instructions = state.instructions.trim();
   const model: JsonObject = {
-    provider: state.providerPreset.trim(),
+    provider: profileProviderId(state),
     model: state.model.trim(),
   };
   const toolConfigIds = [...new Set(state.toolIds.map((id) => id.trim()).filter(Boolean))];

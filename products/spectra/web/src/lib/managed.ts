@@ -736,6 +736,16 @@ export const managedApi = {
     }),
 
   /* -------------------------------------------------------- connections */
+  providerCatalogue: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ providers: Array<Record<string, any>>; source?: string; updatedAt?: string; error?: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/provider-catalogue`,
+      { signal },
+    ),
+  providerCatalogueModels: (workspaceId: string, providerId: string, signal?: AbortSignal) =>
+    request<{ provider: string; models: Array<Record<string, any>>; source?: string; updatedAt?: string; error?: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/provider-catalogue/${encodeURIComponent(providerId)}/models`,
+      { signal },
+    ),
   providerPresets: (workspaceId: string, signal?: AbortSignal) =>
     request<{ presets: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/connections/provider-presets`, { signal }),
   oauthStatus: (workspaceId: string, signal?: AbortSignal) =>

@@ -1162,6 +1162,43 @@ export interface ConnectionsOverview {
   oauth: { supported: boolean; replacement?: string };
 }
 
+export interface ProviderCatalogueProvider {
+  id: string;
+  name: string;
+  protocol?: string;
+  modelsAvailable: boolean;
+  /** Canonical provider identifier written to profile drafts when it differs from the catalogue entry ID. */
+  profileProvider?: string;
+}
+
+export interface ProviderCatalogueResponseError {
+  code?: string;
+  message: string;
+}
+
+export interface ProviderCatalogue {
+  providers: ProviderCatalogueProvider[];
+  source?: string;
+  updatedAt?: string;
+  error?: ProviderCatalogueResponseError;
+}
+
+export interface ProviderCatalogueModel {
+  id: string;
+  name?: string;
+  contextLength?: number;
+  maxOutputTokens?: number;
+  supportsTools?: boolean;
+}
+
+export interface ProviderCatalogueModels {
+  provider: string;
+  models: ProviderCatalogueModel[];
+  source?: string;
+  updatedAt?: string;
+  error?: ProviderCatalogueResponseError;
+}
+
 
 /* --------------------------------------------------- evaluation environments */
 

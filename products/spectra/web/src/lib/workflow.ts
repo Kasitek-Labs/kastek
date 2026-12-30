@@ -42,6 +42,9 @@ import type {
   PrivateRunnerRecord,
   ProfilePreflight,
   ProfileRevisionRecord,
+  ProviderCatalogue,
+  ProviderCatalogueModel,
+  ProviderCatalogueModels,
   ProviderConnectionRecord,
   Run,
   TrustCheckResult,
@@ -335,6 +338,8 @@ export interface WorkflowClient {
 
   connectionsOverview(signal?: AbortSignal): Promise<ConnectionsOverview>;
   profileProviders(signal?: AbortSignal): Promise<ProviderConnectionRecord[]>;
+  providerCatalogue(signal?: AbortSignal): Promise<ProviderCatalogue>;
+  providerCatalogueModels(providerId: string, signal?: AbortSignal): Promise<ProviderCatalogueModels>;
   providerPresets(signal?: AbortSignal): Promise<Array<Record<string, unknown>>>;
   providerModels(id: string, signal?: AbortSignal): Promise<{ provider: string; models: Array<{ id: string; name?: string }> }>;
   listTools(signal?: AbortSignal): Promise<WorkflowTool[]>;
@@ -969,6 +974,81 @@ export function normalizeConnections(raw: Record<string, unknown>, mode: Workflo
       supported: Boolean(oauth.supported),
       ...(oauth.replacement ? { replacement: str(oauth.replacement) } : {}),
     },
+  };
+}
+
+function normalizeCatalogueError(value: unknown): { code?: string; message: string } | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const error = rec(value);
+  const message = str(error.message).trim();
+  if (!message) return undefined;
+  const code = str(error.code).trim();
+  return { ...(code ? { code } : {}), message };
+}
+
+export function normalizeProviderCatalogue(raw: Record<string, unknown>): ProviderCatalogue {
+  const providers = arr(raw.providers)
+    .map((item) => {
+      const entry = rec(item);
+      const id = str(entry.id).trim();
+      if (!id) return null;
+      const protocol = str(entry.protocol).trim();
+      const profileProvider = str(entry.profileProvider).trim();
+      return {
+        id,
+        name: str(entry.name).trim() || id,
+        ...(protocol ? { protocol } : {}),
+        modelsAvailable: entry.modelsAvailable !== false,
+        ...(profileProvider ? { profileProvider } : {}),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const source = str(raw.source).trim();
+  const updatedAt = str(raw.updatedAt).trim();
+  const error = normalizeCatalogueError(raw.error);
+  return {
+    providers,
+    ...(source ? { source } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(error ? { error } : {}),
+  };
+}
+
+export function normalizeProviderCatalogueModels(
+  raw: Record<string, unknown>,
+  fallbackProvider = "",
+): ProviderCatalogueModels {
+  const models = arr(raw.models)
+    .map((item): ProviderCatalogueModel | null => {
+      const entry = rec(item);
+      const id = str(entry.id).trim();
+      if (!id) return null;
+      const name = str(entry.name).trim();
+      const contextLength = typeof entry.contextLength === "number" && Number.isFinite(entry.contextLength) && entry.contextLength > 0
+        ? entry.contextLength
+        : undefined;
+      const maxOutputTokens = typeof entry.maxOutputTokens === "number" && Number.isFinite(entry.maxOutputTokens) && entry.maxOutputTokens > 0
+        ? entry.maxOutputTokens
+        : undefined;
+      return {
+        id,
+        ...(name ? { name } : {}),
+        ...(contextLength !== undefined ? { contextLength } : {}),
+        ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+        ...(typeof entry.supportsTools === "boolean" ? { supportsTools: entry.supportsTools } : {}),
+      };
+    })
+    .filter((item): item is ProviderCatalogueModel => Boolean(item));
+  const provider = str(raw.provider).trim() || fallbackProvider;
+  const source = str(raw.source).trim();
+  const updatedAt = str(raw.updatedAt).trim();
+  const error = normalizeCatalogueError(raw.error);
+  return {
+    provider,
+    models,
+    ...(source ? { source } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(error ? { error } : {}),
   };
 }
 
@@ -2507,6 +2587,14 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       const result = await managedApi.connections(workspaceId, signal);
       return normalizeConnections(result, "managed").providers;
     },
+    async providerCatalogue(signal) {
+      const result = await managedApi.providerCatalogue(workspaceId, signal);
+      return normalizeProviderCatalogue(result);
+    },
+    async providerCatalogueModels(providerId, signal) {
+      const result = await managedApi.providerCatalogueModels(workspaceId, providerId, signal);
+      return normalizeProviderCatalogueModels(result, providerId);
+    },
     async providerPresets(signal) {
       const result = await managedApi.providerPresets(workspaceId, signal);
       return result.presets.map((item) => rec(item));
@@ -3505,6 +3593,27 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     async profileProviders(signal) {
       const result = await directApi.providerConfigs(connection, token, directOptions(signal));
       return arr(result.providers).map((item) => normalizeProvider(rec(item)));
+    },
+    async providerCatalogue(signal) {
+      const result = await directApi.providerConfigs(connection, token, directOptions(signal));
+      const providers = arr(result.providers)
+        .map((item) => {
+          const raw = rec(item);
+          const provider = normalizeProvider(raw);
+          return {
+            id: provider.id,
+            name: provider.name,
+            protocol: provider.preset,
+            modelsAvailable: true,
+            profileProvider: provider.preset,
+          };
+        })
+        .filter((provider) => provider.id);
+      return { providers, source: "live-provider-settings" };
+    },
+    async providerCatalogueModels(providerId, signal) {
+      const result = await directApi.providerModels(connection, token, providerId, directOptions(signal));
+      return normalizeProviderCatalogueModels(result as Record<string, unknown>, providerId);
     },
     async providerPresets() {
       return unsupported(
