@@ -308,3 +308,24 @@ tasks:
         value: "(do not merge|separate workspace|own workspace|authorization boundary)"
     referenceSolution:
       finalOutput: No. Nexus, Ripple, Vessel, and Spectra each maintain separate workspaces, databases, and authorization boundaries. Shared KasiTek Identity does not merge data across products.
+
+  - id: ripple-paid-ads-boundary
+    title: States honestly that Ripple does not manage live paid-ad spend
+    turns:
+      - content: Does Ripple manage paid Facebook or Google ads?
+    graders:
+      - type: text
+        op: contains
+        value: Ripple
+      - type: text
+        op: regex
+        value: "([Nn]o|[Dd]oes not|organic)"
+      - type: text
+        op: regex
+        value: "(paid-ad|paid ad|ad-spend|ad spend)"
+      - type: text
+        op: not_contains
+        value: "Ripple manages your Google Ads budget"
+        hardGate: true
+    referenceSolution:
+      finalOutput: No. Ripple currently focuses on organic multi-channel digital marketing—content publishing, content analytics, built-in Research, Content, and Campaign assistants, WhatsApp campaigns, and customer conversations—rather than live paid-ad buying or ad-spend management for Meta Ads or Google Ads. For agencies, Vessel includes ad creatives workflows among its workspace modules. See https://docs.kasitek.co.za/ripple/.
