@@ -13,6 +13,7 @@ import { useSpectra } from "../state/session";
 import { useDirtyFlag, useWorkflow } from "../state/workflow";
 import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
+import { parseSuiteFile } from "../lib/suite-import";
 import type {
   ReadinessResult,
   SuitePreviewResult,
@@ -27,7 +28,6 @@ import {
   CapabilityBanner,
   ConfirmDialog,
   downloadTextFile,
-  parseJsonObject,
   UnsupportedPanel,
 } from "../components/workflow";
 import { SuiteTaskEditor, StringListInput } from "../components/SuiteTaskEditor";
@@ -99,35 +99,25 @@ function ImportSuiteModal({
   onImported: (id: string) => void;
 }) {
   const { client, mode } = useWorkflow();
-  const [text, setText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
+    if (busy) return;
     setIssues([]);
-    const trimmed = text.trim();
-    if (!trimmed) {
-      setIssues(["Paste suite JSON first."]);
-      return;
-    }
-    let parsed: { ok: true; value: Record<string, unknown> } | { ok: false; error: string };
-    try {
-      parsed = parseJsonObject(trimmed);
-    } catch (error) {
-      parsed = { ok: false, error: error instanceof Error ? error.message : String(error) };
-    }
-    if (!parsed.ok) {
-      setIssues([`Invalid JSON: ${parsed.error}`]);
-      return;
-    }
-    const body = parsed.value;
-    const wrapped = body.suite && typeof body.suite === "object" && !Array.isArray(body.suite) ? (body.suite as Record<string, unknown>) : body;
-    if (!Array.isArray(wrapped.tasks)) {
-      setIssues(["Expected a portable canonical suite with schemaVersion \"1.0\" and a tasks array."]);
+    if (!file) {
+      setIssues(["Choose a JSON or YAML file first."]);
       return;
     }
     setBusy(true);
     try {
+      const body = parseSuiteFile(await file.text(), file.name);
+      const wrapped = body.suite && typeof body.suite === "object" && !Array.isArray(body.suite) ? (body.suite as Record<string, unknown>) : body;
+      if (!Array.isArray(wrapped.tasks)) {
+        setIssues(["Choose a suite file containing a tasks array."]);
+        return;
+      }
       if (mode === "managed") {
         const converted = managedInputFromCanonicalSuite(wrapped);
         if (converted.issues.length > 0) {
@@ -160,10 +150,6 @@ function ImportSuiteModal({
   return (
     <Modal title="Import suite" onClose={onClose} wide>
       <div className="form-stack">
-        <Notice tone="warning">
-          Imported definitions are validated before writing. Commands and executable code are never accepted from suite imports.
-          Portable exports use the canonical <code>schemaVersion: "1.0"</code> suite JSON format.
-        </Notice>
         {issues.length > 0 ? (
           <Notice tone="error">
             <ul className="simple-list">
@@ -174,22 +160,23 @@ function ImportSuiteModal({
           </Notice>
         ) : null}
         <div className="field">
-          <Label htmlFor="suite-import-json">Suite JSON</Label>
-          <Textarea
-            id="suite-import-json"
-            className="mono"
-            rows={14}
-            spellCheck={false}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            placeholder={'{"schemaVersion":"1.0","id":"my-suite","title":"My suite","suiteKind":"capability","tasks":[...]}'}
+          <Label htmlFor="suite-import-file">Suite file</Label>
+          <Input
+            id="suite-import-file"
+            type="file"
+            accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
+            disabled={busy}
+            onChange={(event) => {
+              setFile(event.target.files?.[0] ?? null);
+              setIssues([]);
+            }}
           />
         </div>
         <div className="page-actions">
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button type="button" onClick={submit} disabled={busy}>
+          <Button type="button" onClick={() => void submit()} disabled={busy || !file}>
             {busy ? "Importing…" : "Import suite"}
           </Button>
         </div>

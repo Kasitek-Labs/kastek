@@ -295,7 +295,7 @@ export const managedApi = {
     request<{ run: Run; created: boolean }>(`/api/workspaces/${workspaceId}/runs`, {
       method: "POST",
       headers: { "idempotency-key": idempotencyKey },
-      body: { ...extra, suiteId, targetId, idempotencyKey },
+      body: { ...extra, ...(suiteId ? { suiteId } : {}), targetId, idempotencyKey },
     }),
   run: (workspaceId: string, runId: string, signal?: AbortSignal) =>
     request<RunDetail>(`/api/workspaces/${workspaceId}/runs/${runId}`, { signal }),

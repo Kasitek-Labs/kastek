@@ -33,6 +33,7 @@ import type {
   RunCoverage,
   RunRecord,
   SuiteCase,
+  SuiteRecord,
   SuiteRequirement,
   TargetKind,
   WorkspaceLimits,
@@ -948,7 +949,16 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const ctx = await canRun(request, workspaceId);
     const body = z
       .object({
-        suiteId: z.uuid(),
+        suiteId: z.uuid().optional(),
+        suite: z
+          .object({
+            name: z.string().trim().min(1).max(120),
+            description: z.string().max(2000).optional(),
+            cases: z.array(z.unknown()).max(500).optional(),
+            requirements: z.array(z.unknown()).max(200).optional(),
+            tasks: z.array(z.unknown()).max(500).optional(),
+          })
+          .optional(),
         targetId: z.uuid(),
         idempotencyKey: z.string().trim().min(1).max(120).optional(),
         runnerId: z.string().trim().min(1).max(64).optional(),
@@ -1037,67 +1047,104 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       admission?: RunRecord["admission"];
       pinnedResources?: RunRecord["pinnedResources"];
     } = {};
-    const suiteForAdmission = await store.getSuite(workspaceId, body.suiteId);
     const targetForAdmission = await store.getTarget(workspaceId, body.targetId);
-    if (!suiteForAdmission) throw notFound("Suite");
     if (!targetForAdmission) throw notFound("Target");
     const existingIdempotentRun = idempotencyKey
       ? await store.getRunByIdempotencyKey(workspaceId, idempotencyKey)
       : null;
-    if (!existingIdempotentRun && (targetForAdmission.kind === "nexus" || suiteRequiresNativeAdmission(suiteForAdmission))) {
-      const { readiness, inspection } = await evaluateTargetReadiness({
-        store,
-        secretKey,
-        workspaceId,
-        suite: suiteForAdmission,
-        suiteVersion: suiteForAdmission.version,
-        target: targetForAdmission,
-      });
-      const admission = admitReadiness({
-        suite: suiteForAdmission,
-        readiness,
-        allowPartial: body.allowPartial === true,
-      });
-      if (!admission.admitted) {
-        const code = admission.errorCode ?? "READINESS_BLOCKED";
-        const message =
-          code === "NO_ELIGIBLE_TASKS"
-            ? "No eligible tasks are ready for this target"
-            : code === "EMPTY_SELECTION"
-              ? "Suite has no tasks to run"
-              : code === "INVALID_SELECTION"
-                ? "Task selection is invalid"
-                : "Suite is not ready for this target";
-        throw readinessConflict(code, message, readiness, admission.blockers);
-      }
-      admissionPayload = {
-        requestedTaskIds: admission.originalTaskIds,
-        executedTaskIds: admission.executedTaskIds,
-        skippedTasks: admission.skippedTasks,
-        coverage: {
-          selected: admission.originalTaskIds.length,
-          executed: admission.executedTaskIds.length,
-          skipped: admission.skippedTasks.length,
-          complete:
-            admission.skippedTasks.length === 0 &&
-            admission.executedTaskIds.length === admission.originalTaskIds.length,
-          skippedTaskIds: admission.skippedTasks.map((task) => task.taskId),
-        },
-        admission,
-        pinnedResources: pinnedResourcesForInspection(inspection),
-      };
+    if (existingIdempotentRun) {
+      return reply.code(200).send({ run: existingIdempotentRun, created: false });
     }
-    const result = await store.createRun({
-      workspaceId,
-      suiteId: body.suiteId,
-      targetId: body.targetId,
-      idempotencyKey,
-      createdBy: ctx.account.id,
-      createdByEmail: ctx.account.email,
-      createdByName: ctx.account.displayName,
-      privateRunnerId,
-      ...admissionPayload,
-    });
+    let ephemeralSuiteId: string | null = null;
+    let suiteForAdmission: SuiteRecord | null = null;
+    if (body.suite) {
+      if (body.suiteId) throw badRequest("Provide either suiteId or suite, not both", "SUITE_AMBIGUOUS");
+      const prepared = prepareSuiteWrite(body.suite);
+      suiteForAdmission = await store.createSuite({
+        workspaceId,
+        name: body.suite.name,
+        description: body.suite.description ?? "",
+        cases: prepared.cases ?? [],
+        requirements: prepared.requirements ?? [],
+        tasks: prepared.tasks ?? [],
+        ephemeral: true,
+        createdBy: ctx.account.id,
+      });
+      ephemeralSuiteId = suiteForAdmission.id;
+    } else {
+      if (!body.suiteId) throw badRequest("suiteId or suite is required", "SUITE_REQUIRED");
+      suiteForAdmission = await store.getSuite(workspaceId, body.suiteId);
+      if (!suiteForAdmission) throw notFound("Suite");
+    }
+    const discardEphemeralSuite = async () => {
+      if (!ephemeralSuiteId) return;
+      await store.deleteSuite(workspaceId, ephemeralSuiteId).catch(() => undefined);
+    };
+    try {
+      if (targetForAdmission.kind === "nexus" || suiteRequiresNativeAdmission(suiteForAdmission)) {
+        const { readiness, inspection } = await evaluateTargetReadiness({
+          store,
+          secretKey,
+          workspaceId,
+          suite: suiteForAdmission,
+          suiteVersion: suiteForAdmission.version,
+          target: targetForAdmission,
+        });
+        const admission = admitReadiness({
+          suite: suiteForAdmission,
+          readiness,
+          allowPartial: body.allowPartial === true,
+        });
+        if (!admission.admitted) {
+          const code = admission.errorCode ?? "READINESS_BLOCKED";
+          const message =
+            code === "NO_ELIGIBLE_TASKS"
+              ? "No eligible tasks are ready for this target"
+              : code === "EMPTY_SELECTION"
+                ? "Suite has no tasks to run"
+                : code === "INVALID_SELECTION"
+                  ? "Task selection is invalid"
+                  : "Suite is not ready for this target";
+          throw readinessConflict(code, message, readiness, admission.blockers);
+        }
+        admissionPayload = {
+          requestedTaskIds: admission.originalTaskIds,
+          executedTaskIds: admission.executedTaskIds,
+          skippedTasks: admission.skippedTasks,
+          coverage: {
+            selected: admission.originalTaskIds.length,
+            executed: admission.executedTaskIds.length,
+            skipped: admission.skippedTasks.length,
+            complete:
+              admission.skippedTasks.length === 0 &&
+              admission.executedTaskIds.length === admission.originalTaskIds.length,
+            skippedTaskIds: admission.skippedTasks.map((task) => task.taskId),
+          },
+          admission,
+          pinnedResources: pinnedResourcesForInspection(inspection),
+        };
+      }
+    } catch (error) {
+      await discardEphemeralSuite();
+      throw error;
+    }
+    let result: Awaited<ReturnType<SpectraStore["createRun"]>>;
+    try {
+      result = await store.createRun({
+        workspaceId,
+        suiteId: suiteForAdmission.id,
+        targetId: body.targetId,
+        idempotencyKey,
+        createdBy: ctx.account.id,
+        createdByEmail: ctx.account.email,
+        createdByName: ctx.account.displayName,
+        privateRunnerId,
+        ...admissionPayload,
+      });
+    } catch (error) {
+      await discardEphemeralSuite();
+      throw error;
+    }
     if (installationSnapshot) {
       const blockers = installationSnapshotMatchesTarget(installationSnapshot, {
         id: result.run.targetSnapshot.id,

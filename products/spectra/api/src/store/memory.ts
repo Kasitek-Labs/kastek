@@ -365,7 +365,9 @@ export class MemorySpectraStore implements SpectraStore {
   }
 
   async listSuites(workspaceId: string): Promise<SuiteRecord[]> {
-    return [...this.suites.values()].filter((item) => item.workspaceId === workspaceId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return [...this.suites.values()]
+      .filter((item) => item.workspaceId === workspaceId && !item.ephemeral)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   async getSuite(workspaceId: string, suiteId: string): Promise<SuiteRecord | null> {
@@ -389,6 +391,7 @@ export class MemorySpectraStore implements SpectraStore {
       requirements: clone(input.requirements ?? []),
       tasks: clone(input.tasks && input.tasks.length > 0 ? input.tasks : casesToCanonicalTasks(cases)),
       sample: input.sample ?? false,
+      ephemeral: input.ephemeral ?? false,
       createdAt: timestamp,
       updatedAt: timestamp,
     };

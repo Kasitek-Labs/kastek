@@ -22,10 +22,11 @@ import { errorMessage, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { resolveInitialNewRunTab, type NewRunTab } from "../lib/runs-ledger";
 import { defaultSuite, defaultTarget, targetOptionLabel } from "../lib/targets";
+import { parseSuiteFile } from "../lib/suite-import";
 import { EmptyState, ErrorBanner, Loading, Modal, Notice } from "./ui";
-import { readinessFromError } from "../lib/workflow";
+import { managedInputFromCanonicalSuite, readinessFromError, workflowSuiteToManagedPayload } from "../lib/workflow";
 import { ReadinessPanel } from "./suite-readiness";
-import type { NexusTargetConfig, ReadinessResult } from "../lib/types";
+import type { NexusTargetConfig, ReadinessResult, SuiteInput } from "../lib/types";
 
 const MANAGED_RUNNER_VALUE = "__managed_workers__";
 const NO_ENVIRONMENT_VALUE = "__none__";
@@ -105,6 +106,14 @@ export function useNewRunModal(): NewRunModalContextValue {
   return value;
 }
 
+interface LocalSuiteSelection {
+  token: number;
+  fileName: string;
+  input: SuiteInput;
+  payload: ReturnType<typeof workflowSuiteToManagedPayload>;
+  tasks: Array<{ id: string; title: string }>;
+}
+
 function NewRunModalDialog({
   options,
   onClose,
@@ -134,6 +143,11 @@ function NewRunModalDialog({
   const [planId, setPlanId] = useState(options.planId ?? "");
   const [runnerId, setRunnerId] = useState("");
   const [suiteId, setSuiteId] = useState(options.suiteId ?? "");
+  const [suiteSource, setSuiteSource] = useState<"saved" | "local">("saved");
+  const [localSuite, setLocalSuite] = useState<LocalSuiteSelection | null>(null);
+  const [localSuiteError, setLocalSuiteError] = useState<string | null>(null);
+  const [localSuiteLoading, setLocalSuiteLoading] = useState(false);
+  const localFileRequest = useRef(0);
   const [targetId, setTargetId] = useState(options.targetId ?? "");
   const [environmentId, setEnvironmentId] = useState("");
   const [profileId, setProfileId] = useState("");
@@ -228,49 +242,118 @@ function NewRunModalDialog({
     tab === "plan" && Boolean(selectedPlan),
   );
 
+  const activeSuiteSelected = suiteSource === "local" ? Boolean(localSuite) : Boolean(chosenSuite);
+  const localSuiteReady = Boolean(localSuite) && !localSuiteLoading && !localSuiteError;
+  const activeSuiteKey =
+    suiteSource === "local"
+      ? localSuite && localSuiteReady
+        ? `local:${localSuite.token}`
+        : ""
+      : chosenSuite
+        ? `saved:${chosenSuite.id}:${chosenSuite.version}`
+        : "";
   const suitePreviewQuery = useQuery(
-    ["new-run-suite-preview", workspaceId, chosenSuite?.id ?? "", chosenSuite?.version ?? 0],
-    (signal) =>
-      managedApi.previewSuite(
-        workspaceId,
-        {
-          name: chosenSuite!.name,
-          description: chosenSuite!.description,
-          ...(chosenSuite!.requirements !== undefined ? { requirements: chosenSuite!.requirements } : {}),
-          ...(Array.isArray(chosenSuite!.tasks) && chosenSuite!.tasks.length > 0
-            ? { tasks: chosenSuite!.tasks }
-            : { cases: chosenSuite!.cases }),
-        },
-        signal,
-      ),
-    tab === "quick" && Boolean(chosenSuite),
+    ["new-run-suite-preview", workspaceId, activeSuiteKey],
+    (signal) => {
+      if (suiteSource === "local") {
+        return client.previewSuite(localSuite!.input).then((value) => ({ key: activeSuiteKey, value }));
+      }
+      return managedApi
+        .previewSuite(
+          workspaceId,
+          {
+            name: chosenSuite!.name,
+            description: chosenSuite!.description,
+            ...(chosenSuite!.requirements !== undefined ? { requirements: chosenSuite!.requirements } : {}),
+            ...(Array.isArray(chosenSuite!.tasks) && chosenSuite!.tasks.length > 0
+              ? { tasks: chosenSuite!.tasks }
+              : { cases: chosenSuite!.cases }),
+          },
+          signal,
+        )
+        .then((value) => ({ key: activeSuiteKey, value }));
+    },
+    tab === "quick" && activeSuiteSelected && (suiteSource !== "local" || localSuiteReady),
   );
+  const suitePreview = activeSuiteKey && suitePreviewQuery.data?.key === activeSuiteKey ? suitePreviewQuery.data.value : null;
 
   const readinessQuery = useQuery(
-    ["new-run-suite-readiness", workspaceId, chosenSuite?.id ?? "", chosenSuite?.version ?? 0, chosenTarget?.id ?? ""],
-    (signal) => client.suiteReadiness(chosenSuite!.id, chosenTarget!.id, undefined, signal),
-    tab === "quick" && Boolean(chosenSuite && chosenTarget),
+    ["new-run-suite-readiness", workspaceId, activeSuiteKey, chosenTarget?.id ?? ""],
+    (signal) =>
+      (suiteSource === "local"
+        ? client.draftSuiteReadiness(localSuite!.input, chosenTarget!.id, undefined, signal)
+        : client.suiteReadiness(chosenSuite!.id, chosenTarget!.id, undefined, signal)
+      ).then((value) => ({ key: activeSuiteKey, value })),
+    tab === "quick" && activeSuiteSelected && (suiteSource !== "local" || localSuiteReady) && Boolean(chosenTarget),
   );
   const [conflictReadiness, setConflictReadiness] = useState<ReadinessResult | null>(null);
-  const readiness = readinessQuery.data ?? conflictReadiness;
-  const readinessBlocked = readiness ? readiness.status !== "ready" : true;
+  const readinessValue = activeSuiteKey && readinessQuery.data?.key === activeSuiteKey ? readinessQuery.data.value : null;
+  const readiness = activeSuiteSelected ? (readinessValue ?? conflictReadiness) : null;
+  const readinessBlocked =
+    suiteSource === "local"
+      ? !localSuiteReady || readinessQuery.loading || readinessQuery.error !== null || (readiness ? readiness.status !== "ready" : true)
+      : readiness
+        ? readiness.status !== "ready"
+        : true;
   useEffect(() => {
-    if (readinessQuery.data) setConflictReadiness(null);
-  }, [readinessQuery.data]);
+    if (readinessValue) setConflictReadiness(null);
+  }, [readinessValue]);
   const compatibleTaskIds = readiness?.eligibleTaskIds ?? [];
   const canRunCompatible =
     readiness !== null &&
     readiness.blockedTaskIds.length > 0 &&
     compatibleTaskIds.length > 0;
 
-  const suiteTasks = chosenSuite
-    ? chosenSuite.cases.length > 0
-      ? chosenSuite.cases.map((entry) => ({ id: entry.id, title: entry.title }))
-      : (chosenSuite.tasks ?? []).map((task, index) => ({
+  const loadLocalSuite = async (file: File | null) => {
+    const requestId = ++localFileRequest.current;
+    setLocalSuiteError(null);
+    setLocalSuite(null);
+    setConflictReadiness(null);
+    setSubmitError(null);
+    if (!file) {
+      setLocalSuiteLoading(false);
+      return;
+    }
+    setLocalSuiteLoading(true);
+    try {
+      const body = parseSuiteFile(await file.text(), file.name);
+      const wrapped = body.suite && typeof body.suite === "object" && !Array.isArray(body.suite) ? (body.suite as Record<string, unknown>) : body;
+      if (!Array.isArray(wrapped.tasks)) throw new Error("Choose a suite file containing a tasks array.");
+      const converted = managedInputFromCanonicalSuite(wrapped);
+      if (converted.issues.length > 0) {
+        throw new Error(converted.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; "));
+      }
+      const payload = workflowSuiteToManagedPayload(converted.input);
+      if (requestId !== localFileRequest.current) return;
+      setLocalSuite({
+        token: requestId,
+        fileName: file.name,
+        input: converted.input,
+        payload,
+        tasks: payload.tasks.map((task, index) => ({
           id: typeof task.id === "string" ? task.id : `task-${index + 1}`,
           title: typeof task.title === "string" ? task.title : "",
-        }))
-    : [];
+        })),
+      });
+    } catch (caught) {
+      if (requestId !== localFileRequest.current) return;
+      setLocalSuiteError(errorMessage(caught));
+    } finally {
+      if (requestId === localFileRequest.current) setLocalSuiteLoading(false);
+    }
+  };
+
+  const suiteTasks =
+    suiteSource === "local"
+      ? localSuite?.tasks ?? []
+      : chosenSuite
+        ? chosenSuite.cases.length > 0
+          ? chosenSuite.cases.map((entry) => ({ id: entry.id, title: entry.title }))
+          : (chosenSuite.tasks ?? []).map((task, index) => ({
+              id: typeof task.id === "string" ? task.id : `task-${index + 1}`,
+              title: typeof task.title === "string" ? task.title : "",
+            }))
+        : [];
 
   const selectTab = (next: NewRunTab) => {
     setUserPickedTab(true);
@@ -307,7 +390,8 @@ function NewRunModalDialog({
 
   const submitQuickRun = async (event: FormEvent | null, allowPartial = false) => {
     event?.preventDefault();
-    if (!chosenSuite || !chosenTarget || !canRun) return;
+    if (!activeSuiteSelected || !chosenTarget || !canRun) return;
+    if (suiteSource === "local" && !localSuiteReady) return;
     if (environmentNeedsProfile && !profileId) return;
     if (allowPartial && !canRunCompatible) return;
     setBusy(true);
@@ -325,7 +409,13 @@ function NewRunModalDialog({
         if (providerConnectionId) extra.providerConnectionId = providerConnectionId;
       }
       if (allowPartial) extra.allowPartial = true;
-      const result = await managedApi.submitRun(workspaceId, chosenSuite.id, chosenTarget.id, newIdempotencyKey(), extra);
+      const result =
+        suiteSource === "local"
+          ? await managedApi.submitRun(workspaceId, "", chosenTarget.id, newIdempotencyKey(), {
+              ...extra,
+              suite: localSuite!.payload,
+            })
+          : await managedApi.submitRun(workspaceId, chosenSuite!.id, chosenTarget.id, newIdempotencyKey(), extra);
       onLaunched();
       onClose();
       navigate(`/runs/${result.run.id}`);
@@ -338,7 +428,6 @@ function NewRunModalDialog({
   const planPreview = planPreviewQuery.data;
   const planMatrixCount = planPreview?.matrix?.length ?? 0;
   const planSuiteCount = planPreview?.counts?.suites ?? planPreview?.counts?.suiteCount;
-  const suitePreview = suitePreviewQuery.data;
 
   return (
     <Modal title="New job" onClose={requestClose} wide>
@@ -492,20 +581,51 @@ function NewRunModalDialog({
               <ErrorBanner error={suitesQuery.error} onRetry={suitesQuery.reload} />
               <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
               <div className="field">
-                <Label htmlFor="new-run-suite">Suite</Label>
-                <Select value={chosenSuite?.id ?? ""} onValueChange={setSuiteId}>
-                  <SelectTrigger id="new-run-suite" aria-label="Run suite" disabled={suites.length === 0} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {suites.map((suite) => (
-                      <SelectItem key={suite.id} value={suite.id}>
-                        {suite.name} · v{suite.version} · {suite.cases.length} task{suite.cases.length === 1 ? "" : "s"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label>Suite source</Label>
+                <Tabs value={suiteSource} onValueChange={(value) => { setSuiteSource(value as "saved" | "local"); setConflictReadiness(null); setSubmitError(null); }}>
+                  <TabsList aria-label="Suite source">
+                    <TabsTrigger value="saved">Saved suite</TabsTrigger>
+                    <TabsTrigger value="local">Local file</TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
+              {suiteSource === "saved" ? (
+                <div className="field">
+                  <Label htmlFor="new-run-suite">Suite</Label>
+                  <Select value={chosenSuite?.id ?? ""} onValueChange={setSuiteId}>
+                    <SelectTrigger id="new-run-suite" aria-label="Run suite" disabled={suites.length === 0} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {suites.map((suite) => (
+                        <SelectItem key={suite.id} value={suite.id}>
+                          {suite.name} · v{suite.version} · {suite.cases.length} task{suite.cases.length === 1 ? "" : "s"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <div className="field">
+                  <Label htmlFor="new-run-suite-file">Local suite file</Label>
+                  <Input
+                    id="new-run-suite-file"
+                    type="file"
+                    accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
+                    disabled={busy}
+                    onChange={(event) => void loadLocalSuite(event.target.files?.[0] ?? null)}
+                  />
+                  {localSuiteLoading ? <span className="muted small">Reading suite…</span> : null}
+                  {localSuiteError ? <Notice tone="error">{localSuiteError}</Notice> : null}
+                  {localSuite ? (
+                    <span className="muted small">
+                      {localSuite.input.name} · {localSuite.tasks.length} task{localSuite.tasks.length === 1 ? "" : "s"} · runs without saving
+                    </span>
+                  ) : !localSuiteLoading && !localSuiteError ? (
+                    <span className="muted small">JSON or YAML. Runs once without adding it to Suites.</span>
+                  ) : null}
+                </div>
+              )}
               <div className="field">
                 <Label htmlFor="new-run-target">Target</Label>
                 <Select value={chosenTarget?.id ?? ""} onValueChange={setTargetId}>
@@ -553,7 +673,7 @@ function NewRunModalDialog({
                 );
               })() : null}
 
-              {chosenSuite && chosenTarget ? (
+              {activeSuiteSelected && chosenTarget ? (
                 <div className="new-run-summary">
                   {readinessQuery.loading && !readiness ? <Loading label="Checking target readiness…" /> : null}
                   {readinessQuery.error ? (
@@ -650,7 +770,7 @@ function NewRunModalDialog({
                 </div>
               ) : null}
 
-              {chosenSuite ? (
+              {activeSuiteSelected ? (
                 <div className="new-run-summary">
                   {suitePreviewQuery.loading && !suitePreview ? <Loading label="Checking suite…" /> : null}
                   {suitePreviewQuery.error ? <ErrorBanner error={suitePreviewQuery.error} onRetry={suitePreviewQuery.reload} /> : null}
@@ -705,7 +825,7 @@ function NewRunModalDialog({
                     variant="outline"
                     loading={busy}
                     loadingLabel="Submitting…"
-                    disabled={!canRun || busy || !chosenSuite || !chosenTarget || (environmentNeedsProfile && !profileId)}
+                    disabled={!canRun || busy || !activeSuiteSelected || !chosenTarget || (environmentNeedsProfile && !profileId)}
                     onClick={() => void submitQuickRun(null, true)}
                   >
                     Run compatible tasks ({compatibleTaskIds.length})
@@ -718,7 +838,7 @@ function NewRunModalDialog({
                   disabled={
                     !canRun ||
                     busy ||
-                    !chosenSuite ||
+                    !activeSuiteSelected ||
                     !chosenTarget ||
                     (environmentNeedsProfile && !profileId) ||
                     Boolean(suitePreview && !suitePreview.ok) ||

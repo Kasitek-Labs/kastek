@@ -103,6 +103,7 @@ function mapSuite(row: Row): SuiteRecord {
     requirements: Array.isArray(row.requirements) ? (row.requirements as SuiteRequirement[]) : [],
     tasks: storedTasks.length > 0 ? storedTasks : casesToCanonicalTasks(cases),
     sample: row.sample,
+    ephemeral: Boolean(row.ephemeral),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
@@ -692,7 +693,7 @@ export class PostgresSpectraStore implements SpectraStore {
   }
 
   async listSuites(workspaceId: string): Promise<SuiteRecord[]> {
-    const result = await this.pool.query<Row>("SELECT * FROM spectra.suites WHERE workspace_id = $1 ORDER BY created_at ASC", [workspaceId]);
+    const result = await this.pool.query<Row>("SELECT * FROM spectra.suites WHERE workspace_id = $1 AND NOT ephemeral ORDER BY created_at ASC", [workspaceId]);
     return result.rows.map(mapSuite);
   }
 
@@ -705,8 +706,8 @@ export class PostgresSpectraStore implements SpectraStore {
     const tasks = input.tasks && input.tasks.length > 0 ? input.tasks : casesToCanonicalTasks(input.cases ?? []);
     const row = (
       await this.pool.query<Row>(
-        `INSERT INTO spectra.suites (id, workspace_id, name, description, cases, requirements, tasks, sample, created_by)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9) RETURNING *`,
+        `INSERT INTO spectra.suites (id, workspace_id, name, description, cases, requirements, tasks, sample, ephemeral, created_by)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10) RETURNING *`,
         [
           randomUUID(),
           input.workspaceId,
@@ -716,6 +717,7 @@ export class PostgresSpectraStore implements SpectraStore {
           JSON.stringify(input.requirements ?? []),
           JSON.stringify(tasks),
           input.sample ?? false,
+          input.ephemeral ?? false,
           input.createdBy ?? null,
         ],
       )

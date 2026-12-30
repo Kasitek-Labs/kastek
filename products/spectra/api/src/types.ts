@@ -129,6 +129,7 @@ export interface SuiteRecord {
   requirements: SuiteRequirement[];
   tasks: CanonicalTask[];
   sample: boolean;
+  ephemeral: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -458,6 +459,7 @@ export interface CreateSuiteInput {
   requirements?: SuiteRequirement[];
   tasks?: CanonicalTask[];
   sample?: boolean;
+  ephemeral?: boolean;
   createdBy?: string | null;
 }
 
