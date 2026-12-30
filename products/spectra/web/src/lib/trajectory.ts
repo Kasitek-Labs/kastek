@@ -567,7 +567,7 @@ export function trajectoryToExecutionSteps(
       const actionNexus = rec(action.extensions?.["com.kasitek.nexus.run-event"]);
       const mcpServer = actionNexus.mcpServerName ?? actionOtlp.mcpServerName;
 
-      const actionDescriptionBits: string[] = [action.actionId];
+      const actionDescriptionBits: string[] = [];
       if (mcpServer) actionDescriptionBits.push(`MCP ${String(mcpServer)}`);
       if (action.type && action.type !== "tool") actionDescriptionBits.push(action.type);
 

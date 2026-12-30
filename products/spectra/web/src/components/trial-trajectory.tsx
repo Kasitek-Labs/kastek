@@ -1,3 +1,4 @@
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { Button } from "@kasitek-labs/ui/button";
 import { ExecutionTrace } from "@kasitek-labs/ui/chat";
 import { CodeBlock } from "@kasitek-labs/ui/code";
@@ -41,11 +42,10 @@ function stepMatches(step: InspectionTrajectoryStep, filter: string): boolean {
 
 function renderActionDetails(action: InspectionTrajectoryAction) {
   const hasExtensions = Boolean(action.extensions && Object.keys(action.extensions).length > 0);
-  if (action.output !== undefined && !hasExtensions) {
-    return undefined;
-  }
+
   return (
     <div className="stack">
+      <span className="muted small mono">{action.actionId}</span>
       {action.output === undefined ? (
         <p className="muted small">No observation captured for this action.</p>
       ) : null}
@@ -101,8 +101,10 @@ function renderStepDetails(step: InspectionTrajectoryStep) {
 export function TrajectoryInspect({
   trajectory,
   onDownloadAtifV2,
+  showMetrics = true,
 }: {
   trajectory: InspectionTrajectory;
+  showMetrics?: boolean;
   onDownloadAtifV2?: () => void;
 }) {
   const [filter, setFilter] = useState("all");
@@ -154,34 +156,26 @@ export function TrajectoryInspect({
           {trajectory.warnings.length > 4 ? ` (+${trajectory.warnings.length - 4} more)` : ""}
         </Notice>
       ) : null}
-      <div className="trajectory-metrics" aria-label="Trajectory metrics">
+      {showMetrics && <div className="trajectory-metrics" aria-label="Trajectory metrics">
         <span><span className="muted">Model attempts</span> <strong>{numberLabel(modelCalls)}</strong></span>
         <span><span className="muted">Tool actions</span> <strong>{toolsUnavailable ? "—" : numberLabel(toolCalls)}</strong></span>
         <span><span className="muted">Tokens</span> <strong>{numberLabel(totalTokens)}</strong></span>
         <span><span className="muted">Cost</span> <strong>{formatTrialCost(typeof costUsd === "number" ? costUsd : null)}</strong></span>
         <span><span className="muted">Duration</span> <strong>{formatElapsed(durationMs)}</strong></span>
-      </div>
+      </div>}
 
-      <div className="case-filter-row trajectory-filters" role="group" aria-label="Filter trajectory steps">
-        {[
-          ["all", `All (${trajectory.steps.length})`],
-          ["messages", "Messages"],
-          ["model", "Model calls"],
-          ["tools", "Tools"],
-          ["errors", "Errors"],
-        ].map(([value, label]) => (
-          <Button
-            key={value}
-            type="button"
-            variant={filter === value ? "default" : "outline"}
-            size="sm"
-            className={`case-filter-btn ${filter === value ? "active" : ""}`}
-            aria-pressed={filter === value}
-            onClick={() => setFilter(value!)}
-          >
-            {label}
-          </Button>
-        ))}
+      <div className="trace-toolbar">
+        <strong>{filtered.length} {filtered.length === 1 ? "step" : "steps"}</strong>
+        <Select value={filter} onValueChange={setFilter}>
+          <SelectTrigger aria-label="Filter trajectory steps"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All steps</SelectItem>
+            <SelectItem value="messages">Messages</SelectItem>
+            <SelectItem value="model">Model calls</SelectItem>
+            <SelectItem value="tools">Tools</SelectItem>
+            <SelectItem value="errors">Errors</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {trajectory.steps.length === 0 ? (
@@ -195,7 +189,6 @@ export function TrajectoryInspect({
       ) : (
         <>
           <ExecutionTrace
-            compact
             label="Trajectory steps"
             steps={executionSteps}
             inputLabel="Arguments"

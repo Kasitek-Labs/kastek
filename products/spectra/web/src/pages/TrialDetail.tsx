@@ -195,7 +195,7 @@ export function TrialDetailPage() {
     );
 
   return (
-    <div className="page">
+    <div className="page task-inspection">
       <div className="breadcrumb">
         <Link to={`/runs/${encodeURIComponent(runId)}`}>← Job {runId.slice(0, 8)}</Link>
       </div>
@@ -204,13 +204,13 @@ export function TrialDetailPage() {
           <h1>
             {trial.caseTitle} <StatusPill status={trial.status} />
           </h1>
-          <div className="trial-meta muted small">
-            <span>{formatElapsed(metrics.durationMs)}</span>
-            <span>{metrics.tokens === null ? "—" : metrics.tokens.toLocaleString()} tokens</span>
-            <span>{formatTrialCost(metrics.costUsd)}</span>
-            <span>{metrics.modelCalls ?? "—"} model calls</span>
-            <span>{metrics.tools ?? "—"} tool calls</span>
-          </div>
+          <dl className="task-stats">
+            <div><dt>Duration</dt><dd>{formatElapsed(metrics.durationMs)}</dd></div>
+            <div><dt>Tokens</dt><dd>{metrics.tokens?.toLocaleString() ?? "—"}</dd></div>
+            <div><dt>Cost</dt><dd>{formatTrialCost(metrics.costUsd)}</dd></div>
+            <div><dt>Model calls</dt><dd>{metrics.modelCalls ?? "—"}</dd></div>
+            <div><dt>Tool calls</dt><dd>{metrics.tools ?? "—"}</dd></div>
+          </dl>
         </div>
       </header>
       {notice ? <Notice tone="error">{notice}</Notice> : null}
@@ -260,7 +260,7 @@ export function TrialDetailPage() {
             {trajectoryQuery.loading && !trajectoryQuery.data ? (
               <Loading label="Loading trajectory…" />
             ) : (
-              <TrajectoryInspect trajectory={trajectory} />
+              <TrajectoryInspect trajectory={trajectory} showMetrics={false} />
             )}
           </section>
         </TabsContent>

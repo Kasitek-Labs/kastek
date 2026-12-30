@@ -18,6 +18,7 @@ export interface TrialMetricSource {
   raw: Record<string, unknown>;
   trajectory: {
     available: boolean;
+    coverage?: Record<string, string>;
     steps: unknown[];
     metrics?: Record<string, unknown> | null;
     totalWork?: Record<string, unknown> | null;
@@ -58,7 +59,10 @@ export function trialMetricValues(trial: TrialMetricSource): TrialMetricValues {
     numberValue(executionMetrics.modelCalls) ??
     numberValue(trial.trajectory.metrics?.modelCalls) ??
     numberValue(trial.trajectory.totalWork?.modelCalls);
-  const costUsd = numberValue(executionMetrics.costUsd) ?? numberValue(trial.costUsd);
+  const costUsd = trial.trajectory.coverage?.cost === "unavailable"
+    ? null
+    : numberValue(executionMetrics.costUsd) ?? numberValue(trial.trajectory.metrics?.costUsd)
+      ?? numberValue(trial.trajectory.totalWork?.costUsd) ?? numberValue(trial.costUsd);
   const score = numberValue(canonical.score) ?? numberValue(canonicalTrial.score);
 
   const durationMs = numberValue(executionMetrics.latencyMs) ?? numberValue(trial.trajectory.metrics?.latencyMs) ?? numberValue(trial.trajectory.totalWork?.durationMs) ?? numberValue(trial.raw.latencyMs);

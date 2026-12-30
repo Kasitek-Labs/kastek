@@ -2182,9 +2182,13 @@
     border-color: color-mix(in srgb, var(--kt-red) 55%, transparent);
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-filters {
-    margin-top: 0.25rem;
+  .trajectory-view .trace-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
   }
+  .trajectory-view .trace-toolbar [role="combobox"] { width: 9rem; }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-message {
     margin: 0;
@@ -3029,3 +3033,23 @@
   padding-block: 20px 8px;
   overflow-wrap: anywhere;
 }
+
+.spectra-console-root .task-inspection {
+  max-width: 1080px;
+  margin-inline: auto;
+  gap: 1.5rem;
+}
+.task-inspection .task-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem clamp(1.5rem, 5vw, 4.5rem);
+  margin: 1.5rem 0 0;
+}
+.task-stats dt { font-size: 0.8125rem; color: var(--muted-foreground); }
+.task-stats dd { margin: 0.375rem 0 0; font-size: 1rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.task-inspection .task-conversation { padding-block: 1rem; }
+.task-inspection .trajectory-view { gap: 1.25rem; }
+.task-inspection .kt-exec-step-head { padding-block: 0.4rem; }
+.task-inspection .kt-exec-step-name { font-size: 0.875rem; }
+.task-inspection .kt-exec-step-desc { margin-top: 0.25rem; }
+.task-inspection .kt-exec-trace { padding-inline: 0; }

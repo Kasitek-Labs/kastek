@@ -336,7 +336,7 @@ test("trajectoryToExecutionSteps maps steps and nested actions with parentId, st
   assert.equal(actionOk?.parentId, "step-1");
   assert.equal(actionOk?.kind, "tool");
   assert.equal(actionOk?.name, "search");
-  assert.equal(actionOk?.description, "call-ok · MCP docs · mcp");
+  assert.equal(actionOk?.description, "MCP docs · mcp");
   assert.equal(actionOk?.status, "success");
   assert.equal(actionOk?.input, JSON.stringify({ query: "spectra" }, null, 2));
   assert.equal(actionOk?.output, JSON.stringify({ hits: 2 }, null, 2));

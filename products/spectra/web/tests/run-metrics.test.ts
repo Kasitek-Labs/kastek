@@ -263,3 +263,9 @@ test("token totals preserve zero and only sum complete input/output counts", () 
   assert.equal(formatTrialCost(0.000001), "<$0.0001");
   assert.equal(formatTrialCost(0), "$0.0000");
 });
+
+test("unavailable cost coverage overrides a stored zero", () => {
+  const source = metricSource(null, { costUsd: 0 });
+  source.trajectory.coverage = { cost: "unavailable" };
+  assert.equal(trialMetricValues(source).costUsd, null);
+});
