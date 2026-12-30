@@ -396,7 +396,7 @@ export function OAuthAppsPanel() {
           if (!next) closeForm();
         }}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="row" style={{ gap: 8, alignItems: "center" }}>
               {form ? <OAuthAppIcon family={form.target.family} name={form.target.name} /> : null}
