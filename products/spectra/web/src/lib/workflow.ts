@@ -40,6 +40,7 @@ import type {
   WorkflowSuiteCase,
   WorkflowSuiteRevision,
   PrivateRunnerRecord,
+  ProfileKnowledgeDocument,
   ProfilePreflight,
   ProfileRevisionRecord,
   ProviderCatalogue,
@@ -174,6 +175,7 @@ export interface WorkflowClient {
   getProfile(id: string, signal?: AbortSignal): Promise<WorkflowProfileDetail>;
   validateProfile(draft: unknown): Promise<ProfileValidationResult>;
   createProfile(input: { draft: JsonObject; id?: string; publish?: boolean }): Promise<{ id: string }>;
+  uploadProfileDocument(input: { filename: string; mimeType: string; bytes: ArrayBuffer }): Promise<ProfileKnowledgeDocument>;
   saveProfileDraft(id: string, draft: unknown): Promise<void>;
   discardProfileDraft(id: string): Promise<void>;
   restoreProfileRevision(id: string, revision: number): Promise<void>;
@@ -2179,6 +2181,19 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       if (input.publish) await managedApi.publishProfile(workspaceId, id);
       return { id };
     },
+    async uploadProfileDocument(input) {
+      const result = await managedApi.uploadProfileDocument(workspaceId, input);
+      const document = rec(result.document);
+      const name = str(document.name);
+      const sha256 = str(document.sha256);
+      const mimeType = str(document.mimeType) || "application/octet-stream";
+      const artifactKey = str(document.artifactKey);
+      const sizeBytes = num(document.sizeBytes, Number.NaN);
+      if (!name || !/^[a-f0-9]{64}$/i.test(sha256) || !artifactKey || !Number.isFinite(sizeBytes) || sizeBytes < 0) {
+        throw new Error("Profile document upload response is invalid");
+      }
+      return { name, sha256: sha256.toLowerCase(), sizeBytes, mimeType, artifactKey };
+    },
     async saveProfileDraft(id, draft) {
       await managedApi.saveProfileDraft(workspaceId, id, draft);
     },
@@ -2885,6 +2900,12 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
         publish: input.publish !== false,
       });
       return { id: profileIdFrom(result) || str(input.draft.id) };
+    },
+    async uploadProfileDocument() {
+      return unsupported(
+        "Profile document attachments are only available in managed Spectra workspaces.",
+        "Direct self-hosted servers keep knowledge bases on the server; configure them there.",
+      );
     },
     async saveProfileDraft(id, draft) {
       await directApi.saveProfileDraft(connection, token, id, draft);

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ProviderIcon } from "@kasitek-labs/ui/provider-icon";
 import { Button } from "@kasitek-labs/ui/button";
+import { Icon } from "@kasitek-labs/ui/icons";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Textarea } from "@kasitek-labs/ui/textarea";
@@ -10,11 +11,12 @@ import { useQuery } from "../lib/useQuery";
 import { useWorkflow } from "../state/workflow";
 import { useSpectra } from "../state/session";
 import { profileDraftKey, readProfileDraft, saveProfileDraft, clearProfileDraft } from "../lib/profile-create-draft";
-import type { ProviderCatalogueModel, ToolCatalogueEntry, WorkflowTool } from "../lib/types";
+import type { ProfileKnowledgeDocument, ProviderCatalogueModel, ToolCatalogueEntry, WorkflowTool } from "../lib/types";
 import {
   PROFILE_CREATE_STEPS,
   buildCatalogueProviderOptions,
   buildProfileDraft,
+  createKnowledgeBaseDraft,
   createProfileCreateState,
   firstInvalidProfileStep,
   formatModelMetadata,
@@ -38,6 +40,40 @@ import {
   type ToolPickerOption,
   type ToolPickerSection,
 } from "./ToolPicker";
+
+const MAX_PROFILE_DOCUMENT_BYTES = 50 * 1024 * 1024;
+const PROFILE_DOCUMENT_ACCEPT = ".pdf,.docx,.pptx,.txt,.md,.markdown,.html,.csv,.json,.xml,.eml,.png,.jpg,.jpeg,.tif,.tiff,.webp";
+const DOCUMENT_MIME_BY_EXTENSION: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain",
+  md: "text/markdown",
+  markdown: "text/markdown",
+  html: "text/html",
+  csv: "text/csv",
+  json: "application/json",
+  xml: "application/xml",
+  eml: "message/rfc822",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  webp: "image/webp",
+};
+
+function profileDocumentMimeType(file: File): string {
+  if (file.type) return file.type;
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  return DOCUMENT_MIME_BY_EXTENSION[extension] ?? "application/octet-stream";
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
 
 function StepIndicator({ step }: { step: ProfileCreateStep }) {
   const currentIndex = PROFILE_CREATE_STEPS.findIndex((item) => item.id === step);
@@ -115,6 +151,8 @@ function ProfileCreateWizardForm({
   const [attempted, setAttempted] = useState(false);
   const [modelReload, setModelReload] = useState(0);
   const [toolPickerOpen, setToolPickerOpen] = useState(false);
+  const [documentUpload, setDocumentUpload] = useState<{ kbId: string; busy: boolean; error: unknown }>({ kbId: "", busy: false, error: null });
+  const documentInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const [modelCatalogue, setModelCatalogue] = useState<{
     providerId: string;
     loading: boolean;
@@ -404,6 +442,57 @@ function ProfileCreateWizardForm({
 
   const removeKnowledgeBase = (id: string) => {
     update({ knowledgeBases: state.knowledgeBases.filter((entry) => entry.id !== id) });
+  };
+
+  const addKnowledgeBase = () => {
+    const id = `kb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    update({ knowledgeBases: [...state.knowledgeBases, createKnowledgeBaseDraft(id)] });
+  };
+
+  const removeKnowledgeDocument = (kbId: string, artifactKey: string) => {
+    update({
+      knowledgeBases: state.knowledgeBases.map((entry) =>
+        entry.id === kbId
+          ? { ...entry, documents: entry.documents.filter((document) => document.artifactKey !== artifactKey) }
+          : entry,
+      ),
+    });
+  };
+
+  const uploadKnowledgeDocuments = async (kbId: string, files: File[]) => {
+    if (files.length === 0) return;
+    for (const file of files) {
+      if (file.size <= 0) {
+        setDocumentUpload({ kbId, busy: false, error: new Error(`${file.name} is empty.`) });
+        return;
+      }
+      if (file.size > MAX_PROFILE_DOCUMENT_BYTES) {
+        setDocumentUpload({ kbId, busy: false, error: new Error(`${file.name} exceeds the 50 MB limit.`) });
+        return;
+      }
+    }
+    setDocumentUpload({ kbId, busy: true, error: null });
+    try {
+      const uploaded: ProfileKnowledgeDocument[] = [];
+      for (const file of files) {
+        uploaded.push(
+          await client.uploadProfileDocument({
+            filename: file.name,
+            mimeType: profileDocumentMimeType(file),
+            bytes: await file.arrayBuffer(),
+          }),
+        );
+      }
+      setState((current) => ({
+        ...current,
+        knowledgeBases: current.knowledgeBases.map((entry) =>
+          entry.id === kbId ? { ...entry, documents: [...entry.documents, ...uploaded] } : entry,
+        ),
+      }));
+      setDocumentUpload({ kbId: "", busy: false, error: null });
+    } catch (error) {
+      setDocumentUpload({ kbId, busy: false, error });
+    }
   };
 
   const close = () => {
@@ -702,56 +791,121 @@ function ProfileCreateWizardForm({
                 <div>
                   <h3 id="profile-create-knowledge-heading">Knowledge</h3>
                 </div>
-
+                {managed ? (
+                  <Button variant="outline" size="sm" type="button" disabled={!canEdit} onClick={addKnowledgeBase}>
+                    <Icon name="Plus" size={14} aria-hidden="true" />
+                    Add knowledge
+                  </Button>
+                ) : null}
               </div>
-              {state.knowledgeBases.length === 0 ? (
-                <p className="field-hint">Document attachments aren’t available here yet.</p>
-              ) : null}
-              {state.knowledgeBases.length > 0 ? (
+              {!managed ? <p className="field-hint">Document attachments aren’t available here yet.</p> : null}
+              {managed && state.knowledgeBases.length > 0 ? (
                 <div className="profile-wizard-kb-list">
                   {state.knowledgeBases.map((entry) => {
                     const nameError = errors[`knowledge.${entry.id}.name`];
                     const nameId = `profile-create-kb-name-${entry.id}`;
                     const descriptionId = `profile-create-kb-description-${entry.id}`;
+                    const uploading = documentUpload.busy && documentUpload.kbId === entry.id;
+                    const uploadError = documentUpload.kbId === entry.id ? documentUpload.error : null;
                     return (
-                      <div className="profile-wizard-kb-row" key={entry.id}>
-                        <div className="field">
-                          <Label htmlFor={nameId}>Name</Label>
-                          <Input
-                            id={nameId}
-                            value={entry.name}
-                            onChange={(event) => updateKnowledgeBase(entry.id, "name", event.target.value)}
-                            placeholder="Product docs"
-                            maxLength={200}
-                            aria-invalid={Boolean(nameError)}
-                          />
-                          {nameError ? (
+                      <div className="profile-wizard-kb-card" key={entry.id}>
+                        <div className="profile-wizard-kb-row">
+                          <div className="field">
+                            <Label htmlFor={nameId}>Name</Label>
+                            <Input
+                              id={nameId}
+                              value={entry.name}
+                              onChange={(event) => updateKnowledgeBase(entry.id, "name", event.target.value)}
+                              placeholder="Product docs"
+                              maxLength={200}
+                              aria-invalid={Boolean(nameError)}
+                            />
+                            {nameError ? (
+                              <span className="field-error" role="alert">
+                                {nameError}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="field">
+                            <Label htmlFor={descriptionId}>
+                              Description <span className="muted">(optional)</span>
+                            </Label>
+                            <Input
+                              id={descriptionId}
+                              value={entry.description}
+                              onChange={(event) => updateKnowledgeBase(entry.id, "description", event.target.value)}
+                              placeholder="What this knowledge base covers"
+                              maxLength={2000}
+                            />
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            type="button"
+                            onClick={() => removeKnowledgeBase(entry.id)}
+                            aria-label={`Remove knowledge base ${entry.name.trim() || "(unnamed)"}`}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                        <div className="profile-wizard-kb-documents">
+                          <div className="profile-wizard-kb-documents-head">
+                            <span className="profile-wizard-kb-documents-label">Documents</span>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              type="button"
+                              loading={uploading}
+                              loadingLabel="Uploading…"
+                              disabled={!canEdit || uploading}
+                              onClick={() => documentInputs.current[entry.id]?.click()}
+                            >
+                              Add documents
+                            </Button>
+                            <input
+                              ref={(node) => {
+                                documentInputs.current[entry.id] = node;
+                              }}
+                              type="file"
+                              multiple
+                              accept={PROFILE_DOCUMENT_ACCEPT}
+                              hidden
+                              onChange={(event) => {
+                                const files = Array.from(event.currentTarget.files ?? []);
+                                event.currentTarget.value = "";
+                                void uploadKnowledgeDocuments(entry.id, files);
+                              }}
+                            />
+                          </div>
+                          {uploadError ? (
                             <span className="field-error" role="alert">
-                              {nameError}
+                              {errorText(uploadError)}
                             </span>
                           ) : null}
+                          {entry.documents.length > 0 ? (
+                            <ul className="profile-wizard-kb-document-list">
+                              {entry.documents.map((document) => (
+                                <li key={document.artifactKey} className="profile-wizard-kb-document">
+                                  <Icon name="FileText" size={14} aria-hidden="true" />
+                                  <span className="profile-wizard-kb-document-name" title={document.name}>
+                                    {document.name}
+                                  </span>
+                                  <span className="profile-wizard-kb-document-size">{formatFileSize(document.sizeBytes)}</span>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    type="button"
+                                    disabled={!canEdit}
+                                    onClick={() => removeKnowledgeDocument(entry.id, document.artifactKey)}
+                                    aria-label={`Remove ${document.name}`}
+                                  >
+                                    Remove
+                                  </Button>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
                         </div>
-                        <div className="field">
-                          <Label htmlFor={descriptionId}>
-                            Description <span className="muted">(optional)</span>
-                          </Label>
-                          <Input
-                            id={descriptionId}
-                            value={entry.description}
-                            onChange={(event) => updateKnowledgeBase(entry.id, "description", event.target.value)}
-                            placeholder="What this knowledge base covers"
-                            maxLength={2000}
-                          />
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          type="button"
-                          onClick={() => removeKnowledgeBase(entry.id)}
-                          aria-label={`Remove knowledge base ${entry.name.trim() || "(unnamed)"}`}
-                        >
-                          Remove
-                        </Button>
                       </div>
                     );
                   })}
@@ -845,7 +999,12 @@ function ProfileCreateWizardForm({
                       <ul className="profile-wizard-review-list">
                         {namedKnowledgeBases.map((entry) => (
                           <li key={entry.id}>
-                            <strong>{entry.name.trim()}</strong> <span className="chip">empty · no documents</span>
+                            <strong>{entry.name.trim()}</strong>{" "}
+                            <span className="chip">
+                              {entry.documents.length > 0
+                                ? `${entry.documents.length} document${entry.documents.length === 1 ? "" : "s"}`
+                                : "No documents"}
+                            </span>
                             {entry.description.trim() ? ` — ${entry.description.trim()}` : ""}
                           </li>
                         ))}

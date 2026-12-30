@@ -10,7 +10,14 @@ test("profile progress survives reopening, is scoped, and clears explicitly", ()
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
   try {
     const key = profileDraftKey("user1", "managed:workspace1");
-    const draft = { state: { ...createProfileCreateState(), name: "Support", instructions: "Help customers", toolIds: ["legacy-config"], toolCatalogueIds: ["builtin:web_search"], knowledgeBases: [{ id: "kb-1", name: "Policy", description: "" }] }, step: "tools" as const };
+    const document = {
+      name: "policy.md",
+      sha256: "b".repeat(64),
+      sizeBytes: 64,
+      mimeType: "text/markdown",
+      artifactKey: "workspace-1/doc-1",
+    };
+    const draft = { state: { ...createProfileCreateState(), name: "Support", instructions: "Help customers", toolIds: ["legacy-config"], toolCatalogueIds: ["builtin:web_search"], knowledgeBases: [{ id: "kb-1", name: "Policy", description: "", documents: [document] }] }, step: "tools" as const };
     assert.equal(saveProfileDraft(key, draft), true);
     assert.deepEqual(readProfileDraft(key), draft);
     assert.equal(readProfileDraft(profileDraftKey("user2", "managed:workspace1")), null);
@@ -53,6 +60,19 @@ test("profile progress survives reopening, is scoped, and clears explicitly", ()
     const legacyTools = readProfileDraft(key);
     assert.deepEqual(legacyTools?.state.toolIds, ["legacy-config"]);
     assert.deepEqual(legacyTools?.state.toolCatalogueIds, []);
+    clearProfileDraft(key);
+    entries.set(key, JSON.stringify({
+      version: 1,
+      step: "tools",
+      state: {
+        ...createProfileCreateState(),
+        name: "Legacy knowledge draft",
+        instructions: "Help",
+        knowledgeBases: [{ id: "kb-1", name: "Policy", description: "" }],
+      },
+    }));
+    const legacyKnowledge = readProfileDraft(key);
+    assert.deepEqual(legacyKnowledge?.state.knowledgeBases, [{ id: "kb-1", name: "Policy", description: "", documents: [] }]);
     clearProfileDraft(key);
     entries.set(key, "invalid JSON");
     assert.equal(readProfileDraft(key), null);

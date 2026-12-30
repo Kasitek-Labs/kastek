@@ -31,7 +31,33 @@ export function readProfileDraft(key: string, storage?: Pick<Storage, "getItem">
     state.toolCatalogueIds = toolCatalogueIds;
     state.knowledgeBases = value.state.knowledgeBases.map((entry: Record<string, unknown>) => {
       if (!entry || typeof entry.id !== "string" || typeof entry.name !== "string" || typeof entry.description !== "string") throw new Error("Invalid knowledge entry");
-      return { id: entry.id, name: entry.name, description: entry.description };
+      const documents = entry.documents === undefined ? [] : entry.documents;
+      if (!Array.isArray(documents)) throw new Error("Invalid knowledge documents");
+      return {
+        id: entry.id,
+        name: entry.name,
+        description: entry.description,
+        documents: documents.map((rawDocument: unknown) => {
+          if (!rawDocument || typeof rawDocument !== "object" || Array.isArray(rawDocument)) throw new Error("Invalid knowledge document");
+          const document = rawDocument as Record<string, unknown>;
+          if (
+            typeof document.name !== "string" ||
+            typeof document.sha256 !== "string" ||
+            typeof document.mimeType !== "string" ||
+            typeof document.artifactKey !== "string" ||
+            typeof document.sizeBytes !== "number"
+          ) {
+            throw new Error("Invalid knowledge document");
+          }
+          return {
+            name: document.name,
+            sha256: document.sha256,
+            sizeBytes: document.sizeBytes,
+            mimeType: document.mimeType,
+            artifactKey: document.artifactKey,
+          };
+        }),
+      };
     });
     return { state, step: value.step };
   } catch { return null; }

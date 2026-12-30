@@ -7,6 +7,7 @@ import type {
   Invitation,
   Member,
   PairingPermission,
+  ProfileKnowledgeDocument,
   Run,
   RunComparison,
   RunDetail,
@@ -103,6 +104,30 @@ export async function managedFetch(path: string, options: RequestOptions = {}): 
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const response = await managedFetch(path, options);
+  return (await response.json()) as T;
+}
+
+export async function managedUpload<T>(
+  path: string,
+  body: BodyInit,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { accept: "application/json", ...headers },
+      body,
+      signal,
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new ApiError(0, "NETWORK_ERROR", "Spectra API could not be reached. Check your connection and try again.");
+  }
+  if (!response.ok) throw await parseError(response);
   return (await response.json()) as T;
 }
 
@@ -394,6 +419,19 @@ export const managedApi = {
     ),
   createProfile: (workspaceId: string, body: Record<string, unknown>) =>
     request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles`, { method: "POST", body }),
+  uploadProfileDocument: (
+    workspaceId: string,
+    input: { filename: string; mimeType: string; bytes: ArrayBuffer },
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams({ filename: input.filename, mimeType: input.mimeType });
+    return managedUpload<{ document: ProfileKnowledgeDocument }>(
+      `/api/workspaces/${workspaceId}/profile-documents?${query.toString()}`,
+      input.bytes,
+      { "content-type": "application/octet-stream" },
+      signal,
+    );
+  },
   saveProfileDraft: (workspaceId: string, profileId: string, draft: unknown) =>
     request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}`, {
       method: "PUT",

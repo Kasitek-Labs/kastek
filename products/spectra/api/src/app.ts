@@ -42,6 +42,9 @@ export async function buildSpectraApp(options: BuildSpectraAppOptions): Promise<
     logger: config.nodeEnv === "test" ? false : { level: config.nodeEnv === "production" ? "info" : "debug" },
     bodyLimit: 2 * 1024 * 1024,
   });
+  app.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, (_request, body, done) => {
+    done(null, body);
+  });
 
   const secretKey = config.secretKey ? decodeSecretKey(config.secretKey) : null;
   const evidenceStore = options.evidenceStore ?? createEvidenceStore(config, secretKey, fetchImpl);

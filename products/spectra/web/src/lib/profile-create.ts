@@ -1,5 +1,6 @@
 import type {
   JsonObject,
+  ProfileKnowledgeDocument,
   ProviderCatalogueModel,
   ProviderCatalogueProvider,
   ToolCatalogueEntry,
@@ -19,6 +20,7 @@ export interface ProfileKnowledgeBaseDraft {
   id: string;
   name: string;
   description: string;
+  documents: ProfileKnowledgeDocument[];
 }
 
 export interface ProfileCreateState {
@@ -63,7 +65,7 @@ export function createProfileCreateState(): ProfileCreateState {
 }
 
 export function createKnowledgeBaseDraft(id: string): ProfileKnowledgeBaseDraft {
-  return { id, name: "", description: "" };
+  return { id, name: "", description: "", documents: [] };
 }
 
 export function slugifyProfileId(value: string): string {
@@ -322,6 +324,7 @@ export function buildProfileDraft(mode: WorkflowMode, state: ProfileCreateState)
       return {
         ...(kbName ? { name: kbName } : {}),
         ...(kbDescription ? { description: kbDescription } : {}),
+        documents: entry.documents ?? [],
       };
     })
     .filter((entry) => Boolean(entry.name));
@@ -335,9 +338,7 @@ export function buildProfileDraft(mode: WorkflowMode, state: ProfileCreateState)
       model,
       ...(toolConfigIds.length > 0 ? { toolConfigIds } : {}),
       ...(toolCatalogueIds.length > 0 ? { toolCatalogueIds } : {}),
-      ...(knowledgeBases.length > 0
-        ? { knowledgeBases: knowledgeBases.map((entry) => ({ ...entry, documents: [] })) }
-        : {}),
+      ...(knowledgeBases.length > 0 ? { knowledgeBases } : {}),
     };
   }
 
@@ -352,9 +353,7 @@ export function buildProfileDraft(mode: WorkflowMode, state: ProfileCreateState)
       instructions,
       model,
       ...(toolConfigIds.length > 0 ? { toolConfigIds } : {}),
-      ...(knowledgeBases.length > 0
-        ? { knowledgeBases: knowledgeBases.map((entry) => ({ ...entry, documents: [] })) }
-        : {}),
+      ...(knowledgeBases.length > 0 ? { knowledgeBases } : {}),
     },
   };
 }

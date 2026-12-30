@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { sha256Json } from "@kasitek/evals-host";
 import { normalizeAgnoProfileConfig } from "../agno.js";
@@ -21,6 +22,22 @@ import {
 } from "./util.js";
 
 const SECRET_KEY = /^(api[-_]?key|secret|client[-_]?secret|password|access[-_]?token|refresh[-_]?token|bearer|authorization|credential|credentials|private[-_]?key|token)$/i;
+const MAX_PROFILE_DOCUMENT_BYTES = 50 * 1024 * 1024;
+const DOCUMENT_MIME_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+
+function profileDocumentFilename(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const base = value.split(/[\\/]/).pop()?.trim() ?? "";
+  if (!base || base.length > 255 || /[\u0000-\u001f\u007f]/.test(base)) return "";
+  return base;
+}
+
+function profileDocumentMimeType(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "application/octet-stream";
+  const mimeType = value.trim();
+  if (mimeType.length > 200 || !DOCUMENT_MIME_TYPE.test(mimeType)) return "";
+  return mimeType;
+}
 
 function findSecretKey(value: unknown, path = "draft"): string | null {
   if (!value || typeof value !== "object") return null;
@@ -492,6 +509,38 @@ async function enrichProfiles(deps: WorkflowDeps, workspaceId: string, profiles:
 }
 
 export function registerProfileRoutes(app: FastifyInstance, deps: WorkflowDeps): void {
+  app.post("/api/workspaces/:workspaceId/profile-documents", { bodyLimit: MAX_PROFILE_DOCUMENT_BYTES }, async (request, reply) => {
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canEdit(request, workspaceId);
+    const query = getQuery(request);
+    const name = profileDocumentFilename(query.filename);
+    if (!name) throw badRequest("filename is required");
+    const mimeType = profileDocumentMimeType(query.mimeType);
+    if (!mimeType) throw badRequest("mimeType is invalid");
+    const body = request.body;
+    if (!Buffer.isBuffer(body) || body.byteLength === 0) {
+      throw badRequest("Document body must be non-empty binary data");
+    }
+    if (body.byteLength > MAX_PROFILE_DOCUMENT_BYTES) {
+      throw badRequest("Document exceeds the 50 MB limit");
+    }
+    const stored = await deps.evidenceStore.write(workspaceId, body, mimeType);
+    const sha256 = createHash("sha256").update(body).digest("hex");
+    const document = {
+      name,
+      sha256,
+      sizeBytes: body.byteLength,
+      mimeType,
+      artifactKey: stored.storageKey,
+    };
+    await deps.audit(ctx, "profile.document_uploaded", "profile_document", stored.storageKey, {
+      name,
+      mimeType,
+      sizeBytes: body.byteLength,
+    });
+    return reply.code(201).send({ document });
+  });
+
   app.get("/api/workspaces/:workspaceId/profiles", async (request) => {
     const workspaceId = workspaceParam(request);
     await deps.canRead(request, workspaceId);

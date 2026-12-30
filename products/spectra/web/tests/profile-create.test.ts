@@ -23,7 +23,22 @@ test("profile wizard preserves configuration in managed and direct drafts", () =
     model: "test-model",
     toolIds: ["orders", "orders"],
     toolCatalogueIds: ["builtin:web_search", "integration:linear", "builtin:web_search"],
-    knowledgeBases: [{ id: "kb-1", name: "Policy", description: "Support policies" }],
+    knowledgeBases: [
+      {
+        id: "kb-1",
+        name: "Policy",
+        description: "Support policies",
+        documents: [
+          {
+            name: "policy.md",
+            sha256: "a".repeat(64),
+            sizeBytes: 128,
+            mimeType: "text/markdown",
+            artifactKey: "workspace-1/doc-1",
+          },
+        ],
+      },
+    ],
   };
   assert.equal(firstInvalidProfileStep(state), null);
   const managed = buildProfileDraft("managed", state);
@@ -31,7 +46,13 @@ test("profile wizard preserves configuration in managed and direct drafts", () =
   assert.deepEqual(managed.model, { provider: "openai", model: "test-model" });
   assert.deepEqual(managed.toolConfigIds, ["orders"]);
   assert.deepEqual(managed.toolCatalogueIds, ["builtin:web_search", "integration:linear"]);
-  assert.deepEqual(managed.knowledgeBases, [{ name: "Policy", description: "Support policies", documents: [] }]);
+  assert.deepEqual(managed.knowledgeBases, [
+    {
+      name: "Policy",
+      description: "Support policies",
+      documents: state.knowledgeBases[0]!.documents,
+    },
+  ]);
   const agent = direct.agent as Record<string, unknown>;
   assert.deepEqual(agent.model, managed.model);
   assert.deepEqual(agent.knowledgeBases, managed.knowledgeBases);

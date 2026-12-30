@@ -867,6 +867,14 @@ export interface ProfilePreflight {
   checkedAt?: string;
 }
 
+export interface ProfileKnowledgeDocument {
+  name: string;
+  sha256: string;
+  sizeBytes: number;
+  mimeType: string;
+  artifactKey: string;
+}
+
 export interface WorkflowProfile {
   id: string;
   name: string;
