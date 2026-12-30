@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
+import { ChatMessageContent } from "@kasitek-labs/ui/chat";
+import { formatElapsed, formatTrialCost, trialMetricValues } from "../lib/run-metrics";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
@@ -10,7 +12,7 @@ import { errorMessage, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { trajectoryFromResponse } from "../lib/trajectory";
 import type { Grader } from "../lib/types";
-import { EmptyState, ErrorBanner, formatDate, formatUsd, Loading, Notice, StatusPill } from "../components/ui";
+import { EmptyState, ErrorBanner, formatDate, Loading, Notice, StatusPill } from "../components/ui";
 import { inspectionTrialFromManaged } from "../components/run-inspection";
 import { TrajectoryInspect } from "../components/trial-trajectory";
 import { TrialVerificationList } from "../components/trial-verification";
@@ -30,16 +32,35 @@ function formatValue(value: unknown): string {
   }
 }
 
-function numberValue(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
 function graderSummary(grader: Grader | undefined): string {
   if (!grader) return "exact match (case-insensitive)";
   const suffix = grader.ignoreCase === false ? " (case-sensitive)" : " (case-insensitive)";
   if (grader.type === "contains") return `contains "${String(grader.value ?? "")}"${suffix}`;
   if (grader.type === "regex") return `matches /${String(grader.value ?? "")}/${grader.ignoreCase === false ? "" : "i"}`;
   return `equals expected${suffix}`;
+}
+
+function TaskOutput({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = body.current;
+    if (!element) return;
+    const measure = () => setOverflow(element.scrollHeight > 176);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <div className="task-output">
+      <div id="task-output-body" ref={body} className={expanded ? "task-output-body expanded" : "task-output-body"}>
+        <ChatMessageContent content={text} format="markdown" />
+      </div>
+      {overflow ? <Button type="button" variant="ghost" size="sm" aria-expanded={expanded} aria-controls="task-output-body" onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show more"}</Button> : null}
+    </div>
+  );
 }
 
 function RuntimeEvidencePanel({ info }: { info: Record<string, unknown> }) {
@@ -169,8 +190,7 @@ export function TrialDetailPage() {
   const verifications = trajectory.verifications.length > 0 ? trajectory.verifications : inspection.verifications;
   const artifacts = artifactsQuery.data?.artifacts ?? [];
   const runtime = inspection.runtimeInfo ? rec(inspection.runtimeInfo) : null;
-  const modelCalls =
-    numberValue(trajectory.metrics?.modelCalls) ?? numberValue(trajectory.totalWork?.modelCalls);
+  const metrics = trialMetricValues({ ...inspection, trajectory });
   const outputText =
     inspection.actual !== null && inspection.actual !== undefined
       ? inspection.actual
@@ -207,27 +227,26 @@ export function TrialDetailPage() {
           <h1>
             {trial.caseTitle} <StatusPill status={trial.status} />
           </h1>
-          <p className="muted">
-            <code>{trial.caseId}</code>
-          </p>
+          <div className="trial-meta muted small">
+            <span>{formatElapsed(metrics.durationMs)}</span>
+            <span>{metrics.tokens === null ? "—" : metrics.tokens.toLocaleString()} tokens</span>
+            <span>{formatTrialCost(metrics.costUsd)}</span>
+            <span>{metrics.modelCalls ?? "—"} model calls</span>
+            <span>{metrics.tools ?? "—"} tool calls</span>
+          </div>
         </div>
       </header>
       {notice ? <Notice tone="error">{notice}</Notice> : null}
 
       <section className="panel stack-sm" aria-label="Task input and output">
-        <DescriptionList>
-          <DescriptionListItem term="Input">
-            <span style={{ whiteSpace: "pre-wrap" }}>{trial.input || "—"}</span>
-          </DescriptionListItem>
-          {trial.expected ? (
-            <DescriptionListItem term="Expected">
-              <span style={{ whiteSpace: "pre-wrap" }}>{trial.expected}</span>
-            </DescriptionListItem>
-          ) : null}
-          <DescriptionListItem term="Output">
-            <span style={{ whiteSpace: "pre-wrap" }}>{outputText}</span>
-          </DescriptionListItem>
-        </DescriptionList>
+        <div className="task-prompt">
+          <span className="muted small">Input</span>
+          <div style={{ whiteSpace: "pre-wrap" }}>{trial.input || "—"}</div>
+        </div>
+        <div className="stack-sm">
+          <span className="muted small">Output</span>
+          <TaskOutput key={trial.id} text={outputText} />
+        </div>
         {trial.setupError ? (
           <Notice tone="error">
             <strong>Setup error:</strong> {trial.setupError}
@@ -239,19 +258,7 @@ export function TrialDetailPage() {
             {trial.error}
           </Notice>
         ) : null}
-        <footer className="trial-meta muted small">
-          {inspection.grader ? <span>Grader: {inspection.grader}</span> : null}
-          {inspection.attempt !== null && inspection.attempt !== undefined ? <span>Attempt {String(inspection.attempt)}</span> : null}
-          {inspection.messages.length > 0 ? <span>Messages {inspection.messages.length}</span> : null}
-          {modelCalls !== null ? <span>Model calls {modelCalls}</span> : null}
-          {inspection.latencyMs !== null && inspection.latencyMs !== undefined ? <span>Latency {inspection.latencyMs} ms</span> : null}
-          {inspection.costUsd !== null && inspection.costUsd !== undefined ? <span>Cost {formatUsd(inspection.costUsd)}</span> : null}
-          {inspection.toolCallsAvailable ? (
-            <span>Tool calls {inspection.toolCallsCount ?? inspection.toolCalls.length}</span>
-          ) : (
-            <span title="The runtime did not expose tool-call evidence for this trial.">Tool calls unavailable</span>
-          )}
-        </footer>
+
       </section>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as TaskTab)}>
@@ -281,6 +288,10 @@ export function TrialDetailPage() {
               <div className="panel-head">
                 <h2>Grading</h2>
               </div>
+              <DescriptionList>
+                <DescriptionListItem term="Expected">{trial.expected || "—"}</DescriptionListItem>
+                <DescriptionListItem term="Grader">{inspection.grader || "—"}</DescriptionListItem>
+              </DescriptionList>
               {inspection.grades.length > 0 ? (
                 <ul className="grade-list">
                   {inspection.grades.map((grade, index) => (
