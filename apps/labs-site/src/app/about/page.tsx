@@ -13,7 +13,7 @@ const work = [
   {
     title: "Products",
     description:
-      "Software we build and operate. Kasitek is the first product: a workspace for communication, content, campaigns, bookings and automation.",
+      "AI-powered software we build and operate—including Nexus, Ripple, Vessel and Spectra—alongside open-source agent infrastructure.",
     icon: Layers3,
   },
   {
