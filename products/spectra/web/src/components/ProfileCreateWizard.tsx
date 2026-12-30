@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ProviderIcon } from "@kasitek-labs/ui/provider-icon";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
 import { Input } from "@kasitek-labs/ui/input";
@@ -216,6 +217,7 @@ function ProfileCreateWizardForm({
     () => providers.map((provider) => ({
       value: provider.key,
       label: provider.name,
+      icon: <ProviderIcon brandId={provider.profileProvider} name={provider.name} size={18} />,
       description: providerOptionDescription(provider),
       keywords: [provider.providerId, provider.profileProvider, provider.protocol ?? ""].join(" "),
     })),

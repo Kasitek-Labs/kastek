@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@kasitek-labs/ui/icons";
 import { Input } from "@kasitek-labs/ui/input";
 import { Popover } from "@kasitek-labs/ui/popover";
@@ -6,6 +6,7 @@ import { Popover } from "@kasitek-labs/ui/popover";
 export interface SearchableComboboxOption {
   value: string;
   label: string;
+  icon?: ReactNode;
   description?: string;
   keywords?: string;
   disabled?: boolean;
@@ -155,6 +156,7 @@ export function SearchableCombobox({
               }
             }}
           >
+            {selected?.icon}
             <span className="profile-wizard-combobox-value" data-placeholder={!selected ? true : undefined}>
               {selected?.label ?? placeholder}
             </span>
@@ -233,6 +235,7 @@ export function SearchableCombobox({
                     <span className="profile-wizard-combobox-option-main">
                       <span className="profile-wizard-combobox-option-label">
                         {selectedOption ? <Icon name="Check" size={13} aria-hidden="true" /> : null}
+                        {option.icon}
                         <span>{option.label}</span>
                       </span>
                       {option.description ? (

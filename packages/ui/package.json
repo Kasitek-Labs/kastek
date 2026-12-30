@@ -221,10 +221,14 @@
     "./billing-allowance": {
       "types": "./dist/billing-allowance.d.ts",
       "default": "./dist/billing-allowance.js"
+    },
+    "./provider-icon": {
+      "types": "./dist/provider-icon.d.ts",
+      "default": "./dist/provider-icon.js"
     }
   },
   "scripts": {
-    "build": "pnpm --filter @kasitek-labs/contracts build && tsc -p tsconfig.json",
+    "build": "pnpm --filter @kasitek-labs/contracts build && tsc -p tsconfig.json && cp -R src/provider-icons dist/",
     "typecheck": "pnpm --filter @kasitek-labs/contracts build && tsc -p tsconfig.json --noEmit",
     "test": "pnpm build && node --test test/*.test.mjs"
   },
