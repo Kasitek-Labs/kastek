@@ -1,6 +1,25 @@
 "use client";
 
 import * as React from "react";
+import { SiWhatsapp, SiMessenger, SiInstagram, SiTelegram } from "react-icons/si";
+
+const socialBrandIcons = {
+  whatsapp: SiWhatsapp,
+  messenger: SiMessenger,
+  instagram: SiInstagram,
+  telegram: SiTelegram,
+};
+
+export function SocialBrandIcon({
+  brand, size = 24, ...props
+}: React.SVGProps<SVGSVGElement> & {
+  brand: keyof typeof socialBrandIcons;
+  size?: number;
+}) {
+  const Logo = socialBrandIcons[brand];
+  return <Logo size={size} aria-hidden="true" {...props} />;
+}
+
 import {
   ProductMark,
   productBrands,
