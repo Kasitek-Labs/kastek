@@ -18,6 +18,7 @@ export function MessagingRoutingFields({
   errors,
   idPrefix,
   disabled = false,
+  mode = "all",
 }: {
   kind: MessagingChannelKind;
   value: MessagingRoutingDraft;
@@ -25,13 +26,16 @@ export function MessagingRoutingFields({
   errors: Record<string, string>;
   idPrefix: string;
   disabled?: boolean;
+  mode?: "all" | "required" | "optional";
 }) {
-  const rootError = errors.routing ?? errors["routing.kind"];
+  const rootError = mode !== "optional" ? errors.routing ?? errors["routing.kind"] : undefined;
   const fieldError = (field: string) => errors[`routing.${field}`];
   const update = (field: keyof MessagingRoutingDraft, nextValue: string) => {
     onChange({ ...value, [field]: nextValue }, field);
   };
-  const apiVersionField = (
+  const showRequired = mode !== "optional";
+  const showOptional = mode !== "required";
+  const apiVersionField = showOptional ? (
     <Field
       label="Graph API version"
       htmlFor={`${idPrefix}-api-version`}
@@ -47,7 +51,9 @@ export function MessagingRoutingFields({
         spellCheck={false}
       />
     </Field>
-  );
+  ) : null;
+
+  if (mode === "optional" && kind === "telegram") return null;
 
   return (
     <div className="stack" style={{ gap: 12 }}>
@@ -55,79 +61,30 @@ export function MessagingRoutingFields({
       <div className="channel-form-grid">
         {kind === "whatsapp" ? (
           <>
-            <Field
-              label="Phone number ID"
-              htmlFor={`${idPrefix}-phone-number-id`}
-              error={fieldError("phoneNumberId")}
-            >
-              <Input
-                id={`${idPrefix}-phone-number-id`}
-                value={value.phoneNumberId}
-                onChange={(event) => update("phoneNumberId", event.target.value)}
-                disabled={disabled}
-                inputMode="numeric"
-                placeholder="123456789012345"
-                spellCheck={false}
-              />
-            </Field>
+            {showRequired ? (
+              <Field
+                label="Phone number ID"
+                htmlFor={`${idPrefix}-phone-number-id`}
+                error={fieldError("phoneNumberId")}
+              >
+                <Input
+                  id={`${idPrefix}-phone-number-id`}
+                  value={value.phoneNumberId}
+                  onChange={(event) => update("phoneNumberId", event.target.value)}
+                  disabled={disabled}
+                  inputMode="numeric"
+                  placeholder="123456789012345"
+                  spellCheck={false}
+                />
+              </Field>
+            ) : null}
             {apiVersionField}
           </>
         ) : null}
 
         {kind === "facebook" ? (
           <>
-            <Field
-              label="Page ID"
-              htmlFor={`${idPrefix}-page-id`}
-              error={fieldError("pageId")}
-            >
-              <Input
-                id={`${idPrefix}-page-id`}
-                value={value.pageId}
-                onChange={(event) => update("pageId", event.target.value)}
-                disabled={disabled}
-                placeholder="123456789012345"
-                spellCheck={false}
-              />
-            </Field>
-            {apiVersionField}
-          </>
-        ) : null}
-
-        {kind === "instagram" ? (
-          <>
-            <Field label="Login mode" htmlFor={`${idPrefix}-mode`} error={fieldError("mode")}>
-              <Select
-                value={value.mode}
-                onValueChange={(next) =>
-                  update("mode", next === "instagram_login" ? "instagram_login" : "meta")
-                }
-                disabled={disabled}
-              >
-                <SelectTrigger id={`${idPrefix}-mode`} className="select-input" aria-label="Login mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="meta">Page-linked</SelectItem>
-                  <SelectItem value="instagram_login">Instagram login</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field
-              label="Account ID"
-              htmlFor={`${idPrefix}-account-id`}
-              error={fieldError("accountId")}
-            >
-              <Input
-                id={`${idPrefix}-account-id`}
-                value={value.accountId}
-                onChange={(event) => update("accountId", event.target.value)}
-                disabled={disabled}
-                placeholder="17841400000000000"
-                spellCheck={false}
-              />
-            </Field>
-            {value.mode === "meta" ? (
+            {showRequired ? (
               <Field
                 label="Page ID"
                 htmlFor={`${idPrefix}-page-id`}
@@ -147,7 +104,64 @@ export function MessagingRoutingFields({
           </>
         ) : null}
 
-        {kind === "telegram" ? (
+        {kind === "instagram" ? (
+          <>
+            {showRequired ? (
+              <>
+                <Field label="Login mode" htmlFor={`${idPrefix}-mode`} error={fieldError("mode")}>
+                  <Select
+                    value={value.mode}
+                    onValueChange={(next) =>
+                      update("mode", next === "instagram_login" ? "instagram_login" : "meta")
+                    }
+                    disabled={disabled}
+                  >
+                    <SelectTrigger id={`${idPrefix}-mode`} className="select-input" aria-label="Login mode">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="meta">Page-linked</SelectItem>
+                      <SelectItem value="instagram_login">Instagram login</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field
+                  label="Account ID"
+                  htmlFor={`${idPrefix}-account-id`}
+                  error={fieldError("accountId")}
+                >
+                  <Input
+                    id={`${idPrefix}-account-id`}
+                    value={value.accountId}
+                    onChange={(event) => update("accountId", event.target.value)}
+                    disabled={disabled}
+                    placeholder="17841400000000000"
+                    spellCheck={false}
+                  />
+                </Field>
+                {value.mode === "meta" ? (
+                  <Field
+                    label="Page ID"
+                    htmlFor={`${idPrefix}-page-id`}
+                    error={fieldError("pageId")}
+                  >
+                    <Input
+                      id={`${idPrefix}-page-id`}
+                      value={value.pageId}
+                      onChange={(event) => update("pageId", event.target.value)}
+                      disabled={disabled}
+                      placeholder="123456789012345"
+                      spellCheck={false}
+                    />
+                  </Field>
+                ) : null}
+              </>
+            ) : null}
+            {apiVersionField}
+          </>
+        ) : null}
+
+        {kind === "telegram" && showRequired ? (
           <Field
             label="Bot ID"
             htmlFor={`${idPrefix}-bot-id`}

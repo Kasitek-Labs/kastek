@@ -652,7 +652,7 @@ export function ConnectMcpDialog({
                               variant="outline"
                               onClick={() => {
                                 onClose();
-                                navigate("/settings/oauth-apps");
+                                navigate("/connections/oauth-apps");
                               }}
                             >
                               Configure OAuth app

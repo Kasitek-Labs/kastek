@@ -101,6 +101,15 @@ export interface ChannelCatalogueEntry {
   requiresRouting: boolean;
 }
 
+export interface ChannelMetaOAuthStatus {
+  configured: boolean;
+  source: "workspace" | "deployment" | "none";
+  appId: string | null;
+  embeddedSignupConfigId: string | null;
+  embeddedSignupReady: boolean;
+  webhookUrl: string | null;
+}
+
 export interface ChannelCatalogue {
   kinds: ChannelCatalogueEntry[];
   defaultWebsiteAppearance: WebsiteAppearance;
@@ -114,6 +123,9 @@ export interface ChannelCatalogue {
     max: number;
     exactOnly: true;
     schemes: string[];
+  };
+  oauthApps?: {
+    meta: ChannelMetaOAuthStatus;
   };
 }
 
@@ -130,12 +142,14 @@ export interface AgentChannel {
   projectId: string | null;
   environmentId: string | null;
   agentId: string;
+  agentName?: string;
   kind: ChannelKind;
   name: string;
   status: ChannelStatus;
   publicKey: string;
   revision: number;
   config: ChannelConfig;
+  oauthAppSource?: "deployment" | "workspace" | null;
   credentialsConfigured: boolean;
   webhookSecretConfigured: boolean;
   /** Masked hints for stored credentials; raw values never reach the client. */

@@ -1,8 +1,10 @@
 export type McpOAuthAppSource = "workspace" | "deployment" | "none";
+export type McpOAuthAppCategory = "tools" | "channels";
 
 export interface McpOAuthAppStatus {
   family: string;
   name: string;
+  category?: McpOAuthAppCategory;
   description: string;
   setupNote: string;
   docsUrl: string;
@@ -13,6 +15,12 @@ export interface McpOAuthAppStatus {
   workspaceConfigured: boolean;
   deploymentConfigured: boolean;
   callbackUrl: string;
+  supportsEmbeddedSignup?: boolean;
+  supportsWebhook?: boolean;
+  embeddedSignupConfigId?: string | null;
+  webhookUrl?: string | null;
+  workspaceWebhookUrl?: string | null;
+  webhookSecretConfigured?: boolean;
 }
 
 export interface McpOAuthAppAdmin extends McpOAuthAppStatus {
@@ -39,11 +47,15 @@ export function oauthAppUseLabel(app: Pick<McpOAuthAppAdmin, "configured" | "sou
   return `Uses ${app.source} ${app.name} OAuth app`;
 }
 
+const META_ID_PATTERN = /^[A-Za-z0-9_.-]{1,256}$/;
+
 export function validateOAuthAppForm(input: {
   mode: OAuthAppFormMode;
   existingClientId?: string | null;
   clientId: string;
   clientSecret: string;
+  supportsEmbeddedSignup?: boolean;
+  embeddedSignupConfigId?: string;
 }): string | null {
   const clientId = input.clientId.trim();
   const clientSecret = input.clientSecret.trim();
@@ -58,6 +70,12 @@ export function validateOAuthAppForm(input: {
     !clientSecret
   ) {
     return "Enter a new client secret for this client ID.";
+  }
+  if (input.supportsEmbeddedSignup && input.embeddedSignupConfigId !== undefined) {
+    const configId = input.embeddedSignupConfigId.trim();
+    if (configId && !META_ID_PATTERN.test(configId)) {
+      return "Config ID may only contain letters, numbers, dot, underscore or hyphen.";
+    }
   }
   return null;
 }

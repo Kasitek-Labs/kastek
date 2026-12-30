@@ -835,4 +835,22 @@ button.shell-server:hover, .shell-server.is-open { background: var(--kt-hover); 
   [data-slot="dialog-title"] .channel-kind-logo { width: 26px; height: 26px; border-radius: 7px; }
   [data-slot="dialog-title"] .channel-kind-logo svg { width: 16px; height: 16px; }
   .channel-kind-label { min-width: 0; font-weight: 550; font-size: 13px; line-height: 1.3; }
+
+  .oauth-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; }
+  .oauth-app-card { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 14px; border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-surface); }
+  .oauth-app-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 34px; border: 1px solid var(--kt-line); border-radius: 8px; background: var(--kt-hover); }
+  .oauth-app-tile[data-family="meta"] { color: #1877f2; }
+  .oauth-app-tile-letter { font-weight: 700; font-size: 15px; line-height: 1; }
+  .oauth-app-name { font-weight: 600; font-size: 13.5px; line-height: 1.3; color: var(--kt-ink); }
+  .oauth-app-id { font-size: 12px; color: var(--kt-muted); }
+
+  .connections-channel-list { display: flex; flex-direction: column; gap: 8px; }
+  .connections-channel-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-surface); }
+  .connections-meta-badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 500; border: 1px solid var(--kt-line); background: var(--kt-hover); color: var(--kt-muted); }
+
+  .channel-fb-signup-box { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-hover); }
+  .channel-fb-button { width: 100%; justify-content: center; gap: 8px; background: #1877f2; color: #fff; border-color: #1877f2; }
+  .channel-fb-button:hover { background: #166fe5; color: #fff; border-color: #166fe5; }
+  .channel-inline-link { background: transparent; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--kt-accent); cursor: pointer; text-decoration: underline; }
+  .channel-advanced-disclosure { border-top: 1px solid var(--kt-line); padding-top: 10px; }
 }
