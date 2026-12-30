@@ -219,7 +219,7 @@ export function RunsPage() {
           <Loading />
         ) : runs.length === 0 ? (
           <EmptyState title="No jobs yet">
-            <span>Launch a regression plan or run a quick evaluation to start tracking results and baselines.</span>
+            <span>Start a job to run a suite against a target.</span>
             {canRun ? (
               <div className="empty-actions">
                 <Button type="button" onClick={() => openNewRun()}>
