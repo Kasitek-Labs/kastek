@@ -13,15 +13,15 @@ Several KasiTek products were renamed without breaking existing workspaces, APIs
 
 ## Key KasiTek and AI terms
 
-- **KasiTek Labs** — The applied AI company and engineering studio behind Nexus, Ripple, Vessel, Spectra, the open-source AI stack, and custom client delivery.
-- **Agent Server** — The self-hostable operational server (`Kasitek-Labs/agents`) that executes AI agents and owns their configurations, conversations, runs, knowledge, memory, tools, approvals, and channels. It can run standalone or connect to Nexus.
-- **MCP (Model Context Protocol)** — An open protocol supported across Nexus, Ripple, and Spectra for connecting AI agents and clients to external tools and services with structured permissions and authentication (including OAuth 2.1 and bearer tokens).
-- **Human-in-the-loop approval** — A safeguard in Nexus and Agent Server where a guarded tool call or action pauses until an authorized human reviewer inspects the context and approves or rejects it.
-- **Durable execution** — Crash-resilient workflow execution powered by **KasiTek Execution**, using time-bounded worker leases, fencing tokens, and a committed step journal so long-running tasks and waits survive restarts.
-- **ATIF (Agent Trajectory Interchange Format)** — The structured trajectory evidence format (ATIF v2.0) persisted by Nexus and Spectra to inspect agent steps, tool calls, and verifier outcomes during debugging and evaluation.
-- **SUL-1.0 (Sustainable Use License v1.0)** — The fair-code license used for Nexus Agent Server Community: free to self-host and modify for internal business, personal, and non-commercial use, with a commercial license required for hosted resale, white-labeling, or commercial redistribution.
-- **DPoP-bound token pairing** — The secure server-pairing method used by hosted Spectra to connect to a self-hosted evaluation server using an admin-approved one-time code and short-lived ES256 tokens instead of static browser API keys.
-- **KasiTek Identity** — Shared authentication service supporting email, Google, and passkeys where customer sign-in is enabled. Product workspaces and data remain isolated per product.
+- **KasiTek Labs:** The applied AI company and engineering studio behind Nexus, Ripple, Vessel, Spectra, the open-source AI stack, and custom client delivery.
+- **Agent Server:** The self-hostable operational server (`Kasitek-Labs/agents`) that executes AI agents and owns their configurations, conversations, runs, knowledge, memory, tools, approvals, and channels. It can run standalone or connect to Nexus.
+- **MCP (Model Context Protocol):** An open protocol supported across Nexus, Ripple, and Spectra for connecting AI agents and clients to external tools and services with structured permissions and authentication (including OAuth 2.1 and bearer tokens).
+- **Human-in-the-loop approval:** A safeguard in Nexus and Agent Server where a guarded tool call or action pauses until an authorized human reviewer inspects the context and approves or rejects it.
+- **Durable execution:** Crash-resilient workflow execution powered by **KasiTek Execution**, using time-bounded worker leases, fencing tokens, and a committed step journal so long-running tasks and waits survive restarts.
+- **ATIF (Agent Trajectory Interchange Format):** The structured trajectory evidence format (ATIF v2.0) persisted by Nexus and Spectra to inspect agent steps, tool calls, and verifier outcomes during debugging and evaluation.
+- **SUL-1.0 (Sustainable Use License v1.0):** The fair-code license used for Nexus Agent Server Community: free to self-host and modify for internal business, personal, and non-commercial use, with a commercial license required for hosted resale, white-labeling, or commercial redistribution.
+- **DPoP-bound token pairing:** The secure server-pairing method used by hosted Spectra to connect to a self-hosted evaluation server using an admin-approved one-time code and short-lived ES256 tokens instead of static browser API keys.
+- **KasiTek Identity:** Shared authentication service supporting email, Google, and passkeys where customer sign-in is enabled. Product workspaces and data remain isolated per product.
 
 ## Further reading
 

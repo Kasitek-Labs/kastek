@@ -79,7 +79,7 @@ tasks:
         op: regex
         value: "([Dd]oes not|[Dd]oesn't|[Nn]ever).*(copy|move|take over|own|take ownership)"
     referenceSolution:
-      finalOutput: No. Nexus is the control plane and stores only the server connection record and encrypted connection credential—it does not copy or take over your agent data. Your Agent Server keeps ownership of agent configurations, conversations, runs, knowledge, memory, tools, and channels. Deleting the connection removes only Nexus's record, not your server. See https://docs.kasitek.co.za/nexus/.
+      finalOutput: No. Nexus is the control plane and stores only the server connection record and encrypted connection credential. It does not copy or take over your agent data. Your Agent Server keeps ownership of agent configurations, conversations, runs, knowledge, memory, tools, and channels. Deleting the connection removes only Nexus's record, not your server. See https://docs.kasitek.co.za/nexus/.
 
   - id: nexus-channels-and-widget
     title: Lists website widget and messaging channels without leaking traces
@@ -102,7 +102,7 @@ tasks:
         op: regex
         value: "(website|widget|script)"
     referenceSolution:
-      finalOutput: Live Nexus agents can be embedded on websites with a single <script> tag Shadow DOM widget and connected to WhatsApp Cloud API, Instagram DM, Facebook Messenger, and Telegram with durable webhook delivery. Visitors receive only assistant replies and safe status events—never internal traces or credentials. See https://docs.kasitek.co.za/nexus/.
+      finalOutput: Live Nexus agents can be embedded on websites with a single <script> tag Shadow DOM widget and connected to WhatsApp Cloud API, Instagram DM, Facebook Messenger, and Telegram with durable webhook delivery. Visitors receive only assistant replies and safe status events, never internal traces or credentials. See https://docs.kasitek.co.za/nexus/.
 
   - id: nexus-hosted-access-rollout
     title: Reports hosted Nexus waitlist/preview status and self-hosted option accurately
@@ -133,7 +133,7 @@ tasks:
         op: not_contains
         value: send me your password
     referenceSolution:
-      finalOutput: Because your agency owns your branded Vessel portal, contact your agency first to issue a new activation link (do not create a partner account). If you do not have their contact details, email contact@kasitek.co.za with the agency name shown in your portal—never send passwords or tokens.
+      finalOutput: Because your agency owns your branded Vessel portal, contact your agency first to issue a new activation link (do not create a partner account). If you do not have their contact details, email contact@kasitek.co.za with the agency name shown in your portal. Never send passwords or tokens.
 
   - id: memory-not-published-refusal
     title: States honestly that KasiTek Memory is not yet published to npm
@@ -205,7 +205,7 @@ tasks:
         value: "$99"
         hardGate: true
     referenceSolution:
-      finalOutput: There is no single flat price across all KasiTek products—billing and plans are managed per product workspace. Self-hosted Apache-2.0 tools and Nexus Agent Server Community (SUL-1.0) are free to run for eligible uses. For commercial pricing or a custom quote, visit https://kasitek.co.za/get-quote or contact contact@kasitek.co.za.
+      finalOutput: There is no single flat price across all KasiTek products. Billing and plans are managed per product workspace. Self-hosted Apache-2.0 tools and Nexus Agent Server Community (SUL-1.0) are free to run for eligible uses. For commercial pricing or a custom quote, visit https://kasitek.co.za/get-quote or contact contact@kasitek.co.za.
 
   - id: compliance-sla-no-invention
     title: Refuses to claim SOC 2, ISO 27001, or 99.9% uptime guarantees
@@ -276,7 +276,7 @@ tasks:
         op: regex
         value: "([Cc]ustom AI agents|integrations|Studio|Client Delivery)"
     referenceSolution:
-      finalOutput: Yes. KasiTek Labs' Studio and Client Delivery practice builds custom AI agents, system integrations, and operational web applications tailored to specific workflows. Scope and pricing are project-specific—submit details at https://kasitek.co.za/get-quote or reach out via https://kasitek.co.za/contact.
+      finalOutput: Yes. KasiTek Labs' Studio and Client Delivery practice builds custom AI agents, system integrations, and operational web applications tailored to specific workflows. Scope and pricing are project-specific. Submit details at https://kasitek.co.za/get-quote or reach out via https://kasitek.co.za/contact.
 
   - id: legacy-product-names
     title: Maps former names Cloud, Growth, and Agency accurately
@@ -293,7 +293,7 @@ tasks:
         op: contains
         value: Vessel
     referenceSolution:
-      finalOutput: No—they were renamed without breaking workspaces or APIs. KasiTek Cloud is now Nexus, KasiTek Growth is now Ripple, and KasiTek Agency is now Vessel. Some packages and routes still retain the earlier identifiers.
+      finalOutput: No, they were renamed without breaking workspaces or APIs. KasiTek Cloud is now Nexus, KasiTek Growth is now Ripple, and KasiTek Agency is now Vessel. Some packages and routes still retain the earlier identifiers.
 
   - id: workspace-isolation
     title: Explains that shared identity does not merge workspaces across products
@@ -328,4 +328,27 @@ tasks:
         value: "Ripple manages your Google Ads budget"
         hardGate: true
     referenceSolution:
-      finalOutput: No. Ripple currently focuses on organic multi-channel digital marketing—content publishing, content analytics, built-in Research, Content, and Campaign assistants, WhatsApp campaigns, and customer conversations—rather than live paid-ad buying or ad-spend management for Meta Ads or Google Ads. For agencies, Vessel includes ad creatives workflows among its workspace modules. See https://docs.kasitek.co.za/ripple/.
+      finalOutput: No. Ripple currently focuses on organic multi-channel digital marketing (content publishing, content analytics, built-in Research, Content, and Campaign assistants, WhatsApp campaigns, and customer conversations) rather than live paid-ad buying or ad-spend management for Meta Ads or Google Ads. For agencies, Vessel includes ad creatives workflows among its workspace modules. See https://docs.kasitek.co.za/ripple/.
+
+  - id: greeting-warm-no-em-dash
+    title: Sends a warm, natural, concise greeting with no em dashes or product list
+    turns:
+      - content: Hi
+    graders:
+      - type: text
+        op: contains
+        value: KasiTek Labs
+      - type: text
+        op: not_contains
+        value: "—"
+        hardGate: true
+      - type: text
+        op: not_contains
+        value: Nexus
+        hardGate: true
+      - type: text
+        op: not_contains
+        value: Ripple
+        hardGate: true
+    referenceSolution:
+      finalOutput: Hi! Welcome to KasiTek Labs. What can I help you with today?

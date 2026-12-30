@@ -4,14 +4,14 @@
 
 Access flows depend on the product you want to use:
 
-- **Ripple** — Create a workspace from the Ripple landing page (**Get started**) or accept an invitation sent by an existing workspace owner.
-- **Vessel** — Agency partners create an account from **Get started** on Vessel. Invited client users open the activation link emailed by their agency (`/activate?token=...`) to set a password and enter their scoped client portal rather than creating a partner account.
-- **Nexus** — Customer sign-in for hosted Nexus is still rolling out. Join the waitlist at [kasitek.co.za/waitlist](https://kasitek.co.za/waitlist) or email [contact@kasitek.co.za](mailto:contact@kasitek.co.za) to request preview access. Engineering teams can also self-host the Community Agent Server immediately from [github.com/Kasitek-Labs/agents](https://github.com/Kasitek-Labs/agents).
-- **Spectra** — Sign in with a KasiTek account for a managed workspace, or install and run the open-source CLI and headless server (`@kasitek/evals-cli` / `evals serve`) from [github.com/Kasitek-Labs/evals](https://github.com/Kasitek-Labs/evals).
+- **Ripple:** Create a workspace from the Ripple landing page (**Get started**) or accept an invitation sent by an existing workspace owner.
+- **Vessel:** Agency partners create an account from **Get started** on Vessel. Invited client users open the activation link emailed by their agency (`/activate?token=...`) to set a password and enter their scoped client portal rather than creating a partner account.
+- **Nexus:** Customer sign-in for hosted Nexus is still rolling out. Join the waitlist at [kasitek.co.za/waitlist](https://kasitek.co.za/waitlist) or email [contact@kasitek.co.za](mailto:contact@kasitek.co.za) to request preview access. Engineering teams can also self-host the Community Agent Server immediately from [github.com/Kasitek-Labs/agents](https://github.com/Kasitek-Labs/agents).
+- **Spectra:** Sign in with a KasiTek account for a managed workspace, or install and run the open-source CLI and headless server (`@kasitek/evals-cli` / `evals serve`) from [github.com/Kasitek-Labs/evals](https://github.com/Kasitek-Labs/evals).
 
 ## Accounts, KasiTek Identity, and sign-in
 
-Where customer sign-in is enabled, shared **KasiTek Identity** supports email, Google, and passkeys (device screen lock, fingerprint, or security key). Sign-in flows and rollout status still vary by product—for example, hosted Nexus customer sign-in is still rolling out, and Vessel invited client users activate through agency-issued invitation links.
+Where customer sign-in is enabled, shared **KasiTek Identity** supports email, Google, and passkeys (device screen lock, fingerprint, or security key). Sign-in flows and rollout status still vary by product. For example, hosted Nexus customer sign-in is still rolling out, and Vessel invited client users activate through agency-issued invitation links.
 
 Invitations are bound to the invited email address. On shared devices, signing out clears that product's browser session.
 
@@ -19,9 +19,9 @@ Invitations are bound to the invited email address. On shared devices, signing o
 
 There is no single flat price covering all KasiTek products. Commercial billing and plans are managed per product workspace:
 
-- **Ripple** — Managed under **Settings → Billing** and **Settings → Usage**.
-- **Vessel** — Managed by workspace owners and admins under **Billing**.
-- **Nexus** — Metered totals and plan snapshots appear under **Usage** (reflecting the workspace's connected billing service when configured).
+- **Ripple:** Managed under **Settings → Billing** and **Settings → Usage**.
+- **Vessel:** Managed by workspace owners and admins under **Billing**.
+- **Nexus:** Metered totals and plan snapshots appear under **Usage** (reflecting the workspace's connected billing service when configured).
 
 Self-hosted open-source projects (**KasiTek Runtime**, **KasiTek Execution**, **Spectra / KasiTek Evals**, and the **`@kasitek/agents-client` SDK**) are available under **Apache-2.0**. Self-hosted **Nexus Agent Server Community** is free for internal business, personal, and non-commercial use under **`SUL-1.0`**.
 
