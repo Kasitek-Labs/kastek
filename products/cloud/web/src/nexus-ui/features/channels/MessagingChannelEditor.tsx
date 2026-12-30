@@ -198,7 +198,7 @@ export function MessagingChannelEditor({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => navigate("/connections/oauth-apps")}
+                onClick={() => navigate("/connections")}
               >
                 Manage Meta app
               </Button>
