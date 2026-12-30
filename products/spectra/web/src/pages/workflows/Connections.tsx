@@ -634,7 +634,17 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
       />
 
       {connectOpen ? (
-        <Modal title={variant === "direct" ? "Add agent-server connection" : "Add agent server"} onClose={closeConnect} wide>
+        <Modal
+          title={
+            connectTab === "oauth" && oauthState?.status === "ready"
+              ? "Agent server connected"
+              : variant === "direct"
+                ? "Add agent-server connection"
+                : "Add agent server"
+          }
+          onClose={closeConnect}
+          wide
+        >
           <Tabs value={connectTab} onValueChange={(value) => setConnectTab(value as "apiKey" | "oauth")}>
             <TabsList aria-label="Connection method">
               <TabsTrigger value="apiKey">API key</TabsTrigger>
@@ -651,8 +661,8 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
                   <Input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} required autoComplete="off" />
                 </Label>
                 <Label className="field">
-                  <span>Label (optional)</span>
-                  <Input value={label} onChange={(event) => setLabel(event.target.value)} />
+                  <span>Name (optional)</span>
+                  <Input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Local Agent Server" />
                 </Label>
                 <ActionFeedback error={action.error} />
                 <div className="modal-actions">
@@ -667,53 +677,78 @@ function AgentServersPanel({ variant }: { variant: "managed" | "direct" }) {
             </TabsContent>
             <TabsContent value="oauth">
               <div className="stack">
-                <form className="stack" onSubmit={startOauth}>
-                  <Label className="field">
-                    <span>Agent server base URL</span>
-                    <Input value={oauthBaseUrl} onChange={(event) => setOauthBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
-                  </Label>
-                  <Label className="field">
-                    <span>Label (optional)</span>
-                    <Input value={oauthLabel} onChange={(event) => setOauthLabel(event.target.value)} />
-                  </Label>
-                  <ActionFeedback error={action.error} />
-                  <div className="modal-actions">
-                    <Button variant="outline" type="button" onClick={closeConnect}>
-                      Cancel
-                    </Button>
-                    <Button variant="default" type="submit" disabled={action.busy || !oauthBaseUrl.trim() || Boolean(oauthSessionId)}>
-                      {oauthSessionId ? "Waiting for authorization…" : "Start OAuth"}
-                    </Button>
-                  </div>
-                </form>
-                {oauthState ? (
-                  <div className="stack">
+                {oauthState?.status === "ready" ? (() => {
+                  const connection = (oauthState.connection ?? {}) as Record<string, unknown>;
+                  const connectedName = String(connection.name ?? connection.label ?? connection.baseUrl ?? oauthBaseUrl.trim() ?? "Agent server");
+                  const connectedBaseUrl = String(connection.baseUrl ?? oauthBaseUrl.trim() ?? "");
+                  const agentCount = Array.isArray(oauthState.agents) ? oauthState.agents.length : 0;
+                  return (
+                    <>
+                      <Notice tone="success">
+                        <strong>{connectedName}</strong> is connected.
+                        {agentCount > 0 ? ` ${agentCount} agent${agentCount === 1 ? "" : "s"} available.` : ""}
+                      </Notice>
+                      <div className="muted small">
+                        {connectedBaseUrl ? <code>{connectedBaseUrl}</code> : null}
+                        {connection.authType ? ` · ${String(connection.authType)}` : ""}
+                      </div>
+                      <div className="modal-actions">
+                        <Button variant="default" type="button" onClick={closeConnect}>
+                          Done
+                        </Button>
+                      </div>
+                    </>
+                  );
+                })() : oauthState ? (
+                  <>
                     <div className="chip-row" style={{ margin: 0 }}>
                       <StatusPill status={String(oauthState.status ?? "pending")} />
-                      {oauthState.sessionId ? <span className="muted small">session {String(oauthState.sessionId)}</span> : null}
+                      <span className="muted small">
+                        {oauthState.status === "error" ? "Authorization failed." : "Waiting for authorization in the Agent Server window."}
+                      </span>
                     </div>
-                    {oauthState.authUrl ? (
-                      <p className="small">
-                        Open the authorization URL:{" "}
-                        <a href={String(oauthState.authUrl)} target="_blank" rel="noopener noreferrer">
-                          {String(oauthState.authUrl)}
-                        </a>
-                      </p>
-                    ) : null}
-                    {oauthState.error ? <Notice tone="error">{String(oauthState.error)}</Notice> : null}
-                    {oauthState.connection ? (
-                      <div className="small">
-                        Connected <code>{String((oauthState.connection as Record<string, unknown>).id ?? "")}</code>
-                        {Array.isArray(oauthState.agents) && oauthState.agents.length > 0 ? ` · ${oauthState.agents.length} agent(s)` : ""}
+                    {oauthState.authUrl && oauthState.status !== "error" ? (
+                      <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+                        <Button asChild variant="default" size="sm">
+                          <a href={String(oauthState.authUrl)} target="_blank" rel="noopener noreferrer">
+                            Open authorization page
+                          </a>
+                        </Button>
                       </div>
                     ) : null}
+                    {oauthState.error ? <Notice tone="error">{String(oauthState.error)}</Notice> : null}
                     <div className="modal-actions">
-                      <Button variant="outline" size="sm" type="button" onClick={dismissOauth}>
-                        Dismiss
+                      {oauthState.status === "error" ? (
+                        <Button variant="outline" size="sm" type="button" onClick={dismissOauth}>
+                          Try again
+                        </Button>
+                      ) : null}
+                      <Button variant="outline" size="sm" type="button" onClick={closeConnect}>
+                        Cancel
                       </Button>
                     </div>
-                  </div>
-                ) : null}
+                  </>
+                ) : (
+                  <form className="stack" onSubmit={startOauth}>
+                    <Label className="field">
+                      <span>Agent server base URL</span>
+                      <Input value={oauthBaseUrl} onChange={(event) => setOauthBaseUrl(event.target.value)} placeholder="https://agent-server.example.com" required />
+                    </Label>
+                    <Label className="field">
+                      <span>Name (optional)</span>
+                      <Input value={oauthLabel} onChange={(event) => setOauthLabel(event.target.value)} placeholder="Local Agent Server" />
+                    </Label>
+                    <ActionFeedback error={action.error} />
+                    <div className="modal-actions">
+                      <Button variant="outline" type="button" onClick={closeConnect}>
+                        Cancel
+                      </Button>
+                      <Button variant="default" type="submit" disabled={action.busy || !oauthBaseUrl.trim()}>
+                        Start OAuth
+                      </Button>
+                    </div>
+                  </form>
+                )}
               </div>
             </TabsContent>
           </Tabs>
