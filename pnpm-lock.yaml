@@ -977,6 +977,9 @@ importers:
       '@kasitek/evals-targets':
         specifier: file:../vendor/kasitek-evals-targets-0.2.0.tgz
         version: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz
+      '@kasitek/runtime':
+        specifier: 0.1.0
+        version: 0.1.0
       fastify:
         specifier: 5.12.5
         version: 5.12.5
@@ -2587,6 +2590,10 @@ packages:
   '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
     resolution: {integrity: sha512-Tulli6t2mKioRjJpIKRAOGJD0GPEIhfOgpgGVlYlLXq0/v169oQP5bjCDnWQFddZcIsPs45oe/QO0w2zLWZB7Q==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
     version: 0.2.0
+
+  '@kasitek/runtime@0.1.0':
+    resolution: {integrity: sha512-AVxqhKgiPFUyxIOCrsmUNFTCYVxJvOdItJJie8A3MPo9l1vB1ynIlERnKyNWAaZgNBHKDejQwCNeUOcUz1I4VQ==}
+    engines: {node: '>=24'}
 
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
@@ -10379,6 +10386,8 @@ snapshots:
       '@kasitek/evals-contracts': file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz
       ajv: 8.20.0
       yaml: 2.9.1
+
+  '@kasitek/runtime@0.1.0': {}
 
   '@mdx-js/mdx@3.1.1':
     dependencies:
