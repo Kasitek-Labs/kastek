@@ -15,6 +15,7 @@ import {
   buildPreviewDocument,
   formatLastEvent,
   limitBoundHint,
+  normalizeOriginInput,
   limitFieldMeta,
   readinessLabel,
   readinessTone,
@@ -93,6 +94,15 @@ test("formats empty and invalid last-event timestamps safely", () => {
   assert.equal(formatLastEvent(null), "Never");
   assert.equal(formatLastEvent("not-a-date"), "not-a-date");
   assert.equal(readinessLabel("MISSING_CREDENTIALS"), "Missing credentials");
+});
+
+test("normalizes allowed origin input by adding https and keeping exact origins", () => {
+  assert.equal(normalizeOriginInput("kasitek.co.za"), "https://kasitek.co.za");
+  assert.equal(normalizeOriginInput("  www.example.com/app  "), "https://www.example.com");
+  assert.equal(normalizeOriginInput("http://localhost:3000"), "http://localhost:3000");
+  assert.equal(normalizeOriginInput("https://Example.com/"), "https://example.com");
+  assert.equal(normalizeOriginInput("ftp://example.com"), "ftp://example.com");
+  assert.equal(normalizeOriginInput(""), "");
 });
 
 function baseChannel(): AgentChannel {
