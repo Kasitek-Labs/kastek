@@ -824,7 +824,10 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
           type === "tool.started" ||
           type === "tool.completed" ||
           type === "tool.failed" ||
-          type === "tool.denied"
+          type === "tool.denied" ||
+          type === "tool.timed_out" ||
+          type === "tool.retried" ||
+          type === "tool.truncated"
         ) {
           const id =
             nonEmptyString(data.callId) ??
@@ -839,11 +842,11 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
             stepsMap.get(id)?.name ??
             "tool";
           const stepStatus: ChatActivityStep["status"] =
-            type === "tool.requested"
+            type === "tool.requested" || type === "tool.retried"
               ? "pending"
               : type === "tool.started"
                 ? "running"
-                : type === "tool.completed"
+                : type === "tool.completed" || type === "tool.truncated"
                   ? data.isError === true
                     ? "error"
                     : "success"
@@ -853,8 +856,12 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
           const rawInput = data.input ?? data.arguments ?? data.args;
           const rawOutput = data.output ?? data.result;
           const metaVal = nonEmptyString(data.meta);
-          const errVal = nonEmptyString(data.error) ?? (typeof data.isError === "boolean" && data.isError ? "Tool execution failed" : undefined);
-          const durationMs = finiteNumber(data.durationMs ?? data.duration_ms);
+          const errVal =
+            nonEmptyString(data.error) ??
+            nonEmptyString(data.message) ??
+            nonEmptyString(data.reason) ??
+            (typeof data.isError === "boolean" && data.isError ? "Tool execution failed" : undefined);
+          const durationMs = finiteNumber(data.durationMs ?? data.duration_ms ?? data.latencyMs);
           const description = nonEmptyString(data.description);
           const parentId = nonEmptyString(data.parentId ?? data.parent_id);
           upsertStep(
@@ -873,6 +880,65 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
             },
             true,
           );
+          return "continue";
+        }
+
+        if (type === "context.retrieval" || type === "context.retrieval_failed") {
+          const eventId = nonEmptyString(payload.id) ?? `knowledge-${stepsMap.size + 1}`;
+          const knowledgeCount = finiteNumber(data.knowledgeCount ?? data.passages ?? data.count) ?? 0;
+          const memoryCount = finiteNumber(data.memoryCount) ?? 0;
+          const parts: string[] = [];
+          if (knowledgeCount > 0) parts.push(`Retrieved ${knowledgeCount} passage${knowledgeCount === 1 ? "" : "s"}`);
+          if (memoryCount > 0) parts.push(`Read ${memoryCount} memory item${memoryCount === 1 ? "" : "s"}`);
+          const failed = type === "context.retrieval_failed";
+          const reason = nonEmptyString(data.reason);
+          upsertStep(
+            {
+              id: `knowledge:${eventId}`,
+              kind: "tool",
+              name: parts.join(" · ") || "Reading documents",
+              status: failed ? "error" : "success",
+              ...(failed && reason ? { error: reason } : {}),
+            },
+            true,
+          );
+          return "continue";
+        }
+
+        if (type === "model.started" || type === "model.completed" || type === "model.failed") {
+          const callId = nonEmptyString(data.callId) ?? nonEmptyString(payload.id) ?? `model-${stepsMap.size + 1}`;
+          const failed = type === "model.failed";
+          const model = nonEmptyString(data.requestedModel);
+          const durationMs = finiteNumber(data.latencyMs);
+          upsertStep(
+            {
+              id: `model:${callId}`,
+              kind: "step",
+              name: model ? `Writing response · ${model}` : "Writing response",
+              status: type === "model.started" ? "running" : failed ? "error" : "success",
+              ...(durationMs !== undefined ? { durationMs } : {}),
+              ...(failed && nonEmptyString(data.errorCode) ? { error: nonEmptyString(data.errorCode) } : {}),
+            },
+            true,
+          );
+          return "continue";
+        }
+
+        if (type === "approval.decided" || type === "approval.expired") {
+          const requestId = nonEmptyString(data.requestId ?? payload.requestId);
+          const decision: "approved" | "denied" | "expired" =
+            type === "approval.expired"
+              ? "expired"
+              : data.approved === true || data.decision === "approved"
+                ? "approved"
+                : "denied";
+          if (requestId) {
+            const existing = approvalsMap.get(requestId);
+            if (existing) {
+              approvalsMap.set(requestId, { ...existing, status: decision, canDecide: false });
+            }
+            input.emit({ type: "approval.resolved", turnId: input.turnId, requestId, decision });
+          }
           return "continue";
         }
 
@@ -931,7 +997,7 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
         try {
           const streamResponse = await guardedFetch(
             this.config.deps,
-            `${baseUrl}/v1/runs/${encodeURIComponent(upstreamRunId)}/stream`,
+            `${baseUrl}/v1/runs/${encodeURIComponent(upstreamRunId)}/events/stream?view=activity`,
             {
               method: "GET",
               headers: this.authHeaders(token, { accept: "text/event-stream" }),

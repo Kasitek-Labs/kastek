@@ -346,7 +346,7 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
         headers: { "content-type": "application/json" },
       });
     }
-    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-run-1/stream") {
+    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-run-1/events/stream?view=activity") {
       return makeSseResponse(
         [
           { event: "message.delta", data: { delta: "Checking " } },
@@ -358,6 +358,9 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
             event: "approval.requested",
             data: { requestId: "req-approve-1", toolName: "deploy_service", summary: "Approve deploy?" },
           },
+          { event: "context.retrieval", data: { knowledgeCount: 2, memoryCount: 0 } },
+          { event: "model.started", data: { callId: "model-1", requestedModel: "gpt-4.1-mini" } },
+          { event: "model.completed", data: { callId: "model-1", latencyMs: 12 } },
           {
             event: "tool.completed",
             data: {
@@ -395,7 +398,7 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
         headers: { "content-type": "application/json" },
       });
     }
-    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-run-2/stream") {
+    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-run-2/events/stream?view=activity") {
       // Hold open until aborted by /stop.
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -496,6 +499,9 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
 
     const stepFrames = frames.filter((f) => f.event === "activity.step");
     assert.ok(stepFrames.length >= 2);
+    const stepNames = stepFrames.map((f) => String((f.data.step as Record<string, unknown>).name ?? ""));
+    assert.ok(stepNames.some((name) => name === "Retrieved 2 passages"));
+    assert.ok(stepNames.some((name) => name === "Writing response · gpt-4.1-mini"));
     for (const sf of stepFrames) {
       const step = sf.data.step as Record<string, unknown>;
       assert.equal("input" in step, false, "public activity.step must omit input");
@@ -967,7 +973,7 @@ test("Nexus adapter falls back to bounded polling when upstream SSE stream retur
         headers: { "content-type": "application/json" },
       });
     }
-    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-poll-run-1/stream") {
+    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-poll-run-1/events/stream?view=activity") {
       return new Response("not found", { status: 404 });
     }
     if (method === "GET" && url === "https://nexus.example.test/v1/sessions/nx-poll-1") {
