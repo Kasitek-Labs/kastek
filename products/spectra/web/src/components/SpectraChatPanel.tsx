@@ -73,6 +73,12 @@ function subjectFallbackLink(mode: "managed" | "direct", subject: ChatSubject): 
       label: "Open target editor",
     };
   }
+  if (subject.kind === "agent_server_agent") {
+    return {
+      to: `${base}/connections`,
+      label: "Open agent servers",
+    };
+  }
   return {
     to: `${base}/profiles`,
     label: "Browse agent profiles",

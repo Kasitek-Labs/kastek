@@ -237,8 +237,20 @@ test("selectInitialChatSubject matches installation, target, profile+revision, a
     installationId: "i-1",
   });
 
-  const subjects = [unsupportedTarget, uninstalledProfile, supportedTarget, installedR1];
+  const connectedAgent = makeSubject({
+    key: "agent_server:conn-1:agent-1",
+    kind: "agent_server_agent",
+    label: "Connected Support",
+    runtimeKind: "nexus",
+    supported: true,
+    ref: { kind: "agent_server_agent", connectionId: "conn-1", agentId: "agent-1" },
+    connectionId: "conn-1",
+    agentId: "agent-1",
+  });
 
+  const subjects = [unsupportedTarget, uninstalledProfile, supportedTarget, installedR1, connectedAgent];
+
+  assert.equal(selectInitialChatSubject(subjects, { connection: "conn-1", agent: "agent-1" })?.key, "agent_server:conn-1:agent-1");
   assert.equal(selectInitialChatSubject(subjects, { installation: "i-1" })?.key, "inst:i-1");
   assert.equal(selectInitialChatSubject(subjects, { target: "http-1" })?.key, "target:http-1");
   assert.equal(selectInitialChatSubject(subjects, { target: "fix-1" })?.key, "target:fix-1");

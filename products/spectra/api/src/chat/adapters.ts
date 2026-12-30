@@ -16,8 +16,12 @@ import {
   type ProfileInstallationRecord,
 } from "../profile-installation-core.js";
 import type { HttpTargetConfig, NexusTargetConfig, TargetRecord } from "../types.js";
-import { resolveAgentConnectionCredentials } from "../workflows/connections.js";
-import { type WorkflowDeps, asRecord, getData, listData } from "../workflows/util.js";
+import {
+  probeAgentServer,
+  publicAgentRow,
+  resolveAgentConnectionCredentials,
+} from "../workflows/connections.js";
+import { type WorkflowDeps, asRecord, getData, listData, putData } from "../workflows/util.js";
 
 /* ------------------------------------------------------------------ contract */
 
@@ -39,6 +43,13 @@ export type ChatSubjectRef =
       revision?: number;
       installationId?: string;
       environmentId?: string;
+    }
+  | {
+      kind: "agent_server_agent";
+      connectionId: string;
+      agentId: string;
+      versionId?: string;
+      deploymentId?: string;
     };
 
 export interface ChatCapabilities {
@@ -51,7 +62,7 @@ export interface ChatCapabilities {
 
 export interface ChatSubject {
   key: string;
-  kind: "profile_installation" | "profile" | "target";
+  kind: "profile_installation" | "profile" | "target" | "agent_server_agent";
   label: string;
   subtitle?: string;
   runtimeKind: ChatRuntimeKind;
@@ -1917,6 +1928,86 @@ function buildInstallationSubject(
   };
 }
 
+function buildAgentServerAgentSubject(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  connection: Record<string, unknown>,
+  agent: Record<string, unknown>,
+): ResolvedChatSubject {
+  const connectionId = String(connection.id ?? "");
+  const agentId = String(agent.id ?? "");
+  const connectionName = nonEmptyString(connection.label) ?? nonEmptyString(connection.name) ?? nonEmptyString(connection.baseUrl) ?? connectionId;
+  const label = nonEmptyString(agent.name) ?? agentId;
+  const versionId = nonEmptyString(agent.latestVersionId) ?? nonEmptyString(agent.latest_version_id);
+  const deploymentId = nonEmptyString(agent.deploymentId) ?? nonEmptyString(agent.deployment_id);
+  const latestVersion = typeof agent.latestVersion === "number"
+    ? agent.latestVersion
+    : typeof agent.latest_version === "number"
+      ? agent.latest_version
+      : undefined;
+  const model = nonEmptyString(agent.model);
+  const ref: ChatSubjectRef = {
+    kind: "agent_server_agent",
+    connectionId,
+    agentId,
+    ...(versionId ? { versionId } : {}),
+    ...(deploymentId ? { deploymentId } : {}),
+  };
+  const subject: ChatSubject = {
+    key: `agent_server:${connectionId}:${agentId}`,
+    kind: "agent_server_agent",
+    label,
+    subtitle: [connectionName, latestVersion !== undefined ? `v${latestVersion}` : "connected agent"].join(" · "),
+    runtimeKind: "nexus",
+    supported: true,
+    capabilities: { ...NEXUS_CAPABILITIES },
+    ref,
+    connectionId,
+    agentId,
+    ...(model ? { model } : {}),
+  };
+  return {
+    subject,
+    createAdapter: async () =>
+      new NexusAgentServerChatAdapter({
+        deps,
+        workspaceId,
+        connectionId,
+        agentId,
+        ...(versionId ? { versionId } : {}),
+        ...(deploymentId ? { deploymentId } : {}),
+        ...(model ? { model } : {}),
+      }),
+  };
+}
+
+async function chatAgentsForConnection(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  connection: Record<string, unknown>,
+): Promise<Array<Record<string, unknown>>> {
+  const connectionId = String(connection.id ?? "");
+  if (!connectionId) return [];
+  if (Array.isArray(connection.agents)) {
+    return connection.agents
+      .map((agent) => asRecord(agent))
+      .filter((agent) => typeof agent.id === "string" && agent.id.length > 0);
+  }
+  try {
+    const credentials = await resolveAgentConnectionCredentials(deps, workspaceId, connectionId);
+    const probe = await probeAgentServer(deps, credentials.baseUrl, credentials.token);
+    const agents = probe.agents.slice(0, 50).map(publicAgentRow).filter((agent) => typeof agent.id === "string" && agent.id.length > 0);
+    await putData(deps, workspaceId, "agent_connections", connectionId, {
+      ...connection,
+      agents,
+      updatedAt: new Date().toISOString(),
+    });
+    return agents;
+  } catch {
+    return [];
+  }
+}
+
 function buildTargetSubject(
   deps: WorkflowDeps,
   workspaceId: string,
@@ -2190,6 +2281,25 @@ export async function listWorkspaceChatSubjects(
     );
   }
 
+  const coveredAgents = new Set<string>();
+  for (const target of targets) {
+    if (target.kind !== "nexus") continue;
+    const config = target.config as NexusTargetConfig;
+    coveredAgents.add(`${config.connectionId}:${config.agentId}`);
+  }
+  const connectedAgentGroups = await Promise.all(
+    [...agentConnections.values()].map(async (connection) => {
+      const agents = await chatAgentsForConnection(deps, workspaceId, connection);
+      const connectionId = String(connection.id ?? "");
+      return agents
+        .filter((agent) => !coveredAgents.has(`${connectionId}:${String(agent.id ?? "")}`))
+        .map((agent) => buildAgentServerAgentSubject(deps, workspaceId, connection, agent).subject);
+    }),
+  );
+  for (const group of connectedAgentGroups) {
+    for (const subject of group) subjects.push(subject);
+  }
+
   for (const target of targets) {
     subjects.push(buildTargetSubject(deps, workspaceId, target, agentConnections).subject);
   }
@@ -2208,6 +2318,21 @@ export async function resolveChatSubject(
     const agentConnList = await listData(deps, workspaceId, "agent_connections");
     const agentConnections = new Map(agentConnList.map((c) => [String(c.id ?? ""), c]));
     return buildTargetSubject(deps, workspaceId, target, agentConnections);
+  }
+
+  if (ref.kind === "agent_server_agent") {
+    const connection = await getData(deps, workspaceId, "agent_connections", ref.connectionId);
+    if (!connection) throw notFound("Connection");
+    const storedAgents = Array.isArray(connection.agents)
+      ? connection.agents.map((agent) => asRecord(agent))
+      : [];
+    const stored = storedAgents.find((agent) => String(agent.id ?? "") === ref.agentId) ?? {};
+    return buildAgentServerAgentSubject(deps, workspaceId, connection, {
+      ...stored,
+      id: ref.agentId,
+      ...(ref.versionId ? { latestVersionId: ref.versionId } : {}),
+      ...(ref.deploymentId ? { deploymentId: ref.deploymentId } : {}),
+    });
   }
 
   const { installations, environments, profileMap, agentConnections, providerConnections } =

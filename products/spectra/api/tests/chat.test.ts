@@ -50,7 +50,14 @@ function makeSseResponse(
   });
 }
 
-async function seedAgentConnection(store: any, workspaceId: string, id: string, baseUrl: string, token = CONNECTION_TOKEN) {
+async function seedAgentConnection(
+  store: any,
+  workspaceId: string,
+  id: string,
+  baseUrl: string,
+  token = CONNECTION_TOKEN,
+  agents: Array<Record<string, unknown>> = [],
+) {
   const now = new Date().toISOString();
   await store.putWorkflow(workspaceId, "agent_connections", id, {
     id,
@@ -59,6 +66,7 @@ async function seedAgentConnection(store: any, workspaceId: string, id: string, 
     baseUrl,
     authType: "apiKey",
     encryptedApiKey: encryptSecret(token, SECRET_KEY_BUF),
+    agents,
     createdBy: "owner",
     createdAt: now,
     updatedAt: now,
@@ -128,7 +136,16 @@ test("GET /capabilities advertises interactiveChat and GET /chat/subjects classi
     assert.equal(caps.statusCode, 200);
     assert.equal(caps.json().features.interactiveChat, true);
 
-    await seedAgentConnection(store, workspaceId, "conn-nexus", "https://nexus.example.test");
+    await seedAgentConnection(store, workspaceId, "conn-nexus", "https://nexus.example.test", CONNECTION_TOKEN, [
+      {
+        id: "agent-connected",
+        name: "Connected Support",
+        model: "gpt-4o-mini",
+        latestVersion: 2,
+        latestVersionId: "ver-c2",
+        deploymentId: "dep-c2",
+      },
+    ]);
 
     // Nexus target
     const nexusTarget = await store.createTarget({
@@ -253,6 +270,15 @@ test("GET /capabilities advertises interactiveChat and GET /chat/subjects classi
       trace: true,
       multiTurn: true,
     });
+
+    const sConnected = byKey.get("agent_server:conn-nexus:agent-connected");
+    assert.ok(sConnected, "connected agent-server agent present");
+    assert.equal(sConnected.supported, true);
+    assert.equal(sConnected.runtimeKind, "nexus");
+    assert.equal(sConnected.label, "Connected Support");
+    assert.equal(sConnected.ref.kind, "agent_server_agent");
+    assert.equal(sConnected.ref.connectionId, "conn-nexus");
+    assert.equal(sConnected.ref.agentId, "agent-connected");
 
     const sNexusTarget = byKey.get(`target:${nexusTarget.id}`);
     assert.ok(sNexusTarget);

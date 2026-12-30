@@ -150,7 +150,7 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
   }
 }
 
-function publicAgentRow(raw: unknown): Record<string, unknown> {
+export function publicAgentRow(raw: unknown): Record<string, unknown> {
   const row = asRecord(raw);
   const id = typeof row.id === "string" ? row.id : "";
   const name = typeof row.name === "string" && row.name ? row.name : id;
@@ -437,6 +437,7 @@ async function storeAgentConnection(
     token: string;
     authType: "apiKey" | "oauth";
     identity: { tenantId?: string; principalId?: string; role?: string; serverVersion?: string };
+    agents?: Array<Record<string, unknown>>;
   },
 ): Promise<Record<string, unknown>> {
   if (!deps.secretKey) throw new SpectraError(503, "SECRETS_NOT_CONFIGURED", "Workspace secrets are not configured on this deployment");
@@ -458,6 +459,7 @@ async function storeAgentConnection(
     ...(input.identity.principalId ? { principalId: input.identity.principalId } : {}),
     ...(input.identity.role ? { role: input.identity.role } : {}),
     ...(input.identity.serverVersion ? { serverVersion: input.identity.serverVersion } : {}),
+    ...(input.agents ? { agents: input.agents } : {}),
     createdBy: existingRecord?.createdBy ?? accountId,
     createdAt: existingRecord?.createdAt ?? timestamp,
     updatedAt: timestamp,
@@ -663,6 +665,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
       authType: "apiKey",
       ...(typeof body.label === "string" && body.label.trim() ? { label: body.label } : {}),
       identity: probe.identity,
+      agents: probe.agents.slice(0, 50).map(publicAgentRow).filter((agent) => Boolean(agent.id)),
     });
     await deps.audit(ctx, "connection.agent_server_connected", "connection", String(record.id), {
       kind: "agent-server",
@@ -783,6 +786,7 @@ export function registerConnectionRoutes(app: FastifyInstance, deps: WorkflowDep
         authType: "oauth",
         ...(typeof session.label === "string" ? { label: session.label } : {}),
         identity: probe.identity,
+        agents: probe.agents.slice(0, 50).map(publicAgentRow).filter((agent) => Boolean(agent.id)),
       });
       await putData(deps, workspaceId, "oauth_sessions", sessionId, {
         ...session,

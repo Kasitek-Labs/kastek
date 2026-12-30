@@ -42,6 +42,13 @@ const subjectRefSchema = z.discriminatedUnion("kind", [
     installationId: z.string().trim().min(1).max(200).optional(),
     environmentId: z.string().trim().min(1).max(200).optional(),
   }),
+  z.object({
+    kind: z.literal("agent_server_agent"),
+    connectionId: z.string().trim().min(1).max(200),
+    agentId: z.string().trim().min(1).max(200),
+    versionId: z.string().trim().min(1).max(200).optional(),
+    deploymentId: z.string().trim().min(1).max(200).optional(),
+  }),
 ]);
 
 const createSessionSchema = z.object({

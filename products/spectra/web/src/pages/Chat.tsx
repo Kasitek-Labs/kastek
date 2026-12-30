@@ -54,6 +54,8 @@ export function ChatPage() {
   const targetParam = searchParams.get("target");
   const profileParam = searchParams.get("profile");
   const revisionParam = searchParams.get("revision");
+  const connectionParam = searchParams.get("connection");
+  const agentParam = searchParams.get("agent");
 
   const selectedSubject = useMemo(
     () =>
@@ -62,15 +64,19 @@ export function ChatPage() {
         target: targetParam,
         profile: profileParam,
         revision: revisionParam,
+        connection: connectionParam,
+        agent: agentParam,
       }),
-    [subjects, installationParam, targetParam, profileParam, revisionParam],
+    [subjects, installationParam, targetParam, profileParam, revisionParam, connectionParam, agentParam],
   );
 
   const groups = useMemo<SubjectGroup[]>(() => {
+    const connectedAgents = subjects.filter((subject) => subject.kind === "agent_server_agent");
     const installations = subjects.filter((subject) => subject.kind === "profile_installation");
     const profiles = subjects.filter((subject) => subject.kind === "profile");
     const targets = subjects.filter((subject) => subject.kind === "target");
     return [
+      { id: "connected-agents", label: "Connected agents", subjects: connectedAgents },
       { id: "installations", label: "Installed profiles", subjects: installations },
       { id: "profiles", label: "Uninstalled profiles", subjects: profiles },
       { id: "targets", label: "Targets", subjects: targets },
