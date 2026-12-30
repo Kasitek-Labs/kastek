@@ -323,6 +323,7 @@ export interface WorkflowClient {
   createDirectCapture(input: DirectCaptureCreateInput): Promise<Record<string, unknown>>;
 
   connectionsOverview(signal?: AbortSignal): Promise<ConnectionsOverview>;
+  profileProviders(signal?: AbortSignal): Promise<ProviderConnectionRecord[]>;
   providerPresets(signal?: AbortSignal): Promise<Array<Record<string, unknown>>>;
   providerModels(id: string, signal?: AbortSignal): Promise<{ provider: string; models: Array<{ id: string; name?: string }> }>;
   listTools(signal?: AbortSignal): Promise<WorkflowTool[]>;
@@ -2369,6 +2370,10 @@ export function createManagedWorkflowClient(workspaceId: string): WorkflowClient
       const result = await managedApi.connections(workspaceId, signal);
       return normalizeConnections(result, "managed");
     },
+    async profileProviders(signal) {
+      const result = await managedApi.connections(workspaceId, signal);
+      return normalizeConnections(result, "managed").providers;
+    },
     async providerPresets(signal) {
       const result = await managedApi.providerPresets(workspaceId, signal);
       return result.presets.map((item) => rec(item));
@@ -3298,17 +3303,28 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
         "direct",
       );
     },
+    async profileProviders(signal) {
+      const result = await directApi.providerConfigs(connection, token, directOptions(signal));
+      return arr(result.providers).map((item) => normalizeProvider(rec(item)));
+    },
     async providerPresets() {
       return unsupported(
         "The hosted model-provider catalog is not part of direct self-hosted servers.",
         "Configure provider keys per Agents connection or in server settings.",
       );
     },
-    async providerModels() {
-      return unsupported(
-        "Hosted provider model catalogs are not part of direct self-hosted servers.",
-        "Agent-server connections expose their agents directly in Connections.",
-      );
+    async providerModels(id, signal) {
+      const result = await directApi.providerModels(connection, token, id, directOptions(signal));
+      return {
+        provider: str(result.provider),
+        models: arr(result.models)
+          .map((item) => {
+            const row = rec(item);
+            const modelId = str(row.id);
+            return modelId ? { id: modelId, ...(row.name ? { name: str(row.name) } : {}) } : null;
+          })
+          .filter((item): item is { id: string; name?: string } => Boolean(item)),
+      };
     },
     async listTools(signal) {
       const result = await directApi.settingsTools(connection, token, directOptions(signal));

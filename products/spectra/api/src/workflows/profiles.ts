@@ -308,6 +308,84 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
       issues.push({ path: "builtinTools", message: error instanceof Error ? error.message : "Invalid builtinTools" });
     }
   }
+  if (input.knowledgeBases !== undefined) {
+    if (!Array.isArray(input.knowledgeBases)) {
+      issues.push({ path: "knowledgeBases", message: "knowledgeBases must be an array" });
+    } else {
+      const bases: Array<Record<string, unknown>> = [];
+      const seenNames = new Set<string>();
+      input.knowledgeBases.forEach((rawBase, index) => {
+        const path = `knowledgeBases[${index}]`;
+        if (!rawBase || typeof rawBase !== "object" || Array.isArray(rawBase)) {
+          issues.push({ path, message: "Knowledge base must be an object" });
+          return;
+        }
+        const base = rawBase as Record<string, unknown>;
+        const baseName = typeof base.name === "string" ? base.name.trim() : "";
+        if (!baseName) {
+          issues.push({ path: `${path}.name`, message: "Knowledge base name is required" });
+          return;
+        }
+        if (baseName.length > 200) issues.push({ path: `${path}.name`, message: "Knowledge base name is too long" });
+        const normalized = baseName.toLowerCase();
+        if (seenNames.has(normalized)) issues.push({ path: `${path}.name`, message: `Duplicate knowledge base ${baseName}` });
+        else seenNames.add(normalized);
+        if (base.description !== undefined && typeof base.description !== "string") {
+          issues.push({ path: `${path}.description`, message: "Description must be a string" });
+        }
+        const baseDescription = typeof base.description === "string" ? base.description.trim() : "";
+        const citationMode =
+          base.citationMode === "none" ||
+          base.citationMode === "document" ||
+          base.citationMode === "link" ||
+          base.citationMode === "detailed"
+            ? base.citationMode
+            : undefined;
+        if (base.citationMode !== undefined && !citationMode) {
+          issues.push({ path: `${path}.citationMode`, message: "citationMode must be none, document, link or detailed" });
+        }
+        const documents: Array<Record<string, unknown>> = [];
+        if (base.documents !== undefined) {
+          if (!Array.isArray(base.documents)) {
+            issues.push({ path: `${path}.documents`, message: "documents must be an array of stored document references" });
+          } else {
+            base.documents.forEach((rawDoc, docIndex) => {
+              const docPath = `${path}.documents[${docIndex}]`;
+              if (!rawDoc || typeof rawDoc !== "object" || Array.isArray(rawDoc)) {
+                issues.push({ path: docPath, message: "Document must be a stored document reference" });
+                return;
+              }
+              const doc = rawDoc as Record<string, unknown>;
+              const docName = typeof doc.name === "string" ? doc.name : "";
+              const sha256 = typeof doc.sha256 === "string" ? doc.sha256 : "";
+              const sizeBytes = typeof doc.sizeBytes === "number" ? doc.sizeBytes : Number.NaN;
+              const mimeType = typeof doc.mimeType === "string" ? doc.mimeType : "";
+              const artifactKey = typeof doc.artifactKey === "string" ? doc.artifactKey : "";
+              if (
+                !docName ||
+                !/^[a-f0-9]{64}$/i.test(sha256) ||
+                !Number.isFinite(sizeBytes) ||
+                sizeBytes < 0 ||
+                !mimeType ||
+                !artifactKey
+              ) {
+                issues.push({ path: docPath, message: "Document is not a valid stored document reference" });
+                return;
+              }
+              documents.push({ name: docName, sha256: sha256.toLowerCase(), sizeBytes, mimeType, artifactKey });
+            });
+          }
+        }
+        bases.push({
+          name: baseName,
+          ...(baseDescription ? { description: baseDescription } : {}),
+          ...(citationMode ? { citationMode } : {}),
+          documents,
+        });
+      });
+      draft.knowledgeBases = bases;
+    }
+  }
   for (const key of ["mcpServers", "memory"] as const) {
     if (input[key] !== undefined) draft[key] = input[key];
   }

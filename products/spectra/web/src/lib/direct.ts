@@ -1568,6 +1568,15 @@ export const directApi = {
     directRequest<Record<string, any>>(connection, token, "/api/connections/oauth/start", { method: "POST", body: input }),
   oauthStatus: (connection: DirectConnection, token: string, sessionId: string, options?: DirectRequestOptions) =>
     directRequest<Record<string, any>>(connection, token, `/api/connections/oauth/status?session=${encodeURIComponent(sessionId)}`, options),
+  providerConfigs: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/providers", options),
+  providerModels: (connection: DirectConnection, token: string, providerId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/settings/providers/${encodeURIComponent(providerId)}/models`,
+      options,
+    ),
   settingsTools: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<Record<string, any>>(connection, token, "/api/settings/tools", options),
   createSettingTool: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>

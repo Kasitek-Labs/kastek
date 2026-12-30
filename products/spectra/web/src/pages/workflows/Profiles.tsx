@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import "./Profiles.css";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
 import { Checkbox } from "@kasitek-labs/ui/checkbox";
@@ -32,6 +33,7 @@ import {
   type ProfileInstallation,
 } from "../../lib/profile-install";
 import { ProfileInstallDialog } from "../../components/ProfileInstallDialog";
+import { ProfileCreateWizard } from "../../components/ProfileCreateWizard";
 
 const ANY_FILTER = "__spectra_any__";
 
@@ -81,37 +83,10 @@ export function ProfilesPage() {
 
   const action = useAction();
   const [createOpen, setCreateOpen] = useState(false);
-  const [createId, setCreateId] = useState("");
-  const [createText, setCreateText] = useState(() => pretty(client.newProfileTemplate("")));
-  const [createPublish, setCreatePublish] = useState(mode === "managed");
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [importPreview, setImportPreview] = useState<Record<string, unknown> | null>(null);
   const navigate = useNavigate();
-
-  const createProfile = async (event: FormEvent) => {
-    event.preventDefault();
-    const parsed = parseJsonObject(createText);
-    if (!parsed.ok) {
-      action.clear();
-      return;
-    }
-    const draft: JsonObject = { ...parsed.value };
-    if (createId.trim()) draft.id = createId.trim();
-    const result = await action.run(
-      () =>
-        client.createProfile({
-          draft,
-          ...(createId.trim() ? { id: createId.trim() } : {}),
-          publish: mode === "managed" ? createPublish : true,
-        }),
-      "Profile created.",
-    );
-    if (result?.id) {
-      setCreateOpen(false);
-      navigate(`${base}/profiles/${encodeURIComponent(result.id)}`);
-    }
-  };
 
   const previewImport = async () => {
     const parsed = parseJsonObject(importText);
@@ -137,8 +112,8 @@ export function ProfilesPage() {
   return (
     <div className="page">
       <PageIntro
-        eyebrow="Agent profiles"
-        title="Agent profiles & revisions"
+        eyebrow="Configuration"
+        title="Agent profiles"
         actions={
           canEdit ? (
             <>
@@ -152,12 +127,12 @@ export function ProfilesPage() {
           ) : null
         }
       >
-        Draft, validate and publish immutable revisions.
+        Manage agent configurations and revisions.
       </PageIntro>
       <CapabilityBanner />
       <ActionFeedback error={action.error} notice={action.notice} />
-      <div className="panel">
-        <div className="toolbar">
+      <div className="profiles-catalog">
+        <div className="profiles-search-row">
           <div className="inline-filter">
             <Input
               type="search"
@@ -167,7 +142,7 @@ export function ProfilesPage() {
               onChange={(event) => setQ(event.target.value)}
             />
           </div>
-          <div className="field-check">
+          <div className="field-check-inline">
             <Checkbox
               id="profiles-include-archived"
               checked={includeArchived}
@@ -175,13 +150,18 @@ export function ProfilesPage() {
             />
             <Label htmlFor="profiles-include-archived">Include archived</Label>
           </div>
-          <div className="field" style={{ minWidth: 160 }}>
+          <Button variant="outline" size="sm" type="button" onClick={query.reload}>
+            Refresh
+          </Button>
+        </div>
+        <div className="profiles-filter-grid">
+          <div className="field">
             <Label htmlFor="profiles-lifecycle-filter">Lifecycle</Label>
             <Select
               value={lifecycle || ANY_FILTER}
               onValueChange={(value) => setLifecycle(value === ANY_FILTER ? "" : value)}
             >
-              <SelectTrigger id="profiles-lifecycle-filter" aria-label="Lifecycle filter">
+              <SelectTrigger className="w-full" id="profiles-lifecycle-filter" aria-label="Lifecycle filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -192,13 +172,13 @@ export function ProfilesPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="field" style={{ minWidth: 180 }}>
+          <div className="field">
             <Label htmlFor="profiles-suite-filter">Suite</Label>
             <Select
               value={suiteFilter || ANY_FILTER}
               onValueChange={(value) => setSuiteFilter(value === ANY_FILTER ? "" : value)}
             >
-              <SelectTrigger id="profiles-suite-filter" aria-label="Suite filter">
+              <SelectTrigger className="w-full" id="profiles-suite-filter" aria-label="Suite filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -214,13 +194,13 @@ export function ProfilesPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="field" style={{ minWidth: 180 }}>
+          <div className="field">
             <Label htmlFor="profiles-plan-filter">Plan</Label>
             <Select
               value={planFilter || ANY_FILTER}
               onValueChange={(value) => setPlanFilter(value === ANY_FILTER ? "" : value)}
             >
-              <SelectTrigger id="profiles-plan-filter" aria-label="Plan filter">
+              <SelectTrigger className="w-full" id="profiles-plan-filter" aria-label="Plan filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -236,13 +216,13 @@ export function ProfilesPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="field" style={{ minWidth: 160 }}>
+          <div className="field">
             <Label htmlFor="profiles-baseline-filter">Baseline</Label>
             <Select
               value={baselineFilter || ANY_FILTER}
               onValueChange={(value) => setBaselineFilter(value === ANY_FILTER ? "" : value)}
             >
-              <SelectTrigger id="profiles-baseline-filter" aria-label="Baseline filter">
+              <SelectTrigger className="w-full" id="profiles-baseline-filter" aria-label="Baseline filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -253,17 +233,15 @@ export function ProfilesPage() {
               </SelectContent>
             </Select>
           </div>
-          <Button variant="outline" size="sm" type="button" onClick={query.reload}>
-            Refresh
-          </Button>
+
         </div>
         {query.loading ? <Loading label="Loading agent profiles…" /> : null}
         <ErrorBanner error={query.error} onRetry={query.reload} />
         {!query.loading && !query.error && profiles.length === 0 ? (
-          <EmptyState title="No agent profiles yet">
-            {mode === "managed"
-              ? "Create a profile to version instructions, link suites, and drive regression plans."
-              : "Create a profile bundle on this direct server, or adjust the filters."}
+          <EmptyState title={q || includeArchived || lifecycle || suiteFilter || planFilter || baselineFilter ? "No matching profiles" : "No agent profiles yet"}>
+            {q || includeArchived || lifecycle || suiteFilter || planFilter || baselineFilter
+              ? "Try adjusting your filters."
+              : "Create a profile or import an existing configuration."}
           </EmptyState>
         ) : null}
         {profiles.length > 0 ? (
@@ -309,41 +287,13 @@ export function ProfilesPage() {
       </div>
 
       {createOpen ? (
-        <Modal title="New agent profile" onClose={() => setCreateOpen(false)} wide>
-          <form className="stack" onSubmit={createProfile}>
-            <Label className="field">
-              <span>Profile ID (optional)</span>
-              <Input value={createId} onChange={(event) => setCreateId(event.target.value)} placeholder="support-agent" disabled={!canEdit} />
-            </Label>
-            <JsonEditor
-              label={mode === "managed" ? "Profile draft (managed schema)" : "Profile bundle (direct server schema)"}
-              value={createText}
-              onChange={setCreateText}
-              rows={16}
-              disabled={!canEdit}
-              hint={mode === "managed" ? "Requires name, instructions, and model; optional runtimeKind (nexus or agno) and credentialSlots declarations (never secret values). Publishing creates revision 1." : "Direct profile bundles use id, title, version, source, and agent."}
-            />
-            {mode === "managed" ? (
-              <div className="field-check">
-                <Checkbox
-                  id="profile-create-publish"
-                  checked={createPublish}
-                  onCheckedChange={(checked) => setCreatePublish(checked === true)}
-                />
-                <Label htmlFor="profile-create-publish">Publish immediately</Label>
-              </div>
-            ) : null}
-            <ActionFeedback error={action.error} />
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-              <Button variant="outline" type="button" onClick={() => setCreateOpen(false)}>
-                Cancel
-              </Button>
-              <Button variant="default" type="submit" disabled={action.busy || !parseJsonObject(createText).ok}>
-                {action.busy ? "Creating…" : "Create profile"}
-              </Button>
-            </div>
-          </form>
-        </Modal>
+        <ProfileCreateWizard
+          onClose={() => setCreateOpen(false)}
+          onCreated={(id) => {
+            setCreateOpen(false);
+            navigate(`${base}/profiles/${encodeURIComponent(id)}`);
+          }}
+        />
       ) : null}
 
       {importOpen ? (
