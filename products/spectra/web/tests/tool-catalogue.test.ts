@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   groupToolCatalogueEntries,
   supportedToolCatalogueEntries,
-  toolCatalogueRequirementSummary,
 } from "../src/lib/profile-create";
 import { createManagedWorkflowClient, normalizeToolCatalogue } from "../src/lib/workflow";
 
@@ -69,7 +68,7 @@ test("tool catalogue normalizer keeps valid catalogue entries and their install 
   });
 });
 
-test("tool catalogue helpers expose only supported mappings, group kinds and requirement summaries", () => {
+test("tool catalogue helpers expose only supported mappings and group kinds", () => {
   const catalogue = normalizeToolCatalogue(rawCatalogue);
   const supported = supportedToolCatalogueEntries(catalogue.tools);
   assert.deepEqual(supported.map((tool) => tool.id), ["builtin:web_search", "integration:linear"]);
@@ -77,9 +76,6 @@ test("tool catalogue helpers expose only supported mappings, group kinds and req
   const grouped = groupToolCatalogueEntries(supported);
   assert.deepEqual(grouped.builtins.map((tool) => tool.id), ["builtin:web_search"]);
   assert.deepEqual(grouped.integrations.map((tool) => tool.id), ["integration:linear"]);
-
-  assert.equal(toolCatalogueRequirementSummary(supported[0]!), "");
-  assert.equal(toolCatalogueRequirementSummary(supported[1]!), "Requires Linear connection · Linear authorization");
 });
 
 test("managed workflow client requests the workspace tool catalogue", async () => {

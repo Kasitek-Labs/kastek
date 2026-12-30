@@ -26,7 +26,6 @@ import {
   resolveProfileProvider,
   slugifyProfileId,
   supportedToolCatalogueEntries,
-  toolCatalogueRequirementSummary,
   validateProfileStep,
   type ProfileCreateState,
   type ProfileCreateStep,
@@ -67,44 +66,24 @@ function catalogueToolOption(entry: ToolCatalogueEntry): ToolPickerOption {
   return {
     id: entry.id,
     name: entry.name,
-    description: entry.description,
     kind: entry.kind,
     ...(entry.icon ? { icon: entry.icon } : {}),
-    badge: entry.kind === "builtin" ? "Built-in" : "Integration",
-    meta: toolCatalogueRequirementSummary(entry),
-    keywords: [
-      entry.installation.runtime,
-      entry.installation.mapping,
-      ...(entry.configurationFields ?? []).flatMap((field) => [field.name, field.label, field.type]),
-      ...(entry.credentialSlots ?? []).flatMap((slot) => [slot.name, slot.label]),
-    ].join(" "),
   };
 }
 
 function configuredToolOption(tool: WorkflowTool): ToolPickerOption {
-  const meta = [
-    tool.requiresApproval ? "Approval required" : "",
-    tool.hasCredentials ? "Credentials configured on server" : "",
-    ...(tool.requiredGrants?.length ? [`Grants: ${tool.requiredGrants.join(", ")}`] : []),
-  ].filter(Boolean).join(" · ");
   return {
     id: tool.id,
     name: tool.name || tool.id,
-    description: tool.description ?? "",
     kind: "configured",
-    badge: tool.kind || "Configured",
-    ...(meta ? { meta } : {}),
-    keywords: [tool.kind, tool.url ?? "", ...(tool.credentialNames ?? [])].join(" "),
   };
 }
 
 function fallbackCatalogueToolOption(id: string): ToolPickerOption {
-  const builtin = id.startsWith("builtin:");
   return {
     id,
     name: id,
-    kind: builtin ? "builtin" : "integration",
-    badge: builtin ? "Built-in" : "Integration",
+    kind: id.startsWith("builtin:") ? "builtin" : "integration",
   };
 }
 
@@ -113,8 +92,6 @@ function legacyToolConfigOption(id: string): ToolPickerOption {
     id,
     name: id,
     kind: "legacy",
-    badge: "Tool config",
-    meta: "Preserved workspace tool config",
   };
 }
 
@@ -359,7 +336,7 @@ function ProfileCreateWizardForm({
           id,
           option: tool
             ? configuredToolOption(tool)
-            : { id, name: id, kind: "configured" as const, badge: "Configured" },
+            : { id, name: id, kind: "configured" as const },
           unavailable: directToolsLoaded && !tool,
         };
       }),
@@ -671,7 +648,7 @@ function ProfileCreateWizardForm({
                   onToggle={toggleSelectedTool}
                   loading={toolsLoading}
                   loadingMessage="Loading tools…"
-                  emptyMessage={managed ? "No tools available in the catalogue." : "No tools configured on this server."}
+                  emptyMessage={managed ? "No tools available." : "No tools configured."}
                   disabled={!canEdit}
                 />
               </div>

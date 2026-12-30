@@ -218,15 +218,6 @@ export function groupToolCatalogueEntries(entries: readonly ToolCatalogueEntry[]
   };
 }
 
-export function toolCatalogueRequirementSummary(entry: ToolCatalogueEntry): string {
-  const required = [
-    ...(entry.configurationFields ?? []).filter((field) => field.required).map((field) => field.label || field.name),
-    ...(entry.credentialSlots ?? []).filter((slot) => slot.required).map((slot) => slot.label || slot.name),
-  ].filter(Boolean);
-  const unique = [...new Set(required)];
-  return unique.length > 0 ? `Requires ${unique.join(" · ")}` : "";
-}
-
 function compactTokenCount(value: number): string {
   if (value >= 1_000_000) return `${Math.round((value / 1_000_000) * 10) / 10}M`;
   if (value >= 1_000) return `${Math.round(value / 1_000)}K`;

@@ -1,21 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@kasitek-labs/ui/button";
-import { Icon, type IconName } from "@kasitek-labs/ui/icons";
+import { Icon } from "@kasitek-labs/ui/icons";
 import { Input } from "@kasitek-labs/ui/input";
 import { Popover } from "@kasitek-labs/ui/popover";
+import { ToolIcon } from "@kasitek-labs/ui/tool-icon";
 
 export type ToolPickerOptionKind = "builtin" | "integration" | "configured" | "legacy";
 
 export interface ToolPickerOption {
   id: string;
   name: string;
-  description?: string;
   kind: ToolPickerOptionKind;
-  /** Catalogue integration icons are source initials, not image URLs. */
+  /** Fallback initial for integrations without a published logo. */
   icon?: string;
-  badge?: string;
-  meta?: string;
-  keywords?: string;
 }
 
 export interface ToolPickerSection {
@@ -42,45 +39,6 @@ export interface ToolPickerProps {
   searchPlaceholder?: string;
 }
 
-const BUILTIN_TOOL_ICONS: Record<string, IconName> = {
-  web_search: "Search",
-  web_fetch: "Globe",
-  system_health: "Activity",
-  current_time: "Clock3",
-  calculate: "Braces",
-  json_extract: "Braces",
-};
-
-function builtinIconName(id: string): IconName {
-  const suffix = id.startsWith("builtin:") ? id.slice("builtin:".length) : id;
-  return BUILTIN_TOOL_ICONS[suffix] ?? "Wrench";
-}
-
-export function ToolOptionIcon({ option, size = 20 }: { option: ToolPickerOption; size?: number }) {
-  const icon = option.icon?.trim();
-  if (icon) {
-    return (
-      <span
-        className="profile-wizard-tool-icon profile-wizard-tool-icon-initial"
-        aria-hidden="true"
-        style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.5)) }}
-      >
-        {Array.from(icon)[0]?.toUpperCase() ?? "?"}
-      </span>
-    );
-  }
-  return (
-    <span className="profile-wizard-tool-icon" aria-hidden="true" style={{ width: size, height: size }}>
-      <Icon
-        name={option.kind === "builtin" ? builtinIconName(option.id) : "Plug"}
-        size={Math.round(size * 0.72)}
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-    </span>
-  );
-}
-
 export function ToolSelectedRow({
   option,
   unavailable = false,
@@ -94,15 +52,11 @@ export function ToolSelectedRow({
 }) {
   return (
     <div className="profile-wizard-tool-selected-row" data-testid={`selected-tool-${option.id}`}>
-      <ToolOptionIcon option={option} size={20} />
-      <div className="profile-wizard-tool-copy">
-        <span className="profile-wizard-tool-name">
-          <span>{option.name}</span>
-          {option.badge ? <span className="chip">{option.badge}</span> : null}
-          {unavailable ? <span className="chip">Unavailable</span> : null}
-        </span>
-        {option.meta ? <span className="profile-wizard-tool-meta">{option.meta}</span> : null}
-      </div>
+      <ToolIcon id={option.id} name={option.name} icon={option.icon} size={22} />
+      <span className="profile-wizard-tool-selected-name" title={option.name}>
+        {option.name}
+      </span>
+      {unavailable ? <span className="chip">Unavailable</span> : null}
       <Button
         variant="ghost"
         size="sm"
@@ -118,10 +72,7 @@ export function ToolSelectedRow({
 }
 
 function searchableText(option: ToolPickerOption): string {
-  return [option.id, option.name, option.description, option.kind, option.badge, option.meta, option.keywords]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
+  return [option.id, option.name, option.kind].filter(Boolean).join(" ").toLowerCase();
 }
 
 export function ToolPicker({
@@ -174,12 +125,12 @@ export function ToolPicker({
       open={open}
       onOpenChange={onOpenChange}
       placement="bottom-end"
-      offset={4}
+      offset={6}
       role="dialog"
       label={popoverLabel}
       initialFocusRef={searchRef}
       className="profile-wizard-tool-picker-popover"
-      style={{ width: "min(440px, calc(100vw - 32px))", maxHeight: "min(460px, calc(100dvh - 2rem))" }}
+      style={{ width: "min(720px, calc(100vw - 32px))", height: "min(600px, calc(100dvh - 32px))" }}
       trigger={
         <Button
           id={id}
@@ -206,9 +157,6 @@ export function ToolPicker({
             placeholder={searchPlaceholder ?? searchLabel}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.preventDefault();
-            }}
           />
         </div>
         <div
@@ -233,36 +181,28 @@ export function ToolPicker({
             filteredSections.map((section) => (
               <div key={section.id} role="group" aria-label={section.label} className="profile-wizard-tool-picker-group">
                 <div className="profile-wizard-tool-picker-group-label">{section.label}</div>
-                {section.options.map((option) => {
-                  const selected = selectedSet.has(option.id);
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      className="profile-wizard-tool-picker-option"
-                      onClick={() => onToggle(option.id)}
-                    >
-                      <ToolOptionIcon option={option} size={20} />
-                      <span className="profile-wizard-tool-picker-option-main">
-                        <span className="profile-wizard-tool-picker-option-name">
-                          <span>{option.name}</span>
-                          {option.badge ? <span className="chip">{option.badge}</span> : null}
+                <div className="profile-wizard-tool-picker-grid">
+                  {section.options.map((option) => {
+                    const selected = selectedSet.has(option.id);
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className="profile-wizard-tool-picker-option"
+                        title={option.name}
+                        onClick={() => onToggle(option.id)}
+                      >
+                        <ToolIcon id={option.id} name={option.name} icon={option.icon} size={26} />
+                        <span className="profile-wizard-tool-picker-option-name">{option.name}</span>
+                        <span className="profile-wizard-tool-picker-option-action" aria-hidden="true">
+                          <Icon name={selected ? "Check" : "Plus"} size={14} aria-hidden="true" />
                         </span>
-                        {option.description ? (
-                          <span className="profile-wizard-tool-picker-option-desc">{option.description}</span>
-                        ) : null}
-                        {option.meta ? (
-                          <span className="profile-wizard-tool-picker-option-meta">{option.meta}</span>
-                        ) : null}
-                      </span>
-                      <span className="profile-wizard-tool-picker-option-action" aria-hidden="true">
-                        <Icon name={selected ? "Check" : "Plus"} size={14} aria-hidden="true" />
-                      </span>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             ))
           )}
