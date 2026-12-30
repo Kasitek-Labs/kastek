@@ -34,6 +34,8 @@ export interface TrialMetricValues {
   modelCalls: number | null;
   costUsd: number | null;
   score: number | null;
+  durationMs: number | null;
+  tokens: number | null;
 }
 
 /**
@@ -59,7 +61,12 @@ export function trialMetricValues(trial: TrialMetricSource): TrialMetricValues {
   const costUsd = numberValue(executionMetrics.costUsd) ?? numberValue(trial.costUsd);
   const score = numberValue(canonical.score) ?? numberValue(canonicalTrial.score);
 
-  return { steps, tools, modelCalls, costUsd, score };
+  const durationMs = numberValue(executionMetrics.latencyMs) ?? numberValue(trial.trajectory.metrics?.latencyMs) ?? numberValue(trial.trajectory.totalWork?.durationMs) ?? numberValue(trial.raw.latencyMs);
+  const tokens = numberValue(executionMetrics.totalTokens) ?? numberValue(trial.trajectory.metrics?.totalTokens) ?? numberValue(trial.trajectory.totalWork?.totalTokens) ?? (
+    numberValue(executionMetrics.inputTokens) !== null && numberValue(executionMetrics.outputTokens) !== null
+      ? Number(executionMetrics.inputTokens) + Number(executionMetrics.outputTokens) : null
+  );
+  return { steps, tools, modelCalls, costUsd, score, durationMs, tokens };
 }
 
 export interface RunProgressValues {
@@ -98,4 +105,10 @@ export function runProgress(
   const end = terminal ? parseTimestamp(run.completedAt) ?? now : now;
   const elapsedMs = start !== null ? Math.max(0, end - start) : null;
   return { completed, total, passed, failed, percent, elapsedMs, elapsed: formatElapsed(elapsedMs) };
+}
+
+export function formatTrialCost(value: number | null): string {
+  if (value === null) return "—";
+  if (value > 0 && value < 0.0001) return "<$0.0001";
+  return `$${value.toFixed(4)}`;
 }

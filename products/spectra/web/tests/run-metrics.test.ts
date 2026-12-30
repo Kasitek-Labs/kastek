@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatElapsed, runProgress, trialMetricValues, type TrialMetricSource } from "../src/lib/run-metrics";
+import { formatTrialCost, formatElapsed, runProgress, trialMetricValues, type TrialMetricSource } from "../src/lib/run-metrics";
 import { trajectoryFromExecution } from "../src/lib/trajectory";
 
 function metricSource(
@@ -70,6 +70,8 @@ test("trialMetricValues uses canonical engine score and execution metrics instea
     modelCalls: 3,
     costUsd: 0.02,
     score: 0.25,
+    durationMs: 12,
+    tokens: null,
   });
 });
 
@@ -95,6 +97,8 @@ test("trialMetricValues keeps response-only transcript evidence out of steps and
     modelCalls: null,
     costUsd: null,
     score: null,
+    durationMs: 5,
+    tokens: null,
   });
 });
 
@@ -123,6 +127,8 @@ test("trialMetricValues reports partial metrics available on a running trial wit
     modelCalls: null,
     costUsd: 0.001,
     score: null,
+    durationMs: 0,
+    tokens: null,
   });
 });
 
@@ -151,6 +157,8 @@ test("trialMetricValues preserves reported zero values instead of treating them 
     modelCalls: 0,
     costUsd: 0,
     score: 0,
+    durationMs: 0,
+    tokens: null,
   });
 });
 
@@ -171,6 +179,8 @@ test("trialMetricValues can read metrics from the flattened canonicalExecution f
     modelCalls: 2,
     costUsd: 0.004,
     score: null,
+    durationMs: 8,
+    tokens: null,
   });
 });
 
@@ -242,4 +252,14 @@ test("formatElapsed formats compact seconds, minutes and hours and unknown value
   assert.equal(formatElapsed(59_999), "59s");
   assert.equal(formatElapsed(60_000), "1m 00s");
   assert.equal(formatElapsed(3_661_000), "1h 01m");
+});
+
+test("token totals preserve zero and only sum complete input/output counts", () => {
+  const source = (metrics: Record<string, unknown>) => metricSource(null, { raw: { canonical: { trial: { execution: { metrics } } } } });
+  assert.equal(trialMetricValues(source({ totalTokens: 0, inputTokens: 12, outputTokens: 3 })).tokens, 0);
+  assert.equal(trialMetricValues(source({ inputTokens: 12, outputTokens: 3, cacheReadTokens: 10 })).tokens, 15);
+  assert.equal(trialMetricValues(source({ inputTokens: 12 })).tokens, null);
+  assert.equal(formatTrialCost(null), "—");
+  assert.equal(formatTrialCost(0.000001), "<$0.0001");
+  assert.equal(formatTrialCost(0), "$0.0000");
 });

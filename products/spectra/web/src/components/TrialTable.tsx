@@ -1,8 +1,8 @@
 import { Link, useNavigate } from "react-router-dom";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import type { InspectionTrial } from "./run-inspection";
-import { trialMetricValues } from "../lib/run-metrics";
-import { StatusPill, formatPercent, formatUsd } from "./ui";
+import { trialMetricValues, formatElapsed, formatTrialCost } from "../lib/run-metrics";
+import { StatusPill, formatPercent } from "./ui";
 
 function metricCount(value: number | null): string {
   return value === null ? "—" : value.toLocaleString();
@@ -26,8 +26,10 @@ export function TrialTable({
             <TableHead>Task</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>Steps</TableHead>
-            <TableHead>Tools</TableHead>
+            <TableHead>Tool calls</TableHead>
             <TableHead>Model calls</TableHead>
+            <TableHead>Duration</TableHead>
+            <TableHead>Tokens</TableHead>
             <TableHead>Cost</TableHead>
             <TableHead>Score</TableHead>
           </TableRow>
@@ -71,7 +73,9 @@ export function TrialTable({
                 <TableCell>{metricCount(metrics.steps)}</TableCell>
                 <TableCell>{metricCount(metrics.tools)}</TableCell>
                 <TableCell>{metricCount(metrics.modelCalls)}</TableCell>
-                <TableCell>{formatUsd(metrics.costUsd)}</TableCell>
+                <TableCell>{formatElapsed(metrics.durationMs)}</TableCell>
+                <TableCell>{metricCount(metrics.tokens)}</TableCell>
+                <TableCell>{formatTrialCost(metrics.costUsd)}</TableCell>
                 <TableCell>{formatPercent(metrics.score)}</TableCell>
               </TableRow>
             );
