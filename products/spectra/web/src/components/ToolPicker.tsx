@@ -154,7 +154,7 @@ export function ToolPicker({
           searchRef.current?.focus();
         }}
       >
-        <DialogHeader className="profile-wizard-tool-picker-header">
+        <DialogHeader className="profile-wizard-tool-picker-header" style={{ padding: "18px 56px 4px 20px" }}>
           <DialogTitle>{dialogLabel}</DialogTitle>
         </DialogHeader>
         <div className="profile-wizard-tool-picker-search">

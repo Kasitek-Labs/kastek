@@ -476,6 +476,13 @@
     width: 100%;
   }
 
+  :where(.spectra-console-root) .profile-wizard-tool-picker-search input:focus,
+  :where(.spectra-console-root) .profile-wizard-tool-picker-search input:focus-visible {
+    outline: none;
+    box-shadow: none;
+    border-color: var(--kt-strong);
+  }
+
   :where(.spectra-console-root) .profile-wizard-tool-picker-list {
     display: flex;
     flex: 1;
