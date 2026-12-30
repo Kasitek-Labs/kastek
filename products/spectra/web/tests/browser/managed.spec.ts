@@ -402,6 +402,8 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.goto(`/runs/${runId}`);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
     await page.locator(".run-progress").getByText("3/3", { exact: true }).waitFor();
+    await page.locator(".run-progress").getByText("Running", { exact: true }).waitFor();
+    await page.locator(".run-progress").getByText("Queued", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Job actions" }).click();
     await page.getByRole("menuitem", { name: "Promote to baseline" }).click();
     const promoteDialog = page.getByRole("dialog", { name: "Promote job to baseline?" });
@@ -439,7 +441,8 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     const runDialog = page.getByRole("dialog", { name: "New job" });
     await runDialog.waitFor();
     await runDialog.getByRole("tab", { name: /Regression plan/ }).waitFor();
-    await runDialog.getByRole("tab", { name: "Quick job" }).waitFor();
+    await runDialog.getByRole("tab", { name: "Quick job" }).click();
+    await expect(runDialog.getByLabel("Concurrency", { exact: true })).toHaveValue("4");
     await runDialog.getByRole("button", { name: "Close" }).click();
     await page.locator(".data-table tbody tr a").first().click();
     await page.waitForURL(/\/runs\/[0-9a-f-]+$/);
@@ -447,12 +450,18 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.getByRole("button", { name: "Rerun" }).click();
     const rerunDialog = page.getByRole("dialog", { name: "Rerun suite" });
     await rerunDialog.waitFor();
+    await expect(rerunDialog.getByLabel("Concurrency", { exact: true })).toHaveValue("4");
+    await rerunDialog.getByLabel("Concurrency", { exact: true }).fill("2");
     await selectSharedOption(rerunDialog, "Rerun target", { label: brokenTargetName, exact: true });
     const previousUrl = page.url();
     await rerunDialog.getByRole("button", { name: "Rerun with selected target" }).click();
     await page.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && url.toString() !== previousUrl, { timeout: 20_000 });
     brokenRunId = page.url().split("/").pop()!;
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Rerun" }).click();
+    const preservedRerunDialog = page.getByRole("dialog", { name: "Rerun suite" });
+    await expect(preservedRerunDialog.getByLabel("Concurrency", { exact: true })).toHaveValue("2");
+    await preservedRerunDialog.getByRole("button", { name: "Cancel" }).click();
     await page.getByText("Completed with failures: 1 of 3 task(s) did not pass.").waitFor();
     await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.locator(".compare-case.cmp-regressed").waitFor({ timeout: 20_000 });

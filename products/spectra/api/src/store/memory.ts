@@ -40,6 +40,7 @@ import type {
   WorkspaceRole,
   WorkflowRecord,
 } from "../types.js";
+import { DEFAULT_RUN_CONCURRENCY, MAX_RUN_CONCURRENCY, MIN_RUN_CONCURRENCY } from "../types.js";
 import type {
   ClaimServerEnrollmentInput,
   ClaimServerEnrollmentResult,
@@ -65,6 +66,14 @@ const defaultLimits = (): WorkspaceLimits => ({
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function runConcurrency(value: number | undefined): number {
+  const concurrency = value ?? DEFAULT_RUN_CONCURRENCY;
+  if (!Number.isInteger(concurrency) || concurrency < MIN_RUN_CONCURRENCY || concurrency > MAX_RUN_CONCURRENCY) {
+    throw badRequest(`Run concurrency must be an integer between ${MIN_RUN_CONCURRENCY} and ${MAX_RUN_CONCURRENCY}`);
+  }
+  return concurrency;
 }
 
 export class MemorySpectraStore implements SpectraStore {
@@ -529,6 +538,7 @@ export class MemorySpectraStore implements SpectraStore {
       throw quotaExceeded(`Workspace cost limit of $${workspace.limits.maxCostUsd} would be exceeded`);
     }
     const activeBaseline = await this.getActiveBaseline(input.workspaceId, suite.id);
+    const concurrency = runConcurrency(input.concurrency);
     const timestamp = nowIso();
     const run: RunRecord = {
       id: randomUUID(),
@@ -548,6 +558,7 @@ export class MemorySpectraStore implements SpectraStore {
       targetSnapshot: { id: target.id, name: target.name, kind: target.kind, config: clone(target.config) },
       status: "queued",
       idempotencyKey: input.idempotencyKey,
+      concurrency,
       totalCases: executedTasks.length,
       completedCases: 0,
       passedCases: 0,
@@ -639,58 +650,77 @@ export class MemorySpectraStore implements SpectraStore {
     return [...this.trials.values()].filter((trial) => trial.runId === runId).sort((a, b) => a.position - b.position);
   }
 
-  async claimNextTrial(workerId: string, leaseMs: number): Promise<TrialRecord | null> {
-    const candidates = [...this.trials.values()]
-      .filter((trial) => {
-        if (trial.status !== "queued") return false;
-        const run = this.runs.get(trial.runId);
-        return run && (run.status === "queued" || run.status === "running") && !run.privateRunnerId;
-      })
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.position - b.position);
-    const trial = candidates[0];
-    if (!trial) return null;
-    const run = this.runs.get(trial.runId)!;
-    const timestamp = nowIso();
-    if (run.status === "queued") {
-      run.status = "running";
-      run.startedAt = timestamp;
-      await this.appendEvent(run.id, "run.running", {});
+  private runningTrialCount(runId: string): number {
+    let count = 0;
+    for (const trial of this.trials.values()) {
+      if (trial.runId === runId && trial.status === "running") count += 1;
     }
-    trial.status = "running";
-    trial.attempt += 1;
-    trial.workerId = workerId;
-    trial.leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
-    trial.startedAt ??= timestamp;
-    trial.updatedAt = timestamp;
-    await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, attempt: trial.attempt });
-    return clone(trial);
+    return count;
+  }
+
+  async claimNextTrial(workerId: string, leaseMs: number): Promise<TrialRecord | null> {
+    const runs = [...this.runs.values()]
+      .filter((run) => (run.status === "queued" || run.status === "running") && !run.privateRunnerId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    for (const run of runs) {
+      if (this.runningTrialCount(run.id) >= (run.concurrency ?? 1)) continue;
+      const candidates = [...this.trials.values()]
+        .filter((trial) => trial.runId === run.id && trial.status === "queued")
+        .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
+      const trial = candidates[0];
+      if (!trial) continue;
+      const timestamp = nowIso();
+      const runWasQueued = run.status === "queued";
+      if (runWasQueued) {
+        run.status = "running";
+        run.startedAt = timestamp;
+      }
+      trial.status = "running";
+      trial.attempt += 1;
+      trial.workerId = workerId;
+      trial.leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
+      trial.startedAt ??= timestamp;
+      trial.updatedAt = timestamp;
+      // Mutate before any await so concurrent claims cannot observe the same queued trial.
+      if (runWasQueued) await this.appendEvent(run.id, "run.running", {});
+      await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, attempt: trial.attempt });
+      return clone(trial);
+    }
+    return null;
   }
 
   async claimRunnerTrial(workspaceId: string, runnerId: string, workerId: string, leaseMs: number): Promise<TrialRecord | null> {
-    const candidates = [...this.trials.values()]
-      .filter((trial) => {
-        if (trial.status !== "queued") return false;
-        const run = this.runs.get(trial.runId);
-        return Boolean(run && run.workspaceId === workspaceId && run.privateRunnerId === runnerId && (run.status === "queued" || run.status === "running"));
-      })
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.position - b.position);
-    const trial = candidates[0];
-    if (!trial) return null;
-    const run = this.runs.get(trial.runId)!;
-    const timestamp = nowIso();
-    if (run.status === "queued") {
-      run.status = "running";
-      run.startedAt = timestamp;
-      await this.appendEvent(run.id, "run.running", { executionMode: "private", runnerId });
+    const runs = [...this.runs.values()]
+      .filter((run) =>
+        run.workspaceId === workspaceId &&
+        run.privateRunnerId === runnerId &&
+        (run.status === "queued" || run.status === "running"))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    for (const run of runs) {
+      if (this.runningTrialCount(run.id) >= (run.concurrency ?? 1)) continue;
+      const candidates = [...this.trials.values()]
+        .filter((trial) => trial.runId === run.id && trial.status === "queued")
+        .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
+      const trial = candidates[0];
+      if (!trial) continue;
+      const timestamp = nowIso();
+      const runWasQueued = run.status === "queued";
+      if (runWasQueued) {
+        run.status = "running";
+        run.startedAt = timestamp;
+      }
+      trial.status = "running";
+      trial.attempt += 1;
+      trial.workerId = workerId;
+      trial.leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
+      trial.startedAt ??= timestamp;
+      trial.updatedAt = timestamp;
+      // Mutate before any await so concurrent claims cannot observe the same queued trial.
+      if (runWasQueued) await this.appendEvent(run.id, "run.running", { executionMode: "private", runnerId });
+      await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, runnerId, attempt: trial.attempt });
+      return clone(trial);
     }
-    trial.status = "running";
-    trial.attempt += 1;
-    trial.workerId = workerId;
-    trial.leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
-    trial.startedAt ??= timestamp;
-    trial.updatedAt = timestamp;
-    await this.appendEvent(run.id, "trial.claimed", { trialId: trial.id, caseId: trial.caseId, workerId, runnerId, attempt: trial.attempt });
-    return clone(trial);
+    return null;
   }
 
   async assignRunRunner(workspaceId: string, runId: string, runnerId: string | null): Promise<RunRecord | null> {
@@ -766,8 +796,10 @@ export class MemorySpectraStore implements SpectraStore {
   }
 
   private async recomputeRun(run: RunRecord): Promise<void> {
-    if (run.status === "cancelled") return;
-    const trials = await this.getTrials(run.id);
+    if (run.status === "cancelled" || run.status === "completed" || run.status === "failed") return;
+    const trials = [...this.trials.values()]
+      .filter((trial) => trial.runId === run.id)
+      .sort((a, b) => a.position - b.position);
     const terminal = trials.filter((trial) => ["passed", "failed", "error", "cancelled"].includes(trial.status));
     const completed = terminal.filter((trial) => trial.status !== "cancelled");
     run.completedCases = completed.length;
@@ -781,6 +813,7 @@ export class MemorySpectraStore implements SpectraStore {
       run.status = allErrors ? "failed" : "completed";
       run.completedAt = nowIso();
       run.error = allErrors ? "All trials failed with execution errors" : null;
+      // State is updated before yielding so concurrent completions emit one run.completed event.
       await this.appendEvent(run.id, "run.completed", {
         status: run.status,
         passedCases: run.passedCases,

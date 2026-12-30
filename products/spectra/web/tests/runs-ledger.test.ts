@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   countTrialOutcomes,
+  countTrialStates,
   filterRuns,
   filterTrialsByStatus,
   indexExecutionsByRunId,
@@ -23,6 +24,7 @@ function makeRun(overrides: Partial<Run> = {}): Run {
     targetId: "target-1",
     targetSnapshot: { id: "target-1", name: "Sample agent (good)", kind: "fixture", config: { variant: "good" } },
     status: "completed",
+    concurrency: 1,
     totalCases: 3,
     completedCases: 3,
     passedCases: 3,
@@ -217,4 +219,5 @@ test("trial outcome helpers classify, filter, and count outcomes accurately", ()
   assert.deepEqual(filterTrialsByStatus(trials, "failed").map((t) => t.id), ["t-failed", "t-error"]);
   assert.deepEqual(filterTrialsByStatus(trials, "passed").map((t) => t.id), ["t-passed"]);
   assert.deepEqual(countTrialOutcomes(trials), { total: 6, passed: 1, failed: 2 });
+  assert.deepEqual(countTrialStates(trials), { running: 1, queued: 1, completed: 3 });
 });

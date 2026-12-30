@@ -14,8 +14,10 @@ import { useWorkflow } from "../state/workflow";
 import { errorMessage, hasRole, managedApi, streamRunEvents } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { runProgress } from "../lib/run-metrics";
+import { DEFAULT_RUN_CONCURRENCY, MAX_RUN_CONCURRENCY, MIN_RUN_CONCURRENCY, RUN_CONCURRENCY_ERROR, parseRunConcurrency, runConcurrency } from "../lib/run-concurrency";
 import {
   countTrialOutcomes,
+  countTrialStates,
   filterRuns,
   filterTrialsByStatus,
   indexExecutionsByRunId,
@@ -161,7 +163,9 @@ export function RunsPage() {
     setSampleBusy(true);
     setSampleError(null);
     try {
-      const result = await managedApi.submitRun(workspaceId, sampleSuite.id, sampleTarget.id, newIdempotencyKey());
+      const result = await managedApi.submitRun(workspaceId, sampleSuite.id, sampleTarget.id, newIdempotencyKey(), {
+        concurrency: DEFAULT_RUN_CONCURRENCY,
+      });
       navigate(`/runs/${result.run.id}`);
     } catch (caught) {
       setSampleError(errorMessage(caught));
@@ -353,6 +357,8 @@ export function RunDetailPage() {
   const [rerunOpen, setRerunOpen] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [rerunTarget, setRerunTarget] = useState("");
+  const [rerunConcurrency, setRerunConcurrency] = useState(String(DEFAULT_RUN_CONCURRENCY));
+  const [rerunConcurrencyTouched, setRerunConcurrencyTouched] = useState(false);
   const [baselineRunId, setBaselineRunId] = useState("");
   const [confirmDeleteRun, setConfirmDeleteRun] = useState(false);
   const [evidencePreview, setEvidencePreview] = useState<Record<string, unknown> | null>(null);
@@ -406,6 +412,8 @@ export function RunDetailPage() {
     setRerunOpen(false);
     setPromoteOpen(false);
     setRerunTarget("");
+    setRerunConcurrency(String(DEFAULT_RUN_CONCURRENCY));
+    setRerunConcurrencyTouched(false);
     setBaselineRunId("");
     setConfirmDeleteRun(false);
     setEvidencePreview(null);
@@ -485,6 +493,7 @@ export function RunDetailPage() {
     [detail?.trials],
   );
   const trialCounts = useMemo(() => countTrialOutcomes(sortedTrials), [sortedTrials]);
+  const trialStates = useMemo(() => countTrialStates(sortedTrials), [sortedTrials]);
   const filteredTrials = useMemo(
     () => filterTrialsByStatus(sortedTrials, caseFilter),
     [sortedTrials, caseFilter],
@@ -613,13 +622,28 @@ export function RunDetailPage() {
   const targets = targetsQuery.data?.targets ?? [];
   const selectedRerunTarget =
     rerunTarget || (targets.some((target) => target.id === run.targetId) ? run.targetId : targets[0]?.id || "");
+  const parsedRerunConcurrency = parseRunConcurrency(rerunConcurrency);
+  const rerunConcurrencyError = rerunConcurrencyTouched && parsedRerunConcurrency === null ? RUN_CONCURRENCY_ERROR : null;
+
+  const openRerun = () => {
+    setRerunTarget("");
+    setRerunConcurrency(String(runConcurrency(run)));
+    setRerunConcurrencyTouched(false);
+    setRerunOpen(true);
+  };
 
   const rerun = async () => {
     if (!selectedRerunTarget) return;
+    if (parsedRerunConcurrency === null) {
+      setRerunConcurrencyTouched(true);
+      return;
+    }
     setBusy("rerun");
     setNotice(null);
     try {
-      const result = await managedApi.submitRun(workspaceId, run.suiteId, selectedRerunTarget, newIdempotencyKey());
+      const result = await managedApi.submitRun(workspaceId, run.suiteId, selectedRerunTarget, newIdempotencyKey(), {
+        concurrency: parsedRerunConcurrency,
+      });
       setRerunOpen(false);
       navigate(`/runs/${result.run.id}`);
     } catch (caught) {
@@ -661,7 +685,7 @@ export function RunDetailPage() {
             </Button>
           ) : null}
           {canRun ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => setRerunOpen(true)}>
+            <Button type="button" variant="outline" size="sm" onClick={openRerun}>
               Rerun
             </Button>
           ) : null}
@@ -735,6 +759,14 @@ export function RunDetailPage() {
           <div>
             <dt>Completed</dt>
             <dd>{progress.completed}/{progress.total}</dd>
+          </div>
+          <div>
+            <dt>Running</dt>
+            <dd>{trialStates.running}</dd>
+          </div>
+          <div>
+            <dt>Queued</dt>
+            <dd>{trialStates.queued}</dd>
           </div>
           <div>
             <dt>Passed</dt>
@@ -1088,6 +1120,31 @@ export function RunDetailPage() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="field new-run-concurrency">
+              <Label htmlFor="run-rerun-concurrency">Concurrency</Label>
+              <Input
+                id="run-rerun-concurrency"
+                type="number"
+                min={MIN_RUN_CONCURRENCY}
+                max={MAX_RUN_CONCURRENCY}
+                step={1}
+                value={rerunConcurrency}
+                disabled={busy === "rerun"}
+                aria-invalid={rerunConcurrencyError ? true : undefined}
+                aria-describedby={rerunConcurrencyError ? "run-rerun-concurrency-error" : "run-rerun-concurrency-help"}
+                onChange={(event) => setRerunConcurrency(event.target.value)}
+                onBlur={() => setRerunConcurrencyTouched(true)}
+              />
+              {rerunConcurrencyError ? (
+                <span id="run-rerun-concurrency-error" className="field-error" role="alert">
+                  {rerunConcurrencyError}
+                </span>
+              ) : (
+                <span id="run-rerun-concurrency-help" className="muted small">
+                  Max simultaneous trials
+                </span>
+              )}
             </div>
             <div>
               <Link to="/targets/new" className="small" onClick={() => setRerunOpen(false)}>

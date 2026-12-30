@@ -263,6 +263,7 @@ export interface Run {
   targetId: string;
   targetSnapshot: SafeTargetSnapshot;
   status: RunStatus;
+  concurrency: number;
   totalCases: number;
   completedCases: number;
   passedCases: number;

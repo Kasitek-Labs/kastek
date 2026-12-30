@@ -2016,6 +2016,10 @@
     color: var(--kt-accent);
   }
 
+  :where(.spectra-console-root:not(.spectra-public-surface)) .new-run-concurrency {
+    max-width: 170px;
+  }
+
   :where(.spectra-console-root:not(.spectra-public-surface)) .new-run-summary {
     border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
     border-radius: var(--kt-radius);

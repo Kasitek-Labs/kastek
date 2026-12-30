@@ -48,3 +48,20 @@ pnpm exec tsx --test tests/native-evaluations.test.ts tests/nexus-target.test.ts
 ## Evaluation resources
 
 Native evaluations use the selected agent deployment's configured tools and knowledge, including service sandbox accounts and test data. Spectra does not provision or bind local task fixture environments. Imported tasks containing those settings are rejected explicitly. Cross-server resource mapping is deferred.
+
+## Job concurrency
+
+Run submission accepts `concurrency`, an integer from 1 to 50, defaulting to 4.
+Each run persists its limit. Claims serialize on the run row before counting active
+trials, so the limit applies across worker processes and private-runner claims.
+The workspace active-job limit remains independent.
+
+`SPECTRA_WORKER_CAPACITY` controls parallel execution slots per embedded or standalone
+worker process. It defaults to 4 and accepts integers from 1 to 64. Actual execution
+concurrency is bounded by available worker slots and the job limit.
+
+Apply `schema/011_run_concurrency.sql` through the migration command before starting
+the updated API and workers. It gives existing jobs concurrency 1. New submissions
+default to 4. Stop old workers during rollout so their claims cannot bypass the
+new limit. Roll back by stopping the new processes and restoring the previous
+application version. The additive column can remain in place.

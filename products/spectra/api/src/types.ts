@@ -200,6 +200,10 @@ export interface SafeTargetSnapshot {
   config: TargetConfig;
 }
 
+export const DEFAULT_RUN_CONCURRENCY = 4;
+export const MIN_RUN_CONCURRENCY = 1;
+export const MAX_RUN_CONCURRENCY = 50;
+
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type TrialStatus = "queued" | "running" | "passed" | "failed" | "error" | "cancelled";
 
@@ -260,6 +264,8 @@ export interface RunRecord {
   targetSnapshot: SafeTargetSnapshot;
   status: RunStatus;
   idempotencyKey: string | null;
+  /** Maximum number of trials this run may execute concurrently. */
+  concurrency: number;
   totalCases: number;
   completedCases: number;
   passedCases: number;
@@ -485,6 +491,7 @@ export interface CreateRunInput {
   suiteId: string;
   targetId: string;
   idempotencyKey: string | null;
+  concurrency?: number;
   createdBy: string;
   createdByEmail: string;
   createdByName: string;

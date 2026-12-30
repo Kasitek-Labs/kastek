@@ -21,6 +21,7 @@ import { useWorkflow } from "../state/workflow";
 import { errorMessage, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { resolveInitialNewRunTab, type NewRunTab } from "../lib/runs-ledger";
+import { DEFAULT_RUN_CONCURRENCY, RUN_CONCURRENCY_ERROR, MAX_RUN_CONCURRENCY, MIN_RUN_CONCURRENCY, parseRunConcurrency } from "../lib/run-concurrency";
 import { defaultSuite, defaultTarget, targetOptionLabel } from "../lib/targets";
 import { parseSuiteFile } from "../lib/suite-import";
 import { EmptyState, ErrorBanner, Loading, Modal, Notice } from "./ui";
@@ -149,6 +150,8 @@ function NewRunModalDialog({
   const [localSuiteLoading, setLocalSuiteLoading] = useState(false);
   const localFileRequest = useRef(0);
   const [targetId, setTargetId] = useState(options.targetId ?? "");
+  const [concurrency, setConcurrency] = useState(String(DEFAULT_RUN_CONCURRENCY));
+  const [concurrencyTouched, setConcurrencyTouched] = useState(false);
   const [environmentId, setEnvironmentId] = useState("");
   const [profileId, setProfileId] = useState("");
   const [profileRevision, setProfileRevision] = useState("");
@@ -280,6 +283,8 @@ function NewRunModalDialog({
   );
 
   const activeSuiteSelected = suiteSource === "local" ? Boolean(localSuite) : Boolean(chosenSuite);
+  const parsedConcurrency = parseRunConcurrency(concurrency);
+  const concurrencyError = concurrencyTouched && parsedConcurrency === null ? RUN_CONCURRENCY_ERROR : null;
   const suiteTaskCount =
     suiteSource === "local"
       ? localSuite?.tasks.length ?? 0
@@ -440,10 +445,14 @@ function NewRunModalDialog({
     if (suiteSource === "local" && !localSuiteReady) return;
     if (environmentNeedsProfile && !profileId) return;
     if (allowPartial && !canRunCompatible) return;
+    if (parsedConcurrency === null) {
+      setConcurrencyTouched(true);
+      return;
+    }
     setBusy(true);
     setSubmitError(null);
     try {
-      const extra: Record<string, unknown> = {};
+      const extra: Record<string, unknown> = { concurrency: parsedConcurrency };
       if (chosenEnvironment) {
         extra.environmentId = chosenEnvironment.id;
         extra.environmentRevision = chosenEnvironment.revision;
@@ -623,7 +632,7 @@ function NewRunModalDialog({
 
         <TabsContent value="quick">
           {tab === "quick" ? (
-            <form className="stack" onSubmit={(event) => void submitQuickRun(event)}>
+            <form className="stack" noValidate onSubmit={(event) => void submitQuickRun(event)}>
               <ErrorBanner error={suitesQuery.error} onRetry={suitesQuery.reload} />
               <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
               <div className="field">
@@ -690,6 +699,31 @@ function NewRunModalDialog({
                 {!syncingTargets && targets.length === 0 ? (
                   <span className="muted small">Connect an agent server or add a target first.</span>
                 ) : null}
+              </div>
+              <div className="field new-run-concurrency">
+                <Label htmlFor="new-run-concurrency">Concurrency</Label>
+                <Input
+                  id="new-run-concurrency"
+                  type="number"
+                  min={MIN_RUN_CONCURRENCY}
+                  max={MAX_RUN_CONCURRENCY}
+                  step={1}
+                  value={concurrency}
+                  disabled={busy}
+                  aria-invalid={concurrencyError ? true : undefined}
+                  aria-describedby={concurrencyError ? "new-run-concurrency-error" : "new-run-concurrency-help"}
+                  onChange={(event) => setConcurrency(event.target.value)}
+                  onBlur={() => setConcurrencyTouched(true)}
+                />
+                {concurrencyError ? (
+                  <span id="new-run-concurrency-error" className="field-error" role="alert">
+                    {concurrencyError}
+                  </span>
+                ) : (
+                  <span id="new-run-concurrency-help" className="muted small">
+                    Max simultaneous trials
+                  </span>
+                )}
               </div>
 
               {suiteIsEmpty ? (

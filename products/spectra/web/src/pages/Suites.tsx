@@ -53,6 +53,7 @@ import {
   workflowSuiteToCanonical,
 } from "../lib/workflow";
 import { newIdempotencyKey } from "./Overview";
+import { DEFAULT_RUN_CONCURRENCY } from "../lib/run-concurrency";
 
 function isStaleSuiteError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -1883,7 +1884,7 @@ function ManagedSuiteRunPanel({ suiteId }: { suiteId: string }) {
         suiteId,
         chosen.id,
         newIdempotencyKey(),
-        allowPartial ? { allowPartial: true } : {},
+        { concurrency: DEFAULT_RUN_CONCURRENCY, ...(allowPartial ? { allowPartial: true } : {}) },
       );
       navigate(`/runs/${result.run.id}`);
     } catch (caught) {

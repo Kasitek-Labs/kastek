@@ -236,6 +236,11 @@ export interface SessionResponse {
   }>;
 }
 
+export interface SubmitRunOptions {
+  concurrency?: number;
+  [key: string]: unknown;
+}
+
 export const managedApi = {
   session: (signal?: AbortSignal) => request<SessionResponse>("/api/session", { signal }),
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST", body: {} }),
@@ -316,7 +321,7 @@ export const managedApi = {
 
   runs: (workspaceId: string, limit = 50, signal?: AbortSignal) =>
     request<{ runs: Run[]; limit: number }>(`/api/workspaces/${workspaceId}/runs?limit=${limit}`, { signal }),
-  submitRun: (workspaceId: string, suiteId: string, targetId: string, idempotencyKey: string, extra: Record<string, unknown> = {}) =>
+  submitRun: (workspaceId: string, suiteId: string, targetId: string, idempotencyKey: string, extra: SubmitRunOptions = {}) =>
     request<{ run: Run; created: boolean }>(`/api/workspaces/${workspaceId}/runs`, {
       method: "POST",
       headers: { "idempotency-key": idempotencyKey },

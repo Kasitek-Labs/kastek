@@ -15,6 +15,7 @@ description: Resolve common Spectra sign-in, job, target, evidence and self-host
 ## A job is queued or looks slow
 
 - Check workspace concurrency and daily job limits in **Settings**.
+- Check the job's concurrency: it caps simultaneous trials within that job. Actual parallelism is also limited by available worker pool capacity, so trials can stay queued even when the job requests more.
 - A queued job may take a moment to appear in job detail; keep the dialog open while Spectra rechecks the server.
 - Reload the page to resume progress; reconnect does not duplicate trials.
 - If a private runner is offline, bring the worker back or reassign/revoke the runner. Hosted execution does not silently take over private-runner jobs.

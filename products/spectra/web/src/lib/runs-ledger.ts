@@ -110,3 +110,15 @@ export function countTrialOutcomes(trials: Trial[]): { total: number; passed: nu
   }
   return { total: trials.length, passed, failed };
 }
+
+export function countTrialStates(trials: Array<Pick<Trial, "status">>): { running: number; queued: number; completed: number } {
+  let running = 0;
+  let queued = 0;
+  let completed = 0;
+  for (const trial of trials) {
+    if (trial.status === "running") running += 1;
+    else if (trial.status === "queued") queued += 1;
+    else if (trial.status !== "cancelled") completed += 1;
+  }
+  return { running, queued, completed };
+}

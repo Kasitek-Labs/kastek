@@ -40,6 +40,7 @@ import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, Sa
 import { sanitizeTrialEvidence } from "./run-evidence.js";
 import { compileNativeTrialPlan, executeCanonicalTrial, nativeTrialOutcome } from "./native/execution.js";
 import { recheckRunReadiness } from "./native/service.js";
+import { DEFAULT_WORKER_CAPACITY, MAX_WORKER_CAPACITY } from "./config.js";
 import {
   ProductTelemetryClient,
   bucketCaseCount,
@@ -99,6 +100,8 @@ export async function resolveAgentConnectionCredential(
 }
 
 export interface WorkerLoopOptions extends WorkerOptions {
+  /** Maximum trials this worker process may execute concurrently. */
+  capacity?: number;
   pollIntervalMs?: number;
   leaseSweepIntervalMs?: number;
   /** Return false while draining so workers finish in-flight work and claim nothing new. */
@@ -140,37 +143,48 @@ function evidenceDocumentFor(
   });
 }
 
+const evidenceCreationInFlight = new Map<string, Promise<ArtifactRecord>>();
+
 export async function createRunEvidence(
   store: SpectraStore,
   evidenceStore: EvidenceStore,
   workspaceId: string,
   runId: string,
 ): Promise<ArtifactRecord> {
-  const run = await store.getRun(workspaceId, runId);
-  if (!run) throw new Error("Run not found while creating evidence");
-  const name = `run-${run.id}-evidence.json`;
-  const existing = (await store.listArtifacts(workspaceId, runId)).find((artifact) => artifact.name === name);
-  if (existing) return existing;
-  const trials = (await store.getTrials(runId)).map((trial) => sanitizeTrialEvidence(trial));
-  const events = await store.listEvents(runId, 0);
-  let baselineRun: RunRecord | null = null;
-  let baselineTrials: TrialRecord[] = [];
-  if (run.baselineRunId) {
-    baselineRun = await store.getRun(workspaceId, run.baselineRunId);
-    if (baselineRun) baselineTrials = await store.getTrials(baselineRun.id);
-  }
-  const document = evidenceDocumentFor(run, trials, events, baselineRun, baselineTrials);
-  const body = JSON.stringify(document, null, 2);
-  const written = await evidenceStore.write(workspaceId, body, "application/json");
-  return store.createArtifact({
-    workspaceId,
-    runId,
-    name,
-    contentType: "application/json",
-    sha256: sha256Hex(body),
-    storageKey: written.storageKey,
-    sizeBytes: written.sizeBytes,
+  const key = `${workspaceId}:${runId}`;
+  const inFlight = evidenceCreationInFlight.get(key);
+  if (inFlight) return inFlight;
+  const creation = (async () => {
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw new Error("Run not found while creating evidence");
+    const name = `run-${run.id}-evidence.json`;
+    const existing = (await store.listArtifacts(workspaceId, runId)).find((artifact) => artifact.name === name);
+    if (existing) return existing;
+    const trials = (await store.getTrials(runId)).map((trial) => sanitizeTrialEvidence(trial));
+    const events = await store.listEvents(runId, 0);
+    let baselineRun: RunRecord | null = null;
+    let baselineTrials: TrialRecord[] = [];
+    if (run.baselineRunId) {
+      baselineRun = await store.getRun(workspaceId, run.baselineRunId);
+      if (baselineRun) baselineTrials = await store.getTrials(baselineRun.id);
+    }
+    const document = evidenceDocumentFor(run, trials, events, baselineRun, baselineTrials);
+    const body = JSON.stringify(document, null, 2);
+    const written = await evidenceStore.write(workspaceId, body, "application/json");
+    return store.createArtifact({
+      workspaceId,
+      runId,
+      name,
+      contentType: "application/json",
+      sha256: sha256Hex(body),
+      storageKey: written.storageKey,
+      sizeBytes: written.sizeBytes,
+    });
+  })().finally(() => {
+    evidenceCreationInFlight.delete(key);
   });
+  evidenceCreationInFlight.set(key, creation);
+  return creation;
 }
 
 async function resolveTargetSecret(run: RunRecord, options: WorkerOptions): Promise<string | undefined> {
@@ -239,6 +253,11 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     }).catch(() => undefined);
     return true;
   }
+  const heartbeatIntervalMs = Math.max(50, Math.floor(leaseMs / 3));
+  const heartbeat = setInterval(() => {
+    void store.heartbeatTrial(trial.id, workerId, leaseMs).catch(() => undefined);
+  }, heartbeatIntervalMs);
+  heartbeat.unref?.();
   try {
     if (run.targetSnapshot.kind === "http-json") {
       // Mark before dispatch: an expired lease from here on becomes a manual
@@ -696,6 +715,8 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     } catch {
       // Lease lost or run cancelled while executing; the sweep finalises state.
     }
+  } finally {
+    clearInterval(heartbeat);
   }
   return true;
 }
@@ -743,48 +764,59 @@ export interface WorkerLoop {
 }
 
 export function startWorkerLoop(options: WorkerLoopOptions): WorkerLoop {
+  const capacity = options.capacity ?? DEFAULT_WORKER_CAPACITY;
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > MAX_WORKER_CAPACITY) {
+    throw new Error(`Worker capacity must be an integer between 1 and ${MAX_WORKER_CAPACITY}`);
+  }
   const pollIntervalMs = options.pollIntervalMs ?? 250;
   const leaseSweepIntervalMs = options.leaseSweepIntervalMs ?? 5_000;
   const maxAttempts = options.maxAttempts ?? 3;
+  const baseWorkerId = options.workerId ?? `worker-${randomUUID().slice(0, 8)}`;
+  const laneWorkerIds = Array.from({ length: capacity }, (_, index) =>
+    capacity === 1 ? baseWorkerId : `${baseWorkerId}-lane-${index + 1}`,
+  );
   let stopped = false;
   let lastSweep = 0;
-  let timer: NodeJS.Timeout | null = null;
-  let current: Promise<void> | null = null;
+  let sweepInFlight: Promise<void> | null = null;
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const claimingEnabled = () => !options.isClaimingEnabled || options.isClaimingEnabled();
 
-  const tick = async () => {
-    if (stopped) return;
-    if (options.isClaimingEnabled && !options.isClaimingEnabled()) return;
+  const maybeSweep = async () => {
+    if (sweepInFlight) return sweepInFlight;
     const now = Date.now();
-    if (now - lastSweep >= leaseSweepIntervalMs) {
-      lastSweep = now;
-      await options.store.expireLeases(new Date(now), maxAttempts).catch(() => undefined);
-    }
-    let processed = 0;
-    while (!stopped && processed < 25) {
-      const claimed = await runWorkerOnce(options);
-      if (!claimed) break;
-      processed += 1;
-    }
+    if (now - lastSweep < leaseSweepIntervalMs) return;
+    lastSweep = now;
+    sweepInFlight = options.store.expireLeases(new Date(now), maxAttempts)
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => {
+        sweepInFlight = null;
+      });
+    return sweepInFlight;
   };
 
-  const run = async () => {
+  const lane = async (laneWorkerId: string) => {
     while (!stopped) {
       try {
-        await tick();
+        if (claimingEnabled()) {
+          await maybeSweep();
+          if (!stopped && claimingEnabled()) {
+            const claimed = await runWorkerOnce({ ...options, workerId: laneWorkerId });
+            if (claimed) continue;
+          }
+        }
       } catch {
-        // Transient store failures should not kill the worker loop.
+        // Transient store failures should not kill the worker lane.
       }
       if (stopped) break;
       await wait(pollIntervalMs);
     }
   };
 
-  current = run();
+  const current = Promise.all(laneWorkerIds.map((laneWorkerId) => lane(laneWorkerId))).then(() => undefined);
   return {
     async stop() {
       stopped = true;
-      if (timer) clearTimeout(timer);
       await current;
     },
   };

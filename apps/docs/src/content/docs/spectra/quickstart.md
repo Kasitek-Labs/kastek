@@ -19,7 +19,7 @@ Workspace identity is shown in the sidebar. Switching workspace clears cached da
 
 1. Open **Connections & runners** to connect a Nexus or Agno agent server, or open **Targets** to add an HTTP JSON endpoint or Codex/OpenCode runtime.
 2. Open **Suites** and create a suite with your tasks, expected replies, and grader bindings.
-3. Choose **New job** in the toolbar and select your suite and target, or use a regression plan from **Regression plans**.
+3. Choose **New job** in the toolbar and select your suite and target, or use a regression plan from **Regression plans**. For a quick job, set **Concurrency** to cap simultaneous trials (default 4).
 4. Follow the job until it completes and a signed gate verdict is shown.
 5. Open the job to inspect each task, the expected and actual reply, grader reasons, timing and cost.
 6. Promote the completed job to a baseline from the baseline or evidence view.

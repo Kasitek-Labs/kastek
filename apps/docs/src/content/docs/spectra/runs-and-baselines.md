@@ -22,9 +22,13 @@ A job records the trials and evidence produced by an evaluation. Baselines are r
 
 ## Concurrent evaluations
 
-A workspace accepts up to four active jobs by default. This admission limit does not set trial execution parallelism. Each Spectra worker loop executes one trial at a time. Multiple workers can claim different trials concurrently.
+A workspace accepts up to four active jobs by default. This admission limit is independent of how many trials a single job runs at once.
 
-For Agent Server targets, each trial creates a separate session with temporary memory. Turns within that trial share its session. Sessions isolate conversation history, while tools, knowledge and external resources can remain shared. Sessions are retained after completion.
+**Concurrency** is a per-job setting that caps how many trials from that job may run simultaneously. It is not a limit on concurrent jobs: four active jobs can each run with their own concurrency. New jobs default to concurrency 4. Set it from 1 to 50 in the **New job** quick path for a saved or local suite, or edit it when rerunning a job. A rerun keeps the original job's concurrency by default. Jobs created before this setting use concurrency 1. The value is stored on the job and is not part of the suite schema.
+
+The effective concurrency is also limited by the worker pool capacity available to the workspace. A job can request more concurrency than the pool can serve; excess trials stay queued until workers are free.
+
+For Agent Server targets, each trial creates a separate session with temporary memory. Turns within that trial share its session and run sequentially. Sessions isolate conversation history, while tools, knowledge and external resources can remain shared. Sessions are retained after completion.
 
 ## Compare
 
