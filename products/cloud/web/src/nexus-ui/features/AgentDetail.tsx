@@ -1127,6 +1127,57 @@ function AgentConfigure({
           </Button>
         </div>
       </Disclosure>
+
+      <Dialog
+        open={instructionsOpen}
+        onOpenChange={(next) => {
+          if (!next) setInstructionsOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Edit instructions</DialogTitle>
+            <DialogDescription>
+              Instructions for {agent.name}. Changes save to Draft v{agent.draftVersion}.
+            </DialogDescription>
+          </DialogHeader>
+          <Field
+            label="Instructions"
+            htmlFor="agent-instructions-editor"
+            error={!instructionsDraft.trim() ? "Instructions cannot be empty." : undefined}
+          >
+            <Textarea
+              id="agent-instructions-editor"
+              className="textarea-input instructions-editor-textarea"
+              aria-label="Instructions"
+              value={instructionsDraft}
+              onChange={(event) => setInstructionsDraft(event.target.value)}
+              disabled={!canEdit}
+              rows={16}
+            />
+          </Field>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setInstructionsOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!canEdit || !instructionsDraft.trim()}
+              onClick={() => {
+                if (!canEdit || !instructionsDraft.trim()) return;
+                onChange({ instructions: instructionsDraft });
+                setInstructionsOpen(false);
+              }}
+            >
+              Save instructions
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
