@@ -1,0 +1,17 @@
+{"question":"What is KasiTek Labs?","expected_sources":["company.md"]}
+{"question":"Is KasiTek a company or a product?","expected_sources":["company.md"]}
+{"question":"Can you build an AI agent for my business?","expected_sources":["company.md","questions.md"]}
+{"question":"Which product helps an agency give its clients a branded portal?","expected_sources":["products.md","questions.md"]}
+{"question":"What is the difference between Nexus and an Agent Server?","expected_sources":["products.md"]}
+{"question":"Can I use Nexus without moving my agents into KasiTek?","expected_sources":["products.md"]}
+{"question":"I need to publish posts and reply to customers. Which product should I look at?","expected_sources":["products.md"]}
+{"question":"Can I evaluate my agent against a baseline?","expected_sources":["products.md"]}
+{"question":"Do Ripple and Vessel share the same workspace and customer data?","expected_sources":["products.md"]}
+{"question":"Can I sign in to every product with one account?","expected_sources":["questions.md","products.md"]}
+{"question":"Was KasiTek Cloud renamed?","expected_sources":["products.md"]}
+{"question":"How much does KasiTek cost?","expected_sources":["questions.md"]}
+{"question":"Can I self-host the products?","expected_sources":["questions.md"]}
+{"question":"How can my agency client get help with their portal?","expected_sources":["questions.md"]}
+{"question":"Where do I send an API key to support?","expected_sources":["questions.md"]}
+{"question":"Does KasiTek promise 99.9% uptime?","expected_sources":["questions.md"]}
+{"question":"Is there a public status page?","expected_sources":["questions.md"]}
