@@ -38,11 +38,10 @@ import { ConfirmDialog, downloadTextFile, JsonPreview } from "../components/work
 import { useNewRunModal } from "../components/NewRunModal";
 import {
   ComparisonInspect,
-  RunCoveragePanel,
-  TrialInspectList,
   inspectionComparisonFromManaged,
   inspectionTrialFromManaged,
 } from "../components/run-inspection";
+import { TrialTable } from "../components/TrialTable";
 import { newIdempotencyKey } from "./Overview";
 
 const ACTIVE_BASELINE_VALUE = "__active_baseline__";
@@ -589,14 +588,6 @@ export function RunDetailPage() {
     }
   };
 
-  const environmentInfo = detail.environment ? rec(rec(detail.environment).environmentInfo ?? {}) : null;
-  const runEnvironmentRecord = detail.environment ? rec(detail.environment) : {};
-  const runInstallation = runEnvironmentRecord.installation ? rec(runEnvironmentRecord.installation) : {};
-  const runInstallationId = String(runEnvironmentRecord.installationId ?? runInstallation.id ?? "");
-  const environmentBacked = Boolean(environmentInfo && ["ephemeral", "persistent"].includes(String(environmentInfo.lifecycle ?? "")));
-  const effectiveKindLabel = environmentBacked
-    ? "Environment"
-    : run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP JSON" : run.targetSnapshot.kind === "codex" ? "Codex CLI" : run.targetSnapshot.kind === "opencode" ? "OpenCode CLI" : "Sample fixture";
   const cliCommand = `pnpm exec evals run <suite.yaml> --target <target.yaml> --baseline <baseline-bundle> --fail-on-regression --json`;
   const copyCiCommand = async () => {
     try {
@@ -642,83 +633,8 @@ export function RunDetailPage() {
             <span className="mono">{run.id.slice(0, 8)}</span> <StatusPill status={run.status} />
           </h1>
           <p className="muted">
-            {run.suiteSnapshot.name} v{run.suiteVersion} · {run.targetSnapshot.name}{" "}
-            <span className={`kind-badge kind-${environmentBacked ? (environmentInfo?.lifecycle === "persistent" ? "nexus" : "nexus") : run.targetSnapshot.kind}`}>
-              {effectiveKindLabel}
-            </span>
-            {run.executionMode === "private" || run.privateRunnerId ? <span className="chip">private runner</span> : null}
+            {run.suiteSnapshot.name} · {run.targetSnapshot.name}
           </p>
-          {environmentBacked ? (
-            <p className="muted small" data-testid="environment-run-identity">
-              Environment-backed {String(environmentInfo?.lifecycle)} job · profile{" "}
-              <strong>{String(environmentInfo?.profileId ?? "unknown")}</strong> r{String(environmentInfo?.profileRevision ?? "?")} deployed{" "}
-              {environmentInfo?.deployedAgentId ? (
-                <>as agent <span className="mono">{String(environmentInfo.deployedAgentId).slice(0, 8)}</span></>
-              ) : (
-                "for this trial"
-              )}
-            </p>
-          ) : run.targetSnapshot.kind === "nexus" ? (() => {
-            const config = rec(run.targetSnapshot.config);
-            return (
-              <p className="muted small" data-testid="nexus-run-identity">
-                Agent <strong>{String(config.agentName ?? config.agentId ?? "Nexus agent")}</strong> ·{" "}
-                {config.agentVersion !== undefined ? `revision v${String(config.agentVersion)}` : `revision ${String(config.versionId ?? "").slice(0, 8)}`} · deployment{" "}
-                <span className="mono">{String(config.deploymentId ?? "").slice(0, 8)}</span> · server <span className="mono">{String(config.baseUrl ?? config.connectionId ?? "")}</span>
-                {config.model ? ` · model ${String(config.model)}` : ""}
-              </p>
-            );
-          })() : run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode" ? (() => {
-            const config = rec(run.targetSnapshot.config);
-            return (
-              <p className="muted small" data-testid="runtime-run-identity">
-                Runtime <strong>{run.targetSnapshot.kind === "codex" ? "Codex" : "OpenCode"}</strong> · command{" "}
-                <span className="mono">{String(config.command ?? run.targetSnapshot.kind)}</span>
-                {config.version ? ` · pinned version ${String(config.version)}` : " · version unpinned"}
-                {config.model ? ` · model ${String(config.model)}` : ""} · credentials stay on the authorized runner host
-              </p>
-            );
-          })() : (
-            <p className="muted small">
-              {environmentBacked ? "Runtime target is supplied by the evaluation environment and pinned profile." : run.targetSnapshot.kind === "fixture" ? "Scripted fixture target — no live model or tool calls." : "HTTP JSON target — internal model calls only known when reported."}
-            </p>
-          )}
-          {runInstallationId ? (
-            <p className="muted small" data-testid="run-installation-identity">
-              Pinned installation <strong>{runInstallationId}</strong>
-              {runEnvironmentRecord.profileRevision !== undefined || runInstallation.profileRevision !== undefined
-                ? ` · profile r${String(runEnvironmentRecord.profileRevision ?? runInstallation.profileRevision)}`
-                : ""}
-              {runEnvironmentRecord.agentId || runInstallation.agentId ? (
-                <> · agent <span className="mono">{String(runEnvironmentRecord.agentId ?? runInstallation.agentId)}</span></>
-              ) : null}
-              {runEnvironmentRecord.deploymentId || runInstallation.deploymentId ? (
-                <> · deployment <span className="mono">{String(runEnvironmentRecord.deploymentId ?? runInstallation.deploymentId)}</span></>
-              ) : null}
-              {runEnvironmentRecord.connectionId || runInstallation.connectionId ? (
-                <> · server <span className="mono">{String(runEnvironmentRecord.connectionId ?? runInstallation.connectionId)}</span></>
-              ) : null}
-            </p>
-          ) : null}
-          {detail.environment ? (() => {
-            const info = rec(rec(detail.environment).environmentInfo ?? {});
-            const environmentRecord = rec(detail.environment);
-            const environmentId = String(environmentRecord.environmentId ?? "");
-            const revision = environmentRecord.environmentRevision ?? rec(info).environmentRevision;
-            return (
-              <p className="muted small" data-testid="run-environment-provenance">
-                Environment <strong>{environmentId}</strong>
-                {revision !== undefined ? ` r${String(revision)}` : ""}
-                {info.lifecycle ? ` · ${String(info.lifecycle)}` : ""}
-                {info.runtimeRef ? ` · runtime ${String(info.runtimeRef)}` : ""}
-                {info.runtimeDigest ? ` · digest ${String(info.runtimeDigest).slice(0, 18)}…` : ""}
-                {info.profileId ? ` · profile ${String(info.profileId)} r${String(info.profileRevision ?? "?")}` : ""}
-                {info.leaseId ? ` · lease ${String(info.leaseId).slice(0, 8)}` : ""}
-                {info.cleanupStatus ? ` · cleanup ${String(info.cleanupStatus)}` : ""}
-                {info.resetStatus ? ` · reset ${String(info.resetStatus)}` : ""}
-              </p>
-            );
-          })() : null}
         </div>
         <div className="page-actions">
           {canRun && active ? (
@@ -755,12 +671,6 @@ export function RunDetailPage() {
           Job is <strong>{run.status}</strong>. This page refreshes automatically as trials finish.
         </Notice>
       ) : null}
-      <RunCoveragePanel
-        coverage={run.coverage}
-        skippedTasks={run.skippedTasks}
-        admission={run.admission}
-        executionRecheck={run.executionRecheck}
-      />
       {run.status === "cancelled" ? <Notice tone="warning">This job was cancelled. Partial results remain readable.</Notice> : null}
       {run.status === "failed" ? <Notice tone="error">Job failed: {run.error ?? "worker reported a failure"}</Notice> : null}
       {run.status === "completed" && (run.passRate ?? 0) < 1 ? (
@@ -798,35 +708,23 @@ export function RunDetailPage() {
         </section>
       ) : null}
 
-      <section className="stat-grid">
-        <div className="stat-card">
-          <span className="stat-label">Pass rate</span>
+      <section className="run-summary-strip">
+        <div className="run-summary-item">
+          <span>Pass rate</span>
           <strong>{formatPercent(run.passRate)}</strong>
-          <small>
-            {run.passedCases}/{run.totalCases} tasks passed
-          </small>
+          <small>{run.passedCases}/{run.totalCases}</small>
         </div>
-        <div className="stat-card">
-          <span className="stat-label">Cost</span>
+        <div className="run-summary-item">
+          <span>Cost</span>
           <strong>{formatUsd(run.costUsd)}</strong>
-          <small>
-            {environmentBacked
-              ? "Provider-incurred cost reported by live environment trials where available"
-              : run.targetSnapshot.kind === "http-json"
-              ? "HTTP trials metered at $0.001 platform fee (not inference spend)"
-              : run.targetSnapshot.kind === "nexus" || run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode"
-                ? "Provider-incurred cost reported by live trials where available"
-                : "Sample fixture (no charge)"}
-          </small>
         </div>
-        <div className="stat-card">
-          <span className="stat-label">Submitted</span>
-          <strong className="stat-date">{formatDate(run.createdAt)}</strong>
-          <small>{run.completedAt ? `completed ${formatDate(run.completedAt)}` : run.startedAt ? `started ${formatDate(run.startedAt)}` : "waiting for worker"}</small>
+        <div className="run-summary-item">
+          <span>Submitted</span>
+          <strong>{formatDate(run.createdAt)}</strong>
         </div>
-        <div className="stat-card">
-          <span className="stat-label">Baseline</span>
-          <strong className="stat-date">
+        <div className="run-summary-item">
+          <span>Baseline</span>
+          <strong>
             {detail.activeBaseline ? (
               detail.activeBaseline.runId !== run.id ? (
                 <Link to={`/runs/${detail.activeBaseline.runId}`}>{detail.activeBaseline.label}</Link>
@@ -841,13 +739,6 @@ export function RunDetailPage() {
               "None"
             )}
           </strong>
-          <small>
-            {detail.activeBaseline
-              ? detail.activeBaseline.runId === run.id
-                ? "Active baseline (this job)"
-                : "Active baseline for suite"
-              : "No active baseline for suite"}
-          </small>
         </div>
       </section>
 
@@ -918,16 +809,12 @@ export function RunDetailPage() {
               </div>
             </EmptyState>
           ) : (
-            <TrialInspectList
+            <TrialTable
               trials={filteredTrials.map((trial) =>
                 inspectionTrialFromManaged(trial, graderSummary(trial.grader), detail.trialRuntimes?.[trial.id]),
               )}
+              runId={run.id}
               classificationsByCase={classificationByCase}
-              onDownloadTrajectory={(inspectionTrial) => {
-                void managedApi
-                  .downloadTrialTrajectory(workspaceId, run.id, inspectionTrial.id, "atif-v2")
-                  .catch((caught) => setNotice({ tone: "error", text: errorMessage(caught) }));
-              }}
             />
           )}
         </section>

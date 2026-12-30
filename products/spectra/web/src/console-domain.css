@@ -2868,6 +2868,45 @@
     margin-top: 8px;
     padding-right: 4px;
   }
+  :where(.spectra-console-root) .run-summary-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 70%, transparent);
+    border-radius: var(--kt-radius);
+    padding: 9px 12px;
+    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
+  }
+  :where(.spectra-console-root) .run-summary-item {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  :where(.spectra-console-root) .run-summary-item > span {
+    color: var(--kt-muted);
+    font-size: 11px;
+  }
+  :where(.spectra-console-root) .run-summary-item > strong {
+    color: var(--kt-ink);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  :where(.spectra-console-root) .run-summary-item > small {
+    color: var(--kt-muted);
+    font-size: 11px;
+  }
+  :where(.spectra-console-root) .trial-table tbody tr.task-row {
+    cursor: pointer;
+  }
+  :where(.spectra-console-root) .trial-table tbody tr.task-row:hover {
+    background: color-mix(in srgb, var(--kt-ink) 4%, transparent);
+  }
+  :where(.spectra-console-root) .trial-table tbody tr.task-row:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kt-accent) 55%, transparent);
+    outline-offset: -2px;
+  }
   :where(.spectra-console-root) .topbar .kt-btn { white-space: nowrap; flex-shrink: 0; }
   :where(.spectra-console-root) .managed-banner .dot-live { flex-shrink: 0; }
   :where(.spectra-console-root) .managed-banner-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

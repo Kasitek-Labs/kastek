@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChatMessageContent, Conversation } from "@kasitek-labs/ui/chat";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
@@ -260,11 +260,14 @@ export function TrialInspectCard({
   trial,
   classification,
   onDownloadTrajectory,
+  trajectoryDefaultOpen,
 }: {
   trial: InspectionTrial;
   classification?: string;
   onDownloadTrajectory?: () => void;
+  trajectoryDefaultOpen?: boolean;
 }) {
+  const [trajectoryOpen, setTrajectoryOpen] = useState(trajectoryDefaultOpen === true);
   const failed = trial.status === "failed" || trial.status === "error" || trial.passed === false;
   const passed = trial.status === "passed" || trial.passed === true;
   return (
@@ -407,6 +410,8 @@ export function TrialInspectCard({
         className="run-log trajectory-details"
         data-testid="trial-trajectory-details"
         summaryClassName="muted small"
+        open={trajectoryOpen}
+        onToggle={(event) => setTrajectoryOpen(event.currentTarget.open)}
         summary={
           <>
             Trajectory · {trial.trajectory.steps.length} step{trial.trajectory.steps.length === 1 ? "" : "s"} ·{" "}

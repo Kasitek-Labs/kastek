@@ -17,6 +17,7 @@ import { OverviewPage } from "./pages/Overview";
 import { SuitesPage, SuiteDetailPage } from "./pages/Suites";
 import { TargetsPage, TargetEditorPage } from "./pages/Targets";
 import { RunsPage, RunDetailPage } from "./pages/Runs";
+import { TrialDetailPage } from "./pages/TrialDetail";
 import { BaselinesPage } from "./pages/Baselines";
 import { ChatPage } from "./pages/Chat";
 import { SettingsPage } from "./pages/Settings";
@@ -722,6 +723,7 @@ export function App() {
         <Route path="/targets/:targetId" element={<TargetEditorPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/runs/:runId" element={<RunDetailPage />} />
+        <Route path="/runs/:runId/tasks/:trialId" element={<TrialDetailPage />} />
         <Route path="/baselines" element={<BaselinesPage />} />
         <Route path="/profiles" element={<ProfilesPage />} />
         <Route path="/profiles/:profileId" element={<ProfileDetailPage />} />

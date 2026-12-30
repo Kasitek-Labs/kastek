@@ -1160,7 +1160,7 @@ test("managed run stream reconnects from the last event cursor without duplicate
       { timeout: 20_000 },
     )
     .toBe(true);
-  const trialIds = await page.locator(".trial-card").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-trial-id")));
+  const trialIds = await page.locator(".trial-table tbody tr[data-trial-id]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-trial-id")));
   expect(trialIds.length).toBe(3);
   expect(new Set(trialIds).size).toBe(3);
   expect(streamCursors[0]).toBe(0);
