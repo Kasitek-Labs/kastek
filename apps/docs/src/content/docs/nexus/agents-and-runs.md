@@ -55,8 +55,11 @@ unset public URL.
 
 The channel sections cover:
 
-- **Appearance** previews unsaved changes with the real website widget in an isolated frame.
-  Save writes the appearance and checks the channel revision.
+- **Appearance** groups Identity, Style and Launcher controls, with visual Light/Dark choices,
+  accent presets and a custom color field. **Size and spacing** expands to show pixel dimensions.
+  The centered preview shows unsaved changes using the real widget, with Desktop/Mobile views.
+  **Save changes** writes the appearance and checks the channel revision. The live widget keeps
+  its configured corner position.
 - **Install** shows the server-generated embed snippet, script URL and a minimal HTML example.
   Copy the snippet into an allowed origin. The embed snippet is unavailable when the server
   public URL is unset.

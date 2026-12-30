@@ -20,6 +20,7 @@ export function WebsiteAppearancePreview({
 }) {
   const epoch = useTransportEpoch();
   const [attempt, setAttempt] = useState(0);
+  const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
   const [state, setState] = useState<PreviewScriptState>({ status: "loading" });
   const [ready, setReady] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -58,45 +59,64 @@ export function WebsiteAppearancePreview({
 
   return (
     <section className="channel-preview" aria-label="Live widget preview">
-      <div className="row-between wrap" style={{ marginBottom: 8 }}>
+      <div className="row-between wrap" style={{ marginBottom: 16, gap: 12 }}>
         <span className="field-label">Preview</span>
-        {dimensionsLabel ? (
-          <span className="muted" style={{ fontSize: 11.5 }}>
-            {dimensionsLabel}
-          </span>
-        ) : null}
-      </div>
-      {state.status === "loading" ? (
-        <div className="channel-preview-frame channel-preview-state">
-          <Loading label="Loading preview…" />
-        </div>
-      ) : state.status === "error" ? (
-        <div className="channel-preview-frame channel-preview-state">
-          <Notice tone="error">
-            {state.message}
-            <div style={{ marginTop: 8 }}>
-              <Button type="button" size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
-                Retry
+        <div className="row" style={{ gap: 8 }}>
+          {dimensionsLabel ? (
+            <span className="muted" style={{ fontSize: 11.5 }}>
+              {dimensionsLabel}
+            </span>
+          ) : null}
+          <div className="row" role="group" aria-label="Preview viewport" style={{ gap: 2 }}>
+            {(["desktop", "mobile"] as const).map((value) => (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant={viewport === value ? "secondary" : "ghost"}
+                aria-pressed={viewport === value}
+                onClick={() => setViewport(value)}
+              >
+                {value === "desktop" ? "Desktop" : "Mobile"}
               </Button>
-            </div>
-          </Notice>
+            ))}
+          </div>
         </div>
-      ) : (
-        <iframe
-          ref={iframeRef}
-          className="channel-preview-frame"
-          title="Website widget preview"
-          sandbox="allow-scripts"
-          srcDoc={srcDoc}
-          onLoad={() => {
-            iframeRef.current?.contentWindow?.postMessage(
-              { type: "agents-widget:preview", appearance },
-              "*",
-            );
-            setReady(true);
-          }}
-        />
-      )}
+      </div>
+      <div className="channel-preview-canvas" style={{ display: "grid", placeItems: "center", minWidth: 0 }}>
+        {state.status === "loading" ? (
+          <div className="channel-preview-frame channel-preview-state">
+            <Loading label="Loading preview…" />
+          </div>
+        ) : state.status === "error" ? (
+          <div className="channel-preview-frame channel-preview-state">
+            <Notice tone="error">
+              {state.message}
+              <div style={{ marginTop: 8 }}>
+                <Button type="button" size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
+                  Retry
+                </Button>
+              </div>
+            </Notice>
+          </div>
+        ) : (
+          <iframe
+            ref={iframeRef}
+            className="channel-preview-frame"
+            style={{ width: viewport === "mobile" ? "min(100%, 375px)" : "100%" }}
+            title="Website widget preview"
+            sandbox="allow-scripts"
+            srcDoc={srcDoc}
+            onLoad={() => {
+              iframeRef.current?.contentWindow?.postMessage(
+                { type: "agents-widget:preview", appearance },
+                "*",
+              );
+              setReady(true);
+            }}
+          />
+        )}
+      </div>
     </section>
   );
 }
