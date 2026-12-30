@@ -817,20 +817,22 @@ button.shell-server:hover, .shell-server.is-open { background: var(--kt-hover); 
 
 
 @layer nexus-domain {
-  .channel-kind-picker { border: 0; padding: 0; margin: 0 0 20px; min-width: 0; }
-  .channel-kind-picker legend { padding: 0; margin-bottom: 10px; }
-  .channel-kind-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
-  .channel-kind-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-surface); cursor: pointer; }
+  .channel-kind-picker { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .channel-kind-picker legend { padding: 0; margin-bottom: 8px; }
+  .channel-kind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 8px; }
+  .channel-kind-card { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-surface); color: var(--kt-ink); font: inherit; text-align: left; cursor: pointer; }
   .channel-kind-card:hover { background: var(--kt-hover); }
   .channel-kind-card[data-selected="true"] { border-color: var(--kt-accent); box-shadow: inset 0 0 0 1px var(--kt-accent); background: var(--kt-hover); }
-  .channel-kind-card:focus-within { outline: 2px solid var(--kt-accent); outline-offset: 3px; }
-  .channel-kind-card input { position: absolute; top: 16px; right: 16px; accent-color: var(--kt-accent); }
-  .channel-kind-logo { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 10px; background: var(--kt-hover); color: var(--kt-ink); }
+  .channel-kind-card:focus-within, .channel-kind-card:focus-visible { outline: 2px solid var(--kt-accent); outline-offset: 2px; }
+  .channel-kind-card:disabled, .channel-kind-picker:disabled .channel-kind-card { cursor: not-allowed; opacity: .6; }
+  .channel-kind-card input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .channel-kind-logo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--kt-line); border-radius: 8px; background: var(--kt-surface); color: var(--kt-ink); }
+  .channel-kind-logo svg { width: 18px; height: 18px; }
   .channel-kind-logo[data-kind="whatsapp"] { color: #25d366; }
   .channel-kind-logo[data-kind="facebook"] { color: #5689ff; }
   .channel-kind-logo[data-kind="instagram"] { color: #e85b9a; }
   .channel-kind-logo[data-kind="telegram"] { color: #29a9e8; }
-  .channel-kind-label { font-weight: 600; font-size: 13px; padding-right: 16px; }
-  .channel-kind-description { color: var(--kt-muted); font-size: 12px; line-height: 1.5; }
-  .channel-kind-picker:disabled .channel-kind-card { cursor: wait; opacity: .6; }
+  [data-slot="dialog-title"] .channel-kind-logo { width: 26px; height: 26px; border-radius: 7px; }
+  [data-slot="dialog-title"] .channel-kind-logo svg { width: 16px; height: 16px; }
+  .channel-kind-label { min-width: 0; font-weight: 550; font-size: 13px; line-height: 1.3; }
 }

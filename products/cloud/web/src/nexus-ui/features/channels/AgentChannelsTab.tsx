@@ -17,7 +17,7 @@ import { useAgentsUi } from "../../context";
 import { useTransportEpoch } from "../../providerConnections";
 import { channelErrorMessage, channelsApi } from "./channelsApi";
 import { readinessLabel, readinessTone } from "./channelUtils";
-import { ChannelCreateForm } from "./ChannelCreateForm";
+import { ChannelCreateDialog, ChannelKindLauncher } from "./ChannelCreateDialog";
 import { ChannelSettingsEditor } from "./ChannelSettingsEditor";
 import { MessagingChannelEditor } from "./MessagingChannelEditor";
 import { WebsiteAppearanceEditor } from "./WebsiteAppearanceEditor";
@@ -295,17 +295,36 @@ export function AgentChannelsTab({
             </div>
           </Notice>
         ) : null}
-        <ChannelCreateForm
-          key={createEntry.kind}
-          agentId={agent.id}
-          entry={createEntry}
-          entries={entries}
-          catalogue={catalogue}
-          canEdit={canEdit}
-          onKindChange={setCreateKind}
-          onCreated={handleCreated}
-          notify={pushToast}
-        />
+        <Card className="card card-pad">
+          {!canEdit ? (
+            <Notice tone="info" style={{ marginBottom: 10 }}>
+              Author access is required to create channels.
+            </Notice>
+          ) : null}
+          <ChannelKindLauncher
+            entries={entries}
+            canEdit={canEdit}
+            onSelect={(kind) => {
+              setCreateKind(kind);
+              setCreateOpen(true);
+            }}
+          />
+        </Card>
+        {createOpen ? (
+          <ChannelCreateDialog
+            key={createEntry.kind}
+            agentId={agent.id}
+            entry={createEntry}
+            entries={entries}
+            catalogue={catalogue}
+            canEdit={canEdit}
+            showKindPicker={false}
+            onKindChange={setCreateKind}
+            onCreated={handleCreated}
+            onClose={() => setCreateOpen(false)}
+            notify={pushToast}
+          />
+        ) : null}
       </div>
     );
   }
@@ -369,11 +388,16 @@ export function AgentChannelsTab({
                 </SelectContent>
               </Select>
             ) : null}
-            {!createOpen ? (
-              <Button type="button" size="sm" variant="outline" onClick={startCreate}>
-                Add channel
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={startCreate}
+              disabled={!canEdit}
+              title={!canEdit ? "Owner or admin access is required" : undefined}
+            >
+              Add channel
+            </Button>
           </div>
         </div>
         {!selectedChannel.readiness.ready && selectedChannel.readiness.reason ? (
@@ -391,96 +415,95 @@ export function AgentChannelsTab({
       ) : null}
 
       {createOpen && createEntry ? (
-        <ChannelCreateForm
+        <ChannelCreateDialog
           key={createEntry.kind}
           agentId={agent.id}
           entry={createEntry}
           entries={entries}
           catalogue={catalogue}
           canEdit={canEdit}
+          showKindPicker={entries.length > 1}
           onKindChange={setCreateKind}
           onCreated={handleCreated}
-          onCancel={() => setCreateOpen(false)}
+          onClose={() => setCreateOpen(false)}
           notify={pushToast}
         />
-      ) : (
-        <>
-          {availableTabs.length > 1 ? (
-            <Tabs value={currentSubTab} onValueChange={(value) => setSubTab(value as ChannelSubTab)}>
-              <TabsList className="tabs" aria-label="Channel sections">
-                {availableTabs.map((item) => (
-                  <TabsTrigger
-                    key={item.id}
-                    value={item.id}
-                    className={`tab ${currentSubTab === item.id ? "active" : ""}`}
-                  >
-                    <Icon name={item.icon} size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
-                    {item.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-          ) : null}
+      ) : null}
 
-          {currentSubTab === "appearance" ? (
-            <WebsiteAppearanceEditor
+      {availableTabs.length > 1 ? (
+        <Tabs value={currentSubTab} onValueChange={(value) => setSubTab(value as ChannelSubTab)}>
+          <TabsList className="tabs" aria-label="Channel sections">
+            {availableTabs.map((item) => (
+              <TabsTrigger
+                key={item.id}
+                value={item.id}
+                className={`tab ${currentSubTab === item.id ? "active" : ""}`}
+              >
+                <Icon name={item.icon} size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
+                {item.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      ) : null}
+
+      {currentSubTab === "appearance" ? (
+        <WebsiteAppearanceEditor
+          key={selectedChannel.id}
+          channel={selectedChannel}
+          catalogue={catalogue}
+          canEdit={canEdit}
+          onUpdated={updateChannel}
+          onReload={reloadChannel}
+          notify={pushToast}
+        />
+      ) : null}
+      {currentSubTab === "install" ? <ChannelInstallPanel channel={selectedChannel} /> : null}
+      {currentSubTab === "domains" ? (
+        <WebsiteDomainsEditor
+          key={selectedChannel.id}
+          channel={selectedChannel}
+          catalogue={catalogue}
+          canEdit={canEdit}
+          onUpdated={updateChannel}
+          onReload={reloadChannel}
+          notify={pushToast}
+        />
+      ) : null}
+      {currentSubTab === "settings" ? (
+        <>
+          {!isWebsite && selectedEntry ? (
+            <MessagingChannelEditor
               key={selectedChannel.id}
               channel={selectedChannel}
-              catalogue={catalogue}
+              entry={selectedEntry}
               canEdit={canEdit}
               onUpdated={updateChannel}
               onReload={reloadChannel}
+              onVerifyToken={(token) =>
+                setOneTimeVerifyToken({ channelId: selectedChannel.id, token })
+              }
               notify={pushToast}
             />
           ) : null}
-          {currentSubTab === "install" ? <ChannelInstallPanel channel={selectedChannel} /> : null}
-          {currentSubTab === "domains" ? (
-            <WebsiteDomainsEditor
-              key={selectedChannel.id}
-              channel={selectedChannel}
-              catalogue={catalogue}
-              canEdit={canEdit}
-              onUpdated={updateChannel}
-              onReload={reloadChannel}
-              notify={pushToast}
-            />
-          ) : null}
-          {currentSubTab === "settings" ? (
-            <>
-              {!isWebsite && selectedEntry ? (
-                <MessagingChannelEditor
-                  key={selectedChannel.id}
-                  channel={selectedChannel}
-                  entry={selectedEntry}
-                  canEdit={canEdit}
-                  onUpdated={updateChannel}
-                  onReload={reloadChannel}
-                  onVerifyToken={(token) =>
-                    setOneTimeVerifyToken({ channelId: selectedChannel.id, token })
-                  }
-                  notify={pushToast}
-                />
-              ) : null}
-              <ChannelSettingsEditor
-                key={selectedChannel.id}
-                channel={selectedChannel}
-                catalogue={catalogue}
-                canEdit={canEdit}
-                onUpdated={updateChannel}
-                onDeleted={(channelId) => {
-                  setChannels((current) => current.filter((channel) => channel.id !== channelId));
-                  setOneTimeVerifyToken((current) =>
-                    current?.channelId === channelId ? null : current,
-                  );
-                  setSubTab("appearance");
-                }}
-                onReload={reloadChannel}
-                notify={pushToast}
-              />
-            </>
-          ) : null}
+          <ChannelSettingsEditor
+            key={selectedChannel.id}
+            channel={selectedChannel}
+            catalogue={catalogue}
+            canEdit={canEdit}
+            onUpdated={updateChannel}
+            onDeleted={(channelId) => {
+              setChannels((current) => current.filter((channel) => channel.id !== channelId));
+              setOneTimeVerifyToken((current) =>
+                current?.channelId === channelId ? null : current,
+              );
+              setSubTab("appearance");
+            }}
+            onReload={reloadChannel}
+            notify={pushToast}
+          />
         </>
-      )}
+      ) : null}
     </div>
   );
 }
