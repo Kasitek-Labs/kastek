@@ -145,7 +145,7 @@ const DISABLED_CAPABILITIES: ChatCapabilities = {
 };
 
 const DIRECT_UNAVAILABLE_REASON =
-  "This self-hosted Direct server does not expose interactive chat routes yet. Use Runs to evaluate this agent or connect through a Managed workspace.";
+  "This self-hosted Direct server does not expose interactive chat routes yet. Use Jobs to evaluate this agent or connect through a Managed workspace.";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));

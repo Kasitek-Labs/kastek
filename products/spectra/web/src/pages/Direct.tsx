@@ -83,7 +83,7 @@ function DirectSummary({
         <Table className="data-table">
           <TableHeader>
             <TableRow>
-              <TableHead>Case</TableHead>
+              <TableHead>Task</TableHead>
               <TableHead>Attempts</TableHead>
               <TableHead>Passed</TableHead>
               <TableHead>Pass@k</TableHead>
@@ -310,7 +310,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
         runId: summaryRunId,
         label: label.trim() || undefined,
       });
-      setNotice({ tone: "success", text: `Baseline saved on your server for run ${summaryRunId.slice(0, 8)}.` });
+      setNotice({ tone: "success", text: `Baseline saved on your server for job ${summaryRunId.slice(0, 8)}.` });
       setLabel("");
       baselinesQuery.reload();
       void result;
@@ -352,7 +352,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
           </>
         }
       >
-        {connection.name} · <code>{connection.baseUrl}</code> · suites, runs and results are read from and written to this server only.
+        {connection.name} · <code>{connection.baseUrl}</code> · suites, jobs and results are read from and written to this server only.
       </PageIntro>
 
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
@@ -423,7 +423,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                 </div>
                 {baselinesQuery.data?.active ? (
                   <p className="muted small">
-                    Active baseline: <strong>{baselinesQuery.data.active.label ?? baselinesQuery.data.active.runId.slice(0, 8)}</strong> · run{" "}
+                    Active baseline: <strong>{baselinesQuery.data.active.label ?? baselinesQuery.data.active.runId.slice(0, 8)}</strong> · job{" "}
                     <code>{baselinesQuery.data.active.runId.slice(0, 8)}</code>
                   </p>
                 ) : (
@@ -472,7 +472,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                   </Select>
                 </div>
                 <div className="field">
-                  <Label htmlFor="direct-trials">Trials per case</Label>
+                  <Label htmlFor="direct-trials">Trials per task</Label>
                   <Input
                     id="direct-trials"
                     type="number"
@@ -484,11 +484,11 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                 </div>
                 <div className="page-actions">
                   <Button type="submit" disabled={starting || !detail || !chosenTarget || !canRun}>
-                    {starting ? "Starting run on server…" : canRun ? "Run suite on this server" : "Read-only pairing"}
+                    {starting ? "Starting job on server…" : canRun ? "Run suite on this server" : "Read-only pairing"}
                   </Button>
                   {runId && runStatus && !["completed", "failed", "cancelled"].includes(runStatus.status) ? (
                     <Button type="button" variant="destructive" onClick={stopRun}>
-                      Stop run
+                      Stop job
                     </Button>
                   ) : null}
                 </div>
@@ -523,7 +523,7 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
               <div className="direct-run-result">
                 <div className="panel-head">
                   <h3>
-                    Run <span className="mono">{runStatus.id.slice(0, 8)}</span> <StatusPill status={runStatus.status} />
+                    Job <span className="mono">{runStatus.id.slice(0, 8)}</span> <StatusPill status={runStatus.status} />
                   </h3>
                   {summaryBundle ? (
                     <Button asChild variant="outline" size="sm">
@@ -534,11 +534,11 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
                 {runStatus.status === "completed" ? <DirectSummary summary={runStatus.summary} /> : null}
                 {runStatus.status === "failed" ? (
                   <Notice tone="error">
-                    Run failed on the server. {runStatus.log?.length ? `Last line: ${runStatus.log[runStatus.log.length - 1]}` : "Check the server log."}
+                    Job failed on the server. {runStatus.log?.length ? `Last line: ${runStatus.log[runStatus.log.length - 1]}` : "Check the server log."}
                   </Notice>
                 ) : null}
                 {runStatus.status === "running" || runStatus.status === "queued" ? (
-                  <p className="muted small">The run executes inside your server process. This panel refreshes automatically.</p>
+                  <p className="muted small">The job executes inside your server process. This panel refreshes automatically.</p>
                 ) : null}
                 {runStatus.status === "completed" && summaryRunId ? (
                   <div className="promote-row">
@@ -574,14 +574,14 @@ function DirectWorkspace({ connection, token }: DirectContextProps) {
       </div>
       {confirmPromote && detail && summaryRunId ? (
         <ConfirmDialog
-          title="Promote run to active baseline?"
+          title="Promote job to active baseline?"
           confirmLabel="Promote to baseline"
           busy={promoting}
           onCancel={() => setConfirmPromote(false)}
           onConfirm={() => void promote()}
         >
           <p className="muted">
-            Save run <code>{summaryRunId.slice(0, 8)}</code> as the active baseline for <strong>{detail.suite.title || detail.suite.id}</strong>{" "}
+            Save job <code>{summaryRunId.slice(0, 8)}</code> as the active baseline for <strong>{detail.suite.title || detail.suite.id}</strong>{" "}
             on your self-hosted server{label.trim() ? ` with label “${label.trim()}”` : ""}. Prior baseline records stay in history and nothing is
             uploaded.
           </p>
@@ -723,14 +723,14 @@ function DirectResults({ connection, token }: DirectContextProps) {
     const suiteId = typeof summary?.suiteId === "string" ? summary.suiteId : null;
     const runId = typeof summary?.runId === "string" ? summary.runId : null;
     if (!suiteId || !runId) {
-      setNotice({ tone: "error", text: "This bundle has no suiteId/runId in its summary and cannot be promoted." });
+      setNotice({ tone: "error", text: "This bundle is missing its suite or job ID in the summary and cannot be promoted." });
       return;
     }
     setBusy("promote");
     setNotice(null);
     try {
       await directApi.promoteBaseline(connection, token, { suiteId, runId, label: label.trim() || undefined });
-      setNotice({ tone: "success", text: `Run ${runId.slice(0, 8)} is now the active baseline for ${suiteId} on your server.` });
+      setNotice({ tone: "success", text: `Job ${runId.slice(0, 8)} is now the active baseline for ${suiteId} on your server.` });
       setLabel("");
     } catch (caught) {
       const handled = handle(caught);
@@ -1146,7 +1146,7 @@ function DirectBaselines({ connection, token }: DirectContextProps) {
                   <div>
                     <strong>{active.label ?? active.runId.slice(0, 8)}</strong>
                     <p className="muted small">
-                      Run <code>{active.runId}</code> · scope <code>{active.scopeKey ?? `suite:${effectiveSuite?.id ?? ""}`}</code>
+                      Job <code>{active.runId}</code> · scope <code>{active.scopeKey ?? `suite:${effectiveSuite?.id ?? ""}`}</code>
                       {active.createdAt ? ` · promoted ${formatDate(active.createdAt)}` : ""}
                     </p>
                   </div>
@@ -1178,7 +1178,7 @@ function DirectBaselines({ connection, token }: DirectContextProps) {
                           <span className="muted small">superseded</span>
                         )}
                         <div className="muted small">
-                          Run <code>{baseline.runId}</code>
+                          Job <code>{baseline.runId}</code>
                           {baseline.createdAt ? ` · ${formatDate(baseline.createdAt)}` : ""}
                           {baseline.note ? ` · ${baseline.note}` : ""}
                         </div>

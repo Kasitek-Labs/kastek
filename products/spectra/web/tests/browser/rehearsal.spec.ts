@@ -33,9 +33,9 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.waitForURL(/\/runs\/[0-9a-f-]+$/);
       goodBaselineRunId = managedPage.url().split("/").pop()!;
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
-      await managedPage.getByText("3/3 cases passed").waitFor();
+      await managedPage.getByText("3/3 tasks passed").waitFor();
       await managedPage.getByRole("button", { name: "Promote to baseline" }).click();
-      const dialog = managedPage.getByRole("dialog", { name: "Promote run to baseline?" });
+      const dialog = managedPage.getByRole("dialog", { name: "Promote job to baseline?" });
       await dialog.getByLabel("Baseline label").fill("rehearsal good baseline");
       await dialog.getByRole("button", { name: "Promote to baseline" }).click();
       await managedPage.getByText("Baseline saved: rehearsal good baseline").waitFor();
@@ -58,7 +58,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.locator(".compare-case.cmp-regressed").waitFor({ timeout: 20_000 });
       await expect(managedPage.locator(".compare-case.cmp-regressed")).toHaveCount(1);
       await managedPage.reload();
-      await managedPage.getByText("Completed with failures: 1 of 3 case(s) did not pass.").waitFor();
+      await managedPage.getByText("Completed with failures: 1 of 3 task(s) did not pass.").waitFor();
       await managedPage.getByRole("tab", { name: /Compare & regressions/ }).click();
       await managedPage.locator(".compare-case.cmp-regressed").waitFor({ timeout: 20_000 });
       await shot(managedPage, "rehearsal-managed-02-regression");
@@ -73,7 +73,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && !url.toString().endsWith(brokenRunId));
       fixedRunId = managedPage.url().split("/").pop()!;
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
-      await managedPage.getByText("3/3 cases passed").waitFor();
+      await managedPage.getByText("3/3 tasks passed").waitFor();
       await managedPage.getByRole("tab", { name: /Compare & regressions/ }).click();
       await expect(managedPage.locator(".compare-case.cmp-regressed")).toHaveCount(0);
       await managedPage.locator(".compare-case.cmp-pass").first().waitFor({ timeout: 20_000 });
@@ -82,9 +82,10 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
 
       await managedPage.getByRole("link", { name: "Regressions & triage" }).click();
       await managedPage.waitForURL("**/triage");
-      await managedPage.getByLabel("Run ID").fill(brokenRunId);
+      await managedPage.getByRole("button", { name: "Sync from job" }).click();
+      await managedPage.getByLabel("Job ID").fill(brokenRunId);
       await managedPage.getByRole("button", { name: "Sync regressions" }).click();
-      await managedPage.getByText("Regressions synced from run.").waitFor();
+      await managedPage.getByText("Regressions synced from job.").waitFor();
       const row = managedPage.locator(".data-table tbody tr").first();
       await row.waitFor();
       await row.getByRole("link").first().click();
@@ -112,7 +113,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.goto(`/runs/${fixedRunId}`);
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
       await managedPage.getByRole("button", { name: "Promote to baseline" }).click();
-      const promote = managedPage.getByRole("dialog", { name: "Promote run to baseline?" });
+      const promote = managedPage.getByRole("dialog", { name: "Promote job to baseline?" });
       await promote.getByLabel("Baseline label").fill("rehearsal fixed baseline");
       await promote.getByRole("button", { name: "Promote to baseline" }).click();
       await managedPage.getByText("Baseline saved: rehearsal fixed baseline").waitFor();
@@ -153,7 +154,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
         await result.getByText("100%", { exact: true }).first().waitFor();
         await direct.getByLabel("Baseline label on your server").fill("rehearsal direct good");
         await direct.getByRole("button", { name: "Promote to baseline" }).click();
-        const dialog = direct.getByRole("alertdialog", { name: "Promote run to active baseline?" });
+        const dialog = direct.getByRole("alertdialog", { name: "Promote job to active baseline?" });
         await dialog.getByRole("button", { name: "Promote to baseline" }).click();
         await direct.getByText(/Baseline saved on your server/).waitFor();
         await direct.reload();

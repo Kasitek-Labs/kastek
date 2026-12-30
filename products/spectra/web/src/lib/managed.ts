@@ -116,7 +116,7 @@ export async function streamRunEvents(
     { headers: { accept: "text/event-stream" }, signal },
   );
   const reader = response.body?.getReader();
-  if (!reader) throw new ApiError(0, "STREAM_UNAVAILABLE", "The run event stream is not available in this browser.");
+  if (!reader) throw new ApiError(0, "STREAM_UNAVAILABLE", "The job event stream is not available in this browser.");
   const decoder = new TextDecoder();
   let buffer = "";
   let ended = false;

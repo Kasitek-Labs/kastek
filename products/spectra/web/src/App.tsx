@@ -210,7 +210,7 @@ function ManagedShellContent() {
       items: [
         { to: "/overview", label: "Overview", icon: "House" },
         { to: "/chat", label: "Chat", icon: "MessageSquare" },
-        { to: "/runs", label: "Runs", icon: "Play" },
+        { to: "/runs", label: "Jobs", icon: "Play" },
         { to: "/baselines", label: "Baselines", icon: "Archive" },
         { to: "/triage", label: "Regressions & triage", icon: "GitBranch" },
       ],
@@ -403,10 +403,10 @@ function ManagedShellContent() {
             size="sm"
             onClick={() => openNewRun()}
             disabled={!canRun}
-            title={canRun ? "Start a new run" : `Your ${activeWorkspace.role} role cannot start runs`}
+            title={canRun ? "Start a new job" : `Your ${activeWorkspace.role} role cannot start jobs`}
           >
             <Icon name="Plus" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
-            New run
+            New job
           </Button>
         </div>
         <div className="main-inner" key={`${activeWorkspace.id}-${activeWorkspace.role}`}>

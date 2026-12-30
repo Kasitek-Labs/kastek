@@ -12,7 +12,7 @@ description: Manage Spectra datasets, deterministic graders and reusable evaluat
 1. Open **Library** and choose **Datasets**.
 2. Import a dataset and review the preview and validation result.
 3. Select a revision and pin it for use in plans, or unpin it when it should no longer be the preferred default.
-4. Browse revision history. Existing plan executions keep the exact revision and fingerprint they pinned.
+4. Browse revision history. Existing jobs keep the exact revision and fingerprint they pinned.
 
 ## Graders
 

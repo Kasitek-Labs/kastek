@@ -745,7 +745,7 @@ export function ProfileDetailPage() {
                 ["Checksum", <code key="cs" className="small">{detail.latestChecksum ?? "—"}</code>],
                 ["Updated", formatDate(detail.updatedAt)],
                 [
-                  "Last run",
+                  "Last job",
                   detail.lastRunId ? (
                     mode === "managed" ? (
                       <Link key="run" to={`/runs/${encodeURIComponent(detail.lastRunId)}`}>{detail.lastRunId.slice(0, 8)}</Link>

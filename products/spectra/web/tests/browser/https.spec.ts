@@ -100,17 +100,17 @@ test("managed HTTPS HTTP-JSON target verifies TLS trust and completes a passing 
     const targetId = page.url().split("/").pop()!;
     await shot(page, "https-managed-01-target-tested");
 
-    await page.getByRole("link", { name: "Use in run", exact: true }).click();
+    await page.getByRole("link", { name: "Use in job", exact: true }).click();
     await page.waitForURL("**/runs?target=*");
     await expect(page.getByLabel("Run target")).toContainText("Local HTTPS agent");
     await page.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
     await page.getByRole("button", { name: "Run evaluation" }).click();
     await page.waitForURL(/\/runs\/[0-9a-f-]+$/);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
-    await page.getByText("3/3 cases passed").waitFor();
+    await page.getByText("3/3 tasks passed").waitFor();
     expect(observedInputs.length).toBeGreaterThanOrEqual(3);
     await page.reload();
-    await page.getByText("3/3 cases passed").waitFor();
+    await page.getByText("3/3 tasks passed").waitFor();
     await shot(page, "https-managed-02-run-passed");
   } finally {
     agent.closeAllConnections();

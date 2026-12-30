@@ -64,7 +64,7 @@ test("indexExecutionsByRunId indexes both runIds and nested runs entries", () =>
   assert.equal(index.get("missing"), undefined);
 });
 
-test("resolveRunOrigin returns plan metadata when linked and Quick run otherwise", () => {
+test("resolveRunOrigin returns plan metadata when linked and Quick job otherwise", () => {
   const exec = makeExecution();
   const index = indexExecutionsByRunId([exec]);
 
@@ -83,7 +83,7 @@ test("resolveRunOrigin returns plan metadata when linked and Quick run otherwise
 
   assert.deepEqual(resolveRunOrigin(makeRun({ id: "run-quick" }), index), {
     kind: "quick",
-    label: "Quick run",
+    label: "Quick job",
   });
 });
 

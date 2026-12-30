@@ -97,7 +97,7 @@ export function TargetsPage() {
           <span className="eyebrow">Catalog</span>
           <h1>Targets</h1>
           <p className="muted">
-            A target is the agent under test. Hosted run snapshots pin suite, target and policy versions and never contain secret values;
+            A target is the agent under test. Hosted job snapshots pin suite, target and policy versions and never contain secret values;
             direct targets resolve credentials on your self-hosted server only.
           </p>
         </div>
@@ -157,7 +157,7 @@ export function TargetsPage() {
                   <Link to={`${base}/${encodeURIComponent(target.id)}`}>Details</Link>
                 </Button>
                 <Button asChild variant="ghost" size="sm">
-                  <Link to={runTargetLink(mode, target)}>Use in run</Link>
+                  <Link to={runTargetLink(mode, target)}>Use in job</Link>
                 </Button>
                 {INTERACTIVE_CHAT_TARGET_KINDS.has(target.kind) ? (
                   <Button asChild variant="ghost" size="sm">
@@ -217,7 +217,7 @@ function SecretQuickCreate({
       <div>
         <strong>Workspace secret</strong>
         <p className="muted small">
-          Value is encrypted at rest and never returned by the API or included in run snapshots.{" "}
+          Value is encrypted at rest and never returned by the API or included in job snapshots.{" "}
           {secrets.length ? `Existing: ${secrets.join(", ")}.` : "No secrets stored yet."}
         </p>
       </div>
@@ -492,7 +492,7 @@ function TargetForm({
       const saved = target
         ? await client.updateTarget(target.id, { name: name.trim(), kind, config })
         : await client.createTarget({ ...(targetId.trim() ? { id: targetId.trim() } : {}), name: name.trim(), kind, config });
-      onSaved(target ? "Target updated." : "Target created. Run a quick test or submit a run.", saved);
+      onSaved(target ? "Target updated." : "Target created. Run a quick test or submit a job.", saved);
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -552,7 +552,7 @@ function TargetForm({
               {canEdit ? (
                 <>
                   <Button asChild variant="outline" size="sm">
-                    <Link to={runTargetLink(mode, target)}>Use in run</Link>
+                    <Link to={runTargetLink(mode, target)}>Use in job</Link>
                   </Button>
                   <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={busy}>
                     Delete target
@@ -619,7 +619,7 @@ function TargetForm({
           {kind === "nexus" ? (
             <div className="stack">
               <p className="muted small">
-                Choose an authorized connected agent server, agent and published immutable revision. Runs snapshot the connection id and
+                Choose an authorized connected agent server, agent and published immutable revision. Jobs snapshot the connection id and
                 pinned version/deployment — never a raw server key or mutable latest alias. Evaluation sessions are isolated and temporary.
               </p>
               <ErrorBanner error={nexusConnectionsQuery.error} onRetry={nexusConnectionsQuery.reload} />
@@ -799,7 +799,7 @@ function TargetForm({
           ) : kind === "codex" || kind === "opencode" ? (
             <div className="stack">
               <Notice tone="info">
-                Standalone CLI runtime target. Runs execute in an isolated per-trial workspace on an authorized local/private runner (or ephemeral
+                Standalone CLI runtime target. Jobs execute in an isolated per-trial workspace on an authorized local/private runner (or ephemeral
                 environment), capturing native ATIF v2 trajectories, workspace diff and verifier output. Credentials stay in the runner process
                 environment and are never stored in target configuration.
               </Notice>
@@ -856,7 +856,7 @@ function TargetForm({
               </div>
               {mode === "managed" ? (
                 <p className="muted small">
-                  Hosted execution requires an ephemeral environment or an authorized runner with local runtime execution enabled; the run fails closed
+                  Hosted execution requires an ephemeral environment or an authorized runner with local runtime execution enabled; the job fails closed
                   with an actionable error when no compatible runner is available.
                 </p>
               ) : null}
@@ -881,7 +881,7 @@ function TargetForm({
               </div>
             ) : (
               <Notice tone="info">
-                Offline fixture target. Runs are hermetic and need no credentials or network access.
+                Offline fixture target. Jobs are hermetic and need no credentials or network access.
               </Notice>
             )
           ) : (
@@ -995,7 +995,7 @@ function TargetForm({
                     />
                     <small className="muted">
                       {mode === "managed"
-                        ? 'The placeholder {{input}} is replaced with the JSON-escaped case input.'
+                        ? 'The placeholder {{input}} is replaced with the JSON-escaped task input.'
                         : "JSON body template. The canonical HTTP adapter interpolates prompt, turns, taskId and trial variables."}
                     </small>
                   </div>
@@ -1286,7 +1286,7 @@ function TargetForm({
                     {directSuites.length === 0 ? <SelectItem value={EMPTY_SELECT_VALUE}>No suites available</SelectItem> : null}
                     {directSuites.map((suite) => (
                       <SelectItem key={suite.id} value={suite.id}>
-                        {suite.name} · {suite.cases.length} case(s)
+                        {suite.name} · {suite.cases.length} task(s)
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1296,7 +1296,7 @@ function TargetForm({
                 {testBusy ? "Checking…" : "Check target capabilities"}
               </Button>
               <Button asChild variant="ghost">
-                <Link to={runTargetLink(mode, target)}>Use in run</Link>
+                <Link to={runTargetLink(mode, target)}>Use in job</Link>
               </Button>
             </div>
           ) : (
@@ -1355,7 +1355,7 @@ function TargetForm({
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => void removeTarget()}
         >
-          Existing runs keep their pinned target snapshot. {mode === "direct" ? "This removes the target file from your self-hosted server." : "This removes the target from the workspace catalog."}
+          Existing jobs keep their pinned target snapshot. {mode === "direct" ? "This removes the target file from your self-hosted server." : "This removes the target from the workspace catalog."}
         </ConfirmDialog>
       ) : null}
     </div>
@@ -1403,7 +1403,7 @@ export function TargetEditorPage() {
             <p className="muted">
               {mode === "direct"
                 ? "Create a fixture, HTTP JSON, agent-server, model, or explicitly trusted local process target on your self-hosted server."
-                : "Map a case input to your JSON endpoint and read the reply back out of the JSON response."}
+                : "Map a task input to your JSON endpoint and read the reply back out of the JSON response."}
             </p>
           )}
         </div>

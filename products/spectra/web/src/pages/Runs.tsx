@@ -163,8 +163,8 @@ export function RunsPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Runs</h1>
-          <p className="muted">Execution history across quick runs, regression plans, and CI.</p>
+          <h1>Jobs</h1>
+          <p className="muted">Job history across quick jobs, regression plans, and CI.</p>
         </div>
       </header>
 
@@ -172,14 +172,14 @@ export function RunsPage() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Run history</h2>
+          <h2>Job history</h2>
         </div>
         <div className="runs-toolbar">
           <Input
             type="search"
             className="runs-search"
-            aria-label="Search runs"
-            placeholder="Search suite, target, plan, or run ID…"
+            aria-label="Search jobs"
+            placeholder="Search suite, target, plan, or job ID…"
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
           />
@@ -192,7 +192,7 @@ export function RunsPage() {
               <SelectContent>
                 <SelectItem value="all">All origins</SelectItem>
                 <SelectItem value="plan">Regression plan</SelectItem>
-                <SelectItem value="quick">Quick run</SelectItem>
+                <SelectItem value="quick">Quick job</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -217,24 +217,24 @@ export function RunsPage() {
         {runsQuery.loading && !runsQuery.data ? (
           <Loading />
         ) : runs.length === 0 ? (
-          <EmptyState title="No runs yet">
+          <EmptyState title="No jobs yet">
             <span>Launch a regression plan or run a quick evaluation to start tracking results and baselines.</span>
             {canRun ? (
               <div className="empty-actions">
                 <Button type="button" onClick={() => openNewRun()}>
-                  New run
+                  New job
                 </Button>
                 {sampleSuite && sampleTarget ? (
                   <Button type="button" variant="outline" onClick={trySampleRun} disabled={sampleBusy}>
-                    {sampleBusy ? "Starting…" : "Try sample run"}
+                    {sampleBusy ? "Starting…" : "Try sample job"}
                   </Button>
                 ) : null}
               </div>
             ) : null}
           </EmptyState>
         ) : visibleRuns.length === 0 ? (
-          <EmptyState title="No matching runs">
-            <span>No runs match your current search or filters.</span>
+          <EmptyState title="No matching jobs">
+            <span>No jobs match your current search or filters.</span>
             <div className="empty-actions">
               <Button type="button" variant="outline" onClick={clearFilters}>
                 Clear filters
@@ -246,7 +246,7 @@ export function RunsPage() {
             <Table className="data-table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Run</TableHead>
+                  <TableHead>Job</TableHead>
                   <TableHead>Origin</TableHead>
                   <TableHead>Suite</TableHead>
                   <TableHead>Target</TableHead>
@@ -277,7 +277,7 @@ export function RunsPage() {
                               Plan: {origin.planName}
                             </Link>
                           ) : (
-                            <span className="chip">Quick run</span>
+                            <span className="chip">Quick job</span>
                           )}
                           {run.executionMode === "private" ? <span className="chip">Private</span> : null}
                         </span>
@@ -480,16 +480,16 @@ export function RunDetailPage() {
     [sortedTrials, caseFilter],
   );
 
-  if (runQuery.loading && !detail) return <Loading label="Loading run…" />;
+  if (runQuery.loading && !detail) return <Loading label="Loading job…" />;
   if (runQuery.error && !detail) {
     return (
       <div className="page">
         <ErrorBanner error={runQuery.error} onRetry={runQuery.reload} />
-        <Link to="/runs">Back to runs</Link>
+        <Link to="/runs">Back to jobs</Link>
       </div>
     );
   }
-  if (!run || !detail) return <EmptyState title="Run not found">This run does not exist in this workspace.</EmptyState>;
+  if (!run || !detail) return <EmptyState title="Job not found">This job does not exist in this workspace.</EmptyState>;
 
   const promote = async () => {
     setBusy("promote");
@@ -526,7 +526,7 @@ export function RunDetailPage() {
     setNotice(null);
     try {
       await managedApi.cancelRun(workspaceId, run.id);
-      setNotice({ tone: "info", text: "Run cancelled. Queued and running trials were stopped." });
+      setNotice({ tone: "info", text: "Job cancelled. Queued and running trials were stopped." });
       runQuery.reload();
     } catch (caught) {
       setNotice({ tone: "error", text: errorMessage(caught) });
@@ -633,7 +633,7 @@ export function RunDetailPage() {
   return (
     <div className="page">
       <div className="breadcrumb">
-        <Link to="/runs">← Runs</Link>
+        <Link to="/runs">← Jobs</Link>
       </div>
       <header className="page-head">
         <div>
@@ -649,7 +649,7 @@ export function RunDetailPage() {
           </p>
           {environmentBacked ? (
             <p className="muted small" data-testid="environment-run-identity">
-              Environment-backed {String(environmentInfo?.lifecycle)} run · profile{" "}
+              Environment-backed {String(environmentInfo?.lifecycle)} job · profile{" "}
               <strong>{String(environmentInfo?.profileId ?? "unknown")}</strong> r{String(environmentInfo?.profileRevision ?? "?")} deployed{" "}
               {environmentInfo?.deployedAgentId ? (
                 <>as agent <span className="mono">{String(environmentInfo.deployedAgentId).slice(0, 8)}</span></>
@@ -722,7 +722,7 @@ export function RunDetailPage() {
         <div className="page-actions">
           {canRun && active ? (
             <Button type="button" variant="destructive" size="sm" onClick={cancel} disabled={busy === "cancel"}>
-              {busy === "cancel" ? "Cancelling…" : "Cancel run"}
+              {busy === "cancel" ? "Cancelling…" : "Cancel job"}
             </Button>
           ) : null}
           {canRun ? (
@@ -742,7 +742,7 @@ export function RunDetailPage() {
           ) : null}
           {canEdit && terminal ? (
             <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDeleteRun(true)} disabled={busy === "delete"}>
-              {busy === "delete" ? "Deleting…" : "Delete run"}
+              {busy === "delete" ? "Deleting…" : "Delete job"}
             </Button>
           ) : null}
         </div>
@@ -751,19 +751,19 @@ export function RunDetailPage() {
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       {active ? (
         <Notice tone="info">
-          Run is <strong>{run.status}</strong>. This page refreshes automatically as trials finish.
+          Job is <strong>{run.status}</strong>. This page refreshes automatically as trials finish.
         </Notice>
       ) : null}
-      {run.status === "cancelled" ? <Notice tone="warning">This run was cancelled. Partial results remain readable.</Notice> : null}
-      {run.status === "failed" ? <Notice tone="error">Run failed: {run.error ?? "worker reported a failure"}</Notice> : null}
+      {run.status === "cancelled" ? <Notice tone="warning">This job was cancelled. Partial results remain readable.</Notice> : null}
+      {run.status === "failed" ? <Notice tone="error">Job failed: {run.error ?? "worker reported a failure"}</Notice> : null}
       {run.status === "completed" && (run.passRate ?? 0) < 1 ? (
         <Notice tone="warning">
-          Completed with failures: {run.totalCases - run.passedCases} of {run.totalCases} case(s) did not pass.
+          Completed with failures: {run.totalCases - run.passedCases} of {run.totalCases} task(s) did not pass.
         </Notice>
       ) : null}
       {run.status === "queued" && run.reservedCases > 0 ? (
         <p className="muted small">
-          Reserved {run.reservedCases} case(s) and {formatUsd(run.reservedCostUsd)} while this run waits for a worker.
+          Reserved {run.reservedCases} task(s) and {formatUsd(run.reservedCostUsd)} while this job waits for a worker.
         </p>
       ) : null}
       {run.executionMode === "private" || run.privateRunnerId ? (
@@ -773,8 +773,8 @@ export function RunDetailPage() {
             <span className="chip">runner {run.privateRunnerId ?? "unassigned"}</span>
           </div>
           <p className="muted small">
-            <strong>Inputs leaving the workspace:</strong> suite case prompts/inputs, expected outputs, grader definitions, plan IDs, target
-            name/kind/config and credential reference names for the {run.totalCases} trial(s) in this run.
+            <strong>Inputs leaving the workspace:</strong> suite task prompts/inputs, expected outputs, grader definitions, plan IDs, target
+            name/kind/config and credential reference names for the {run.totalCases} trial(s) in this job.
           </p>
           <p className="muted small">
             <strong>Stays local to the runner:</strong> target credential values and runner environment variables (
@@ -796,7 +796,7 @@ export function RunDetailPage() {
           <span className="stat-label">Pass rate</span>
           <strong>{formatPercent(run.passRate)}</strong>
           <small>
-            {run.passedCases}/{run.totalCases} cases passed
+            {run.passedCases}/{run.totalCases} tasks passed
           </small>
         </div>
         <div className="stat-card">
@@ -837,7 +837,7 @@ export function RunDetailPage() {
           <small>
             {detail.activeBaseline
               ? detail.activeBaseline.runId === run.id
-                ? "Active baseline (this run)"
+                ? "Active baseline (this job)"
                 : "Active baseline for suite"
               : "No active baseline for suite"}
           </small>
@@ -846,9 +846,9 @@ export function RunDetailPage() {
 
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as RunDetailTab)}>
         <div className="run-tabs-bar">
-          <TabsList aria-label="Run details">
+          <TabsList aria-label="Job details">
             <TabsTrigger value="cases">
-              Cases <span className="tab-badge">{trialCounts.total}</span>
+              Tasks <span className="tab-badge">{trialCounts.total}</span>
             </TabsTrigger>
             <TabsTrigger value="compare">
               Compare &amp; regressions
@@ -864,11 +864,11 @@ export function RunDetailPage() {
           </TabsList>
         </div>
 
-        <TabsContent value="cases" aria-label="Cases">
+        <TabsContent value="cases" aria-label="Tasks">
         <section className="panel">
           <div className="panel-head">
-            <h2>Cases</h2>
-            <div className="case-filter-row" role="group" aria-label="Filter cases by outcome">
+            <h2>Tasks</h2>
+            <div className="case-filter-row" role="group" aria-label="Filter tasks by outcome">
               <Button
                 type="button"
                 variant={caseFilter === "all" ? "default" : "outline"}
@@ -902,11 +902,11 @@ export function RunDetailPage() {
             </div>
           </div>
           {filteredTrials.length === 0 && sortedTrials.length > 0 ? (
-            <EmptyState title="No matching cases">
-              <span>No cases match the selected outcome filter.</span>
+            <EmptyState title="No matching tasks">
+              <span>No tasks match the selected outcome filter.</span>
               <div className="empty-actions">
                 <Button type="button" variant="outline" size="sm" onClick={() => setCaseFilter("all")}>
-                  Show all cases
+                  Show all tasks
                 </Button>
               </div>
             </EmptyState>
@@ -955,7 +955,7 @@ export function RunDetailPage() {
                   value={baselineRunId === "" ? ACTIVE_BASELINE_VALUE : baselineRunId}
                   onValueChange={(value) => setBaselineRunId(value === ACTIVE_BASELINE_VALUE ? "" : value)}
                 >
-                  <SelectTrigger id="run-compare-baseline" aria-label="Compare baseline run" className="w-full">
+                  <SelectTrigger id="run-compare-baseline" aria-label="Compare baseline job" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -964,7 +964,7 @@ export function RunDetailPage() {
                     </SelectItem>
                     {(baselineHistoryQuery.data?.baselines ?? []).map((baseline: Baseline) => (
                       <SelectItem key={baseline.id} value={baseline.runId}>
-                        {baseline.label || "Unlabelled"} · run {baseline.runId.slice(0, 8)} · {formatDate(baseline.createdAt)}
+                        {baseline.label || "Unlabelled"} · job {baseline.runId.slice(0, 8)} · {formatDate(baseline.createdAt)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -972,10 +972,10 @@ export function RunDetailPage() {
               </div>
             ) : null}
             {!terminal ? (
-              <EmptyState title="Comparison pending">Comparison becomes available once the run completes.</EmptyState>
+              <EmptyState title="Comparison pending">Comparison becomes available once the job completes.</EmptyState>
             ) : !baselineAvailable ? (
               <EmptyState title="No baseline yet">
-                <span>Promote this completed run to baseline to compare future candidates against it.</span>
+                <span>Promote this completed job to baseline to compare future candidates against it.</span>
                 {canEdit && run.status === "completed" ? (
                   <div className="empty-actions">
                     <Button type="button" size="sm" onClick={() => setPromoteOpen(true)} disabled={busy === "promote"}>
@@ -1003,7 +1003,7 @@ export function RunDetailPage() {
                     <>
                       {comparison.baselineRunId ? (
                         <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/runs/${comparison.baselineRunId}`)}>
-                          Open baseline run
+                          Open baseline job
                         </Button>
                       ) : null}
                       <Button
@@ -1019,7 +1019,7 @@ export function RunDetailPage() {
                 />
               </>
             ) : compareQuery.loading ? (
-              <Loading label="Comparing runs…" />
+              <Loading label="Comparing jobs…" />
             ) : null}
           </section>
 
@@ -1032,7 +1032,7 @@ export function RunDetailPage() {
             </div>
             <ErrorBanner error={runRegressionsQuery.error} onRetry={runRegressionsQuery.reload} />
             {linkedRegressions.length === 0 ? (
-              <p className="muted small">No regression records linked to this run yet. Sync from the run comparison on the regressions page.</p>
+              <p className="muted small">No regression records linked to this job yet. Sync from the job comparison on the regressions page.</p>
             ) : (
               <ul className="simple-list evidence-regressions">
                 {linkedRegressions.map((regression) => (
@@ -1102,7 +1102,7 @@ export function RunDetailPage() {
             <div className="policy-strip">
               <strong>Retention &amp; privacy</strong>
               <span>
-                Evidence stays in the private workspace store and can be pruned by workspace owners; runs referenced by baseline history are
+                Evidence stays in the private workspace store and can be pruned by workspace owners; jobs referenced by baseline history are
                 retained. Comparisons and evidence exports never include workspace secret values.
               </span>
             </div>
@@ -1129,7 +1129,7 @@ export function RunDetailPage() {
         open={active}
         summary={
           <>
-            <strong>Run events</strong> <span className="muted small">({mergedEvents.length})</span>{" "}
+            <strong>Job events</strong> <span className="muted small">({mergedEvents.length})</span>{" "}
             <span className="chip" data-testid="run-stream-status">
               {streamStatus === "open"
                 ? "live stream"
@@ -1201,10 +1201,10 @@ export function RunDetailPage() {
       ) : null}
 
       {promoteOpen ? (
-        <Modal title="Promote run to baseline?" onClose={() => setPromoteOpen(false)}>
+        <Modal title="Promote job to baseline?" onClose={() => setPromoteOpen(false)}>
           <div className="stack">
             <p className="muted small" style={{ margin: 0 }}>
-              Make run <code>{run.id.slice(0, 8)}</code> the active baseline for <strong>{run.suiteSnapshot.name}</strong>. The current
+              Make job <code>{run.id.slice(0, 8)}</code> the active baseline for <strong>{run.suiteSnapshot.name}</strong>. The current
               active baseline is conflict-checked; earlier baselines and evidence stay in history.
             </p>
             <div className="field">
@@ -1232,14 +1232,14 @@ export function RunDetailPage() {
 
       {confirmDeleteRun ? (
         <ConfirmDialog
-          title="Delete this run?"
-          confirmLabel="Delete run"
+          title="Delete this job?"
+          confirmLabel="Delete job"
           danger
           busy={busy === "delete"}
           onCancel={() => setConfirmDeleteRun(false)}
           onConfirm={() => void deleteRun()}
         >
-          This permanently removes the run, its trials and artifacts. Runs referenced by baseline history cannot be deleted until the
+          This permanently removes the job, its trials and artifacts. Jobs referenced by baseline history cannot be deleted until the
           baseline is rolled back or removed.
         </ConfirmDialog>
       ) : null}
@@ -1251,13 +1251,13 @@ export function RunDetailPage() {
             {evidencePreview ? (
               <>
                 <p className="muted small">
-                  {String(evidencePreview.schemaVersion ?? "spectra.evidence")} · immutable run evidence with provenance and grader fingerprints.
+                  {String(evidencePreview.schemaVersion ?? "spectra.evidence")} · immutable job evidence with provenance and grader fingerprints.
                 </p>
                 <DescriptionList>
                   <DescriptionListItem term="Schema">
                     <code>{String(evidencePreview.schemaVersion ?? "—")}</code>
                   </DescriptionListItem>
-                  <DescriptionListItem term="Run">
+                  <DescriptionListItem term="Job">
                     <code>{String(rec(evidencePreview.run).id ?? run.id)}</code> · {String(rec(evidencePreview.run).status ?? run.status)}
                   </DescriptionListItem>
                   <DescriptionListItem term="Trials">

@@ -42,7 +42,7 @@ export function resolveRunOrigin(run: Run, executionByRunId: Map<string, Workflo
   }
   return {
     kind: "quick",
-    label: "Quick run",
+    label: "Quick job",
   };
 }
 

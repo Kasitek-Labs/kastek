@@ -1,25 +1,20 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
-import { Checkbox } from "@kasitek-labs/ui/checkbox";
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useSpectra } from "../state/session";
 import { useDirtyFlag, useWorkflow } from "../state/workflow";
 import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import type {
-  Grader,
-  JsonObject,
-  SuiteInput,
   SuitePreviewResult,
   Target,
   WorkflowSuite,
-  WorkflowSuiteCase,
   WorkflowSuiteRevision,
 } from "../lib/types";
 import { EmptyState, ErrorBanner, formatDate, Loading, Modal, Notice } from "../components/ui";
@@ -30,6 +25,18 @@ import {
   parseJsonObject,
   UnsupportedPanel,
 } from "../components/workflow";
+import { SuiteTaskEditor, StringListInput } from "../components/SuiteTaskEditor";
+import {
+  blankCase,
+  cloneCase,
+  draftFromSuite,
+  emptyDraft,
+  localSuiteIssues,
+  suiteInputFromDraft,
+  type DraftCase,
+  type DraftSuite,
+  type LocalIssue,
+} from "../lib/suite-draft";
 import {
   canonicalSuiteToWorkflowSuite,
   isUnsupportedError,
@@ -38,138 +45,6 @@ import {
   workflowSuiteToCanonical,
 } from "../lib/workflow";
 import { newIdempotencyKey } from "./Overview";
-
-interface DraftSuite {
-  id: string;
-  name: string;
-  description: string;
-  suiteKind?: string;
-  tags?: string[];
-  raw?: JsonObject;
-  cases: WorkflowSuiteCase[];
-}
-
-interface LocalIssue {
-  path: string;
-  message: string;
-}
-
-function cloneCase(entry: WorkflowSuiteCase): WorkflowSuiteCase {
-  return {
-    ...entry,
-    turns: [...entry.turns],
-    grader: { ...entry.grader },
-    ...(entry.extraGraders ? { extraGraders: entry.extraGraders.map((grader) => ({ ...grader })) } : {}),
-    ...(entry.rawTask ? { rawTask: entry.rawTask } : {}),
-  };
-}
-
-function blankCase(existing: WorkflowSuiteCase[], title?: string): WorkflowSuiteCase {
-  const base = `case-${Date.now().toString(36)}`;
-  let id = base;
-  let counter = 2;
-  while (existing.some((entry) => entry.id === id)) id = `${base}-${counter++}`;
-  return {
-    id,
-    title: title ?? "",
-    turns: [""],
-    expected: "",
-    grader: { type: "equals", ignoreCase: true },
-    primaryGraderEditable: true,
-  };
-}
-
-function emptyDraft(): DraftSuite {
-  return {
-    id: "",
-    name: "",
-    description: "",
-    cases: [blankCase([], "First case")],
-  };
-}
-
-function draftFromSuite(suite: WorkflowSuite): DraftSuite {
-  return {
-    id: suite.id,
-    name: suite.name,
-    description: suite.description,
-    ...(suite.suiteKind ? { suiteKind: suite.suiteKind } : {}),
-    ...(suite.tags?.length ? { tags: [...suite.tags] } : {}),
-    ...(suite.raw ? { raw: suite.raw } : {}),
-    cases: suite.cases.map(cloneCase),
-  };
-}
-
-function suiteBasePath(mode: "managed" | "direct"): string {
-  return mode === "direct" ? "/direct/suites" : "/suites";
-}
-
-function suiteInputFromDraft(draft: DraftSuite, suiteId: string | undefined, mode: "managed" | "direct"): SuiteInput {
-  const id = suiteId ?? (draft.id.trim() || (mode === "direct" ? suiteSlug(draft.name) : undefined));
-  return {
-    ...(id ? { id } : {}),
-    name: draft.name.trim(),
-    description: draft.description.trim(),
-    ...(draft.suiteKind ? { suiteKind: draft.suiteKind } : {}),
-    ...(draft.tags?.length ? { tags: draft.tags } : {}),
-    ...(draft.raw ? { raw: draft.raw } : {}),
-    cases: draft.cases.map((entry, index) => ({
-      ...cloneCase(entry),
-      id: entry.id.trim() || `case-${index + 1}`,
-      title: entry.title.trim() || entry.id.trim() || `case-${index + 1}`,
-    })),
-  };
-}
-
-function localSuiteIssues(draft: DraftSuite, canMultiTurn: boolean): LocalIssue[] {
-  const issues: LocalIssue[] = [];
-  if (!draft.name.trim()) issues.push({ path: "name", message: "Suite name is required" });
-  if (draft.cases.length === 0) issues.push({ path: "cases", message: "Suite requires at least one test case" });
-  const seen = new Set<string>();
-  draft.cases.forEach((entry, index) => {
-    const base = `cases[${index}]`;
-    const id = entry.id.trim();
-    if (!id) issues.push({ path: `${base}.id`, message: "Case id is required" });
-    else if (seen.has(id)) issues.push({ path: `${base}.id`, message: `Duplicate case id: ${id}` });
-    else seen.add(id);
-    if (!entry.title.trim()) issues.push({ path: `${base}.title`, message: "Test case title is required" });
-    if (entry.turns.length === 0) issues.push({ path: `${base}.turns`, message: "Add at least one user prompt" });
-    if (!canMultiTurn && entry.turns.length > 1) {
-      issues.push({ path: `${base}.turns`, message: "Managed hosted workspaces run single-turn cases; remove extra turns or use a direct server" });
-    }
-    entry.turns.forEach((turn, turnIndex) => {
-      if (!turn.trim()) issues.push({ path: `${base}.turns[${turnIndex}]`, message: `Turn ${turnIndex + 1} is empty` });
-    });
-    if (entry.primaryGraderEditable === false) {
-      if (!entry.extraGraders || entry.extraGraders.length === 0) {
-        issues.push({ path: `${base}.graders`, message: "Case has no grader binding" });
-      }
-    } else if (entry.grader.type === "equals") {
-      if (!entry.expected.trim()) issues.push({ path: `${base}.expected`, message: "Expected reply is required for an exact-match grader" });
-    } else if (entry.grader.type === "contains") {
-      if (!(entry.grader.value ?? "").trim()) issues.push({ path: `${base}.grader.value`, message: "Contains grader requires a substring" });
-    } else {
-      const pattern = entry.grader.value ?? "";
-      if (!pattern.trim()) issues.push({ path: `${base}.grader.value`, message: "Regex grader requires a pattern" });
-      else {
-        try {
-          new RegExp(pattern);
-        } catch (error) {
-          issues.push({ path: `${base}.grader.value`, message: `Invalid regular expression: ${error instanceof Error ? error.message : String(error)}` });
-        }
-      }
-    }
-    for (const [extraIndex, extra] of (entry.extraGraders ?? []).entries()) {
-      if (extra.type === "text" && extra.op === "contains") {
-        const value = typeof extra.value === "string" || Array.isArray(extra.value) ? extra.value : "";
-        if (!value || (Array.isArray(value) && value.length === 0)) {
-          issues.push({ path: `${base}.extraGraders[${extraIndex}]`, message: "Text assertion requires a value" });
-        }
-      }
-    }
-  });
-  return issues;
-}
 
 function isStaleSuiteError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -182,6 +57,19 @@ function isStaleSuiteError(error: unknown): boolean {
 function graveInterruption(interrupt: unknown): { message: string; replacement?: string } {
   if (isUnsupportedError(interrupt)) return { message: interrupt.message, ...(interrupt.replacement ? { replacement: interrupt.replacement } : {}) };
   return { message: interrupt instanceof Error ? interrupt.message : String(interrupt) };
+}
+
+function FieldError({ id, message }: { id?: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <span id={id} role="alert" className="field-error">
+      {message}
+    </span>
+  );
+}
+
+function suiteBasePath(mode: "managed" | "direct"): string {
+  return mode === "direct" ? "/direct/suites" : "/suites";
 }
 
 /* ------------------------------------------------------------------ list */
@@ -205,7 +93,7 @@ function ImportSuiteModal({
       setIssues(["Paste suite JSON first."]);
       return;
     }
-    let parsed: { ok: true; value: JsonObject } | { ok: false; error: string };
+    let parsed: { ok: true; value: Record<string, unknown> } | { ok: false; error: string };
     try {
       parsed = parseJsonObject(trimmed);
     } catch (error) {
@@ -216,7 +104,7 @@ function ImportSuiteModal({
       return;
     }
     const body = parsed.value;
-    const wrapped = body.suite && typeof body.suite === "object" && !Array.isArray(body.suite) ? (body.suite as JsonObject) : body;
+    const wrapped = body.suite && typeof body.suite === "object" && !Array.isArray(body.suite) ? (body.suite as Record<string, unknown>) : body;
     if (!Array.isArray(wrapped.tasks)) {
       setIssues(["Expected a portable canonical suite with schemaVersion \"1.0\" and a tasks array."]);
       return;
@@ -305,11 +193,7 @@ export function SuitesPage() {
         <div>
           <span className="eyebrow">Catalog</span>
           <h1>Suites</h1>
-          <p className="muted">
-            {mode === "direct"
-              ? "Author multi-turn test cases, bind text assertions and graders, validate with the shared plan compiler, and publish revisions to suite files on your server."
-              : "Author single-turn test cases, bind deterministic text graders, validate with the shared plan compiler, and publish revisions. Every run pins the version it evaluated."}
-          </p>
+          <p className="muted">Author tasks, bind graders, and publish revisions.</p>
         </div>
         <div className="page-actions">
           <Button type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={!canEdit}>
@@ -327,11 +211,7 @@ export function SuitesPage() {
       {query.loading && !query.data ? (
         <Loading />
       ) : (query.data?.length ?? 0) === 0 ? (
-        <EmptyState title="No suites yet">
-          {mode === "direct"
-            ? "Add a suite file under suites/ on the server, import a portable suite JSON, or create one here."
-            : "Create a suite with your first test case or import a portable suite JSON."}
-        </EmptyState>
+        <EmptyState title="No suites yet">Create a suite or import a portable JSON.</EmptyState>
       ) : (
         <div className="card-grid">
           {query.data!.map((suite) => (
@@ -347,7 +227,7 @@ export function SuitesPage() {
               {suite.description ? <p className="muted small">{suite.description}</p> : null}
               <div className="item-card-meta">
                 <span>
-                  {suite.cases.length || suite.caseCount || 0} case{(suite.cases.length || suite.caseCount || 0) === 1 ? "" : "s"}
+                  {suite.cases.length || suite.caseCount || 0} task{(suite.cases.length || suite.caseCount || 0) === 1 ? "" : "s"}
                 </span>
                 {suite.suiteKind ? <span className="muted small">{suite.suiteKind}</span> : null}
                 {suite.path ? <code className="small">{suite.path}</code> : null}
@@ -373,381 +253,50 @@ export function SuitesPage() {
 
 /* --------------------------------------------------------------- editor */
 
-function CaseEditor({
-  item,
-  index,
-  readOnly,
-  canMultiTurn,
-  onChange,
-  onRemove,
-  onDuplicate,
-}: {
-  item: WorkflowSuiteCase;
-  index: number;
-  readOnly: boolean;
-  canMultiTurn: boolean;
-  onChange: (next: WorkflowSuiteCase) => void;
-  onRemove: () => void;
-  onDuplicate: () => void;
-}) {
-  const [assertionText, setAssertionText] = useState("");
-  const turns = item.turns.length > 0 ? item.turns : [""];
-  const [turnIndex, setTurnIndex] = useState(0);
-  useEffect(() => {
-    if (turnIndex >= turns.length) setTurnIndex(Math.max(0, turns.length - 1));
-  }, [turnIndex, turns.length]);
-  const activeTurn = Math.min(turnIndex, turns.length - 1);
-  const grader = item.grader ?? { type: "equals", ignoreCase: true };
-  const editable = item.primaryGraderEditable !== false;
-  const extraGraders = item.extraGraders ?? [];
-  const textAssertions = extraGraders
-    .map((graderSpec, position) => ({ graderSpec, position }))
-    .filter(({ graderSpec }) => graderSpec.type === "text" && graderSpec.op === "contains");
-  const otherGraders = extraGraders.filter((graderSpec) => !(graderSpec.type === "text" && graderSpec.op === "contains"));
-
-  const setTurn = (value: string) => {
-    const nextTurns = [...turns];
-    nextTurns[activeTurn] = value;
-    onChange({ ...item, turns: nextTurns });
-  };
-
-  const addTurn = () => {
-    if (turns.length >= 4) return;
-    onChange({ ...item, turns: [...turns, ""] });
-    setTurnIndex(turns.length);
-  };
-
-  const removeTurn = () => {
-    if (turns.length <= 1) return;
-    const nextTurns = turns.filter((_, position) => position !== activeTurn);
-    onChange({ ...item, turns: nextTurns.length > 0 ? nextTurns : [""] });
-    setTurnIndex(Math.max(0, activeTurn - 1));
-  };
-
-  const addAssertion = () => {
-    const value = assertionText.trim();
-    if (!value) return;
-    onChange({
-      ...item,
-      extraGraders: [...extraGraders, { type: "text", op: "contains", value, caseSensitive: false }],
-    });
-    setAssertionText("");
-  };
-
-  const removeAssertion = (position: number) => {
-    onChange({
-      ...item,
-      extraGraders: extraGraders.filter((_, idx) => idx !== position),
-    });
-  };
-
-  return (
-    <article className="case-editor">
-      <header className="case-editor-head">
-        <strong>Case {index + 1}</strong>
-        {!readOnly ? (
-          <div className="toolbar">
-            <Button type="button" variant="ghost" size="sm" onClick={onDuplicate}>
-              Duplicate case
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
-              Delete case
-            </Button>
-          </div>
-        ) : null}
-      </header>
-      <div className="field-row">
-        <div className="field">
-          <Label htmlFor={`suite-case-id-${index}`}>Case id</Label>
-          <Input
-            id={`suite-case-id-${index}`}
-            type="text"
-            value={item.id}
-            disabled={readOnly}
-            onChange={(event) => onChange({ ...item, id: event.target.value })}
-          />
-        </div>
-        <div className="field">
-          <Label htmlFor={`suite-case-title-${index}`}>Test case title</Label>
-          <Input
-            id={`suite-case-title-${index}`}
-            type="text"
-            value={item.title}
-            disabled={readOnly}
-            onChange={(event) => onChange({ ...item, title: event.target.value })}
-          />
-        </div>
-      </div>
-
-      <div className="suite-turns">
-        <Tabs value={String(activeTurn)} onValueChange={(value) => setTurnIndex(Number(value))}>
-          <div className="toolbar">
-            <TabsList aria-label="Case turns">
-              {turns.map((_, position) => (
-                <TabsTrigger key={position} value={String(position)}>
-                  Turn {position + 1}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            {canMultiTurn && !readOnly ? (
-              <Button type="button" variant="outline" size="sm" onClick={addTurn} disabled={turns.length >= 4}>
-                Add turn
-              </Button>
-            ) : null}
-            {canMultiTurn && turns.length > 1 && !readOnly ? (
-              <Button type="button" variant="ghost" size="sm" onClick={removeTurn}>
-                Remove turn
-              </Button>
-            ) : null}
-            <span className="muted small">
-              {canMultiTurn
-                ? `${turns.length} turn${turns.length === 1 ? "" : "s"} · up to 4 user messages`
-                : "Single-turn hosted case · connect to a direct server for multi-turn conversations"}
-            </span>
-          </div>
-          <TabsContent value={String(activeTurn)}>
-            <div className="field">
-              <Label htmlFor={`suite-turn-message-${index}`}>User message · turn {activeTurn + 1}</Label>
-              <Textarea
-                id={`suite-turn-message-${index}`}
-                rows={3}
-                value={turns[activeTurn] ?? ""}
-                disabled={readOnly}
-                onChange={(event) => setTurn(event.target.value)}
-                placeholder="Write the user message for this turn…"
-              />
-            </div>
-          </TabsContent>
-        </Tabs>
-      </div>
-
-      <div className="field-row field-row-grader">
-        <div className="field">
-          <Label htmlFor={`suite-case-expected-${index}`}>Expected reply / reference</Label>
-          <Textarea
-            id={`suite-case-expected-${index}`}
-            rows={2}
-            value={item.expected}
-            disabled={readOnly || !editable}
-            onChange={(event) => onChange({ ...item, expected: event.target.value })}
-          />
-        </div>
-        {editable ? (
-          <div className="field">
-            <Label htmlFor={`suite-grader-binding-${index}`}>Grader binding</Label>
-            <Select
-              value={grader.type}
-              disabled={readOnly}
-              onValueChange={(value) => {
-                const type = value as Grader["type"];
-                onChange({
-                  ...item,
-                  grader:
-                    type === "equals"
-                      ? { type, ignoreCase: true }
-                      : {
-                          type,
-                          value: type === "contains" ? item.expected : "",
-                          ...(type === "regex" ? { ignoreCase: false } : {}),
-                        },
-                });
-              }}
-            >
-              <SelectTrigger id={`suite-grader-binding-${index}`} aria-label="Grader binding" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="equals">Exact match (equals)</SelectItem>
-                <SelectItem value="contains">Contains substring</SelectItem>
-                <SelectItem value="regex">Matches regular expression</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        ) : (
-          <div className="field">
-            <span>Grader binding</span>
-            <Notice tone="info">
-              This task only has non-text graders; they are preserved verbatim.{" "}
-              {!readOnly ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onChange({ ...item, primaryGraderEditable: true, grader: { type: "equals", ignoreCase: true } })}
-                >
-                  Bind a text grader
-                </Button>
-              ) : null}
-            </Notice>
-          </div>
-        )}
-        {editable && grader.type !== "equals" ? (
-          <div className="field">
-            <Label htmlFor={`suite-grader-value-${index}`}>
-              {grader.type === "contains" ? "Required substring" : "Regular expression"}
-            </Label>
-            <Input
-              id={`suite-grader-value-${index}`}
-              type="text"
-              className="mono"
-              value={grader.value ?? ""}
-              disabled={readOnly}
-              onChange={(event) => onChange({ ...item, grader: { ...grader, value: event.target.value } })}
-            />
-          </div>
-        ) : null}
-      </div>
-      {editable ? (
-        <div className="field-check">
-          <Checkbox
-            id={`suite-ignore-case-${index}`}
-            checked={grader.ignoreCase !== false}
-            disabled={readOnly}
-            onCheckedChange={(checked) => onChange({ ...item, grader: { ...grader, ignoreCase: checked === true } })}
-          />
-          <Label htmlFor={`suite-ignore-case-${index}`}>Ignore letter case</Label>
-        </div>
-      ) : null}
-
-      <div className="assertions-block">
-        <h3>Assertions · text contains graders {canMultiTurn ? "(direct suite tasks)" : ""}</h3>
-        {textAssertions.length > 0 ? (
-          <div className="assert-list">
-            {textAssertions.map(({ graderSpec, position }) => (
-              <span key={position} className="assert-pill">
-                <span>{Array.isArray(graderSpec.value) ? graderSpec.value.map(String).join(", ") : String(graderSpec.value ?? "")}</span>
-                {!readOnly ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => removeAssertion(position)}
-                    aria-label="Remove assertion"
-                  >
-                    ✕
-                  </Button>
-                ) : null}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <span className="muted small">
-            {canMultiTurn ? "No extra text assertions yet — add one or rely on the primary grader." : "Hosted cases bind one deterministic text grader; additional assertions are available on direct servers."}
-          </span>
-        )}
-        {canMultiTurn && !readOnly ? (
-          <div className="toolbar">
-            <Input
-              type="text"
-              aria-label="Text assertion"
-              placeholder="Add a text assertion, e.g. output contains 30 days"
-              value={assertionText}
-              onChange={(event) => setAssertionText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  addAssertion();
-                }
-              }}
-            />
-            <Button type="button" variant="outline" size="sm" onClick={addAssertion}>
-              Add assertion
-            </Button>
-          </div>
-        ) : null}
-        {otherGraders.length > 0 ? (
-          <div className="toolbar">
-            <span className="muted small">Preserved non-text / advanced graders:</span>
-            {otherGraders.map((graderSpec, position) => (
-              <span key={position} className="chip">
-                {String(graderSpec.type ?? "grader")}
-                {graderSpec.op ? `:${String(graderSpec.op)}` : ""}
-              </span>
-            ))}
-            <span className="muted small">Edit suite JSON or use the CLI for advanced grader options.</span>
-          </div>
-        ) : null}
-      </div>
-    </article>
-  );
-}
-
-function ValidationPanel({
-  draft,
-  canMultiTurn,
+function ValidationFeedback({
+  localIssues,
+  jsonErrors,
   preview,
   previewError,
-  localIssues,
-  showAll,
+  showLocal,
 }: {
-  draft: DraftSuite;
-  canMultiTurn: boolean;
+  localIssues: LocalIssue[];
+  jsonErrors: Record<string, string>;
   preview: SuitePreviewResult | null;
   previewError: unknown;
-  localIssues: LocalIssue[];
-  showAll: boolean;
+  showLocal: boolean;
 }) {
-  const selectedIssues = showAll ? localIssues : [];
-  const turns = draft.cases.reduce((total, entry) => total + entry.turns.length, 0);
-  const serverOk = preview ? preview.ok && preview.issues.length === 0 : null;
-  const checks = [
-    {
-      ok: Boolean(draft.name.trim()) && draft.cases.length > 0,
-      label: "Suite schema valid",
-      sub: `${draft.cases.length} test case${draft.cases.length === 1 ? "" : "s"} · ${turns} turn${turns === 1 ? "" : "s"}`,
-    },
-    {
-      ok: draft.cases.every((entry) => entry.id.trim() && entry.title.trim() && entry.turns.length > 0 && entry.turns.every((turn) => turn.trim())),
-      label: "Every case complete",
-      sub: "Each case needs an id, title and non-empty user prompt(s)",
-    },
-    {
-      ok: draft.cases.every((entry) => entry.primaryGraderEditable === false ? Boolean(entry.extraGraders?.length) : true),
-      label: "Grader binding present",
-      sub: canMultiTurn ? "Primary text grader plus any preserved assertions/graders" : "Each hosted case binds one deterministic text grader",
-    },
-    {
-      ok: serverOk === true,
-      label: "Shared plan compiler",
-      sub: preview
-        ? preview.ok
-          ? `Validation passed · ${preview.trialIds.length} planned trial${preview.trialIds.length === 1 ? "" : "s"} · ${preview.warnings.length} warning${preview.warnings.length === 1 ? "" : "s"}`
-          : `Validation failed · ${preview.blockers.length} blocker${preview.blockers.length === 1 ? "" : "s"}`
-        : previewError
-          ? `Validation failed: ${graveInterruption(previewError).message}`
-          : "Not validated yet — click Validate to compile with the shared canonical engine",
-    },
-    {
-      ok: true,
-      label: "Digest",
-      sub: preview?.suiteHash ? preview.suiteHash.slice(0, 16) : "Not validated yet",
-    },
-  ];
+  const jsonEntries = Object.entries(jsonErrors);
+  const hasLocal = showLocal && (localIssues.length > 0 || jsonEntries.length > 0);
+  if (!preview && !previewError && !hasLocal) return null;
+  const passed = preview ? preview.ok && preview.issues.length === 0 && preview.blockers.length === 0 : false;
 
   return (
-    <div className="stack">
-      <div className="validation-list">
-        {checks.map((check) => (
-          <div key={check.label} className={`validation-row ${check.ok ? "ok" : "bad"}`}>
-            <span aria-hidden="true">{check.ok ? "✓" : "✕"}</span>
-            <span>
-              <strong>{check.label}</strong>
-              <span className="muted small"> {check.sub}</span>
-            </span>
-          </div>
-        ))}
-      </div>
-      {selectedIssues.length > 0 ? (
-        <Notice tone="error">
-          <strong>Fix these issues before publishing:</strong>
-          <ul className="simple-list">
-            {selectedIssues.map((issue, index) => (
-              <li key={index}>
-                <code>{issue.path}</code> — {issue.message}
-              </li>
-            ))}
-          </ul>
-        </Notice>
+    <section className="suite-validation" aria-live="polite" aria-label="Validation results">
+      {preview ? (
+        <div className={`validation-row ${passed ? "ok" : "bad"}`}>
+          <span aria-hidden="true">{passed ? "✓" : "✕"}</span>
+          <span>
+            {passed ? (
+              <>
+                <strong>
+                  Validation passed · {preview.trialIds.length} planned trial{preview.trialIds.length === 1 ? "" : "s"}
+                </strong>
+                {preview.warnings.length > 0 ? (
+                  <span className="muted small">
+                    {" "}
+                    · {preview.warnings.length} warning{preview.warnings.length === 1 ? "" : "s"}
+                  </span>
+                ) : null}
+              </>
+            ) : (
+              <strong>
+                Validation failed · {preview.blockers.length} blocker{preview.blockers.length === 1 ? "" : "s"} ·{" "}
+                {preview.issues.length} issue{preview.issues.length === 1 ? "" : "s"}
+              </strong>
+            )}
+          </span>
+        </div>
       ) : null}
       {previewError ? <ErrorBanner error={previewError} /> : null}
       {preview && preview.issues.length > 0 ? (
@@ -755,8 +304,16 @@ function ValidationPanel({
           <strong>Server validation issues:</strong>
           <ul className="simple-list">
             {preview.issues.map((issue, index) => (
-              <li key={index}>
-                {issue.path ? <code>{issue.path}</code> : null} {issue.message}
+              <li key={index} className="validation-row bad">
+                <span aria-hidden="true">✕</span>
+                <span>
+                  {issue.path ? (
+                    <>
+                      <code>{issue.path}</code> —{" "}
+                    </>
+                  ) : null}
+                  {issue.message}
+                </span>
               </li>
             ))}
           </ul>
@@ -786,7 +343,30 @@ function ValidationPanel({
           </ul>
         </Notice>
       ) : null}
-    </div>
+      {hasLocal ? (
+        <Notice tone="error">
+          <strong>Fix these issues before publishing:</strong>
+          <ul className="simple-list">
+            {localIssues.map((issue, index) => (
+              <li key={`local-${index}`} className="validation-row bad">
+                <span aria-hidden="true">✕</span>
+                <span>
+                  <code>{issue.path}</code> — {issue.message}
+                </span>
+              </li>
+            ))}
+            {jsonEntries.map(([path, message]) => (
+              <li key={`json-${path}`} className="validation-row bad">
+                <span aria-hidden="true">✕</span>
+                <span>
+                  <code>{path}</code> — {message}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Notice>
+      ) : null}
+    </section>
   );
 }
 
@@ -798,6 +378,7 @@ function RevisionsPanel({
   onRevert,
   onRetry,
   busy,
+  directServer,
 }: {
   revisions: WorkflowSuiteRevision[];
   loading: boolean;
@@ -806,6 +387,7 @@ function RevisionsPanel({
   onRevert: (revision: WorkflowSuiteRevision) => void;
   onRetry: () => void;
   busy: boolean;
+  directServer: boolean;
 }) {
   return (
     <section className="panel">
@@ -829,13 +411,13 @@ function RevisionsPanel({
                 {index === 0 && revision.action !== "run" ? <span className="sample-badge">Current</span> : null}{" "}
                 <span className="muted small">
                   {revision.action === "run"
-                    ? `recorded run${revision.runCount && revision.runCount > 1 ? `s (${revision.runCount})` : ""}`
+                    ? `recorded job${revision.runCount && revision.runCount > 1 ? `s (${revision.runCount})` : ""}`
                     : (revision.action ?? "revision").replaceAll("_", " ")}
                 </span>
                 <div className="muted small">
                   {formatDate(revision.createdAt)}
                   {revision.restoredFromVersion !== undefined ? ` · restored from v${revision.restoredFromVersion}` : ""}
-                  {revision.lastRunAt ? ` · last run ${formatDate(revision.lastRunAt)}` : ""}
+                  {revision.lastRunAt ? ` · last job ${formatDate(revision.lastRunAt)}` : ""}
                   {revision.hash ? (
                     <>
                       {" "}
@@ -853,9 +435,9 @@ function RevisionsPanel({
           ))}
         </ul>
       )}
-      {!canRevert ? (
+      {directServer && !canRevert ? (
         <p className="muted small">
-          Direct server revisions are derived from recorded runs and do not store suite snapshots. Use Export and Import to restore an
+          Direct server revisions are derived from recorded jobs and do not store suite snapshots. Use Export and Import to restore an
           earlier definition.
         </p>
       ) : null}
@@ -887,6 +469,7 @@ function SuiteEditor({
   const { client, mode, canEdit } = useWorkflow();
   const navigate = useNavigate();
   const base = suiteBasePath(mode);
+  const direct = mode === "direct";
   const canMultiTurn = client.capabilities.suiteMultiTurn;
   const suiteKey = isNew ? "new" : suite ? `${suite.id}:${String(suite.version)}:${suite.hash ?? ""}:${suite.updatedAt ?? ""}` : "loading";
   const [draft, setDraft] = useState<DraftSuite>(() => (isNew ? emptyDraft() : draftFromSuite(suite!)));
@@ -897,7 +480,6 @@ function SuiteEditor({
   );
   const [preview, setPreview] = useState<SuitePreviewResult | null>(null);
   const [previewError, setPreviewError] = useState<unknown>(null);
-  const [showAllIssues, setShowAllIssues] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -906,12 +488,19 @@ function SuiteEditor({
   const [revertTarget, setRevertTarget] = useState<WorkflowSuiteRevision | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [staleConflict, setStaleConflict] = useState(false);
+  const [touched, setTouched] = useState<Set<string>>(() => new Set());
+  const [submitted, setSubmitted] = useState(false);
+  const [jsonErrors, setJsonErrors] = useState<Record<string, string>>({});
+  const [resetKey, setResetKey] = useState(0);
 
   useEffect(() => {
     setDraft(isNew ? emptyDraft() : draftFromSuite(suite!));
     setPreview(null);
     setPreviewError(null);
-    setShowAllIssues(false);
+    setSubmitted(false);
+    setTouched(new Set());
+    setJsonErrors({});
+    setResetKey((value) => value + 1);
     setStaleConflict(false);
     setSelectedIndex(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -922,54 +511,96 @@ function SuiteEditor({
 
   const activeIndex = Math.min(selectedIndex, Math.max(0, draft.cases.length - 1));
   const activeCase = draft.cases[activeIndex] ?? null;
-  const localIssues = useMemo(() => localSuiteIssues(draft, canMultiTurn), [draft, canMultiTurn]);
+  const localIssues = useMemo(() => localSuiteIssues(draft, { canMultiTurn }), [draft, canMultiTurn]);
+  const visibleIssues = useMemo(
+    () => (submitted ? localIssues : localIssues.filter((issue) => touched.has(issue.path))),
+    [localIssues, submitted, touched],
+  );
+  const nameError = visibleIssues.find((issue) => issue.path === "name")?.message;
+
+  const touch = (path: string) => {
+    setTouched((current) => {
+      if (current.has(path)) return current;
+      const next = new Set(current);
+      next.add(path);
+      return next;
+    });
+  };
+
+  const handleJsonError = (path: string, message: string | null) => {
+    setJsonErrors((current) => {
+      if (message === null) {
+        if (!(path in current)) return current;
+        const next = { ...current };
+        delete next[path];
+        return next;
+      }
+      if (current[path] === message) return current;
+      return { ...current, [path]: message };
+    });
+  };
 
   const updateDraft = (updater: (current: DraftSuite) => DraftSuite) => {
     setDraft((current) => updater(current));
     setPreview(null);
     setPreviewError(null);
-    setShowAllIssues(false);
     setError(null);
     setNotice(null);
     setStaleConflict(false);
   };
 
-  const updateCase = (next: WorkflowSuiteCase) => {
+  const updateCase = (next: DraftCase) => {
     updateDraft((current) => ({
       ...current,
       cases: current.cases.map((entry, index) => (index === activeIndex ? next : entry)),
     }));
   };
 
+  const resetInteractionState = () => {
+    setSubmitted(false);
+    setTouched(new Set());
+    setJsonErrors({});
+    setResetKey((value) => value + 1);
+  };
+
   const addCase = () => {
-    const next = blankCase(draft.cases, `Case ${draft.cases.length + 1}`);
+    const next = blankCase(draft.cases);
     updateDraft((current) => ({ ...current, cases: [...current.cases, next] }));
     setSelectedIndex(draft.cases.length);
+    resetInteractionState();
   };
 
   const duplicateCase = () => {
     if (!activeCase) return;
     const copy = cloneCase(activeCase);
-    let id = `${copy.id}-copy`;
+    const baseId = `${copy.id}-copy`.slice(0, 120);
+    let id = baseId;
     let counter = 2;
-    while (draft.cases.some((entry) => entry.id === id)) id = `${copy.id}-copy-${counter++}`;
+    while (draft.cases.some((entry) => entry.id === id)) {
+      id = `${baseId}-${counter++}`.slice(0, 120);
+    }
     copy.id = id;
-    copy.title = `${copy.title || "Case"} copy`;
+    copy.autoId = false;
+    copy.title = `${copy.title || "Task"} copy`;
     updateDraft((current) => ({ ...current, cases: [...current.cases, copy] }));
     setSelectedIndex(draft.cases.length);
+    resetInteractionState();
   };
 
   const removeCase = () => {
     if (draft.cases.length <= 1) {
-      setError(new Error("A suite needs at least one case."));
+      setError(new Error("A suite needs at least one task."));
       return;
     }
     const next = draft.cases.filter((_, index) => index !== activeIndex);
     updateDraft((current) => ({ ...current, cases: current.cases.filter((_, index) => index !== activeIndex) }));
     setSelectedIndex(Math.max(0, Math.min(activeIndex, next.length - 1)));
+    resetInteractionState();
   };
 
   const currentInput = () => suiteInputFromDraft(draft, isNew ? undefined : suite?.id, mode);
+
+  const hasJsonErrors = Object.keys(jsonErrors).length > 0;
 
   const validate = async () => {
     setBusy("validate");
@@ -980,11 +611,12 @@ function SuiteEditor({
       const result = await client.previewSuite(currentInput());
       setPreview(result);
       if (!result.ok || result.issues.length > 0 || result.blockers.length > 0) {
-        setShowAllIssues(true);
+        setSubmitted(true);
       }
       return result;
     } catch (caught) {
       setPreviewError(caught);
+      setSubmitted(true);
       return null;
     } finally {
       setBusy(null);
@@ -995,12 +627,11 @@ function SuiteEditor({
     setNotice(null);
     setError(null);
     setStaleConflict(false);
-    if (localIssues.length > 0) {
-      setShowAllIssues(true);
-      setNotice(null);
+    setSubmitted(true);
+    if (localIssues.length > 0 || hasJsonErrors) {
       return;
     }
-    if (!isNew && mode === "direct" && !suite?.hash) {
+    if (!isNew && direct && !suite?.hash) {
       setError(new Error("Suite hash is missing. Reload the suite before publishing so stale-edit protection can verify the file."));
       return;
     }
@@ -1009,13 +640,13 @@ function SuiteEditor({
       const result = await client.previewSuite(currentInput());
       setPreview(result);
       if (!result.ok || result.blockers.length > 0 || result.issues.length > 0) {
-        setShowAllIssues(true);
+        setSubmitted(true);
         return;
       }
       setConfirmPublish(result);
     } catch (caught) {
       setPreviewError(caught);
-      setShowAllIssues(true);
+      setSubmitted(true);
     } finally {
       setBusy(null);
     }
@@ -1031,7 +662,7 @@ function SuiteEditor({
       if (isNew) {
         const result = await client.createSuite(input);
         setConfirmPublish(null);
-        setShowAllIssues(false);
+        setSubmitted(false);
         onCreated(result.id);
         return;
       }
@@ -1041,7 +672,9 @@ function SuiteEditor({
         ...(suite.hash ? { expectedHash: suite.hash } : {}),
       });
       setConfirmPublish(null);
-      setShowAllIssues(false);
+      setSubmitted(false);
+      setTouched(new Set());
+      setJsonErrors({});
       setNotice(`Suite published${result.version !== undefined ? ` at version ${String(result.version)}` : result.hash ? ` · digest ${result.hash.slice(0, 12)}` : ""}.`);
       onReload();
       onReloadRevisions();
@@ -1077,7 +710,7 @@ function SuiteEditor({
     try {
       const result = await client.revertSuite(suite.id, revertTarget.id);
       setRevertTarget(null);
-      setNotice(`Restored revision ${revertTarget.version !== undefined ? `v${String(revertTarget.version)}` : revertTarget.id.slice(0, 12)}. Earlier runs and evidence stay intact.`);
+      setNotice(`Restored revision ${revertTarget.version !== undefined ? `v${String(revertTarget.version)}` : revertTarget.id.slice(0, 12)}. Earlier jobs and evidence stay intact.`);
       onReload();
       onReloadRevisions();
       void result;
@@ -1092,12 +725,13 @@ function SuiteEditor({
 
   const exportSuite = () => {
     if (!suite) return;
+    const includeTags = draft.tags.length > 0 || (suite.tags?.length ?? 0) > 0;
     const canonical = workflowSuiteToCanonical({
       ...suite,
       name: draft.name,
       description: draft.description,
       ...(draft.suiteKind ? { suiteKind: draft.suiteKind } : {}),
-      ...(draft.tags?.length ? { tags: draft.tags } : {}),
+      ...(includeTags ? { tags: draft.tags } : {}),
       ...(draft.raw ? { raw: draft.raw } : {}),
       cases: draft.cases,
     });
@@ -1108,7 +742,11 @@ function SuiteEditor({
     setDraft(isNew ? emptyDraft() : draftFromSuite(suite!));
     setPreview(null);
     setPreviewError(null);
-    setShowAllIssues(false);
+    setSubmitted(false);
+    setTouched(new Set());
+    setJsonErrors({});
+    setResetKey((value) => value + 1);
+    setStaleConflict(false);
     setError(null);
     setNotice("Draft discarded; showing the last loaded suite.");
   };
@@ -1125,7 +763,7 @@ function SuiteEditor({
   ];
 
   return (
-    <div className="stack">
+    <div className="suite-editor">
       <CapabilityBanner />
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {staleConflict ? (
@@ -1141,7 +779,9 @@ function SuiteEditor({
               setNotice(null);
               setPreview(null);
               setPreviewError(null);
-              setShowAllIssues(false);
+              setSubmitted(false);
+              setTouched(new Set());
+              setJsonErrors({});
               onReload();
               onReloadRevisions();
             }}
@@ -1154,212 +794,228 @@ function SuiteEditor({
       ) : null}
       {error && isUnsupportedError(error) ? <UnsupportedPanel error={error} /> : null}
 
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>{isNew ? "New suite" : "Edit suite"}</h2>
+      <div className="suite-toolbar">
+        <div className="suite-toolbar-status">
+          <span className="muted small">
+            {isNew ? "New suite draft" : dirty ? "Unsaved changes" : "All changes saved"}
+          </span>
+          {!isNew && suite ? (
             <span className="muted small">
-              {isNew
-                ? "Draft validation and publish confirmation run before anything is written."
-                : `Suite id ${suite?.id ?? draft.id}${dirty ? " · Unsaved draft" : " · Saved"}`}
+              {" "}
+              · {draft.cases.length} task{draft.cases.length === 1 ? "" : "s"} · {draft.suiteKind ?? (direct ? "direct suite" : "hosted suite")}
             </span>
+          ) : null}
+        </div>
+        <div className="page-actions">
+          {!isNew && suite ? (
+            <Button type="button" variant="outline" size="sm" onClick={exportSuite}>
+              Export
+            </Button>
+          ) : null}
+          {canEdit && !isNew && dirty ? (
+            <Button type="button" variant="ghost" size="sm" onClick={discardEdits} disabled={busy !== null}>
+              Discard edits
+            </Button>
+          ) : null}
+          {canEdit ? (
+            <>
+              <Button type="button" variant="outline" size="sm" onClick={() => void validate()} disabled={busy !== null}>
+                {busy === "validate" ? "Validating…" : "Validate"}
+              </Button>
+              <Button type="button" size="sm" onClick={() => void beginPublish()} disabled={busy !== null}>
+                {busy === "validate" ? "Checking…" : isNew ? "Create suite" : "Publish revision"}
+              </Button>
+            </>
+          ) : null}
+          {!isNew && suite && client.capabilities.suiteDelete && canEdit ? (
+            <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
+              Delete suite
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="suite-meta">
+        <div className="suite-meta-fields">
+          <div className="field">
+            <Label htmlFor="suite-name">Suite name</Label>
+            <Input
+              id="suite-name"
+              type="text"
+              value={draft.name}
+              disabled={!canEdit}
+              aria-invalid={nameError ? true : undefined}
+              onChange={(event) => updateDraft((current) => ({ ...current, name: event.target.value }))}
+              onBlur={() => touch("name")}
+              placeholder="Refund policy replies"
+              maxLength={120}
+            />
+            <FieldError message={nameError} />
           </div>
-          <div className="page-actions">
-            {!isNew && suite ? (
-              <Button type="button" variant="outline" size="sm" onClick={exportSuite}>
-                Export
-              </Button>
-            ) : null}
-            {canEdit && !isNew && dirty ? (
-              <Button type="button" variant="ghost" size="sm" onClick={discardEdits} disabled={busy !== null}>
-                Discard edits
-              </Button>
-            ) : null}
-            {canEdit ? (
-              <>
-                <Button type="button" variant="outline" size="sm" onClick={() => void validate()} disabled={busy !== null}>
-                  {busy === "validate" ? "Validating…" : "Validate"}
-                </Button>
-                <Button type="button" size="sm" onClick={() => void beginPublish()} disabled={busy !== null}>
-                  {busy === "validate" ? "Checking…" : isNew ? "Create suite" : "Publish revision"}
-                </Button>
-              </>
-            ) : null}
-            {!isNew && suite && client.capabilities.suiteDelete && canEdit ? (
-              <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>
-                Delete suite
-              </Button>
-            ) : null}
+          <div className="field">
+            <Label htmlFor="suite-description">Description</Label>
+            <Input
+              id="suite-description"
+              type="text"
+              value={draft.description}
+              disabled={!canEdit}
+              onChange={(event) => updateDraft((current) => ({ ...current, description: event.target.value }))}
+              placeholder="Optional context for your team"
+              maxLength={2000}
+            />
           </div>
         </div>
-
-        <div className="form-stack">
-          <div className="field-row">
-            {isNew && mode === "direct" ? (
+        {direct ? (
+          <Disclosure className="task-disclosure suite-options" summary="Suite options">
+            <div className="task-disclosure-body">
+              <div className="field-row">
+                {isNew ? (
+                  <div className="field">
+                    <Label htmlFor="suite-id">Suite id</Label>
+                    <Input
+                      id="suite-id"
+                      type="text"
+                      value={draft.id}
+                      disabled={!canEdit}
+                      placeholder={suiteSlug(draft.name || "my-suite")}
+                      onChange={(event) => updateDraft((current) => ({ ...current, id: event.target.value }))}
+                    />
+                    <span className="field-hint">Generated from the suite name unless set.</span>
+                  </div>
+                ) : null}
+                <div className="field">
+                  <Label htmlFor="suite-kind">Kind</Label>
+                  <Select
+                    value={draft.suiteKind || "capability"}
+                    disabled={!canEdit}
+                    onValueChange={(value) => updateDraft((current) => ({ ...current, suiteKind: value }))}
+                  >
+                    <SelectTrigger id="suite-kind" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="capability">Capability</SelectItem>
+                      <SelectItem value="regression">Regression</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
               <div className="field">
-                <Label htmlFor="suite-id">Suite id</Label>
-                <Input
-                  id="suite-id"
-                  type="text"
-                  value={draft.id}
+                <Label htmlFor="suite-tags">Suite tags</Label>
+                <StringListInput
+                  key={`suite-tags-${resetKey}`}
+                  id="suite-tags"
+                  value={draft.tags}
                   disabled={!canEdit}
-                  placeholder={suiteSlug(draft.name || "my-suite")}
-                  onChange={(event) => updateDraft((current) => ({ ...current, id: event.target.value }))}
+                  placeholder="billing, support"
+                  onChange={(next) => updateDraft((current) => ({ ...current, tags: next }))}
                 />
-                <small>Used as the suite id and file name on the direct server.</small>
               </div>
-            ) : null}
-            <div className="field">
-              <Label htmlFor="suite-name">Suite name</Label>
-              <Input
-                id="suite-name"
-                type="text"
-                value={draft.name}
-                disabled={!canEdit}
-                onChange={(event) => updateDraft((current) => ({ ...current, name: event.target.value }))}
-                placeholder="Refund policy replies"
-                maxLength={120}
-              />
-            </div>
-            <div className="field">
-              <Label htmlFor="suite-description">Description</Label>
-              <Input
-                id="suite-description"
-                type="text"
-                value={draft.description}
-                disabled={!canEdit}
-                onChange={(event) => updateDraft((current) => ({ ...current, description: event.target.value }))}
-                placeholder="Optional context for your team"
-                maxLength={2000}
-              />
-            </div>
-          </div>
-
-          {client.capabilities.suiteMultiTurn ? (
-            <Notice tone="info">
-              Direct suite tasks keep their canonical <code>suiteKind</code> ({suite?.suiteKind ?? draft.suiteKind ?? "capability"}) and any
-              non-text graders exactly as stored. Pages save through the server stale-edit hash check.
-            </Notice>
-          ) : (
-            <Notice tone="info">
-              Managed hosted workspaces run single-turn text-graded cases through the canonical engine. Use a direct self-hosted server
-              for multi-turn conversations and advanced grader types.
-            </Notice>
-          )}
-
-          <div className="suite-editor-grid">
-            <div className="suite-case-nav">
-              <div className="panel-head">
-                <h3>Test cases</h3>
-                <span className="muted small">{draft.cases.length}</span>
-              </div>
-              <div className="case-list">
-                {draft.cases.map((entry, index) => {
-                  const hasGrader = entry.primaryGraderEditable === false ? Boolean(entry.extraGraders?.length) : true;
-                  return (
-                    <Button
-                      key={`${entry.id}:${index}`}
-                      type="button"
-                      variant="ghost"
-                      className={`suite-case-button ${index === activeIndex ? "active" : ""}`}
-                      onClick={() => setSelectedIndex(index)}
-                    >
-                      <span className="mono small">{String(index + 1).padStart(2, "0")}</span>
-                      <span className="suite-case-button-main">
-                        <strong>{entry.title || "Untitled case"}</strong>
-                        <span className="muted small">
-                          {entry.turns.length} turn{entry.turns.length === 1 ? "" : "s"} ·{" "}
-                          {(entry.primaryGraderEditable === false ? 0 : 1) + (entry.extraGraders?.length ?? 0)} grader
-                          {(entry.primaryGraderEditable === false ? 0 : 1) + (entry.extraGraders?.length ?? 0) === 1 ? "" : "s"}
-                        </span>
-                      </span>
-                      <span className={`dot-status ${hasGrader ? "good" : "warn"}`} aria-label={hasGrader ? "Grader present" : "Missing grader"} />
-                    </Button>
-                  );
-                })}
-              </div>
-              {canEdit ? (
-                <Button type="button" variant="outline" size="sm" onClick={addCase}>
-                  Add case
-                </Button>
-              ) : null}
               {!isNew && suite ? (
-                <div className="muted small">
-                  <div>File / path</div>
-                  <code>{suite.path ?? suite.id}</code>
-                  <div>Kind: {suite.suiteKind ?? "hosted"}</div>
-                  {suite.hash ? (
-                    <>
-                      <div>Digest</div>
-                      <code title={suite.hash}>{suite.hash.slice(0, 16)}</code>
-                    </>
-                  ) : null}
+                <div className="field">
+                  <span className="field-label">File</span>
+                  <span className="muted small">
+                    <code>{suite.path ?? suite.id}</code>
+                    {suite.hash ? (
+                      <>
+                        {" "}
+                        · digest <code title={suite.hash}>{suite.hash.slice(0, 16)}</code>
+                      </>
+                    ) : null}
+                  </span>
                 </div>
               ) : null}
             </div>
-            <div className="suite-case-pane">
-              {activeCase ? (
-                <CaseEditor
-                  key={`${activeIndex}:${activeCase.id}`}
-                  item={activeCase}
-                  index={activeIndex}
-                  readOnly={!canEdit}
-                  canMultiTurn={canMultiTurn}
-                  onChange={updateCase}
-                  onRemove={removeCase}
-                  onDuplicate={duplicateCase}
-                />
-              ) : (
-                <EmptyState title="No case selected">Add a case to start editing.</EmptyState>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <div className="grid2">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Validation</h2>
-            <span className="muted small">Shared canonical plan compiler</span>
-          </div>
-          <ValidationPanel
-            draft={draft}
-            canMultiTurn={canMultiTurn}
-            preview={preview}
-            previewError={previewError}
-            localIssues={localIssues}
-            showAll={showAllIssues}
-          />
-        </section>
-        {isNew ? (
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Publish summary</h2>
-            </div>
-            <DescriptionList>
-              <DescriptionListItem term="Cases">{draft.cases.length}</DescriptionListItem>
-              <DescriptionListItem term="Turns">{totalTurns}</DescriptionListItem>
-              <DescriptionListItem term="Grader bindings">
-                {graderTypes.length > 0 ? graderTypes.join(", ") : "none"}
-              </DescriptionListItem>
-              <DescriptionListItem term="Mode">
-                {mode === "direct" ? "Direct server file" : "Managed workspace revision"}
-              </DescriptionListItem>
-            </DescriptionList>
-          </section>
-        ) : (
-          <RevisionsPanel
-            revisions={revisions}
-            loading={revisionsLoading}
-            error={revisionsError}
-            canRevert={client.capabilities.suiteRevert && canEdit}
-            onRevert={(revision) => setRevertTarget(revision)}
-            onRetry={onReloadRevisions}
-            busy={busy !== null}
-          />
-        )}
+          </Disclosure>
+        ) : null}
       </div>
+
+      <div className="suite-editor-grid">
+        <aside className="suite-case-nav" aria-label="Tasks">
+          <div className="suite-nav-head">
+            <h2>Tasks</h2>
+            <span className="muted small">{draft.cases.length}</span>
+          </div>
+          <div className="case-list">
+            {draft.cases.map((entry, index) => {
+              const taskIssues = visibleIssues.filter((issue) => issue.path.startsWith(`cases[${index}].`));
+              const graderCount = (entry.primaryGraderEditable === false ? 0 : 1) + (entry.extraGraders?.length ?? 0);
+              return (
+                <Button
+                  key={`${entry.id}:${index}`}
+                  type="button"
+                  variant="ghost"
+                  className={`suite-case-button ${index === activeIndex ? "active" : ""}`}
+                  aria-current={index === activeIndex ? "true" : undefined}
+                  onClick={() => setSelectedIndex(index)}
+                >
+                  <span className="mono small">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="suite-case-button-main">
+                    <strong>{entry.title.trim() || "Untitled task"}</strong>
+                    <span className="muted small">
+                      {entry.turns.length} turn{entry.turns.length === 1 ? "" : "s"} · {graderCount} grader{graderCount === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                  <span
+                    className={`dot-status ${taskIssues.length > 0 ? "warn" : "good"}`}
+                    aria-label={taskIssues.length > 0 ? "Task has validation issues" : "Task has no visible issues"}
+                  />
+                </Button>
+              );
+            })}
+          </div>
+          {canEdit ? (
+            <Button type="button" variant="outline" size="sm" onClick={addCase}>
+              Add task
+            </Button>
+          ) : null}
+        </aside>
+        <div className="suite-case-pane">
+          {activeCase ? (
+            <SuiteTaskEditor
+              key={`${activeIndex}:${resetKey}`}
+              item={activeCase}
+              index={activeIndex}
+              total={draft.cases.length}
+              readOnly={!canEdit}
+              canMultiTurn={canMultiTurn}
+              direct={direct}
+              errors={visibleIssues}
+              otherIds={draft.cases.filter((_, index) => index !== activeIndex).map((entry) => entry.id)}
+              submitted={submitted}
+              resetKey={resetKey}
+              onChange={updateCase}
+              onRemove={removeCase}
+              onDuplicate={duplicateCase}
+              onTouch={touch}
+              onJsonError={handleJsonError}
+            />
+          ) : (
+            <EmptyState title="No task selected">Add a task to start editing.</EmptyState>
+          )}
+        </div>
+      </div>
+
+      <ValidationFeedback
+        localIssues={localIssues}
+        jsonErrors={jsonErrors}
+        preview={preview}
+        previewError={previewError}
+        showLocal={submitted}
+      />
+
+      {!isNew ? (
+        <RevisionsPanel
+          revisions={revisions}
+          loading={revisionsLoading}
+          error={revisionsError}
+          canRevert={client.capabilities.suiteRevert && canEdit}
+          onRevert={(revision) => setRevertTarget(revision)}
+          onRetry={onReloadRevisions}
+          busy={busy !== null}
+          directServer={direct}
+        />
+      ) : null}
 
       {confirmPublish ? (
         <ConfirmDialog
@@ -1373,16 +1029,16 @@ function SuiteEditor({
         >
           <p className="muted">
             {isNew
-              ? mode === "direct"
+              ? direct
                 ? "Write this validated suite to a file on your direct server."
                 : "Create this validated suite in the managed workspace."
-              : mode === "direct"
-                ? "Write the current draft to the suite file on the direct server with a stale-edit hash check. Existing runs keep their recorded suite hash."
-                : "Publish this validated draft as a new suite revision. Existing runs keep the pinned snapshot they evaluated."}
+              : direct
+                ? "Write the current draft to the suite file on the direct server with a stale-edit hash check. Existing jobs keep their recorded suite hash."
+                : "Publish this validated draft as a new suite revision. Existing jobs keep the pinned snapshot they evaluated."}
           </p>
           <DescriptionList>
             <DescriptionListItem term="Suite">{draft.name || "(unnamed)"}</DescriptionListItem>
-            <DescriptionListItem term="Cases / turns">
+            <DescriptionListItem term="Tasks / turns">
               {draft.cases.length} / {totalTurns}
             </DescriptionListItem>
             <DescriptionListItem term="Grader types">
@@ -1404,7 +1060,7 @@ function SuiteEditor({
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => void removeSuite()}
         >
-          Existing runs keep their pinned snapshot. This permanently removes the current suite definition.
+          Existing jobs keep their pinned snapshot. This permanently removes the current suite definition.
         </ConfirmDialog>
       ) : null}
 
@@ -1419,7 +1075,7 @@ function SuiteEditor({
           <p className="muted">
             Restore{" "}
             <strong>{revertTarget.version !== undefined ? `version ${String(revertTarget.version)}` : revertTarget.id.slice(0, 12)}</strong>{" "}
-            as the current definition of <strong>{suite.name}</strong>. A new revision record and audit event are written; earlier runs
+            as the current definition of <strong>{suite.name}</strong>. A new revision record and audit event are written; earlier jobs
             and evidence stay intact.
           </p>
         </ConfirmDialog>
@@ -1458,7 +1114,7 @@ function ManagedSuiteRunPanel({ suiteId }: { suiteId: string }) {
     <section className="panel">
       <div className="panel-head">
         <h2>Run suite</h2>
-        <span className="muted small">Submit a run pinned to the saved suite revision</span>
+        <span className="muted small">Submit a job pinned to the saved suite revision</span>
       </div>
       {error ? <Notice tone="error">{error}</Notice> : null}
       <div className="run-form run-form-inline">
@@ -1514,7 +1170,7 @@ export function SuiteDetailPage() {
           <div>
             <span className="eyebrow">Suite authoring</span>
             <h1>New suite</h1>
-            <p className="muted">Define cases, prompts, assertions and grader bindings, then validate before publishing.</p>
+            <p className="muted">Define tasks, conversation messages and graders, then validate before publishing.</p>
           </div>
         </header>
         <SuiteEditor
@@ -1572,7 +1228,7 @@ export function SuiteDetailPage() {
             ) : null}
           </h1>
           <p className="muted">
-            {suite.cases.length} case{suite.cases.length === 1 ? "" : "s"} · {suite.suiteKind ?? (mode === "direct" ? "direct suite" : "hosted suite")}
+            {suite.cases.length} task{suite.cases.length === 1 ? "" : "s"} · {suite.suiteKind ?? (mode === "direct" ? "direct suite" : "hosted suite")}
             {suite.path ? (
               <>
                 {" "}

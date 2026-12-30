@@ -85,7 +85,7 @@ function PlanPreviewPanel({ preview }: { preview: PlanPreviewResult }) {
                 <TableHead>Profile</TableHead>
                 <TableHead>Suite</TableHead>
                 <TableHead>Target</TableHead>
-                <TableHead>Cases</TableHead>
+                <TableHead>Tasks</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -318,7 +318,7 @@ export function PlansPage() {
                   <TableHead>Status</TableHead>
                   <TableHead>Revision</TableHead>
                   <TableHead>Freshness</TableHead>
-                  <TableHead>Last execution</TableHead>
+                  <TableHead>Last plan job</TableHead>
                   <TableHead>Updated</TableHead>
                 </TableRow>
               </TableHeader>
@@ -671,7 +671,7 @@ export function PlanDetailPage() {
           planId,
           ...(mode === "managed" && runnerId ? { runnerId } : {}),
         }),
-      "Plan execution queued.",
+      "Plan job queued.",
     );
     if (execution?.id) {
       setSelectedExecutionId(execution.id);
@@ -680,7 +680,7 @@ export function PlanDetailPage() {
   };
 
   const cancelExecution = async (executionId: string) => {
-    const result = await action.run(() => client.cancelExecution(executionId, "Cancelled from Spectra UI"), "Cancellation requested.");
+    const result = await action.run(() => client.cancelExecution(executionId, "Cancelled from Spectra UI"), "Plan job cancellation requested.");
     if (result) {
       execQuery.reload();
       if (selectedExecutionId === executionId) selectedExecutionQuery.reload();
@@ -688,7 +688,7 @@ export function PlanDetailPage() {
   };
 
   const resumeExecution = async (executionId: string) => {
-    const result = await action.run(() => client.resumeExecution(executionId), "Execution resumed.");
+    const result = await action.run(() => client.resumeExecution(executionId), "Plan job resumed.");
     if (result) {
       setSelectedExecutionId(result.id);
       execQuery.reload();
@@ -696,7 +696,7 @@ export function PlanDetailPage() {
   };
 
   const rerunExecution = async (executionId: string) => {
-    const result = await action.run(() => client.rerunExecution(executionId, mode === "managed" && runnerId ? { runnerId } : {}), "Rerun queued.");
+    const result = await action.run(() => client.rerunExecution(executionId, mode === "managed" && runnerId ? { runnerId } : {}), "Plan job rerun queued.");
     if (result?.id) {
       setSelectedExecutionId(result.id);
       execQuery.reload();
@@ -892,7 +892,7 @@ export function PlanDetailPage() {
 
           <section className="panel stack">
             <div className="panel-head">
-              <h2>Launch execution</h2>
+              <h2>Launch plan job</h2>
             </div>
             <p className="muted small">Preflight the saved revision, then launch with optional runner placement.</p>
             <Button variant="outline" type="button" onClick={previewSavedPlan} disabled={action.busy}>
@@ -926,10 +926,10 @@ export function PlanDetailPage() {
                 onClick={launch}
                 disabled={action.busy || plan.status === "archived" || (previewSaved ? !previewSaved.valid : false)}
               >
-                {action.busy ? "Working…" : "Launch execution"}
+                {action.busy ? "Working…" : "Launch plan job"}
               </Button>
             ) : (
-              <p className="muted small">Your role cannot launch plan executions.</p>
+              <p className="muted small">Your role cannot launch plan jobs.</p>
             )}
           </section>
         </aside>
@@ -937,21 +937,21 @@ export function PlanDetailPage() {
 
       <section className="panel stack">
         <div className="panel-head">
-          <h2>Executions</h2>
+          <h2>Plan jobs</h2>
           <Button variant="outline" size="sm" type="button" onClick={execQuery.reload}>
             Refresh
           </Button>
         </div>
         <ErrorBanner error={execQuery.error} onRetry={execQuery.reload} />
-        {execQuery.loading && executions.length === 0 ? <Loading label="Loading executions…" /> : null}
+        {execQuery.loading && executions.length === 0 ? <Loading label="Loading plan jobs…" /> : null}
         {!execQuery.loading && executions.length === 0 ? (
-          <EmptyState title="No executions for this plan yet">Launch the saved revision to run its matrix.</EmptyState>
+          <EmptyState title="No plan jobs for this plan yet">Launch the saved revision to run its matrix.</EmptyState>
         ) : null}
         {executions.length > 0 ? (
           <Table className="data-table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Execution</TableHead>
+                  <TableHead>Plan job</TableHead>
                   <TableHead>Status / verdict</TableHead>
                   <TableHead>Progress</TableHead>
                   <TableHead>Blockers</TableHead>
@@ -972,7 +972,7 @@ export function PlanDetailPage() {
                       <ExecutionStatus execution={execution} />
                     </TableCell>
                     <TableCell>
-                      {execution.progress?.completedRuns ?? 0}/{execution.progress?.totalRuns ?? execution.runIds.length} runs
+                      {execution.progress?.completedRuns ?? 0}/{execution.progress?.totalRuns ?? execution.runIds.length} jobs
                       {(execution.progress?.regressed ?? 0) > 0 ? <span className="chip chip-regressed" style={{ marginLeft: 6 }}>{execution.progress?.regressed} regressed</span> : null}
                       {execution.progress?.minPassRate !== null && execution.progress?.minPassRate !== undefined ? <div className="muted small">min pass {formatPercent(execution.progress.minPassRate)}</div> : null}
                     </TableCell>
@@ -1008,8 +1008,8 @@ export function PlanDetailPage() {
       </section>
 
       {selectedExecutionId ? (
-        <Modal title={`Execution ${selectedExecutionId}`} onClose={() => setSelectedExecutionId(null)} wide>
-          {selectedExecutionQuery.loading && !selectedExecution ? <Loading label="Loading execution…" /> : null}
+        <Modal title={`Plan job ${selectedExecutionId}`} onClose={() => setSelectedExecutionId(null)} wide>
+          {selectedExecutionQuery.loading && !selectedExecution ? <Loading label="Loading plan job…" /> : null}
           <ErrorBanner error={selectedExecutionQuery.error} onRetry={selectedExecutionQuery.reload} />
           {selectedExecution ? (
             <div className="stack">
@@ -1037,10 +1037,10 @@ export function PlanDetailPage() {
                 <Table className="data-table">
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Run</TableHead>
+                        <TableHead>Job</TableHead>
                         <TableHead>Suite</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead>Cases</TableHead>
+                        <TableHead>Tasks</TableHead>
                         <TableHead>Pass rate</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1067,7 +1067,7 @@ export function PlanDetailPage() {
                     </TableBody>
                   </Table>
               ) : (
-                <p className="muted small">No runs recorded yet.</p>
+                <p className="muted small">No jobs recorded yet.</p>
               )}
               {selectedExecution.raw?.gateVerdictId ? (
                 <p className="small">
@@ -1112,7 +1112,7 @@ export function PlanDetailPage() {
           onCancel={() => setConfirmArchive(false)}
           onConfirm={archive}
         >
-          Archived plans keep execution history but cannot be launched again.
+          Archived plans keep plan job history but cannot be launched again.
         </ConfirmDialog>
       ) : null}
 
@@ -1124,7 +1124,7 @@ export function PlanDetailPage() {
           onCancel={() => setConfirmSaveRevision(false)}
           onConfirm={savePlan}
         >
-          Existing executions stay pinned to their original plan revision. This creates a new revision from the editor contents.
+          Existing plan jobs stay pinned to their original plan revision. This creates a new revision from the editor contents.
         </ConfirmDialog>
       ) : null}
 

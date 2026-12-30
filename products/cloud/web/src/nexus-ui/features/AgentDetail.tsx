@@ -778,6 +778,8 @@ function AgentConfigure({
   const [projectChoice, setProjectChoice] = useState(agent.projectId ?? "");
   const [moveError, setMoveError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [instructionsDraft, setInstructionsDraft] = useState(draft.instructions);
   const [memoryBindings, setMemoryBindings] = useState<Array<{ id: string; name: string }>>([]);
   const [memoryBindingsError, setMemoryBindingsError] = useState<string | null>(null);
   useEffect(() => {
@@ -858,15 +860,26 @@ function AgentConfigure({
             htmlFor="agent-instructions"
             error={!draft.instructions.trim() ? "Instructions cannot be empty." : undefined}
           >
-            <Textarea
+            <button
               id="agent-instructions"
-              className="textarea-input"
-              aria-label="Instructions"
-              value={draft.instructions}
-              onChange={(event) => onChange({ instructions: event.target.value })}
+              type="button"
+              className="instructions-preview"
+              aria-label="Edit instructions"
               disabled={!canEdit}
-              rows={7}
-            />
+              onClick={() => {
+                setInstructionsDraft(draft.instructions);
+                setInstructionsOpen(true);
+              }}
+            >
+              <span
+                className={`instructions-preview-text${draft.instructions.trim() ? "" : " instructions-preview-empty"}`}
+              >
+                {draft.instructions.trim() || "No instructions yet. Click to add instructions."}
+              </span>
+              <span className="instructions-preview-action" aria-hidden="true">
+                <Icon name="PenLine" size={12} /> Edit instructions
+              </span>
+            </button>
           </Field>
           <ModelBindingPicker
             value={{ connectionId: draft.connectionId || null, model: draft.model }}

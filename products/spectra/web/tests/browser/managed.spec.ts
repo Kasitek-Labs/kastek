@@ -224,9 +224,9 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
       await page.getByText("Reply received").waitFor();
       await page.getByText(/Latency \d+ ms/).waitFor();
       await shot(page, "managed-01e-target-authored");
-      await page.getByRole("link", { name: "Use in run", exact: true }).click();
+      await page.getByRole("link", { name: "Use in job", exact: true }).click();
       await page.waitForURL("**/runs?target=*");
-      const runDialog = page.getByRole("dialog", { name: "New run" });
+      const runDialog = page.getByRole("dialog", { name: "New job" });
       await runDialog.waitFor();
       await expect(runDialog.getByLabel("Run target")).toContainText("Browser HTTP target");
       await runDialog.getByText(/Ready: 3 planned trial\(s\)/).waitFor();
@@ -383,15 +383,15 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
 
     await page.getByRole("button", { name: "Preview saved revision" }).click();
     await page.getByText("Plan is valid and ready to run.").waitFor();
-    await page.getByRole("button", { name: "Launch execution" }).click();
-    await page.getByText("Plan execution queued.").waitFor();
+    await page.getByRole("button", { name: "Launch plan job" }).click();
+    await page.getByText("Plan job queued.").waitFor();
     const execution = await waitForExecution(page, context.workspaceId, planId);
     expect(execution.status).toBe("completed");
     expect(execution.verdict).toBe("missing_baseline");
     expect(Array.isArray(execution.runIds) && execution.runIds.length > 0).toBe(true);
     const runId = String(execution.runIds[0]);
 
-    const executionDialog = page.getByRole("dialog", { name: new RegExp(`Execution ${String(execution.id)}`) });
+    const executionDialog = page.getByRole("dialog", { name: new RegExp(`Plan job ${String(execution.id)}`) });
     if (await executionDialog.isVisible().catch(() => false)) {
       await executionDialog.getByRole("button", { name: "Close" }).click();
     }
@@ -401,9 +401,9 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
 
     await page.goto(`/runs/${runId}`);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
-    await page.getByText("3/3 cases passed").waitFor();
+    await page.getByText("3/3 tasks passed").waitFor();
     await page.getByRole("button", { name: "Promote to baseline" }).click();
-    const promoteDialog = page.getByRole("dialog", { name: "Promote run to baseline?" });
+    const promoteDialog = page.getByRole("dialog", { name: "Promote job to baseline?" });
     await promoteDialog.waitFor();
     await promoteDialog.getByLabel("Baseline label").fill("browser good baseline");
     await promoteDialog.getByRole("button", { name: "Promote to baseline" }).click();
@@ -431,14 +431,14 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
   let brokenRunId = "";
   await test.step("rerun broken variant, compare regression, evidence artifact export", async () => {
     // Reopen the baseline run and rerun the same suite against the broken variant.
-    await page.getByRole("link", { name: "Runs", exact: true }).click();
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await page.waitForURL("**/runs");
-    await page.getByRole("heading", { name: "Runs", level: 1, exact: true }).waitFor();
-    await page.getByRole("button", { name: "New run" }).click();
-    const runDialog = page.getByRole("dialog", { name: "New run" });
+    await page.getByRole("heading", { name: "Jobs", level: 1, exact: true }).waitFor();
+    await page.getByRole("button", { name: "New job" }).click();
+    const runDialog = page.getByRole("dialog", { name: "New job" });
     await runDialog.waitFor();
     await runDialog.getByRole("tab", { name: /Regression plan/ }).waitFor();
-    await runDialog.getByRole("tab", { name: "Quick run" }).waitFor();
+    await runDialog.getByRole("tab", { name: "Quick job" }).waitFor();
     await runDialog.getByRole("button", { name: "Close" }).click();
     await page.locator(".data-table tbody tr a").first().click();
     await page.waitForURL(/\/runs\/[0-9a-f-]+$/);
@@ -452,7 +452,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await page.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && url.toString() !== previousUrl, { timeout: 20_000 });
     brokenRunId = page.url().split("/").pop()!;
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
-    await page.getByText("Completed with failures: 1 of 3 case(s) did not pass.").waitFor();
+    await page.getByText("Completed with failures: 1 of 3 task(s) did not pass.").waitFor();
     await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.locator(".compare-case.cmp-regressed").waitFor({ timeout: 20_000 });
     await expect(page.locator(".compare-case.cmp-regressed")).toHaveCount(1);
@@ -502,7 +502,7 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     expect(JSON.parse(readFileSync(artifactPath, "utf8")).schemaVersion).toBe("spectra.evidence.v1");
 
     await page.reload();
-    await page.getByText("Completed with failures: 1 of 3 case(s) did not pass.").waitFor();
+    await page.getByText("Completed with failures: 1 of 3 task(s) did not pass.").waitFor();
     await page.getByRole("tab", { name: /Compare & regressions/ }).click();
     await page.locator(".compare-case.cmp-regressed").waitFor();
     await page.getByRole("tab", { name: /Evidence & CI/ }).click();
@@ -520,9 +520,10 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
 
     await page.getByRole("link", { name: "Regressions & triage" }).click();
     await page.waitForURL("**/triage");
-    await page.getByLabel("Run ID").fill(brokenRunId);
+    await page.getByRole("button", { name: "Sync from job" }).click();
+    await page.getByLabel("Job ID").fill(brokenRunId);
     await page.getByRole("button", { name: "Sync regressions" }).click();
-    await page.getByText("Regressions synced from run.").waitFor();
+    await page.getByText("Regressions synced from job.").waitFor();
     const row = page.locator(".data-table tbody tr").first();
     await row.waitFor();
     await row.getByRole("link").first().click();
@@ -577,8 +578,8 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
   await test.step("capture redacted failing trial, draft/publish with confirmation, rerun captured case", async () => {
     await page.getByRole("link", { name: "Captures & evidence" }).click();
     await page.waitForURL("**/captures");
-    await page.getByLabel("Run ID").fill(brokenRunId);
-    await page.getByLabel("Case ID").fill("refund-window");
+    await page.getByLabel("Job ID").fill(brokenRunId);
+    await page.getByLabel("Task ID").fill("refund-window");
     await page.getByRole("button", { name: "Preview capture" }).click();
     await page.getByText(/Redactions applied|No redactions were applied/).waitFor();
     await page.getByText("Refunds are available within 14 days.").first().waitFor();
@@ -588,15 +589,15 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     await captureDialog.waitFor();
     const caseId = `captured-refund-${stamp}`;
     await captureDialog.getByLabel("Destination suite ID").fill(context.suiteId);
-    await captureDialog.getByLabel("New case ID (optional)").fill(caseId);
-    await captureDialog.getByRole("button", { name: "Create draft case" }).click();
+    await captureDialog.getByLabel("New task ID (optional)").fill(caseId);
+    await captureDialog.getByRole("button", { name: "Create draft task" }).click();
     await captureDialog.getByRole("button", { name: "Publish to suite…" }).waitFor();
     await captureDialog.getByRole("button", { name: "Publish to suite…" }).click();
-    const publishDialog = page.getByRole("alertdialog", { name: "Publish captured case to suite?" });
+    const publishDialog = page.getByRole("alertdialog", { name: "Publish captured task to suite?" });
     await publishDialog.waitFor();
-    await publishDialog.getByRole("button", { name: "Publish case" }).click();
-    await captureDialog.getByRole("heading", { name: "Published case" }).waitFor();
-    await captureDialog.getByRole("button", { name: "Rerun captured case" }).click();
+    await publishDialog.getByRole("button", { name: "Publish task" }).click();
+    await captureDialog.getByRole("heading", { name: "Published task" }).waitFor();
+    await captureDialog.getByRole("button", { name: "Rerun captured task" }).click();
     await captureDialog.getByText(/Rerun queued as/).waitFor();
     await shot(page, "managed-10-capture-published");
     await captureDialog.getByRole("button", { name: "Close" }).click();
@@ -743,15 +744,15 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
     const auditText = await page.locator(".baseline-audit").first().innerText();
     expect(auditText).toContain("Broken variant regressed a known case");
     await shot(page, "managed-15a-baseline-rollback");
-    await page.getByLabel("Resolve run ID for Sample: support replies").fill(brokenRunId);
+    await page.getByLabel("Resolve job ID for Sample: support replies").fill(brokenRunId);
     await page.getByRole("button", { name: "Resolve baseline" }).click();
     await page.getByText("Resolution: resolved").waitFor();
-    await expect(page.getByRole("button", { name: "Approve run as baseline" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve job as baseline" })).toBeVisible();
 
     await page.goto(`/runs/${brokenRunId}`);
     await page.getByRole("tab", { name: /Compare & regressions/ }).click();
-    await page.getByLabel("Compare baseline run").waitFor();
-    expect((await readSharedOptions(page, "Compare baseline run")).length).toBeGreaterThan(1);
+    await page.getByLabel("Compare baseline job").waitFor();
+    expect((await readSharedOptions(page, "Compare baseline job")).length).toBeGreaterThan(1);
 
     const disposable = await apiJson<{ run: { id: string } }>(page, `/api/workspaces/${context.workspaceId}/runs`, {
       method: "POST",
@@ -772,10 +773,10 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
       )
       .toBe("completed");
     await page.goto(`/runs/${disposableRunId}`);
-    await page.getByRole("button", { name: "Delete run" }).click();
-    const deleteDialog = page.getByRole("alertdialog", { name: "Delete this run?" });
+    await page.getByRole("button", { name: "Delete job" }).click();
+    const deleteDialog = page.getByRole("alertdialog", { name: "Delete this job?" });
     await deleteDialog.waitFor();
-    await deleteDialog.getByRole("button", { name: "Delete run" }).click();
+    await deleteDialog.getByRole("button", { name: "Delete job" }).click();
     await page.waitForURL("**/runs");
     const deleteAudit = await apiJson<{ events: Array<{ action: string; targetId: string }> }>(
       page,
@@ -823,7 +824,7 @@ test("managed UI enforces viewer read-only permissions and surfaces server rejec
     await viewer.getByRole("button", { name: "Accept invitation" }).click();
     await viewer.waitForURL("**/overview");
     await viewer.locator(".workspace-meta").getByText("viewer", { exact: true }).waitFor();
-    await expect(viewer.getByRole("button", { name: "New run", exact: true })).toBeDisabled();
+    await expect(viewer.getByRole("button", { name: "New job", exact: true })).toBeDisabled();
     await shot(viewer, "managed-viewer-01-overview");
 
     await viewer.getByRole("link", { name: "Agent profiles" }).click();

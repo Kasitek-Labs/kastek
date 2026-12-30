@@ -301,17 +301,17 @@ function NewRunModalDialog({
   const suitePreview = suitePreviewQuery.data;
 
   return (
-    <Modal title="New run" onClose={requestClose} wide>
+    <Modal title="New job" onClose={requestClose} wide>
       <Tabs value={tab} onValueChange={(value) => selectTab(value as NewRunTab)}>
-        <TabsList aria-label="Run type">
+        <TabsList aria-label="Job type">
           <TabsTrigger value="plan">
             Regression plan{activePlans.length > 0 ? ` (${activePlans.length})` : ""}
           </TabsTrigger>
-          <TabsTrigger value="quick">Quick run</TabsTrigger>
+          <TabsTrigger value="quick">Quick job</TabsTrigger>
         </TabsList>
 
         {!canRun ? (
-          <Notice tone="info">Your {activeWorkspace!.role} role can read results but cannot start runs.</Notice>
+          <Notice tone="info">Your {activeWorkspace!.role} role can read results but cannot start jobs.</Notice>
         ) : null}
         {submitError ? <Notice tone="error">{submitError}</Notice> : null}
 
@@ -335,7 +335,7 @@ function NewRunModalDialog({
                     Create regression plan
                   </Button>
                   <Button type="button" variant="outline" onClick={() => selectTab("quick")}>
-                    Use quick run instead
+                    Use quick job instead
                   </Button>
                 </div>
               </EmptyState>
@@ -396,7 +396,7 @@ function NewRunModalDialog({
                         <>
                           <p className="muted small" style={{ margin: 0 }}>
                             Ready to launch
-                            {planMatrixCount > 0 ? ` · ${planMatrixCount} planned run(s)` : ""}
+                            {planMatrixCount > 0 ? ` · ${planMatrixCount} planned job(s)` : ""}
                             {planSuiteCount !== undefined ? ` · ${planSuiteCount} suite(s)` : ""}
                           </p>
                           {planPreview.warnings.length > 0 ? (
@@ -460,7 +460,7 @@ function NewRunModalDialog({
                   <SelectContent>
                     {suites.map((suite) => (
                       <SelectItem key={suite.id} value={suite.id}>
-                        {suite.name} · v{suite.version} · {suite.cases.length} case{suite.cases.length === 1 ? "" : "s"}
+                        {suite.name} · v{suite.version} · {suite.cases.length} task{suite.cases.length === 1 ? "" : "s"}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -621,7 +621,7 @@ function NewRunModalDialog({
                       className="new-run-cases"
                       summary={
                         <>
-                          Preview {chosenSuite.cases.length} case{chosenSuite.cases.length === 1 ? "" : "s"}
+                          Preview {chosenSuite.cases.length} task{chosenSuite.cases.length === 1 ? "" : "s"}
                         </>
                       }
                     >

@@ -1053,10 +1053,41 @@ export function managedSuiteToWorkflowSuite(raw: JsonObject): WorkflowSuite {
   };
 }
 
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function sanitizeTurnMeta(raw: unknown): JsonObject | undefined {
+  const source = rec(raw);
+  const meta: JsonObject = {};
+  if (source.action === "send" || source.action === "cancel") meta.action = source.action;
+  if (["ask", "auto", "full", "custom"].includes(String(source.approvalPolicy))) {
+    meta.approvalPolicy = source.approvalPolicy;
+  }
+  if (Array.isArray(source.approvals)) {
+    meta.approvals = source.approvals
+      .map((entry) => rec(entry))
+      .filter((entry) => entry.decision === "approve" || entry.decision === "deny")
+      .map((entry) => ({
+        ...(typeof entry.tool === "string" ? { tool: entry.tool } : {}),
+        decision: entry.decision,
+        ...(typeof entry.scope === "string" ? { scope: entry.scope } : {}),
+      }));
+  }
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
+
+function optionalObject(value: unknown): JsonObject | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? cloneJson(rec(value)) : undefined;
+}
+
 function canonicalTaskToWorkflowCase(task: JsonObject, index: number): WorkflowSuiteCase {
   const id = str(task.id, `case-${index + 1}`);
-  const turns = arr(task.turns).map((turn) => (typeof turn === "string" ? turn : str(rec(turn).content)));
+  const rawTurns = arr(task.turns);
+  const turns = rawTurns.map((turn) => (typeof turn === "string" ? turn : str(rec(turn).content)));
   if (turns.length === 0) turns.push("");
+  const turnMeta = rawTurns.map((turn) => (typeof turn === "string" ? undefined : sanitizeTurnMeta(turn)));
+  const hasTurnMeta = turnMeta.some((meta) => meta !== undefined);
   const graders = arr(task.graders).map(rec);
   const ref = rec(task.referenceSolution);
   let expected = ref.finalOutput !== undefined ? str(ref.finalOutput) : "";
@@ -1067,32 +1098,32 @@ function canonicalTaskToWorkflowCase(task: JsonObject, index: number): WorkflowS
     primaryIndex = graders.findIndex((grader) => ["equals", "contains", "regex"].includes(str(grader.type)));
   }
   let grader: Grader = { type: "equals", ignoreCase: true };
-  if (primaryIndex >= 0) {
-    const raw = graders[primaryIndex]!;
-    const rawType = str(raw.type);
+  const primaryRaw = primaryIndex >= 0 ? graders[primaryIndex]! : undefined;
+  if (primaryRaw) {
+    const rawType = str(primaryRaw.type);
     if (rawType === "text") {
-      const op = str(raw.op);
+      const op = str(primaryRaw.op);
       if (op === "exact") {
-        grader = { type: "equals", ignoreCase: raw.caseSensitive === false };
-        if (!expected && typeof raw.value === "string") expected = raw.value;
+        grader = { type: "equals", ignoreCase: primaryRaw.caseSensitive === false };
+        if (!expected && typeof primaryRaw.value === "string") expected = primaryRaw.value;
       } else if (op === "contains") {
         grader = {
           type: "contains",
-          value: str(raw.value),
-          ignoreCase: raw.caseSensitive === undefined ? true : raw.caseSensitive === false,
+          value: str(primaryRaw.value),
+          ignoreCase: primaryRaw.caseSensitive === undefined ? true : primaryRaw.caseSensitive === false,
         };
-        if (!expected && typeof raw.value === "string") expected = raw.value;
+        if (!expected && typeof primaryRaw.value === "string") expected = primaryRaw.value;
       } else if (op === "regex") {
-        grader = { type: "regex", value: str(raw.value), ignoreCase: str(raw.flags).includes("i") };
+        grader = { type: "regex", value: str(primaryRaw.value), ignoreCase: str(primaryRaw.flags).includes("i") };
       }
     } else if (rawType === "equals") {
-      grader = { type: "equals", ignoreCase: raw.ignoreCase !== false };
-      if (!expected && typeof raw.value === "string") expected = raw.value;
+      grader = { type: "equals", ignoreCase: primaryRaw.ignoreCase !== false };
+      if (!expected && typeof primaryRaw.value === "string") expected = primaryRaw.value;
     } else if (rawType === "contains") {
-      grader = { type: "contains", value: str(raw.value), ignoreCase: raw.ignoreCase !== false };
-      if (!expected && typeof raw.value === "string") expected = raw.value;
+      grader = { type: "contains", value: str(primaryRaw.value), ignoreCase: primaryRaw.ignoreCase !== false };
+      if (!expected && typeof primaryRaw.value === "string") expected = primaryRaw.value;
     } else if (rawType === "regex") {
-      grader = { type: "regex", value: str(raw.value), ignoreCase: Boolean(raw.ignoreCase) };
+      grader = { type: "regex", value: str(primaryRaw.value), ignoreCase: Boolean(primaryRaw.ignoreCase) };
     }
   }
   const extraGraders = graders.filter((_, position) => position !== primaryIndex);
@@ -1100,11 +1131,22 @@ function canonicalTaskToWorkflowCase(task: JsonObject, index: number): WorkflowS
     id,
     title: str(task.title, id),
     turns,
+    ...(hasTurnMeta ? { turnMeta } : {}),
     expected,
     grader,
     primaryGraderEditable: primaryIndex >= 0,
-    ...(extraGraders.length ? { extraGraders } : {}),
-    rawTask: task,
+    ...(primaryRaw ? { primaryGraderRaw: cloneJson(primaryRaw) } : {}),
+    ...(extraGraders.length ? { extraGraders: extraGraders.map(cloneJson) } : {}),
+    ...(typeof task.description === "string" ? { description: task.description } : {}),
+    ...(Array.isArray(task.tags) ? { tags: task.tags.map(String) } : {}),
+    ...(task.polarity === "positive" || task.polarity === "negative" ? { polarity: task.polarity } : {}),
+    ...(typeof task.critical === "boolean" ? { critical: task.critical } : {}),
+    ...(optionalObject(task.environment) ? { environment: optionalObject(task.environment) } : {}),
+    ...(optionalObject(task.scoring) ? { scoring: optionalObject(task.scoring) } : {}),
+    ...(optionalObject(task.datasetRef) ? { datasetRef: optionalObject(task.datasetRef) } : {}),
+    ...(Array.isArray(task.graderRefs) ? { graderRefs: cloneJson(task.graderRefs.map(rec)) } : {}),
+    ...(optionalObject(task.referenceSolution) ? { referenceSolution: optionalObject(task.referenceSolution) } : {}),
+    rawTask: cloneJson(task),
   };
 }
 
@@ -1148,31 +1190,138 @@ export function normalizeDirectSuiteEntry(raw: JsonObject): WorkflowSuite {
   };
 }
 
-function canonicalGraderForCase(entry: WorkflowSuiteCase): JsonObject {
+function serializePrimaryGrader(entry: WorkflowSuiteCase, previous: JsonObject): JsonObject {
+  const raw = rec(entry.primaryGraderRaw);
+  const hasRaw = Object.keys(raw).length > 0;
+  const rawIsText = str(raw.type) === "text";
+  const rawOp = rawIsText ? str(raw.op) : "";
+  const rawType = str(raw.type);
+  const rawInitialType = rawIsText
+    ? rawOp === "exact"
+      ? "equals"
+      : rawOp === "contains"
+        ? "contains"
+        : rawOp === "regex"
+          ? "regex"
+          : ""
+    : rawType === "equals" || rawType === "contains" || rawType === "regex"
+      ? rawType
+      : "";
   const grader = entry.grader;
+  if (!hasRaw || rawInitialType !== grader.type) {
+    const result: JsonObject = {};
+    if (hasRaw) {
+      for (const key of ["label", "weight", "hardGate", "required", "dimension", "scope"] as const) {
+        if (raw[key] !== undefined) result[key] = raw[key];
+      }
+    }
+    if (grader.type === "equals") {
+      return { ...result, type: "text", op: "exact", value: entry.expected, caseSensitive: grader.ignoreCase === false };
+    }
+    if (grader.type === "contains") {
+      return {
+        ...result,
+        type: "text",
+        op: "contains",
+        value: grader.value ?? entry.expected,
+        caseSensitive: grader.ignoreCase === false,
+      };
+    }
+    const flags = grader.ignoreCase ? "i" : "";
+    return {
+      ...result,
+      type: "text",
+      op: "regex",
+      value: grader.value ?? "",
+      ...(flags ? { flags } : {}),
+    };
+  }
+
+  const result: JsonObject = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (["type", "op", "value", "flags", "caseSensitive", "ignoreCase"].includes(key)) continue;
+    result[key] = cloneJson(value);
+  }
+  const rawCaseSensitive = rawIsText
+    ? (raw.caseSensitive as boolean | undefined) ?? (rawOp === "exact")
+    : raw.ignoreCase === false;
+  const desiredCaseSensitive = grader.ignoreCase === false;
+
   if (grader.type === "equals") {
-    return {
-      type: "text",
-      op: "exact",
-      value: entry.expected,
-      caseSensitive: grader.ignoreCase === false,
-    };
+    const previousReference = rec(previous.referenceSolution);
+    const previousExpected =
+      typeof previousReference.finalOutput === "string"
+        ? previousReference.finalOutput
+        : typeof raw.value === "string"
+          ? raw.value
+          : "";
+    result.type = "text";
+    result.op = "exact";
+    result.value = entry.expected !== previousExpected ? entry.expected : raw.value !== undefined ? cloneJson(raw.value) : entry.expected;
+    if (desiredCaseSensitive !== rawCaseSensitive) {
+      result.caseSensitive = desiredCaseSensitive;
+    } else if (rawIsText && raw.caseSensitive !== undefined) {
+      result.caseSensitive = raw.caseSensitive;
+    } else if (!rawIsText) {
+      result.caseSensitive = desiredCaseSensitive;
+    }
+    return result;
   }
+
   if (grader.type === "contains") {
-    return {
-      type: "text",
-      op: "contains",
-      value: grader.value ?? entry.expected,
-      caseSensitive: grader.ignoreCase === false,
-    };
+    const initialValue = typeof raw.value === "string" ? raw.value : "";
+    result.type = "text";
+    result.op = "contains";
+    result.value = (grader.value ?? "") !== initialValue ? (grader.value ?? "") : raw.value !== undefined ? cloneJson(raw.value) : "";
+    const rawContainsCaseSensitive = rawIsText ? (raw.caseSensitive as boolean | undefined) ?? false : raw.ignoreCase === false;
+    if (desiredCaseSensitive !== rawContainsCaseSensitive) {
+      result.caseSensitive = desiredCaseSensitive;
+    } else if (rawIsText && raw.caseSensitive !== undefined) {
+      result.caseSensitive = raw.caseSensitive;
+    } else if (!rawIsText) {
+      result.caseSensitive = desiredCaseSensitive;
+    }
+    return result;
   }
-  const flags = grader.ignoreCase ? "i" : "";
-  return {
-    type: "text",
-    op: "regex",
-    value: grader.value ?? "",
-    ...(flags ? { flags } : {}),
-  };
+
+  const initialPattern = str(raw.value);
+  result.type = "text";
+  result.op = "regex";
+  result.value = (grader.value ?? "") !== initialPattern ? (grader.value ?? "") : raw.value !== undefined ? raw.value : "";
+  const rawFlags = typeof raw.flags === "string" ? raw.flags : !rawIsText && raw.ignoreCase === true ? "i" : "";
+  if (rawIsText && typeof raw.flags === "string") {
+    if (raw.flags.includes("i") === grader.ignoreCase) {
+      if (raw.flags) result.flags = raw.flags;
+    } else {
+      const nextFlags = `${raw.flags.replace(/i/g, "")}${grader.ignoreCase ? "i" : ""}`;
+      if (nextFlags) result.flags = nextFlags;
+    }
+    return result;
+  }
+  const initialIgnoreCase = rawIsText ? rawFlags.includes("i") : Boolean(raw.ignoreCase);
+  if (grader.ignoreCase !== initialIgnoreCase) {
+    const nextFlags = `${rawFlags.replace(/i/g, "")}${grader.ignoreCase ? "i" : ""}`;
+    if (nextFlags) result.flags = nextFlags;
+  }
+  return result;
+}
+
+function canonicalTaskBase(source: JsonObject): JsonObject {
+  const out: JsonObject = {};
+  for (const key of [
+    "description",
+    "tags",
+    "polarity",
+    "critical",
+    "environment",
+    "scoring",
+    "datasetRef",
+    "graderRefs",
+    "referenceSolution",
+  ] as const) {
+    if (source[key] !== undefined) out[key] = cloneJson(source[key]);
+  }
+  return out;
 }
 
 export function workflowSuiteToCanonical(suite: WorkflowSuite): JsonObject {
@@ -1180,36 +1329,58 @@ export function workflowSuiteToCanonical(suite: WorkflowSuite): JsonObject {
   const previousTasks = arr(raw.tasks).map(rec);
   const byId = new Map(previousTasks.map((task) => [str(task.id), task]));
   const tasks = suite.cases.map((entry, index) => {
-    const previous = byId.get(entry.id) ?? rec(entry.rawTask);
-    const previousTurns = arr(previous.turns);
-    const turns = entry.turns.map((content, index) => {
-      const oldTurn = index < previousTurns.length ? rec(previousTurns[index]) : null;
-      return oldTurn && Object.keys(oldTurn).length > 0 ? { ...oldTurn, content } : { role: "user", content };
+    const source = byId.get(entry.id) ?? rec(entry.rawTask);
+    const previous = { ...canonicalTaskBase(source), ...canonicalTaskBase(rec(entry.rawTask)) };
+    const turns: JsonObject[] = entry.turns.map((content, turnIndex) => {
+      const meta =
+        entry.turnMeta !== undefined
+          ? sanitizeTurnMeta(entry.turnMeta[turnIndex])
+          : undefined;
+      return { ...(meta ?? {}), content };
     });
-    if (turns.length === 0) turns.push({ role: "user", content: "" });
+    if (turns.length === 0) turns.push({ content: "" });
     const graders: JsonObject[] = [];
-    if (entry.primaryGraderEditable !== false) graders.push(canonicalGraderForCase(entry));
-    graders.push(...(entry.extraGraders ?? []).map((grader) => ({ ...grader })));
-    const { id: _oldId, title: _oldTitle, turns: _oldTurns, graders: _oldGraders, ...rest } = previous;
-    return {
-      ...rest,
+    if (entry.primaryGraderEditable !== false) graders.push(serializePrimaryGrader(entry, previous));
+    graders.push(...(entry.extraGraders ?? []).map((grader) => cloneJson(grader)));
+
+    const task: JsonObject = {
       id: entry.id.trim() || `case-${index + 1}`,
       title: entry.title.trim() || entry.id.trim() || "case",
       turns,
       graders,
     };
+    if (entry.description !== undefined && entry.description.length > 0) {
+      task.description = entry.description;
+    }
+    if (entry.tags !== undefined) task.tags = [...entry.tags];
+    if (entry.polarity !== undefined) task.polarity = entry.polarity;
+    if (entry.critical !== undefined) task.critical = entry.critical;
+    if (entry.environment !== undefined) task.environment = cloneJson(entry.environment);
+    if (entry.scoring !== undefined) task.scoring = cloneJson(entry.scoring);
+    if (entry.datasetRef !== undefined) task.datasetRef = cloneJson(entry.datasetRef);
+    if (entry.graderRefs !== undefined) task.graderRefs = cloneJson(entry.graderRefs);
+    if (entry.referenceSolution !== undefined) {
+      const nextReference = cloneJson(entry.referenceSolution);
+      if (
+        typeof nextReference.finalOutput === "string" &&
+        entry.expected !== nextReference.finalOutput
+      ) {
+        nextReference.finalOutput = entry.expected;
+      }
+      task.referenceSolution = nextReference;
+    }
+    return task;
   });
+
   const next: JsonObject = {
-    ...raw,
     schemaVersion: str(raw.schemaVersion, "1.0"),
     id: suite.id.trim() || "suite",
     title: suite.name.trim() || suite.id.trim() || "suite",
     suiteKind: suite.suiteKind || str(raw.suiteKind, "capability"),
     tasks,
   };
-  if (suite.description.trim()) next.description = suite.description.trim();
-  else delete next.description;
-  if (suite.tags?.length) next.tags = suite.tags;
+  if (suite.description) next.description = suite.description;
+  if (suite.tags !== undefined) next.tags = [...suite.tags];
   return next;
 }
 
@@ -1244,28 +1415,68 @@ export function managedInputFromCanonicalSuite(raw: JsonObject): { input: SuiteI
   if (!name) issues.push({ path: "title", message: "Suite title is required" });
   const tasks = arr(source.tasks);
   if (tasks.length === 0) issues.push({ path: "tasks", message: "Suite must contain at least one task" });
-  if (tasks.length > 500) issues.push({ path: "tasks", message: "Suite cannot exceed 500 cases on hosted workspaces" });
+  if (tasks.length > 500) issues.push({ path: "tasks", message: "Suite cannot exceed 500 tasks on hosted workspaces" });
   const cases: WorkflowSuiteCase[] = [];
   tasks.forEach((item, index) => {
     const task = rec(item);
     const taskId = str(task.id, `case-${index + 1}`);
     const base = `tasks[${index}]`;
+    if (task.environment !== undefined) {
+      issues.push({
+        path: `${base}.environment`,
+        message: `Task ${taskId} defines an environment; hosted managed workspaces do not store task environments. Use a direct self-hosted server.`,
+      });
+    }
+    if (task.scoring !== undefined && Object.keys(rec(task.scoring)).length > 0) {
+      issues.push({
+        path: `${base}.scoring`,
+        message: `Task ${taskId} defines scoring; hosted managed workspaces use fixed text grading. Use a direct self-hosted server.`,
+      });
+    }
+    if (task.datasetRef !== undefined) {
+      issues.push({
+        path: `${base}.datasetRef`,
+        message: `Task ${taskId} defines a dataset reference; hosted managed workspaces do not store dataset references. Use a direct self-hosted server.`,
+      });
+    }
+    if (Array.isArray(task.graderRefs) && task.graderRefs.length > 0) {
+      issues.push({
+        path: `${base}.graderRefs`,
+        message: `Task ${taskId} defines grader references; hosted managed workspaces do not store grader references. Use a direct self-hosted server.`,
+      });
+    }
+    const reference = rec(task.referenceSolution);
+    const referenceKeys = Object.keys(reference).filter((key) => key !== "finalOutput");
+    if (referenceKeys.length > 0) {
+      issues.push({
+        path: `${base}.referenceSolution`,
+        message: `Task ${taskId} has reference solution fields hosted managed workspaces cannot store (${referenceKeys.join(", ")}). Use a direct self-hosted server.`,
+      });
+    }
     const turns = arr(task.turns);
     if (turns.length !== 1) {
       issues.push({
         path: `${base}.turns`,
-        message: `Task ${taskId} has ${turns.length} turns; hosted managed workspaces support single-turn cases. Use a direct self-hosted server for multi-turn suites.`,
+        message: `Task ${taskId} has ${turns.length} turns; hosted managed workspaces support single-turn tasks. Use a direct self-hosted server for multi-turn suites.`,
       });
     }
     const graders = arr(task.graders).map(rec);
-    const textGraders = graders.filter(
-      (grader) => str(grader.type) === "text" && ["exact", "contains", "regex"].includes(str(grader.op)),
-    );
-    const otherGraders = graders.filter((grader) => !textGraders.includes(grader));
-    if (textGraders.length === 0) {
+    const supportedText = graders.filter((grader) => {
+      const type = str(grader.type);
+      if (type === "text") return ["exact", "contains", "regex"].includes(str(grader.op));
+      return ["equals", "contains", "regex"].includes(type);
+    });
+    const otherGraders = graders.filter((grader) => !supportedText.includes(grader));
+    if (supportedText.length === 0) {
       issues.push({
         path: `${base}.graders`,
         message: `Task ${taskId} has no text grader (equals/contains/regex). Non-text graders are only supported on direct self-hosted servers.`,
+      });
+    }
+    if (supportedText.length > 1) {
+      issues.push({
+        path: `${base}.graders`,
+        message: `Task ${taskId} has ${supportedText.length} text graders; hosted managed workspaces bind one text grader per task. Use a direct self-hosted server for multiple graders.`,
       });
     }
     if (otherGraders.length > 0) {
@@ -1274,24 +1485,54 @@ export function managedInputFromCanonicalSuite(raw: JsonObject): { input: SuiteI
         message: `Task ${taskId} has ${otherGraders.length} grader(s) that hosted managed workspaces cannot bind. Use a direct self-hosted server for advanced graders.`,
       });
     }
-    const primary = textGraders[0];
+    const primary = supportedText[0];
     if (!primary) return;
-    const op = str(primary.op);
+    const primaryType = str(primary.type);
+    const op = primaryType === "text" ? str(primary.op) : primaryType === "equals" ? "exact" : primaryType;
     const ref = rec(task.referenceSolution);
     let grader: Grader;
     let expected = ref.finalOutput !== undefined ? str(ref.finalOutput) : "";
     if (op === "exact") {
-      grader = { type: "equals", ignoreCase: primary.caseSensitive === false };
-      if (!expected && typeof primary.value === "string") expected = primary.value;
+      if (typeof primary.value === "string" && !expected) expected = primary.value;
+      if (typeof primary.value !== "string" && primary.value !== undefined && !ref.finalOutput) {
+        issues.push({
+          path: `${base}.graders`,
+          message: `Task ${taskId} uses a non-string exact-match value that hosted managed workspaces cannot store. Use a direct self-hosted server.`,
+        });
+      }
+      grader = {
+        type: "equals",
+        ignoreCase: primaryType === "text" ? primary.caseSensitive === false : primary.ignoreCase !== false,
+      };
     } else if (op === "contains") {
+      const value = primary.value;
+      if (typeof value !== "string") {
+        issues.push({
+          path: `${base}.graders`,
+          message: `Task ${taskId} uses a contains grader that is not a single string; hosted managed workspaces cannot preserve multiple or non-string values. Use a direct self-hosted server.`,
+        });
+      }
       grader = {
         type: "contains",
-        value: typeof primary.value === "string" ? primary.value : Array.isArray(primary.value) ? primary.value.map(String).join(" ") : "",
-        ignoreCase: primary.caseSensitive === undefined ? true : primary.caseSensitive === false,
+        value: typeof value === "string" ? value : "",
+        ignoreCase: primaryType === "text" ? (primary.caseSensitive === undefined ? true : primary.caseSensitive === false) : primary.ignoreCase !== false,
       };
-      if (!expected) expected = grader.value ?? "";
+      if (!expected && grader.value) expected = grader.value;
     } else {
-      grader = { type: "regex", value: str(primary.value), ignoreCase: str(primary.flags).includes("i") };
+      const flags = primaryType === "text" ? str(primary.flags) : primary.ignoreCase === true ? "i" : "";
+      if (/[^i]/.test(flags)) {
+        issues.push({
+          path: `${base}.graders`,
+          message: `Task ${taskId} uses regex flags "${flags}" that hosted managed workspaces cannot preserve (only case-insensitive matching). Use a direct self-hosted server.`,
+        });
+      }
+      if (typeof primary.value !== "string") {
+        issues.push({
+          path: `${base}.graders`,
+          message: `Task ${taskId} uses a regex grader without a string pattern. Hosted managed workspaces require a string pattern.`,
+        });
+      }
+      grader = { type: "regex", value: str(primary.value), ignoreCase: flags.includes("i") };
     }
     const firstTurn = turns[0];
     cases.push({
@@ -1453,7 +1694,7 @@ export function normalizeManagedBaseline(raw: JsonObject, activeId?: string): Wo
   return {
     id,
     runId: str(source.runId),
-    label: str(source.label, source.runId ? `run ${str(source.runId).slice(0, 8)}` : "Baseline"),
+    label: str(source.label, source.runId ? `job ${str(source.runId).slice(0, 8)}` : "Baseline"),
     active: source.active === true || source.isActive === true || (activeId !== undefined && id === activeId),
     ...(source.suiteId ? { suiteId: str(source.suiteId) } : {}),
     ...(source.scopeKey ? { scopeKey: str(source.scopeKey) } : {}),
@@ -1473,7 +1714,7 @@ export function normalizeDirectBaseline(raw: JsonObject, activeId?: string): Wor
   return {
     id,
     runId: str(source.runId, source.baselineRunId ? str(source.baselineRunId) : ""),
-    label: str(source.label ?? source.note, source.runId ? `run ${str(source.runId).slice(0, 8)}` : id),
+    label: str(source.label ?? source.note, source.runId ? `job ${str(source.runId).slice(0, 8)}` : id),
     active: source.active === true || source.isActive === true || (activeId !== undefined && id === activeId),
     ...(source.suiteId ? { suiteId: str(source.suiteId) } : {}),
     ...(source.scopeKey ? { scopeKey: str(source.scopeKey) } : {}),
@@ -2569,7 +2810,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     },
     async revertSuite() {
       return unsupported(
-        "Direct server revisions are derived from recorded runs and do not store suite snapshots.",
+        "Direct server revisions are derived from recorded jobs and do not store suite snapshots.",
         "Import the earlier suite JSON (Export from the desired revision or restore the file) to revert.",
       );
     },
@@ -2683,7 +2924,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
       if (input.runnerId) {
         unsupported(
           "Private runner assignment is only available on hosted Spectra workspaces.",
-          "Run plan executions locally on the direct server; its targets and credentials stay on that server.",
+          "Run plan jobs locally on the direct server; its targets and credentials stay on that server.",
         );
       }
       const result = await directApi.launchPlanExecution(connection, token, {
@@ -2783,7 +3024,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     async listGraders() {
       return unsupported(
         "Grader library CRUD and qualification are only available on hosted Spectra workspaces.",
-        "On direct servers, deterministic graders are defined per case in suite files. The old direct console's grader creation was local-only and never persisted.",
+        "On direct servers, deterministic graders are defined per task in suite files. The old direct console's grader creation was local-only and never persisted.",
       );
     },
     async createGrader() {
@@ -2931,7 +3172,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     },
     async syncRegressions() {
       return unsupported(
-        "Syncing regressions from a run is a hosted workflow endpoint.",
+        "Syncing regressions from a job is a hosted workflow endpoint.",
         "Direct self-hosted servers expose regressions created by compare/plan workflows at /api/regressions and triage at /api/regression-triage.",
       );
     },
@@ -2978,7 +3219,7 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     },
     async listCaptures() {
       return unsupported(
-        "Hosted capture records and draft/publish case workflow are not stored by direct self-hosted servers.",
+        "Hosted capture records and draft/publish task workflow are not stored by direct self-hosted servers.",
         "Use trial capture review below, or the direct captures API (/api/captures/review, /api/captures/trial).",
       );
     },
@@ -2987,15 +3228,15 @@ export function createDirectWorkflowClient(connection: DirectConnection, token: 
     },
     async previewCapture() {
       return unsupported(
-        "Hosted capture preview requires a hosted run and case.",
-        "Use direct trial capture review with a run ID, task ID, and trial number.",
+        "Hosted capture preview requires a hosted job and task.",
+        "Use direct trial capture review with a job ID, task ID, and trial number.",
       );
     },
     async createCapture() {
       return unsupported("Hosted capture records are not stored by direct self-hosted servers.");
     },
     async draftCaptureCase() {
-      return unsupported("Hosted capture draft cases are not supported on direct self-hosted servers.");
+      return unsupported("Hosted capture draft tasks are not supported on direct self-hosted servers.");
     },
     async publishCapture() {
       return unsupported("Hosted capture publish is not supported on direct self-hosted servers.");

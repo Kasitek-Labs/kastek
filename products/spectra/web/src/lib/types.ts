@@ -647,7 +647,20 @@ export interface WorkflowSuiteCase {
   grader: Grader;
   /** False when the original task only had non-text graders that the text editor preserves verbatim. */
   primaryGraderEditable?: boolean;
+  /** Full canonical primary grader, retained so metadata and complex values survive editing. */
+  primaryGraderRaw?: JsonObject;
+  /** Canonical per-turn metadata aligned with `turns`; `undefined` entries are plain prompt turns. */
+  turnMeta?: Array<JsonObject | undefined>;
   extraGraders?: JsonObject[];
+  description?: string;
+  tags?: string[];
+  polarity?: "positive" | "negative";
+  critical?: boolean;
+  environment?: JsonObject;
+  scoring?: JsonObject;
+  datasetRef?: JsonObject;
+  graderRefs?: JsonObject[];
+  referenceSolution?: JsonObject;
   rawTask?: JsonObject;
 }
 

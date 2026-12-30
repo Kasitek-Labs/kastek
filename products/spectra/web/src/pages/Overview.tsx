@@ -31,7 +31,7 @@ export function OverviewPage() {
       <section className="stat-grid" aria-label="Workspace usage">
         <Link to="/runs" className="stat-card stat-link">
           <span className="stat-label">
-            Runs <Icon name="ArrowUpRight" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
+            Jobs <Icon name="ArrowUpRight" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
           </span>
           <strong>{usage ? usage.runCount : "—"}</strong>
           <small>{usage ? `${usage.runsToday} today` : " "}</small>
@@ -54,9 +54,9 @@ export function OverviewPage() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Recent runs</h2>
+          <h2>Recent jobs</h2>
           <Button asChild variant="ghost" size="sm">
-            <Link to="/runs">All runs</Link>
+            <Link to="/runs">All jobs</Link>
           </Button>
         </div>
         {runsQuery.loading && !runsQuery.data ? (
@@ -64,13 +64,13 @@ export function OverviewPage() {
         ) : runsQuery.error ? (
           <ErrorBanner error={runsQuery.error} onRetry={runsQuery.reload} />
         ) : (runsQuery.data?.runs.length ?? 0) === 0 ? (
-          <EmptyState title="No runs yet" />
+          <EmptyState title="No jobs yet" />
         ) : (
           <div className="table-wrap">
             <Table className="data-table">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Run</TableHead>
+                  <TableHead>Job</TableHead>
                   <TableHead>Suite</TableHead>
                   <TableHead>Target</TableHead>
                   <TableHead>Status</TableHead>

@@ -64,7 +64,7 @@ export function TriagePage() {
   const sync = async (event: FormEvent) => {
     event.preventDefault();
     if (!runId.trim()) return;
-    const result = await action.run(() => client.syncRegressions(runId.trim()), "Regressions synced from run.");
+    const result = await action.run(() => client.syncRegressions(runId.trim()), "Regressions synced from job.");
     if (result) {
       query.reload();
       setRunId("");
@@ -94,7 +94,7 @@ export function TriagePage() {
         {mode === "managed" && canEdit ? (
           <div className="page-actions">
             <Button variant="outline" size="sm" type="button" onClick={() => setSyncOpen(true)}>
-              Sync from run
+              Sync from job
             </Button>
           </div>
         ) : null}
@@ -105,7 +105,7 @@ export function TriagePage() {
       <section className="panel stack">
         <div className="toolbar">
           <div className="inline-filter">
-            <Input type="search" aria-label="Search regressions" placeholder="Search case, run, title…" value={q} onChange={(event) => setQ(event.target.value)} />
+            <Input type="search" aria-label="Search regressions" placeholder="Search task, job, title…" value={q} onChange={(event) => setQ(event.target.value)} />
           </div>
           <Select
             value={status || ANY_FILTER}
@@ -153,12 +153,12 @@ export function TriagePage() {
               actions={
                 mode === "managed" && canEdit ? (
                   <Button variant="outline" size="sm" type="button" onClick={() => setSyncOpen(true)}>
-                    Sync from run
+                    Sync from job
                   </Button>
                 ) : undefined
               }
             >
-              Regressions appear here when a run fails against a baseline.
+              Regressions appear here when a job fails against a baseline.
             </EmptyState>
           )
         ) : null}
@@ -169,7 +169,7 @@ export function TriagePage() {
                   <TableHead>Regression</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Owner</TableHead>
-                  <TableHead>Run</TableHead>
+                  <TableHead>Job</TableHead>
                   <TableHead>Waiver / resolution</TableHead>
                   <TableHead>Updated</TableHead>
                 </TableRow>
@@ -206,19 +206,19 @@ export function TriagePage() {
       </section>
 
       {syncOpen ? (
-        <Modal title="Sync regressions from run" onClose={() => { if (!action.busy) setSyncOpen(false); }}>
+        <Modal title="Sync regressions from job" onClose={() => { if (!action.busy) setSyncOpen(false); }}>
           <form className="form-stack" onSubmit={sync}>
             {recentRunsQuery.loading && !recentRunsQuery.data ? (
-              <Loading label="Loading recent runs…" />
+              <Loading label="Loading recent jobs…" />
             ) : recentRuns.length > 0 ? (
               <div className="field">
-                <Label htmlFor="triage-sync-run-select">Recent run</Label>
+                <Label htmlFor="triage-sync-run-select">Recent job</Label>
                 <Select
                   value={recentRuns.some((r) => r.id === runId) ? runId : undefined}
                   onValueChange={setRunId}
                 >
                   <SelectTrigger id="triage-sync-run-select">
-                    <SelectValue placeholder="Choose a run…" />
+                    <SelectValue placeholder="Choose a job…" />
                   </SelectTrigger>
                   <SelectContent>
                     {recentRuns.map((run) => (
@@ -230,15 +230,15 @@ export function TriagePage() {
                 </Select>
               </div>
             ) : (
-              <p className="muted small">No runs in this workspace yet. Run a suite first or paste a run ID below.</p>
+              <p className="muted small">No jobs in this workspace yet. Run a suite first or paste a job ID below.</p>
             )}
             <div className="field">
-              <Label htmlFor="triage-sync-run-id">Run ID</Label>
+              <Label htmlFor="triage-sync-run-id">Job ID</Label>
               <Input
                 id="triage-sync-run-id"
                 value={runId}
                 onChange={(event) => setRunId(event.target.value)}
-                placeholder={recentRuns.length > 0 ? "Selected run ID or paste another" : "Paste a run ID"}
+                placeholder={recentRuns.length > 0 ? "Selected job ID or paste another" : "Paste a job ID"}
               />
             </div>
             <div className="page-actions">
@@ -352,9 +352,9 @@ export function RegressionDetailPage() {
                 ["Status", <StatusPill key="s" status={regression.status} />],
                 ["Owner", regression.ownerId ?? "unassigned"],
                 ["Suite", regression.suiteId ?? "—"],
-                ["Case", regression.caseId ?? "—"],
+                ["Task", regression.caseId ?? "—"],
                 [
-                  "Run",
+                  "Job",
                   regression.runId ? (
                     mode === "managed" ? (
                       <Link key="run" to={`/runs/${encodeURIComponent(regression.runId)}`}>{regression.runId}</Link>
@@ -365,7 +365,7 @@ export function RegressionDetailPage() {
                     "—"
                   ),
                 ],
-                ["Baseline run", regression.baselineRunId ?? "—"],
+                ["Baseline job", regression.baselineRunId ?? "—"],
                 ["Created", formatDate(regression.createdAt)],
                 ["Updated", formatDate(regression.updatedAt)],
               ]}
@@ -395,7 +395,7 @@ export function RegressionDetailPage() {
               <>
                 <Notice tone="warning">
                   This regression has a recorded waiver. Waiving records acceptance and history without rewriting the failing trial result or
-                  changing the run verdict.
+                  changing the job verdict.
                 </Notice>
                 <JsonPreview value={regression.waiver} />
               </>

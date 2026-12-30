@@ -913,7 +913,7 @@ function RunnersPanel() {
     if (!clear && !runnerIdValue) return;
     const result = await action.run(
       () => client.assignRunRunner(assignRunId.trim(), runnerIdValue),
-      clear ? "Run cleared from private runner (managed workers will execute it)." : "Run assigned to private runner. In-flight trials are not interrupted.",
+      clear ? "Job cleared from private runner (managed workers will execute it)." : "Job assigned to private runner. In-flight trials are not interrupted.",
     );
     if (result) {
       setAssignRunId("");
@@ -990,7 +990,7 @@ function RunnersPanel() {
                 setAssignOpen(true);
               }}
             >
-              Assign run
+              Assign job
             </Button>
           ) : null}
           <Button variant="outline" size="sm" type="button" onClick={runnersQuery.reload}>
@@ -1203,13 +1203,13 @@ function RunnersPanel() {
       ) : null}
 
       {assignOpen && canRun ? (
-        <Modal title="Assign run to runner" onClose={() => setAssignOpen(false)} wide>
+        <Modal title="Assign job to runner" onClose={() => setAssignOpen(false)} wide>
           <div className="stack">
             <p className="muted small">In-flight trials stay on their original runner; remaining trials use the new runner.</p>
             <div className="field-row">
               <Label className="field field-grow">
-                <span>Run ID</span>
-                <Input value={assignRunId} onChange={(event) => setAssignRunId(event.target.value)} placeholder="run id" />
+                <span>Job ID</span>
+                <Input value={assignRunId} onChange={(event) => setAssignRunId(event.target.value)} placeholder="job id" />
               </Label>
               <div className="field field-grow">
                 <Label htmlFor="runner-assign-id">Private runner</Label>
@@ -1251,7 +1251,7 @@ function RunnersPanel() {
         <Modal title={`Execution boundary — ${boundaryRunner?.name ?? boundaryRunnerId}`} onClose={() => setBoundaryRunnerId(null)} wide>
           <div className="stack" data-testid={`runner-boundary-${boundaryRunnerId}`}>
             <p className="muted small">
-              <strong>Leaves the workspace:</strong> case prompts/inputs, expected outputs, grader definitions, plan IDs, target name/kind/config and
+              <strong>Leaves the workspace:</strong> task prompts/inputs, expected outputs, grader definitions, plan IDs, target name/kind/config and
               credential reference names. <strong>Stays local to the runner:</strong> target credential values (<code>SPECTRA_RUNNER_SECRET_&lt;REF&gt;</code>).
               <strong> Returns to the workspace:</strong> actual output, latency, cost and bounded error text; the hosted server recomputes grades,
               pass/fail, verdicts and canonical fingerprints.
@@ -1271,10 +1271,10 @@ function RunnersPanel() {
               return (
                 <div className="revision-row" key={String(job.trialId)}>
                   <div>
-                    <strong>{String(job.caseTitle ?? job.caseId ?? "case")}</strong> <code className="muted">{String(job.caseId ?? "")}</code>{" "}
+                    <strong>{String(job.caseTitle ?? job.caseId ?? "task")}</strong> <code className="muted">{String(job.caseId ?? "")}</code>{" "}
                     <StatusPill status={String(job.status ?? "queued")} />
                     <div className="muted small">
-                      run <code>{String(job.runId ?? "")}</code> · trial <code>{String(job.trialId ?? "")}</code> · worker{" "}
+                      job <code>{String(job.runId ?? "")}</code> · trial <code>{String(job.trialId ?? "")}</code> · worker{" "}
                       <code>{String(job.workerId ?? "unclaimed")}</code>
                     </div>
                     <div className="small" data-testid="runner-job-outbound">
