@@ -104,6 +104,9 @@ export function ChannelKindLauncher({
         >
           <ChannelKindLogo kind={item.kind} />
           <span className="channel-kind-label">{item.label}</span>
+          <span className="channel-kind-action" aria-hidden="true">
+            <Icon name="Plus" size={15} />
+          </span>
         </button>
       ))}
     </div>
