@@ -853,4 +853,10 @@ button.shell-server:hover, .shell-server.is-open { background: var(--kt-hover); 
   .channel-fb-button:hover { background: #166fe5; color: #fff; border-color: #166fe5; }
   .channel-inline-link { background: transparent; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--kt-accent); cursor: pointer; text-decoration: underline; }
   .channel-advanced-disclosure { border-top: 1px solid var(--kt-line); padding-top: 10px; }
+  .channel-asset-list { display: flex; flex-direction: column; gap: 6px; }
+  .channel-asset-card { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-surface); cursor: pointer; }
+  .channel-asset-card:hover { background: var(--kt-hover); }
+  .channel-asset-card[data-selected="true"] { border-color: var(--kt-accent); box-shadow: inset 0 0 0 1px var(--kt-accent); background: var(--kt-hover); }
+  .channel-asset-card[data-disabled="true"] { opacity: .6; cursor: not-allowed; }
+  .channel-asset-card input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 }

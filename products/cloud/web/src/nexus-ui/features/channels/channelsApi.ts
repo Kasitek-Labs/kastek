@@ -14,6 +14,8 @@ import type {
   ChannelUpdateInput,
   ChannelWebhookSecretRotation,
   DeleteChannelResponse,
+  MetaChannelOAuthSession,
+  MetaChannelOAuthStartResult,
 } from "./types";
 
 export interface ChannelRequestOptions {
@@ -112,6 +114,45 @@ export const channelsApi = {
     const response = await apiV1<RawChannelResponse>(
       "POST",
       `/v1/agents/${encodeURIComponent(agentId)}/channels/whatsapp/embedded-signup`,
+      input,
+      { signal },
+    );
+    return channelCreateResult(response);
+  },
+
+  startMetaOAuth(
+    agentId: string,
+    kind: "facebook" | "instagram",
+    signal?: AbortSignal,
+  ): Promise<MetaChannelOAuthStartResult> {
+    return apiV1<MetaChannelOAuthStartResult>(
+      "POST",
+      `/v1/agents/${encodeURIComponent(agentId)}/channels/meta/oauth/start`,
+      { kind },
+      { signal },
+    );
+  },
+
+  getMetaOAuthSession(
+    state: string,
+    signal?: AbortSignal,
+  ): Promise<MetaChannelOAuthSession> {
+    return apiV1<MetaChannelOAuthSession>(
+      "GET",
+      `/v1/channels/meta/oauth/sessions/${encodeURIComponent(state)}`,
+      undefined,
+      { signal },
+    );
+  },
+
+  async selectMetaOAuthAsset(
+    state: string,
+    input: { assetId: string; name?: string },
+    signal?: AbortSignal,
+  ): Promise<ChannelCreateResult> {
+    const response = await apiV1<RawChannelResponse>(
+      "POST",
+      `/v1/channels/meta/oauth/sessions/${encodeURIComponent(state)}/select`,
       input,
       { signal },
     );
