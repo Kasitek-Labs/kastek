@@ -23,18 +23,11 @@ pnpm verify:boundaries
 
 ## Landing page
 
-`src/app/page.tsx` renders the approved landing design as native Next.js components in
-`src/components/landing/`. The standalone exploration remains in `designs/labs-landing/`.
-Production assets live in `public/labs-landing/assets/`; styles are scoped to `.labs-landing`
-to avoid changing the other Labs routes.
+`src/app/page.tsx` renders the live homepage (**KasiTek Labs | Applied AI Lab** — *"AI systems for real-world work."*) using `src/components/landing/landing-page.tsx`, shared chrome (`src/components/site-header.tsx` and `src/components/site-footer.tsx`), and styles in `homepage.module.css` and `showcase.css`.
 
-The homepage links to signup and to static product pages at `/products/growth`,
-`/products/agents` and `/products/agencies`. Product copy, links and preview steps live
-in `src/components/landing/products.ts`. The tours use labelled sample images from
-`public/products`. The preview dialog supports Escape and a close button.
+The homepage links to signup and to static product pages at `/products/growth`, `/products/agents` and `/products/agencies`. Product copy, links and preview steps live in `src/components/landing/products.ts` and `src/components/landing/product-tour.tsx`. Active homepage graphics live in `public/labs-landing/` (`growth.svg`, `agents.svg`, `agencies.svg`, `mountains.jpg`, `stone.jpg`), and product tour images live in `public/products/`. The preview dialog supports Escape and a close button.
 
-Company and project enquiries stay on Labs routes. Legacy links to `/playground`, `/demo` and `/pricing` temporarily redirect to the homepage product section.
-Pricing remains on the individual product sites.
+Company and project enquiries stay on Labs routes. Legacy links to `/playground`, `/demo` and `/pricing` temporarily redirect to the homepage product section. Pricing remains on the individual product sites.
 
 ## Configuration
 
@@ -54,51 +47,3 @@ Pricing remains on the individual product sites.
 
 Moving the source into this repository does not change the hosting project, domains, or deployed
 environment. Those remain separate cutover work.
-
-## Landing migration release record
-
-- Change and owner: approved design moved to the Labs homepage at the owner's request.
-- Risk and surface: standard; Labs homepage presentation, animations and product navigation.
-- Release identity: not applicable to this local source change; no deployment or release tag created.
-- API, schema, migrations and permissions: not applicable; demonstration data is illustrative.
-- Analytics and success metrics: no new events; verify each product CTA resolves to its configured
-  domain. Widget configuration is explicit. No hosted publication was enabled by this source change.
-- Structured logs, dashboards and alerts: not applicable; no server behavior changed.
-- Documentation: this README records implementation ownership, local commands and destinations.
-- Validation: production build, focused landing lint, product-boundary checks, browser checks at
-  320, 390, 768, 1024 and 1440 pixels, and repeated client navigation away and back passed.
-  Full app lint reports an existing `react-hooks/set-state-in-effect` error in
-  `project-enquiry-form.tsx`.
-- Rollout: source changes only. Hosting and DNS changes are separate work.
-- Rollback: restore the previous homepage, shared navigation and URL configuration; remove the
-  landing-only components, assets and GSAP dependency together.
-- Post-release review: not applicable until a deployment is scheduled.
-
-## Product navigation cleanup
-
-- Change and risk: low; remove the Growth/Agency scene-label and playback strips, make all
-  three product links visible buttons, restore the hand cursor, and keep the Agency button
-  clear of its mobile client tabs.
-- Documentation: product URLs and preview-control behavior are recorded above.
-- Analytics: not applicable; existing navigation destinations are unchanged. Structured logs,
-  metrics, API/schema changes, migrations and permissions: not applicable.
-- Validation: focused component/runtime ESLint, production build with TypeScript, and product
-  boundaries passed. Browser checks at 320, 390, 768, 1024 and 1440 pixels confirmed 44-pixel
-  button targets, pointer cursors, configured URLs, no horizontal overflow or Agency-tab overlap,
-  and removed playback strips. Growth view selection and Agency client selection worked with
-  motion disabled.
-- Version, rollout and post-release review: not applicable; local source and preview only.
-  Rollback: revert this navigation/presentation change together, including its runtime cleanup.
-
-## Website chat publication
-
-The owner's supplied embed selects the Labs homepage publication above. This is a low-risk
-website configuration change; API/schema changes, migrations, new analytics, structured logs,
-metrics and release identity are not applicable. No deployment or hosted access-policy change
-is included. Rollback or disable chat by setting an empty deployment-ID override.
-
-Validation: focused ESLint, production build/TypeScript, product boundaries and configuration
-checks passed. The hosted script returned HTTP 200 and its launcher opened locally. The
-publication API rejects `http://127.0.0.1:3007` with `ORIGIN_DENIED`, so message delivery could
-not be verified from this preview. Verify chat on the publication's allowed production origin
-at rollout; no origin permissions were changed by this source update.

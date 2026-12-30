@@ -18,8 +18,7 @@ The unified development branch remains `rewrite`.
 | `packages/docs-help/` | Shared in-app help topic map and public docs URL resolver |
 | `services/analytics/` | Analytics API, workers, contracts registry and migrations |
 | `infra/identity-ory/`, `infra/observability/` | Shared identity and telemetry configuration |
-| `designs/` | Design previews, storyboards and source references, outside runtime builds |
-| `docs/` | Repository-wide operations, source provenance and imported program records |
+| `docs/` | Repository-wide operations, agent corpora (`docs/agents/`), source provenance and imported program records |
 | `scripts/` | Workspace tooling and boundary checks |
 
 Backend source, migrations, tests and process scripts stay under their owning `api/` package.
