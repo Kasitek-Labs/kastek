@@ -846,6 +846,14 @@
     min-width: 0;
   }
 
+  /* The product wrapper owns the border and scrolling for wrapped tables. */
+  :where(.spectra-console-root:not(.spectra-public-surface)) .table-wrap > [data-slot="table-container"] {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
   :where(.spectra-console-root:not(.spectra-public-surface)) .data-table {
     width: 100%;
     border-collapse: collapse;
