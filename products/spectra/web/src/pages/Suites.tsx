@@ -456,19 +456,44 @@ function RevisionsPanel({
 }
 
 function NewSuiteModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+  const { client } = useWorkflow();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const create = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await client.createSuite({ name: name.trim(), description: description.trim(), cases: [] });
+      onCreated(result.id);
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <Modal title="New suite" onClose={onClose} xl>
-      <SuiteEditor
-        isNew
-        suite={null}
-        revisions={[]}
-        revisionsLoading={false}
-        revisionsError={null}
-        onReload={() => undefined}
-        onReloadRevisions={() => undefined}
-        onCreated={onCreated}
-        onDeleted={onClose}
-      />
+    <Modal title="New suite" onClose={onClose}>
+      <form className="form-stack" onSubmit={create}>
+        <ErrorBanner error={error} />
+        <div className="field">
+          <Label htmlFor="new-suite-name">Name</Label>
+          <Input id="new-suite-name" autoFocus required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
+        </div>
+        <div className="field">
+          <Label htmlFor="new-suite-description">Description (optional)</Label>
+          <Textarea id="new-suite-description" maxLength={2000} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} />
+        </div>
+        <div className="page-actions">
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button type="submit" disabled={busy || !name.trim()}>{busy ? "Creating…" : "Create suite"}</Button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -515,6 +540,7 @@ function SuiteEditor({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [revertTarget, setRevertTarget] = useState<WorkflowSuiteRevision | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [taskEditorOpen, setTaskEditorOpen] = useState(false);
   const [staleConflict, setStaleConflict] = useState(false);
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const [submitted, setSubmitted] = useState(false);
@@ -595,6 +621,7 @@ function SuiteEditor({
     const next = blankCase(draft.cases);
     updateDraft((current) => ({ ...current, cases: [...current.cases, next] }));
     setSelectedIndex(draft.cases.length);
+    setTaskEditorOpen(true);
     resetInteractionState();
   };
 
@@ -612,6 +639,7 @@ function SuiteEditor({
     copy.title = `${copy.title || "Task"} copy`;
     updateDraft((current) => ({ ...current, cases: [...current.cases, copy] }));
     setSelectedIndex(draft.cases.length);
+    setTaskEditorOpen(true);
     resetInteractionState();
   };
 
@@ -958,7 +986,7 @@ function SuiteEditor({
         ) : null}
       </div>
 
-      <div className="suite-editor-grid">
+      <div>
         <aside className="suite-case-nav" aria-label="Tasks">
           <div className="suite-nav-head">
             <h2>Tasks</h2>
@@ -975,7 +1003,7 @@ function SuiteEditor({
                   variant="ghost"
                   className={`suite-case-button ${index === activeIndex ? "active" : ""}`}
                   aria-current={index === activeIndex ? "true" : undefined}
-                  onClick={() => setSelectedIndex(index)}
+                  onClick={() => { setSelectedIndex(index); setTaskEditorOpen(true); }}
                 >
                   <span className="mono small">{String(index + 1).padStart(2, "0")}</span>
                   <span className="suite-case-button-main">
@@ -998,8 +1026,9 @@ function SuiteEditor({
             </Button>
           ) : null}
         </aside>
-        <div className="suite-case-pane">
-          {activeCase ? (
+        {taskEditorOpen && activeCase ? (
+          <Modal title="Edit task" onClose={() => setTaskEditorOpen(false)} xl>
+          <div className="suite-case-pane">
             <SuiteTaskEditor
               key={`${activeIndex}:${resetKey}`}
               item={activeCase}
@@ -1018,10 +1047,10 @@ function SuiteEditor({
               onTouch={touch}
               onJsonError={handleJsonError}
             />
-          ) : (
-            <EmptyState title="No task selected">Add a task to start editing.</EmptyState>
-          )}
-        </div>
+          </div>
+          <div className="page-actions"><Button type="button" onClick={() => setTaskEditorOpen(false)}>Done</Button></div>
+          </Modal>
+          ) : null}
       </div>
 
       <ValidationFeedback
@@ -1199,7 +1228,7 @@ export function SuiteDetailPage() {
           <div>
             <span className="eyebrow">Suite authoring</span>
             <h1>New suite</h1>
-            <p className="muted">Define tasks, messages and graders, then publish.</p>
+            <p className="muted">Create a suite, then add tasks.</p>
           </div>
         </header>
         {canEdit ? (

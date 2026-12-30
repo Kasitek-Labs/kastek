@@ -601,3 +601,18 @@ test("durable leases: requeue before dispatch, fail closed after uncertain dispa
   assert.equal(finished?.status, "completed");
   assert.equal(finished?.passedCases, 3);
 });
+
+
+test("create an empty suite before adding tasks", async () => {
+  const { app } = await createTestApp();
+  try {
+    const { workspaceId } = await session(app, "suite-author@example.com");
+    const result = await app.inject({
+      method: "POST", url: `/api/workspaces/${workspaceId}/suites`,
+      headers: as("suite-author@example.com"), payload: { name: "Customer support" },
+    });
+    assert.equal(result.statusCode, 201, result.body);
+    assert.deepEqual(result.json().suite.cases, []);
+    assert.equal(result.json().suite.name, "Customer support");
+  } finally { await app.close(); }
+});

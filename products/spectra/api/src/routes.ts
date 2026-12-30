@@ -70,7 +70,7 @@ function parseLimit(value: unknown, fallback: number, max: number): number {
 const suiteInput = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).optional(),
-  cases: z.array(z.unknown()).min(1).max(500),
+  cases: z.array(z.unknown()).max(500).default([]),
 });
 
 const targetInput = z.object({
@@ -391,7 +391,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
     const ctx = await canEdit(request, workspaceId);
     const body = suiteInput.parse(request.body ?? {});
-    const cases = validateSuiteCases(body.cases);
+    const cases = body.cases.length ? validateSuiteCases(body.cases) : [];
     const suite = await store.createSuite({
       workspaceId,
       name: body.name,

@@ -231,10 +231,12 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
       await page.waitForURL("**/direct/suites");
       await page.getByRole("button", { name: "New suite" }).click();
       await page.getByRole("dialog", { name: "New suite" }).waitFor();
-      await page.locator("summary").filter({ hasText: /^Suite options$/ }).click();
-      await page.getByLabel("Suite id").fill("refund-check");
-      await page.getByLabel("Suite name", { exact: true }).fill("Refund policy replies");
-      await page.getByLabel("Description", { exact: true }).fill("Created in the direct suite editor");
+      await page.getByLabel("Name", { exact: true }).fill("Refund policy replies");
+      await page.getByLabel("Description (optional)").fill("Created in the direct suite editor");
+      await page.getByRole("button", { name: "Create suite", exact: true }).click();
+      await page.waitForURL("**/direct/suites/refund-policy-replies");
+      await expect(page.locator(".suite-case-button")).toHaveCount(0);
+      await page.getByRole("button", { name: "Add task", exact: true }).click();
       await page.locator("summary").filter({ hasText: /^Task options$/ }).click();
       await page.getByLabel("Task id", { exact: true }).fill("refund-window-check");
       await page.getByLabel("Task title").fill("Refund window reply");
@@ -249,19 +251,22 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
 
       await selectSharedOption(page, "Grader binding", /Matches regular expression/);
       await page.getByRole("textbox", { name: "Regular expression", exact: true }).fill("[");
+      await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByRole("button", { name: "Validate", exact: true }).click();
       await page.getByText("Invalid regular expression").first().waitFor();
       await shot(page, "direct-06c-suite-validation-error");
 
+      await page.locator(".suite-case-button").first().click();
       await selectSharedOption(page, "Grader binding", /Contains substring/);
       await page.locator("#suite-grader-value-0").fill("30 days");
+      await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByRole("button", { name: "Validate", exact: true }).click();
       await page.getByText(/Validation passed · 1 planned trial/).waitFor();
-      await page.getByRole("button", { name: "Create suite" }).click();
-      const createDialog = page.getByRole("alertdialog", { name: "Create suite?" });
+      await page.getByRole("button", { name: "Publish revision" }).click();
+      const createDialog = page.getByRole("alertdialog", { name: "Publish suite revision?" });
       await createDialog.waitFor();
-      await createDialog.getByRole("button", { name: "Create suite" }).click();
-      await page.waitForURL("**/direct/suites/refund-check");
+      await createDialog.getByRole("button", { name: "Publish revision" }).click();
+      await page.waitForURL("**/direct/suites/refund-policy-replies");
       await page.getByRole("heading", { name: "Refund policy replies" }).waitFor();
 
       const [suiteDownload] = await Promise.all([
@@ -279,7 +284,7 @@ test("direct UI completes pairing, auto-reload recovery, run, compare, baseline,
 
       await page.getByLabel("Description", { exact: true }).fill("Stale edit attempt");
       const fixtureSuites = fixture.state.suites as Array<Record<string, unknown>>;
-      const createdRecord = fixtureSuites.find((item) => item.id === "refund-check");
+      const createdRecord = fixtureSuites.find((item) => item.id === "refund-policy-replies");
       expect(createdRecord).toBeTruthy();
       createdRecord!.hash = "stale-hash-from-another-writer";
       await page.getByRole("button", { name: "Publish revision" }).click();
