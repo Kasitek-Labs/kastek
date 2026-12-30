@@ -42,6 +42,62 @@ those models clears an earlier effort selection.
 A saved chat restores its model and effort when reopened. During a model update, wait for
 the save to finish before choosing an effort. A failed update leaves the saved selection in place.
 
+## Connect a website widget
+
+Open an agent and select **Channels** to configure website chat for that agent. Channel
+configuration, allowed origins, appearance, limits and readiness are owned by the Agent Server;
+Nexus reads the channel catalogue and saved channel responses directly from it.
+
+Select **Create channel** with one allowed origin per line to add a Website Widget channel.
+A channel shows **Agent not deployed** until the agent has an active Live deployment. Other
+readiness states come from the Agent Server, including a paused channel, missing origins or an
+unset public URL.
+
+The channel sections cover:
+
+- **Appearance** groups Identity, Style and Launcher controls, with visual Light/Dark choices,
+  accent presets and a custom color field. **Size and spacing** expands to show pixel dimensions.
+  The centered preview shows unsaved changes using the real widget, with Desktop/Mobile views.
+  **Save changes** writes the appearance and checks the channel revision. The live widget keeps
+  its configured corner position.
+- **Install** shows the server-generated embed snippet, script URL and a minimal HTML example.
+  Copy the snippet into an allowed origin. The embed snippet is unavailable when the server
+  public URL is unset.
+- **Domains** manages exact allowed origins. Localhost HTTP origins are allowed; all others use
+  HTTPS.
+- **Settings** updates the channel name, active or paused status and usage limits, shows the
+  current revision, and deletes the channel after confirmation.
+
+Author access is required to create or change a channel. Read access can still view settings,
+copy the install snippet and use the preview. A revision conflict asks you to reload the latest
+channel before saving again.
+
+## Connect a messaging channel
+
+Select **Add channel** and choose a messaging provider from the catalogue: **WhatsApp Cloud API**,
+**Facebook Messenger**, **Instagram DM**, or **Telegram Bot**. The Agent Server owns the available
+providers, credential fields and routing requirements.
+
+Enter the provider routing IDs for that channel. Routing fields follow the Agent Server contract:
+phone number ID for WhatsApp, Page ID for Facebook, account and Page IDs plus login mode for
+Instagram, and bot ID for Telegram. Author access is required to save routing or credentials.
+
+Credentials are write-only. Enter the app secret, access token or bot token to store it; saved
+values are never returned to the browser. After a read, saved credential fields show the masked
+hint returned by the Agent Server, and blank inputs keep the stored value unchanged.
+
+Each messaging channel shows a server-generated webhook URL to copy into the provider. Leave the
+verify token field blank on create to generate a token, or enter your own. A generated verify
+token is displayed only once after create or rotate; copy it before dismissing the panel. It is
+not stored in browser storage and cannot be viewed again. **Rotate verify token** invalidates the
+previous token and shows the new one once. Update the provider webhook configuration after
+rotating.
+
+Messaging settings also cover the channel name, active or paused status, usage limits, delete
+confirmation, readiness and the last webhook event. Readiness comes from the Agent Server and
+reports **Missing credentials** until the required credentials and verify token are stored.
+Create and save actions check the channel revision and ask you to reload after a conflict.
+
 ## Open a run
 
 1. From the server workspace, open **Activity**.

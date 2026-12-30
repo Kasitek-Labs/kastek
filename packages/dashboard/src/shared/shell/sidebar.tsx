@@ -4,7 +4,6 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { Sidebar as DesignSidebar } from "@kasitek-labs/ui/sidebar";
 
 import { getActiveNavItem, type ProductConfig } from "@/shared/products";
-import { SettingsNavIcon } from "@/shared/icons";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { ProductSwitcher } from "@/shared/shell/product-switcher";
 import { SidebarAccountButton } from "@/shared/shell/account-menu";
@@ -173,11 +172,6 @@ export function SidebarContent({
     workspaceId,
   );
 
-  const isSettings = pathname === product.settingsHref || pathname.startsWith(`${product.settingsHref}/`);
-  const hasSettingsInNav = product.navGroups.some((group) =>
-    group.items.some((item) => item.href === product.settingsHref),
-  );
-
   const sections = product.navGroups.map((group) => ({
     id: group.id,
     label: group.label,
@@ -233,25 +227,7 @@ export function SidebarContent({
     <div className="lab-pilot-sidebar-leading">{sidebarLeading}</div>
   ) : undefined;
 
-  const footer = (
-    <>
-      {!hasSettingsInNav ? (
-        <Link
-          to={product.settingsHref}
-          onClick={onNavigate}
-          aria-current={isSettings ? "page" : undefined}
-          title={collapsed ? "Settings" : undefined}
-          className="kt-nav-item lab-pilot-footer-link"
-        >
-          <span className="kt-nav-icon" aria-hidden="true">
-            <SettingsNavIcon className="size-4 shrink-0" />
-          </span>
-          <span className="kt-nav-text">Settings</span>
-        </Link>
-      ) : null}
-      <SidebarAccountButton />
-    </>
-  );
+  const footer = <SidebarAccountButton />;
 
   return (
     <DesignSidebar

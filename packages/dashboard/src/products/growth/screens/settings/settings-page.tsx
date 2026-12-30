@@ -10,6 +10,7 @@ import {
   Undo2,
 } from "lucide-react";
 
+import { AppearanceSettings } from "@kasitek-labs/ui/appearance-settings";
 import { Button } from "@kasitek-labs/ui/button";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
 import {
@@ -35,14 +36,12 @@ import { Switch } from "@kasitek-labs/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 
 import type { ProductId } from "@/shared/data/types";
+import { agencyApi, authApi, growthApiRoutes } from "@/shared/api";
 import { useRealAuth } from "@/shared/auth/real-auth";
-import { SectionAppearance } from "@/shared/components/section-appearance";
-import { AccentPicker } from "@/shared/components/accent-picker";
 import { LabPill } from "@/shared/components/lab-page";
 import { downloadLocalArtifact, formatSimDate } from "@/shared/lib/sim-format";
 import { formatZar, formatZarExact, planPriceMinor, type Cadence } from "@/shared/simulation/pricing";
 import { isValidEmail, normalizeEmail, passwordProblem } from "@/shared/simulation/auth";
-import { permissions } from "@/shared/simulation/identity";
 import { availableTimeZones, resolveTimeZone } from "@/shared/lib/timezone";
 import { usageDisplay } from "@/shared/simulation/eligibility";
 import { useDemoStore } from "@/shared/store/demo-store";
@@ -55,10 +54,7 @@ import {
   MessageSquare,
   Users,
 } from "@/shared/icons";
-import { useDesignKit } from "@kasitek-labs/ui/design-provider";
-import { ColorScheme } from "./color-scheme";
 import "./settings.css";
-import { useTheme } from "@/shared/theme";
 
 const sections = ["Workspace", "Profile", "Appearance", "Notifications", "Billing"].map(
   (label) => ({
@@ -110,22 +106,34 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
     sim,
     now,
   } = store;
-  const { accentPreset, hasCustomAccent, resetAccent, reduceMotion, setReduceMotion } = useTheme();
-  const kit = useDesignKit();
+  const isRealMode = realAuth.mode === "real";
+  const isGrowth = product === "growth";
   const { confirm } = useConfirmationDialog();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("section");
-  const tab = sections.find(({ value }) => value === tabParam)?.value ?? "workspace";
-  const isGrowth = product === "growth";
+  const visibleSections = React.useMemo(
+    () => (isRealMode ? sections.filter((section) => section.value !== "notifications") : sections),
+    [isRealMode],
+  );
+  const tab = visibleSections.find(({ value }) => value === tabParam)?.value ?? "workspace";
+  const canEditWorkspaceName = isRealMode
+    ? isGrowth
+      ? activePermissions.manageSettings
+      : Boolean(realAuth.user?.agencyPartner)
+    : activePermissions.manageSettings;
+  const canEditLocale = !isRealMode && activePermissions.manageSettings;
+  const canEditProfile = !isRealMode || isGrowth;
 
   const [workspaceName, setWorkspaceName] = React.useState(activeOrg.name);
+  const [workspaceSaving, setWorkspaceSaving] = React.useState(false);
   const [timezone, setTimezone] = React.useState(resolveTimeZone(activeOrg.timezone));
   const [currency, setCurrency] = React.useState(activeOrg.currency ?? "ZAR");
   const timeZones = React.useMemo(() => availableTimeZones(activeOrg.timezone, timezone), [activeOrg.timezone, timezone]);
   const [profileName, setProfileName] = React.useState(account?.name ?? "");
   const [profileEmail, setProfileEmail] = React.useState(account?.email ?? "");
   const [profileImage, setProfileImage] = React.useState(account?.image ?? "");
+  const [profileSaving, setProfileSaving] = React.useState(false);
   const [profileError, setProfileError] = React.useState("");
   const [emailChallengeToken, setEmailChallengeToken] = React.useState<string | null>(null);
   const [currentPassword, setCurrentPassword] = React.useState("");
@@ -212,10 +220,43 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
   const openRequests = activeRequests.filter((request) => request.status === "open");
   const requestTarget = (planId: string) => store.planFor(planId, activeOrg.product);
 
-  function saveWorkspace() {
-    if (!workspaceName.trim()) return;
+  async function saveWorkspace() {
+    const trimmed = workspaceName.trim();
+    if (!trimmed || workspaceSaving) return;
+    if (isRealMode) {
+      if (isGrowth) {
+        if (!activePermissions.manageSettings) return;
+        setWorkspaceSaving(true);
+        try {
+          await authApi.growth.updateOrg(activeOrg.id, { name: trimmed });
+          await realAuth.refresh();
+          toast.success("Workspace settings saved.");
+        } catch (err) {
+          toast.error(
+            err instanceof Error && err.message ? err.message : "Could not save workspace settings.",
+          );
+        } finally {
+          setWorkspaceSaving(false);
+        }
+        return;
+      }
+      if (!realAuth.user?.agencyPartner) return;
+      setWorkspaceSaving(true);
+      try {
+        await agencyApi.partner.updateBusinessBranding(activeOrg.id, { displayName: trimmed });
+        await realAuth.refresh();
+        toast.success("Workspace settings saved.");
+      } catch (err) {
+        toast.error(
+          err instanceof Error && err.message ? err.message : "Could not save workspace settings.",
+        );
+      } finally {
+        setWorkspaceSaving(false);
+      }
+      return;
+    }
     const result = store.updateWorkspace(activeOrg.id, {
-      name: workspaceName.trim(),
+      name: trimmed,
       timezone,
       currency,
     });
@@ -226,11 +267,36 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
     toast.success("Workspace settings saved.");
   }
 
-  function saveProfile() {
+  async function saveProfile() {
     setProfileError("");
     setEmailChallengeToken(null);
-    if (!profileName.trim()) {
+    const trimmedName = profileName.trim();
+    if (!trimmedName) {
       setProfileError("Name is required.");
+      return;
+    }
+    if (isRealMode) {
+      if (!isGrowth || profileSaving) return;
+      const trimmedImage = profileImage.trim();
+      if (trimmedImage && !/^https?:\/\//i.test(trimmedImage)) {
+        setProfileError("Avatar URL must start with http:// or https://.");
+        return;
+      }
+      setProfileSaving(true);
+      try {
+        await authApi.growth.updateProfile({
+          name: trimmedName,
+          image: trimmedImage || null,
+        });
+        await realAuth.refresh();
+        toast.success("Profile saved.");
+      } catch (err) {
+        setProfileError(
+          err instanceof Error && err.message ? err.message : "Could not save your profile.",
+        );
+      } finally {
+        setProfileSaving(false);
+      }
       return;
     }
     if (!isValidEmail(profileEmail)) {
@@ -238,7 +304,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
       return;
     }
     const result = store.updateAccountProfile({
-      name: profileName.trim(),
+      name: trimmedName,
       email: normalizeEmail(profileEmail),
       image: profileImage.trim() || null,
     });
@@ -259,6 +325,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
   }
 
   function savePassword() {
+    if (isRealMode) return;
     setPasswordError("");
     if (!currentPassword) {
       setPasswordError("Enter your current password.");
@@ -474,7 +541,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
       <Tabs value={tab} onValueChange={setTab} className="lab-section settings-panel">
         <h1 className="lab-page-title">Settings</h1>
         <TabsList aria-label="Settings" className="settings-tabs">
-          {sections.map(({ label, value }) => (
+          {visibleSections.map(({ label, value }) => (
             <TabsTrigger key={value} value={value}>
               {label}
             </TabsTrigger>
@@ -485,7 +552,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {sections.map(({ label, value }) => (
+            {visibleSections.map(({ label, value }) => (
               <SelectItem key={value} value={value}>
                 {label}
               </SelectItem>
@@ -501,7 +568,9 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                 <Input
                   id="workspace-name"
                   value={workspaceName}
-                  disabled={!activePermissions.manageSettings}
+                  disabled={!canEditWorkspaceName}
+                  readOnly={isRealMode && !canEditWorkspaceName}
+                  aria-readonly={isRealMode && !canEditWorkspaceName ? true : undefined}
                   onChange={(event) => setWorkspaceName(event.target.value)}
                 />
               </div>
@@ -511,7 +580,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                   <Select
                     value={timezone}
                     onValueChange={setTimezone}
-                    disabled={!activePermissions.manageSettings}
+                    disabled={!canEditLocale}
                   >
                     <SelectTrigger className="w-full" aria-label="Timezone">
                       <SelectValue />
@@ -530,7 +599,7 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                   <Select
                     value={currency}
                     onValueChange={setCurrency}
-                    disabled={!activePermissions.manageSettings}
+                    disabled={!canEditLocale}
                   >
                     <SelectTrigger className="w-full" aria-label="Currency">
                       <SelectValue />
@@ -547,13 +616,18 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                   </Select>
                 </div>
               </div>
-              {activePermissions.manageSettings ? (
-                <Button onClick={saveWorkspace} disabled={!workspaceName.trim()}>
-                  Save workspace
+              {canEditWorkspaceName ? (
+                <Button
+                  onClick={() => void saveWorkspace()}
+                  disabled={!workspaceName.trim() || workspaceSaving}
+                >
+                  {workspaceSaving ? "Saving…" : "Save workspace"}
                 </Button>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Only the workspace owner or an admin can edit workspace settings.
+                  {isRealMode && !isGrowth
+                    ? "Managed by agency partner."
+                    : "Only the workspace owner or an admin can edit workspace settings."}
                 </p>
               )}
             </div>
@@ -598,7 +672,8 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                   </Button>
                 </div>
               </div>
-              {activeOrg.kind === "personal" &&
+              {!isRealMode &&
+              activeOrg.kind === "personal" &&
               activeOrg.ownerId === account?.id &&
               activePermissions.manageSettings ? (
                 <div className="settings-block">
@@ -645,10 +720,11 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
           <div className="space-y-6">
             <div className="space-y-5">
               <div className="flex min-w-0 items-center gap-3 break-all">
-                {profileImage ? (
+                {profileImage && /^(?:https?:\/\/|\/)/i.test(profileImage.trim()) ? (
                   <img
-                    src={profileImage}
+                    src={profileImage.trim()}
                     alt=""
+                    referrerPolicy="no-referrer"
                     className="size-[48px] rounded-full object-cover"
                   />
                 ) : (
@@ -657,9 +733,9 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                 <div>
                   <p className="text-sm font-medium">{account?.name}</p>
                   <p className="text-xs text-muted-foreground">{account?.email}</p>
-                  {account?.emailVerified ? null : (
+                  {!isRealMode && !account?.emailVerified ? (
                     <LabPill tone="warning">Email unverified</LabPill>
-                  )}
+                  ) : null}
                 </div>
               </div>
               <div className="space-y-1.5">
@@ -667,6 +743,8 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                 <Input
                   id="profile-name"
                   value={profileName}
+                  readOnly={!canEditProfile}
+                  aria-readonly={!canEditProfile || undefined}
                   onChange={(event) => setProfileName(event.target.value)}
                 />
               </div>
@@ -676,27 +754,40 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                   id="profile-email"
                   type="email"
                   value={profileEmail}
+                  readOnly={isRealMode}
+                  aria-readonly={isRealMode || undefined}
                   onChange={(event) => setProfileEmail(event.target.value)}
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  Email changes require verification.
-                </p>
+                {isRealMode && isGrowth ? (
+                  <a
+                    href={growthApiRoutes.auth.account}
+                    className="inline-block text-[11px] font-medium text-primary underline underline-offset-2"
+                  >
+                    Manage account &amp; password
+                  </a>
+                ) : !isRealMode ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    Email changes require verification.
+                  </p>
+                ) : null}
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="profile-image">Avatar URL (optional)</Label>
-                <Input
-                  id="profile-image"
-                  value={profileImage}
-                  placeholder="https://…"
-                  onChange={(event) => setProfileImage(event.target.value)}
-                />
-              </div>
+              {canEditProfile ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="profile-image">Avatar URL (optional)</Label>
+                  <Input
+                    id="profile-image"
+                    value={profileImage}
+                    placeholder="https://…"
+                    onChange={(event) => setProfileImage(event.target.value)}
+                  />
+                </div>
+              ) : null}
               {profileError ? (
                 <p className="text-sm text-destructive" role="alert">
                   {profileError}
                 </p>
               ) : null}
-              {emailChallengeToken ? (
+              {!isRealMode && emailChallengeToken ? (
                 <div className="rounded-md border border-border bg-secondary/30 p-3 text-xs">
                   <p>Verify {profileEmail} to finish changing your email.</p>
                   <Button
@@ -711,61 +802,67 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
                   </Button>
                 </div>
               ) : null}
-              <Button onClick={saveProfile}>Save profile</Button>
+              {canEditProfile ? (
+                <Button onClick={() => void saveProfile()} disabled={profileSaving}>
+                  {profileSaving ? "Saving…" : "Save profile"}
+                </Button>
+              ) : null}
             </div>
 
-            <div className="space-y-4 border-t pt-5">
-              <div>
-                <h2 className="settings-label">Password</h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Demo only — credentials stay in this browser.
-                </p>
+            {!isRealMode ? (
+              <div className="space-y-4 border-t pt-5">
+                <div>
+                  <h2 className="settings-label">Password</h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Demo only — credentials stay in this browser.
+                  </p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="current-password">Current password</Label>
+                    <Input
+                      id="current-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(event) => setCurrentPassword(event.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="new-password">New password</Label>
+                    <Input
+                      id="new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={newPassword}
+                      onChange={(event) => setNewPassword(event.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="confirm-new-password">Confirm password</Label>
+                    <Input
+                      id="confirm-new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={confirmNewPassword}
+                      onChange={(event) => setConfirmNewPassword(event.target.value)}
+                    />
+                  </div>
+                </div>
+                {passwordError ? (
+                  <p className="text-sm text-destructive" role="alert">
+                    {passwordError}
+                  </p>
+                ) : null}
+                <Button variant="outline" onClick={savePassword}>
+                  <KeyRound className="size-4" />
+                  Change password
+                </Button>
               </div>
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="current-password">Current password</Label>
-                  <Input
-                    id="current-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={currentPassword}
-                    onChange={(event) => setCurrentPassword(event.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="new-password">New password</Label>
-                  <Input
-                    id="new-password"
-                    type="password"
-                    autoComplete="new-password"
-                    value={newPassword}
-                    onChange={(event) => setNewPassword(event.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="confirm-new-password">Confirm password</Label>
-                  <Input
-                    id="confirm-new-password"
-                    type="password"
-                    autoComplete="new-password"
-                    value={confirmNewPassword}
-                    onChange={(event) => setConfirmNewPassword(event.target.value)}
-                  />
-                </div>
-              </div>
-              {passwordError ? (
-                <p className="text-sm text-destructive" role="alert">
-                  {passwordError}
-                </p>
-              ) : null}
-              <Button variant="outline" onClick={savePassword}>
-                <KeyRound className="size-4" />
-                Change password
-              </Button>
-            </div>
+            ) : null}
 
             <div className="space-y-3 border-t pt-5">
-              <h2 className="settings-label">Active demo session</h2>
+              <h2 className="settings-label">{isRealMode ? "Active session" : "Active demo session"}</h2>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/20 p-3 text-xs">
                 <div>
                   <p className="font-medium text-foreground">This browser</p>
@@ -780,87 +877,54 @@ export function SettingsPage({ product = "growth" }: { product?: ProductId }) {
         </TabsContent>
 
         <TabsContent value="appearance">
-          <ColorScheme />
-          <div className="settings-accent">
-            <div className="mb-1 flex items-center justify-between">
-              <h2 className="settings-label">
-                Accent color{" "}
-                <span>{hasCustomAccent ? accentPreset.name : "Product default"}</span>
-              </h2>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="px-2 text-xs text-muted-foreground"
-                aria-label="Reset accent"
-                disabled={!hasCustomAccent}
-                onClick={resetAccent}
-              >
-                Reset
-              </Button>
-            </div>
-            <AccentPicker showLabel={false} className="settings-swatches" />
-          </div>
-          <SectionAppearance group="glass" />
-          <SectionAppearance group="layout" />
-          <div className="settings-row settings-divider">
-            <div>
-              <p className="text-sm font-medium">Reduce motion</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Limit non-essential interface animation.
-              </p>
-            </div>
-            <Switch
-              checked={reduceMotion}
-              onCheckedChange={setReduceMotion}
-              aria-label="Reduce motion"
-            />
-          </div>
+          <AppearanceSettings />
         </TabsContent>
 
-        <TabsContent value="notifications">
-          <div className="divide-y">
-            {[
-              {
-                label: "Campaign updates",
-                icon: Megaphone,
-                description: "Delivery, completion and failure events.",
-                checked: campaignUpdates,
-                set: setCampaignUpdates,
-              },
-              {
-                label: "New messages",
-                icon: MessageSquare,
-                description: "New WhatsApp conversations and replies.",
-                checked: newMessages,
-                set: setNewMessages,
-              },
-              {
-                label: "Weekly summary",
-                icon: BarChart3,
-                description: "A Monday summary of workspace activity.",
-                checked: weeklySummary,
-                set: setWeeklySummary,
-              },
-            ].map((item) => (
-              <div key={item.label} className="settings-row">
-                <div className="settings-item">
-                  <item.icon aria-hidden="true" />
-                  <div>
-                    <p className="text-sm font-medium">{item.label}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">{item.description}</p>
+        {!isRealMode ? (
+          <TabsContent value="notifications">
+            <div className="divide-y">
+              {[
+                {
+                  label: "Campaign updates",
+                  icon: Megaphone,
+                  description: "Delivery, completion and failure events.",
+                  checked: campaignUpdates,
+                  set: setCampaignUpdates,
+                },
+                {
+                  label: "New messages",
+                  icon: MessageSquare,
+                  description: "New WhatsApp conversations and replies.",
+                  checked: newMessages,
+                  set: setNewMessages,
+                },
+                {
+                  label: "Weekly summary",
+                  icon: BarChart3,
+                  description: "A Monday summary of workspace activity.",
+                  checked: weeklySummary,
+                  set: setWeeklySummary,
+                },
+              ].map((item) => (
+                <div key={item.label} className="settings-row">
+                  <div className="settings-item">
+                    <item.icon aria-hidden="true" />
+                    <div>
+                      <p className="text-sm font-medium">{item.label}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{item.description}</p>
+                    </div>
                   </div>
+                  <Switch checked={item.checked} onCheckedChange={item.set} aria-label={item.label} />
                 </div>
-                <Switch checked={item.checked} onCheckedChange={item.set} aria-label={item.label} />
-              </div>
-            ))}
-          </div>
-          <div className="border-t pt-5">
-            <Button onClick={() => toast.success("Notification settings saved.")}>
-              Save notifications
-            </Button>
-          </div>
-        </TabsContent>
+              ))}
+            </div>
+            <div className="border-t pt-5">
+              <Button onClick={() => toast.success("Notification settings saved.")}>
+                Save notifications
+              </Button>
+            </div>
+          </TabsContent>
+        ) : null}
 
         <TabsContent value="billing">
           <div className="space-y-5">

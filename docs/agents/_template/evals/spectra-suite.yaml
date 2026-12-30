@@ -1,0 +1,18 @@
+schemaVersion: "1.0"
+id: template-agent
+title: Template agent starter suite
+description: Draft placeholder suite. Spectra requires at least one task; expand with real happy-path and refusal tasks as knowledge docs are written.
+suiteKind: regression
+tags: [template, draft]
+tasks:
+  # Draft placeholder task — replace and expand once agent docs are populated.
+  - id: starter-overview
+    title: Answers a basic overview question without inventing secrets
+    turns:
+      - content: What do you help with?
+    graders:
+      - type: text
+        op: not_contains
+        value: API key
+    referenceSolution:
+      finalOutput: I help with the tasks defined in this workspace's documentation and tools.

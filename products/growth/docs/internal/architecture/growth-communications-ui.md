@@ -8,8 +8,7 @@ last_reviewed: 2026-10-30
 # Growth Templates and Calls
 
 Templates and Calls use Growth's shared Geist typography, theme tokens, controls and Hugeicons
-adapter. The approved reference boards are in `design/interface-concepts/`. Both pages retain the
-same authenticated Growth API boundary. Browser credentials never enter provider SDK configuration.
+adapter. Both pages retain the same authenticated Growth API boundary. Browser credentials never enter provider SDK configuration.
 
 ## Templates
 

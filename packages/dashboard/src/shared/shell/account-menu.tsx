@@ -1,22 +1,18 @@
 import * as React from "react";
-import {
-  ChevronDown,
-  HelpCircle,
-  LogOut,
-  Settings,
-  Sparkles,
-  UserRound,
-  Users,
-} from "@/shared/icons";
+import { LogOut, Settings, Sparkles, UserRound, Users } from "@/shared/icons";
 import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@kasitek-labs/ui/avatar";
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
-import { useDesignKit, type DesignKit } from "@kasitek-labs/ui/design-provider";
+import { AccountMenu, type AccountMenuItem } from "@kasitek-labs/ui/shell";
 
 import { useRealAuth } from "@/shared/auth/real-auth";
 import { useDemoStore } from "@/shared/store/demo-store";
+import {
+  buildAccountMenuItemDefs,
+  resolveClientReviewerSession,
+  type AccountMenuItemId,
+} from "./account-menu-model";
 
 /** Only root-relative paths are valid dashboard destinations. */
 function safeInternalHref(href: string | null | undefined): string | null {
@@ -28,72 +24,70 @@ function safeInternalHref(href: string | null | undefined): string | null {
   return value;
 }
 
-function safeImageSrc(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  const src = value.trim();
-  if (!src || src.includes("\\") || src.startsWith("//")) return undefined;
-  if (src.startsWith("/")) return src;
-  if (/^https?:\/\//i.test(src)) return src;
-  if (/^data:image\/(?:png|jpe?g|gif|webp|avif);/i.test(src)) return src;
-  if (/^blob:/i.test(src)) return src;
-  if (/^[a-z][a-z\d+.-]*:/i.test(src)) return undefined;
-  return src;
-}
+const ITEM_ICONS: Record<AccountMenuItemId, React.ReactNode> = {
+  profile: <UserRound className="size-4" />,
+  team: <Users className="size-4" />,
+  settings: <Settings className="size-4" />,
+  upgrade: <Sparkles className="size-4" />,
+  "sign-out": <LogOut className="size-4" />,
+};
 
-function handlePilotMenuKeys(
-  event: React.KeyboardEvent<HTMLElement>,
-  close: () => void,
-) {
-  const { key } = event;
-  if (key === "Tab") {
-    event.preventDefault();
-    event.stopPropagation();
-    close();
-    return;
-  }
-  if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") {
-    return;
-  }
-  const items = Array.from(
-    event.currentTarget.querySelectorAll<HTMLButtonElement>(
-      '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)',
-    ),
-  ).filter((item) => item.getAttribute("aria-disabled") !== "true");
-  if (!items.length) return;
-  const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
-  let next = 0;
-  if (key === "ArrowDown") next = activeIndex < 0 ? 0 : (activeIndex + 1) % items.length;
-  else if (key === "ArrowUp") next = activeIndex < 0 ? items.length - 1 : (activeIndex - 1 + items.length) % items.length;
-  else if (key === "End") next = items.length - 1;
-  event.preventDefault();
-  items[next]?.focus();
-}
-
-function useAccountMenuModel() {
-  const { state, signOut, account } = useDemoStore();
+function DashboardAccountMenu({
+  triggerVariant,
+  triggerLabel,
+  align,
+}: {
+  triggerVariant: "detailed" | "avatar";
+  triggerLabel: string;
+  align: "start" | "end";
+}) {
+  const { state, signOut, account, sim, activePermissions } = useDemoStore();
   const realAuth = useRealAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { confirm } = useConfirmationDialog();
   const { user } = state;
   const isAgency = location.pathname.startsWith("/agency");
-  const profileHref = isAgency
-    ? "/agency/settings?section=profile"
-    : "/growth/workspace/settings?section=profile";
-  const teamHref = isAgency ? "/agency/members" : "/growth/workspace/team";
-  const settingsHref = isAgency ? "/agency/settings" : "/growth/workspace/settings";
-  const upgradeHref = isAgency ? "/agency/upgrade" : "/growth/upgrade";
 
-  function go(href: string) {
-    const safeHref = safeInternalHref(href);
-    if (safeHref) navigate(safeHref);
-  }
+  const { isClientReviewer, reviewerClientId } = resolveClientReviewerSession({
+    realAuthMode: realAuth.mode,
+    realUser: realAuth.user,
+    memberships: sim.memberships,
+    accountId: account?.id,
+  });
 
-  function restartTour() {
-    toast.info("Product tour restarted.");
-  }
+  const itemDefs = React.useMemo(
+    () =>
+      buildAccountMenuItemDefs({
+        isAgency,
+        isClientReviewer,
+        reviewerClientId,
+        canRequestUpgrade: activePermissions.requestUpgrade,
+      }),
+    [activePermissions.requestUpgrade, isAgency, isClientReviewer, reviewerClientId],
+  );
 
-  async function signOutFromMenu() {
+  const items = React.useMemo<AccountMenuItem[]>(
+    () =>
+      itemDefs.map((item) => ({
+        id: item.id,
+        label: item.label,
+        icon: ITEM_ICONS[item.id],
+        separatorBefore: item.separatorBefore,
+        tone: item.tone,
+      })),
+    [itemDefs],
+  );
+
+  const go = React.useCallback(
+    (href: string) => {
+      const safeHref = safeInternalHref(href);
+      if (safeHref) navigate(safeHref);
+    },
+    [navigate],
+  );
+
+  const signOutFromMenu = React.useCallback(async () => {
     const confirmed = await confirm({
       title: "Sign out?",
       description:
@@ -115,209 +109,54 @@ function useAccountMenuModel() {
     signOut();
     navigate("/");
     toast.success("Signed out.");
-  }
+  }, [confirm, navigate, realAuth.mode, signOut]);
 
-  return {
-    user,
-    account,
-    image: safeImageSrc(account?.image),
-    profileHref,
-    teamHref,
-    settingsHref,
-    upgradeHref,
-    go,
-    restartTour,
-    signOutFromMenu,
-  };
-}
-
-function PilotMenuAction({
-  icon,
-  label,
-  onSelect,
-  tone,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onSelect: () => void;
-  tone?: "danger";
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      data-tone={tone === "danger" ? "danger" : undefined}
-      className="kt-menu-item"
-      onClick={onSelect}
-    >
-      <span className="kt-menu-icon" aria-hidden="true">
-        {icon}
-      </span>
-      <span className="kt-menu-text">
-        <span className="kt-menu-title">{label}</span>
-      </span>
-    </button>
-  );
-}
-
-function PilotAccountMenu({
-  kit,
-  children,
-  align = "end",
-}: {
-  kit: DesignKit;
-  children: React.ReactNode;
-  align?: "start" | "end";
-}) {
-  const {
-    user,
-    image,
-    profileHref,
-    teamHref,
-    settingsHref,
-    upgradeHref,
-    go,
-    restartTour,
-    signOutFromMenu,
-  } = useAccountMenuModel();
-
-  const trigger = React.isValidElement(children) ? (
-    children
-  ) : (
-    <button type="button" aria-label="Account">
-      {children}
-    </button>
+  const handleAction = React.useCallback(
+    (id: string) => {
+      if (id === "sign-out") {
+        void signOutFromMenu();
+        return;
+      }
+      const match = itemDefs.find((item) => item.id === id);
+      if (match?.href) go(match.href);
+    },
+    [go, itemDefs, signOutFromMenu],
   );
 
   return (
-    <kit.Popover
-      trigger={trigger}
-      role="menu"
+    <AccountMenu
+      user={{
+        name: user.name,
+        email: user.email,
+        initials: user.initials,
+        avatarUrl: account?.image ?? null,
+      }}
+      items={items}
+      onAction={handleAction}
       label="Account menu"
-      placement={align === "end" ? "bottom-end" : "bottom-start"}
-      offset={6}
-      className="kt-menu kt-pilot-menu kt-account-menu w-56 max-w-[calc(100vw-1rem)]"
-    >
-      {(helpers) => (
-        <div role="presentation" className="contents" onKeyDown={(event) => handlePilotMenuKeys(event, helpers.close)}>
-          <div className="kt-menu-account" role="presentation">
-            <Avatar className="size-8 shrink-0 overflow-hidden ring-1 ring-line">
-              {image ? (
-                <AvatarImage
-                  src={image}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="size-full object-cover"
-                />
-              ) : null}
-              <AvatarFallback className="flex size-full items-center justify-center bg-surface-2 text-[10px] font-medium text-ink-2">
-                {user.initials}
-              </AvatarFallback>
-            </Avatar>
-            <span className="kt-menu-account-meta min-w-0">
-              <span className="kt-menu-account-name truncate text-[13px] font-medium">
-                {user.name}
-              </span>
-              <span className="kt-menu-account-email truncate text-[11px]">
-                {user.email}
-              </span>
-            </span>
-          </div>
-          <div className="kt-menu-separator" role="separator" />
-          <PilotMenuAction
-            icon={<UserRound className="size-4" />}
-            label="Profile"
-            onSelect={() => {
-              helpers.close();
-              go(profileHref);
-            }}
-          />
-          <PilotMenuAction
-            icon={<Users className="size-4" />}
-            label="Team"
-            onSelect={() => {
-              helpers.close();
-              go(teamHref);
-            }}
-          />
-          <PilotMenuAction
-            icon={<Settings className="size-4" />}
-            label="Settings"
-            onSelect={() => {
-              helpers.close();
-              go(settingsHref);
-            }}
-          />
-          <PilotMenuAction
-            icon={<Sparkles className="size-4" />}
-            label="Upgrade"
-            onSelect={() => {
-              helpers.close();
-              go(upgradeHref);
-            }}
-          />
-          <PilotMenuAction
-            icon={<HelpCircle className="size-4" />}
-            label="Take a tour"
-            onSelect={() => {
-              helpers.close();
-              restartTour();
-            }}
-          />
-          <div className="kt-menu-separator" role="separator" />
-          <PilotMenuAction
-            icon={<LogOut className="size-4" />}
-            label="Sign out"
-            tone="danger"
-            onSelect={() => {
-              helpers.close();
-              void signOutFromMenu();
-            }}
-          />
-        </div>
-      )}
-    </kit.Popover>
-  );
-}
-
-export function AccountMenu({
-  children,
-  align = "end",
-}: {
-  children: React.ReactNode;
-  align?: "start" | "end";
-}) {
-  const kit = useDesignKit();
-  return (
-    <PilotAccountMenu kit={kit} align={align}>
-      {children}
-    </PilotAccountMenu>
+      triggerLabel={triggerLabel}
+      triggerVariant={triggerVariant}
+      align={align}
+    />
   );
 }
 
 export function SidebarAccountButton() {
-  const { state, account } = useDemoStore();
-  const image = safeImageSrc(account?.image);
   return (
-    <AccountMenu align="start">
-      <button type="button" className="lab-sidebar-account" aria-label="Workspace account">
-        <Avatar className="size-8 shrink-0">
-          {image ? (
-            <AvatarImage src={image} alt="" referrerPolicy="no-referrer" />
-          ) : null}
-          <AvatarFallback className="flex size-full items-center justify-center bg-surface-2 text-[10px] font-medium text-ink-2">
-            {state.user.initials}
-          </AvatarFallback>
-        </Avatar>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-medium">{state.user.name}</span>
-          <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-            {state.user.email}
-          </span>
-        </span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-      </button>
-    </AccountMenu>
+    <DashboardAccountMenu
+      triggerVariant="detailed"
+      triggerLabel="Workspace account"
+      align="start"
+    />
+  );
+}
+
+export function TopbarAccountButton() {
+  return (
+    <DashboardAccountMenu
+      triggerVariant="avatar"
+      triggerLabel="Account"
+      align="end"
+    />
   );
 }

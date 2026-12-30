@@ -1,28 +1,17 @@
 :root {
   --lab-sidebar-width: 250px;
   --lab-topbar-height: 56px;
-  --lab-section-gap: 12px;
-  --lab-section-radius: 10px;
   --lab-shell-gap: 12px;
   --lab-page-inset: 16px;
   --lab-section-y: 16px;
   --lab-section-x: 18px;
-  --lab-glass-strength: 0;
-  --lab-page-transparency: 0;
-  --lab-glass-rgb: 255 255 255;
-  --lab-glass-blur: calc(var(--lab-glass-strength) * 0.5px);
-  --lab-glass-saturate: calc(1 + var(--lab-glass-strength) * 0.002);
-  --lab-glass-alpha: calc(1 - var(--lab-glass-strength) * 0.0038);
-  --lab-page-rgb: 244 246 249;
-  --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
-  --lab-section-bg: rgb(255 255 255 / calc(1 - var(--lab-glass-strength) * 0.005));
   --lab-section-border: rgb(255 255 255 / 0.78);
   --lab-section-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.85), 0 1px 2px rgb(16 24 40 / 0.055),
     0 6px 18px -10px rgb(16 24 40 / 0.16);
 
-  --lab-chrome-bg: rgb(var(--lab-glass-rgb) / var(--lab-glass-alpha));
-  --lab-control-bg: rgb(var(--lab-glass-rgb) / var(--lab-glass-alpha));
+  --lab-chrome-bg: var(--kt-surface);
+  --lab-control-bg: var(--kt-surface);
   --lab-border-soft: rgba(255, 255, 255, 0.55);
   --lab-edge-line: rgba(17, 19, 23, 0.13);
   --lab-line: rgba(17, 19, 23, 0.09);
@@ -33,10 +22,6 @@
 
 :root[data-theme="dark"],
 .dark {
-  --lab-glass-rgb: 30 34 40;
-  --lab-page-rgb: 30 34 40;
-  --lab-floating-bg: rgb(var(--lab-page-rgb) / calc(0.88 - var(--lab-glass-strength) * 0.0088));
-  --lab-section-bg: rgb(39 43 49 / calc(1 - var(--lab-glass-strength) * 0.003));
   --lab-section-border: rgb(255 255 255 / 0.13);
   --lab-section-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.065), 0 1px 2px rgb(0 0 0 / 0.12),
@@ -195,22 +180,6 @@
   cursor: pointer;
 }
 
-.lab-sidebar-account {
-  display: flex;
-  width: 100%;
-  min-height: 48px;
-  align-items: center;
-  gap: 8px;
-  border-radius: 6px;
-  padding: 6px 8px;
-  text-align: left;
-  transition: background-color 150ms ease;
-}
-
-.lab-sidebar-account:hover {
-  background: var(--lab-hover);
-}
-
 .lab-icon-button {
   display: inline-flex;
   width: 36px;
@@ -289,16 +258,14 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--lab-section-gap);
+  gap: 12px;
 }
 
 .lab-page-surface {
   padding: var(--lab-page-inset);
   border: 1px solid var(--lab-border-soft);
-  border-radius: calc(var(--lab-section-radius) + 6px);
-  background: rgb(var(--lab-page-rgb) / calc(1 - var(--lab-page-transparency) / 100));
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  border-radius: calc(var(--kt-radius) + 6px);
+  background: transparent;
 }
 
 .lab-section-grid,
@@ -309,7 +276,7 @@
 .lab-media-grid,
 .lab-panel-grid {
   display: grid;
-  gap: var(--lab-section-gap);
+  gap: 12px;
   min-width: 0;
 }
 
@@ -333,8 +300,8 @@
 .lab-page-body > :is(.lab-tabs, .lab-toolbar, .lab-empty-state) {
   min-width: 0;
   border: 1px solid var(--lab-section-border);
-  border-radius: var(--lab-section-radius);
-  background: var(--lab-section-bg);
+  border-radius: var(--kt-radius);
+  background: var(--kt-surface);
   box-shadow: var(--lab-section-shadow);
 }
 
@@ -903,7 +870,7 @@
   display: flex;
   min-height: 0;
   flex: 1;
-  gap: var(--lab-section-gap);
+  gap: 12px;
 }
 
 .lab-inbox-call-banner {
@@ -913,7 +880,7 @@
   width: min(340px, calc(100% - 2 * var(--lab-page-inset)));
   max-height: calc(100% - 2 * var(--lab-page-inset));
   overflow-y: auto;
-  background: rgb(var(--lab-glass-rgb) / 0.96);
+  background: var(--kt-surface);
 }
 
 .lab-inbox-list {
@@ -2909,9 +2876,7 @@ a.lab-stat-card:hover {
   width: min(520px, 100%);
   border: 1px solid var(--lab-border-soft);
   border-radius: 18px;
-  background: var(--lab-floating-bg);
-  -webkit-backdrop-filter: blur(var(--lab-glass-blur)) saturate(var(--lab-glass-saturate));
-  backdrop-filter: blur(var(--lab-glass-blur)) saturate(var(--lab-glass-saturate));
+  background: var(--kt-surface);
   padding: 28px;
   box-shadow:
     var(--lab-shadow-page),
@@ -2954,15 +2919,13 @@ a.lab-stat-card:hover {
   gap: 6px;
   border: 1px solid var(--lab-border-soft);
   border-radius: 999px;
-  background: var(--lab-floating-bg);
+  background: var(--kt-surface);
   padding: 0 12px;
   color: var(--kt-muted);
   font-size: 11px;
   font-weight: 500;
   line-height: 16px;
   box-shadow: var(--lab-shadow-page);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-  backdrop-filter: blur(20px) saturate(1.3);
   transition:
     background-color 150ms ease,
     color 150ms ease;
@@ -3686,14 +3649,6 @@ a.lab-stat-card:hover {
   }
 }
 
-:root[data-reduce-motion] *,
-:root[data-reduce-motion] *::before,
-:root[data-reduce-motion] *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -3758,15 +3713,6 @@ a.lab-stat-card:hover {
   .lab-stat-strip dd {
     font-size: 13px;
   }
-}
-
-/* Glass where it belongs: floating surfaces */
-[data-slot="dropdown-menu-content"],
-[data-slot="popover-content"],
-[data-slot="sheet-content"] {
-  background: rgb(var(--lab-glass-rgb) / 0.9);
-  -webkit-backdrop-filter: blur(var(--lab-glass-blur)) saturate(var(--lab-glass-saturate));
-  backdrop-filter: blur(var(--lab-glass-blur)) saturate(var(--lab-glass-saturate));
 }
 
 .lab-glass-card h3 {
@@ -3991,7 +3937,7 @@ a.lab-stat-card:hover {
   position: absolute;
   right: 7px;
   border-radius: 3px;
-  background: var(--lab-section-bg);
+  background: var(--kt-surface);
   padding: 0 3px;
   color: var(--kt-muted);
   font-size: 10px;
@@ -4030,7 +3976,7 @@ a.lab-stat-card:hover {
   border: 1px solid color-mix(in srgb, var(--source-color) 34%, var(--lab-line));
   border-left: 3px solid var(--source-color);
   border-radius: 7px;
-  background: color-mix(in srgb, var(--source-color) 14%, var(--lab-section-bg));
+  background: color-mix(in srgb, var(--source-color) 14%, var(--kt-surface));
   padding: 3px 6px;
   color: var(--kt-ink);
   text-align: left;
@@ -4038,13 +3984,13 @@ a.lab-stat-card:hover {
 }
 
 .lab-week-event:hover {
-  background: color-mix(in srgb, var(--source-color) 22%, var(--lab-section-bg));
+  background: color-mix(in srgb, var(--source-color) 22%, var(--kt-surface));
 }
 
 .lab-week-event.is-busy {
   border-color: var(--lab-line);
   border-left-color: color-mix(in srgb, var(--kt-muted) 78%, transparent);
-  background: color-mix(in srgb, color-mix(in srgb, var(--kt-muted) 78%, transparent) 9%, var(--lab-section-bg));
+  background: color-mix(in srgb, color-mix(in srgb, var(--kt-muted) 78%, transparent) 9%, var(--kt-surface));
   color: var(--kt-muted);
 }
 

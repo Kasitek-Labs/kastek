@@ -429,7 +429,8 @@ if (!baseUrl) {
     });
 
     test("sign-out clears the session and returning sign-in restores saved connections", async () => {
-      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.getByRole("button", { name: /Account menu/ }).click();
+      await page.getByRole("menuitem", { name: "Sign out" }).click();
       await page.waitForURL(/\/login\?returnTo=/, { timeout: 15_000 });
       assert.equal((await page.request.get(`${baseUrl}/api/v1/session`)).status(), 401);
 

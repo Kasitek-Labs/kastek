@@ -8,6 +8,7 @@ import stripeIcon from "./tool-icons/stripe.svg?raw";
 import githubIcon from "./tool-icons/github.svg?raw";
 import slackIcon from "./tool-icons/slack.svg?raw";
 import googleDriveIcon from "./tool-icons/google-drive.svg?raw";
+import googleIcon from "./tool-icons/google.svg?raw";
 import gmailIcon from "./tool-icons/gmail.svg?raw";
 import googleCalendarIcon from "./tool-icons/google-calendar.svg?raw";
 import asanaIcon from "./tool-icons/asana.svg?raw";
@@ -44,6 +45,7 @@ const RAW_TOOL_ICONS: Record<string, string> = {
   stripe: stripeIcon,
   github: githubIcon,
   slack: slackIcon,
+  google: googleIcon,
   "google-drive": googleDriveIcon,
   gmail: gmailIcon,
   "google-calendar": googleCalendarIcon,

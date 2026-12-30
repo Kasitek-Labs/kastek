@@ -12,9 +12,12 @@ import {
   ChevronDown,
   LogOut,
   Moon,
+  Palette,
   Search,
+  Settings,
   Sun,
-  X,
+  UserRound,
+  Wallet,
 } from "@kasitek-labs/ui/icons";
 import { BrandMark } from "@kasitek-labs/ui/brand";
 import { Button as SharedButton } from "@kasitek-labs/ui/button";
@@ -23,9 +26,13 @@ import {
   type CommandPaletteItem,
 } from "@kasitek-labs/ui/command-palette";
 import { Popover } from "@kasitek-labs/ui/popover";
-import { AppShell as SharedAppShell } from "@kasitek-labs/ui/shell";
+import {
+  AccountMenu,
+  AppShell as SharedAppShell,
+  type AccountMenuItem,
+} from "@kasitek-labs/ui/shell";
 import { Sidebar, type SidebarSection } from "@kasitek-labs/ui/sidebar";
-import { Avatar, cx, StatusDot, type Tone } from "./primitives";
+import { cx, StatusDot, type Tone } from "./primitives";
 
 export type ShellIcon = ComponentType<{
   size?: number | string;
@@ -89,6 +96,8 @@ export interface ShellServerContext {
 }
 
 export interface ShellAccount {
+  onAccount?: () => void;
+  onAppearance?: () => void;
   onBilling?: () => void;
   name: string;
   detail?: string;
@@ -257,74 +266,66 @@ export function AppShell({
     </SharedButton>
   ) : undefined;
 
+  const accountItems = useMemo<AccountMenuItem[]>(() => {
+    const items: AccountMenuItem[] = [];
+    if (account.onAccount) {
+      items.push({
+        id: "account",
+        label: "Account",
+        icon: <UserRound size={14} aria-hidden="true" />,
+      });
+    }
+    if (account.onSelect) {
+      items.push({
+        id: "settings",
+        label: "Settings",
+        icon: <Settings size={14} aria-hidden="true" />,
+      });
+    }
+    if (account.onAppearance) {
+      items.push({
+        id: "appearance",
+        label: "Appearance",
+        icon: <Palette size={14} aria-hidden="true" />,
+      });
+    }
+    if (account.onBilling) {
+      items.push({
+        id: "billing",
+        label: "Billing & usage",
+        icon: <Wallet size={14} aria-hidden="true" />,
+      });
+    }
+    if (onSignOut) {
+      items.push({
+        id: "sign-out",
+        label: "Sign out",
+        icon: <LogOut size={14} aria-hidden="true" />,
+        separatorBefore: items.length > 0,
+        tone: "danger",
+      });
+    }
+    return items;
+  }, [account.onAccount, account.onAppearance, account.onBilling, account.onSelect, onSignOut]);
+
+  const handleAccountAction = (id: string) => {
+    setMobileOpen(false);
+    if (id === "account") account.onAccount?.();
+    else if (id === "settings") account.onSelect?.();
+    else if (id === "appearance") account.onAppearance?.();
+    else if (id === "billing") account.onBilling?.();
+    else if (id === "sign-out") onSignOut?.();
+  };
+
   const sidebarFooter = (
     <div className="shell-sidebar-foot nexus-sidebar-foot">
-      <div className="shell-account">
-        <Popover
-          placement="top-start"
-          role="dialog"
-          label={account.name}
-          className="nexus-profile"
-          unstyled
-          trigger={
-            <SharedButton
-              variant="ghost"
-              size="sm"
-              className="shell-account-btn"
-              aria-label={account.name}
-              title={account.title ?? account.name}
-              disabled={!account.onSelect}
-            >
-              <Avatar name={account.name} size="sm" />
-              <span className="shell-account-copy">
-                <span className="shell-account-name">{account.name}</span>
-                {account.detail ? (
-                  <span className="shell-account-detail">{account.detail}</span>
-                ) : null}
-              </span>
-            </SharedButton>
-          }
-        >
-          {({ close }) => (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  close();
-                  setMobileOpen(false);
-                  account.onSelect?.();
-                }}
-              >
-                Account &amp; settings
-              </button>
-              {account.onBilling && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    close();
-                    setMobileOpen(false);
-                    account.onBilling?.();
-                  }}
-                >
-                  Billing &amp; usage
-                </button>
-              )}
-              {onSignOut && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    close();
-                    setMobileOpen(false);
-                    onSignOut();
-                  }}
-                >
-                  <LogOut size={14} /> Sign out
-                </button>
-              )}
-            </>
-          )}
-        </Popover>
-      </div>
+      <AccountMenu
+        user={{ name: account.name, email: account.detail }}
+        items={accountItems}
+        onAction={handleAccountAction}
+        triggerVariant="detailed"
+        align="start"
+      />
     </div>
   );
 
@@ -349,7 +350,6 @@ export function AppShell({
             <Search size={16} />
           </SharedButton>
         ) : null}
-        {headerActions}
         <SharedButton
           variant="ghost"
           size="sm"
@@ -360,6 +360,7 @@ export function AppShell({
         >
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </SharedButton>
+        {headerActions}
       </div>
     </div>
   );

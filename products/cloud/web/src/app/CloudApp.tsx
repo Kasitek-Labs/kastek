@@ -238,7 +238,9 @@ export function CloudApp() {
         name: displayName,
         detail: account?.email,
         title: account?.email,
+        onAccount: () => navigate("/settings?section=account"),
         onSelect: () => navigate("/settings"),
+        onAppearance: () => navigate("/settings?section=appearance"),
         onBilling: () => navigate("/usage"),
       }}
       theme={theme}

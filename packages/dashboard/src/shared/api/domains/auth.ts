@@ -130,6 +130,24 @@ export const authApi = {
         body,
       });
     },
+    updateOrg: (id: string, input: { name?: string | null; logo?: string | null }) => {
+      const body: Record<string, unknown> = {};
+      if (input.name !== undefined) body.name = input.name;
+      if (input.logo !== undefined) body.logo = input.logo;
+      return growthApiRequest<{ org: GrowthOrgDto }>(growthApiRoutes.orgs.update(id), {
+        method: "PATCH",
+        body,
+      });
+    },
+    updateProfile: (input: { name?: string | null; image?: string | null }) => {
+      const body: Record<string, unknown> = {};
+      if (input.name !== undefined) body.name = input.name;
+      if (input.image !== undefined) body.image = input.image;
+      return growthApiRequest<{ user: GrowthUserDto }>(growthApiRoutes.profile.update, {
+        method: "PATCH",
+        body,
+      });
+    },
     setActiveOrg: (orgId: string) =>
       growthApiRequest<{ ok: boolean }>(growthApiRoutes.orgs.setActive, {
         method: "POST",
@@ -177,6 +195,10 @@ export const authApi = {
       }),
     logout: () =>
       agencyApiRequest<{ message: string }>(agencyApiRoutes.auth.logout, {
+        method: "POST",
+      }),
+    clientLogout: () =>
+      agencyApiRequest<{ message: string }>(agencyApiRoutes.clientAuth.logout, {
         method: "POST",
       }),
     partnerLogout: () =>

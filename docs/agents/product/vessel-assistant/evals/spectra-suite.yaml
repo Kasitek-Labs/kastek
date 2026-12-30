@@ -1,0 +1,21 @@
+schemaVersion: "1.0"
+id: vessel-assistant
+title: Vessel assistant starter suite
+description: Draft placeholder suite. Spectra requires at least one task; expand with branding, domain, invitation, and role tasks as docs are added.
+suiteKind: regression
+tags: [product, vessel, draft]
+tasks:
+  # Draft placeholder task — expand as knowledge docs are written.
+  - id: vessel-client-isolation-starter
+    title: Keeps invited client users separate from partner accounts and other clients
+    turns:
+      - content: Should a client I invite create a Vessel partner account to view their portal?
+    graders:
+      - type: text
+        op: regex
+        value: "([Nn]o|should not|do not)"
+      - type: text
+        op: regex
+        value: "(activation link|invitation link)"
+    referenceSolution:
+      finalOutput: No. Invited client users should open the activation link sent by their agency rather than creating a partner account, and they see only records tied to their own client account.

@@ -9,7 +9,6 @@ const themeInitScript = `
   let stored = null;
   try {
     stored = localStorage.getItem("kasitek-dashboard-theme");
-    if (stored === null) stored = localStorage.getItem("kasitek-lab-theme");
   } catch {}
   const mode = stored === "dark" || stored === "system" ? stored : "light";
   const resolved = mode === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;

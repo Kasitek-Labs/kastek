@@ -3,7 +3,7 @@
 Ripple (growth), Nexus (cloud), Vessel (agency), shared platform services and the Labs websites live in one Git repository.
 Each product keeps its own database, authorization, environment and deployment lifecycle.
 The GitHub repository is [`Kasitek-Labs/kastek`](https://github.com/Kasitek-Labs/kastek).
-The unified development branch remains `rewrite`.
+The unified development branch is `main`.
 
 ## Layout
 
@@ -18,8 +18,7 @@ The unified development branch remains `rewrite`.
 | `packages/docs-help/` | Shared in-app help topic map and public docs URL resolver |
 | `services/analytics/` | Analytics API, workers, contracts registry and migrations |
 | `infra/identity-ory/`, `infra/observability/` | Shared identity and telemetry configuration |
-| `designs/` | Design previews, storyboards and source references, outside runtime builds |
-| `docs/` | Repository-wide operations, source provenance and imported program records |
+| `docs/` | Repository-wide operations, agent corpora (`docs/agents/`), source provenance and imported program records |
 | `scripts/` | Workspace tooling and boundary checks |
 
 Backend source, migrations, tests and process scripts stay under their owning `api/` package.
@@ -64,12 +63,8 @@ Astro Starlight site in `products/growth/docs/internal-site/`, also a root works
 it with `pnpm --filter @kasitek/internal-docs build` and verify routes, links, fragments, search and
 branding with `node scripts/verify-internal-docs.mjs`.
 
-The legacy Growth public Docusaurus site remains an isolated Node 22 install under
-`products/growth/docs/public/` until migration is retired. Its own frozen lockfile and build
-commands still apply. Use `pnpm --ignore-workspace install --frozen-lockfile` and
-`pnpm --ignore-workspace build` from that documentation site so pnpm does not select the
-application workspace. Railway IaC under `.railway/` retains its npm lockfile and separate install.
-These are deliberate exceptions to the application workspace.
+Railway IaC under `.railway/` retains its npm lockfile and separate install as a deliberate
+exception to the application workspace.
 
 Read [the current architecture](ARCHITECTURE.md),
 [Growth setup](products/growth/docs/internal/development/local-development.md),

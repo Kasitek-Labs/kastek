@@ -63,7 +63,7 @@ function DeveloperTabs({ active }: {
     active: DeveloperTab;
 }) {
     const { navigate } = useAgentsUi();
-    return (<Tabs value={active} onValueChange={(value) => navigate(`/developers/${value}`)}>
+    return (<Tabs className="mb-4" value={active} onValueChange={(value) => navigate(`/developers/${value}`)}>
         <TabsList aria-label="Developer sections">
           {developerTabs.map((tab) => (<TabsTrigger key={tab.id} value={tab.id}>{tab.label}</TabsTrigger>))}
         </TabsList>
@@ -121,7 +121,7 @@ function QuickstartView() {
     return (<div className="grid gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-4">
         <Card className="p-4">
-          <ol className="flex flex-col gap-4" style={{ gap: 0 }}>
+          <ol className="m-0 flex list-none flex-col gap-4 p-0">
             <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-3">
               <span className="flex size-7 items-center justify-center rounded-full border border-success/40 bg-success/10 text-xs font-semibold text-success">
                 <span className="font-mono text-xs" style={{ fontSize: 11, fontWeight: 700 }}>1</span>

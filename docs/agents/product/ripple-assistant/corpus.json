@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "id": "ripple-assistant",
+  "name": "Ripple Assistant",
+  "version": "0.1.0-draft",
+  "status": "draft",
+  "audience": "product",
+  "product": "ripple",
+  "description": "Main in-app assistant inside Ripple for digital marketing workflows, content publishing, analytics, WhatsApp campaigns, inbox, calls, and API/MCP.",
+  "reviewed": "2026-12-30",
+  "paths": {
+    "knowledgeDir": "knowledge",
+    "systemPrompt": "system-prompt.md",
+    "retrievalChecks": "evals/retrieval-checks.jsonl",
+    "spectraSuite": "evals/spectra-suite.yaml"
+  }
+}

@@ -15,6 +15,8 @@ import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { useConfirmationDialog } from "@kasitek-labs/ui/confirmation-provider";
+import { SHARED_DESIGN_ACCENTS } from "@kasitek-labs/ui/design-appearance";
+import { useSharedDesignContext } from "@kasitek-labs/ui/design-provider";
 import { Button } from "@kasitek-labs/ui/button";
 import {
   Sheet,
@@ -25,8 +27,6 @@ import {
 } from "@kasitek-labs/ui/sheet";
 
 import { useCalendarStore } from "@/shared/calendar/calendar-store";
-import { SectionAppearance } from "@/shared/components/section-appearance";
-import { AccentPicker } from "@/shared/components/accent-picker";
 import { growthProduct, labProducts } from "@/shared/products";
 import { LAB_SCENARIOS } from "@/shared/simulation/scenarios";
 import { formatSimDate, formatSimDateTime } from "@/shared/lib/sim-format";
@@ -70,6 +70,8 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
     reset: resetCalendar,
   } = useCalendarStore();
   const { themePreference, setTheme } = useTheme();
+  const sharedDesign = useSharedDesignContext();
+  const currentAccent = sharedDesign?.appearance.accent;
   const [open, setOpen] = React.useState(false);
   const [hidden, setHidden] = React.useState(() => {
     try {
@@ -163,11 +165,26 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
             </div>
 
             <div className="lab-lab-row flex-wrap">
-              <div>
-                <p className="lab-lab-label">Accent</p>
-                <p className="lab-lab-hint">Used across the selected product.</p>
+              <p className="lab-lab-label">Accent</p>
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Accent">
+                {SHARED_DESIGN_ACCENTS.map((accent) => {
+                  const label = accent[0].toUpperCase() + accent.slice(1);
+                  const selected = currentAccent === accent;
+                  return (
+                    <Button
+                      key={accent}
+                      type="button"
+                      size="sm"
+                      variant={selected ? "secondary" : "ghost"}
+                      aria-label={`${label} accent`}
+                      aria-pressed={selected}
+                      onClick={() => sharedDesign?.updateAppearance({ accent })}
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
               </div>
-              <AccentPicker />
             </div>
 
             <div className="lab-lab-row flex-wrap">
@@ -377,12 +394,6 @@ export function LabPanel({ floating = true, product = "demo" }: { floating?: boo
                 </Button>
               </div>
             </div>
-
-            <details className="border-b py-3">
-              <summary className="lab-lab-label cursor-pointer">Glass and layout</summary>
-              <SectionAppearance group="glass" />
-              <SectionAppearance group="layout" />
-            </details>
 
             <div className="lab-lab-row flex-wrap">
               <div>

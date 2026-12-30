@@ -1,9 +1,8 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useLocation } from "react-router";
 
 import {
   SharedDesignProvider,
-  useSharedDesignContext,
   type SharedDesignAccent,
 } from "@kasitek-labs/ui/design-provider";
 
@@ -39,19 +38,6 @@ function resolveProductAccent(
   return "teal";
 }
 
-function SyncProductAccent({ accent }: { accent: SharedDesignAccent }) {
-  const shared = useSharedDesignContext();
-  const currentAccent = shared?.appearance.accent;
-  const updateAppearance = shared?.updateAppearance;
-
-  useEffect(() => {
-    if (!updateAppearance || currentAccent === accent) return;
-    updateAppearance({ accent });
-  }, [accent, currentAccent, updateAppearance]);
-
-  return null;
-}
-
 /**
  * Single dashboard design root. It owns appearance persistence under the
  * `dashboard` namespace and the shared body portal root, and switches the
@@ -82,7 +68,6 @@ export function DashboardDesignProvider({
       data-dashboard-root=""
       data-dashboard-surface={isPublic ? "public" : "app"}
     >
-      <SyncProductAccent accent={accent} />
       {children}
     </SharedDesignProvider>
   );

@@ -1,7 +1,7 @@
 .cs-page,
 .cs-media-dialog {
-  --cs-bg: var(--lab-section-bg, #ffffff);
-  --cs-surface: color-mix(in srgb, var(--lab-section-bg, #ffffff) 88%, transparent);
+  --cs-bg: var(--kt-surface, #ffffff);
+  --cs-surface: color-mix(in srgb, var(--kt-surface, #ffffff) 88%, transparent);
   --cs-border: var(--lab-line, rgba(17, 19, 23, 0.12));
   --cs-text: var(--kt-ink, #111317);
   --cs-muted: var(--kt-muted, #4b5563);

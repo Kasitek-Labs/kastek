@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "id": "vessel-assistant",
+  "name": "Vessel Assistant",
+  "version": "0.1.0-draft",
+  "status": "draft",
+  "audience": "product",
+  "product": "vessel",
+  "description": "Main in-app assistant inside Vessel for branded agency setup, custom domains, multi-business accounts, scoped client invitations, and roles.",
+  "reviewed": "2026-12-30",
+  "paths": {
+    "knowledgeDir": "knowledge",
+    "systemPrompt": "system-prompt.md",
+    "retrievalChecks": "evals/retrieval-checks.jsonl",
+    "spectraSuite": "evals/spectra-suite.yaml"
+  }
+}

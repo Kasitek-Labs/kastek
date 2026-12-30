@@ -20,6 +20,7 @@ export type SocialOAuthProvider =
 export const growthApiRoutes = {
   auth: {
     me: "/api/auth/me",
+    account: "/api/auth/account",
     activity: "/api/auth/activity",
     login: (query?: string | URLSearchParams | null) => withQuery("/api/auth/login", query),
     logout: "/api/auth/logout",
@@ -28,7 +29,11 @@ export const growthApiRoutes = {
   orgs: {
     list: "/api/orgs",
     create: "/api/orgs",
+    update: (id: string) => `/api/orgs/${enc(id)}`,
     setActive: "/api/orgs/set-active",
+  },
+  profile: {
+    update: "/api/profile",
   },
   invitations: {
     get: (token: string) => `/api/invitations/${enc(token)}`,
@@ -189,10 +194,12 @@ export const agencyApiRoutes = {
     activity: "/api/partner/auth/activity",
     logout: "/api/partner/auth/logout",
     businesses: "/api/partner/businesses",
+    updateBusinessBranding: (id: string) => `/api/partner/businesses/${enc(id)}/branding`,
   },
   clientAuth: {
     invite: (token: string) => `/api/client-auth/invite?token=${enc(token)}`,
     acceptInvite: "/api/client-auth/accept-invite",
+    logout: "/api/client-auth/logout",
   },
   clients: {
     list: "/api/clients",

@@ -953,6 +953,8 @@ export function RealAuthProvider({
         if (userRef.current?.agencyPartner) {
           const result = await wrapTenantError(() => authApi.agency.partnerLogout());
           logoutUrl = result.logoutUrl;
+        } else if (userRef.current?.audience === "client") {
+          await wrapTenantError(() => authApi.agency.clientLogout());
         } else {
           await wrapTenantError(() => authApi.agency.logout());
         }

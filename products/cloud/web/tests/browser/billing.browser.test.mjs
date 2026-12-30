@@ -543,6 +543,12 @@ if (skip) {
         );
 
         // 2. Appearance persistence across reload.
+        await page.getByRole("tab", { name: "Appearance", exact: true }).click();
+        await page.getByRole("button", { name: "Increase interface size", exact: true }).waitFor({ timeout: 5_000 });
+        assert.equal(
+          await page.getByRole("tab", { name: "Appearance", exact: true }).getAttribute("aria-selected"),
+          "true",
+        );
         await page.getByRole("button", { name: "Increase interface size", exact: true }).click();
         assert.equal(
           await page.evaluate(() => window.localStorage.getItem("kasitek-nexus-ui-size")),
@@ -552,8 +558,14 @@ if (skip) {
           const root = document.querySelector(".kt-design");
           return root ? getComputedStyle(root).getPropertyValue("--kt-ui").trim() : "";
         });
+        await page.goto(fixtureUrl("/settings?section=appearance"), { waitUntil: "networkidle" });
         await page.reload({ waitUntil: "networkidle" });
         await page.getByRole("heading", { name: "Settings", exact: true }).waitFor({ timeout: 15_000 });
+        assert.equal(
+          await page.getByRole("tab", { name: "Appearance", exact: true }).getAttribute("aria-selected"),
+          "true",
+        );
+        await page.locator('[data-slot="appearance-settings"]').waitFor({ timeout: 15_000 });
         const persisted = await page.evaluate(() => {
           const root = document.querySelector(".kt-design");
           const outputs = Array.from(document.querySelectorAll('[data-slot="appearance-settings"] output')).map(

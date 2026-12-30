@@ -12,6 +12,7 @@ import type { SettingsTab } from "./features/SettingsScreen";
 const ApprovalsScreen = lazy(() => import("./features/ApprovalsScreen").then((module) => ({ default: module.ApprovalsScreen })));
 const ApplicationsScreen = lazy(() => import("./features/ApplicationsScreen").then((module) => ({ default: module.ApplicationsScreen })));
 const ApplicationDetail = lazy(() => import("./features/ApplicationsScreen").then((module) => ({ default: module.ApplicationDetail })));
+const ConnectionsScreen = lazy(() => import("./features/ConnectionsScreen").then((module) => ({ default: module.ConnectionsScreen })));
 const ActivityScreen = lazy(() => import("./features/ActivityScreen").then((module) => ({ default: module.ActivityScreen })));
 const OperationsScreen = lazy(() => import("./features/ActivityScreen").then((module) => ({ default: module.OperationsScreen })));
 const RunInspector = lazy(() => import("./features/ActivityScreen").then((module) => ({ default: module.RunInspector })));
@@ -24,17 +25,21 @@ const EvaluationsScreen = lazy(() => import("./features/ResourceScreens").then((
 const UsageScreen = lazy(() => import("./features/ResourceScreens").then((module) => ({ default: module.UsageScreen })));
 const MemoryScreen = lazy(() => import("./features/MemoryScreen").then((module) => ({ default: module.MemoryScreen })));
 
-type AgentTab = "chat" | "configure" | "activity" | "versions";
-const agentTabs: AgentTab[] = ["chat", "configure", "activity", "versions"];
+type AgentTab = "chat" | "configure" | "channels" | "activity" | "versions";
+const agentTabs: AgentTab[] = ["chat", "configure", "channels", "activity", "versions"];
 const developerTabs: DeveloperTab[] = ["quickstart", "api-keys", "webhooks", "documentation"];
-const settingsTabs: SettingsTab[] = ["account", "team", "governance", "system", "oauth-apps"];
+const settingsTabs: SettingsTab[] = ["account", "team", "governance", "system"];
 
 function RouteRedirect({ to }: { to: string }) {
   const { navigate } = useAgentsUi();
   useEffect(() => {
     navigate(to);
   }, [navigate, to]);
-  return <ProvidersScreen />;
+  return (
+    <div role="status">
+      <EmptyState title="Redirecting…" />
+    </div>
+  );
 }
 
 function LegacyPlaygroundRedirect({ to }: { to: string }) {
@@ -88,6 +93,8 @@ export function AgentsRouteView({ route }: { route: string }) {
       }
       case "providers":
         return <ProvidersScreen />;
+      case "connections":
+        return <ConnectionsScreen />;
       case "knowledge":
         return <KnowledgeScreen />;
       case "workflows":
@@ -120,6 +127,7 @@ export function AgentsRouteView({ route }: { route: string }) {
       case "settings": {
         const rawTab = segments[1];
         if (rawTab === "providers") return <RouteRedirect to="/providers" />;
+        if (rawTab === "oauth-apps") return <RouteRedirect to="/connections" />;
         const tab: SettingsTab =
           rawTab && settingsTabs.includes(rawTab as SettingsTab) ? (rawTab as SettingsTab) : "account";
         return <SettingsScreen tab={tab} />;

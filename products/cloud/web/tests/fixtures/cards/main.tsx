@@ -14,6 +14,7 @@ createRoot(document.getElementById("root")!).render(
     <Card data-testid="flush" className="p-0">Explicit flush card</Card>
     <Card data-testid="custom" className="p-4">Explicit inset</Card>
     <Card data-testid="nested"><Card data-testid="nested-child"><CardContent>Nested compound</CardContent></Card></Card>
+    <div data-testid="bare-border" className="rounded-md border p-3">Bare border utility</div>
     <div style={{ width: 180 }} data-testid="narrow-tabs">
       <Tabs defaultValue="discover"><TabsList>
         <TabsTrigger value="discover">Discover</TabsTrigger>

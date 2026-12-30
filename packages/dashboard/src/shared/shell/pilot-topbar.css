@@ -161,43 +161,6 @@
   display: none;
 }
 
-.kt-design[data-dashboard-root] .kasitek-pilot-actions .kasitek-pilot-avatar-button {
-  width: var(--kt-control);
-  height: var(--kt-control);
-  min-width: var(--kt-control);
-  min-height: var(--kt-control);
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--kt-line);
-  border-radius: 999px;
-  background: var(--kt-surface);
-  color: var(--kt-ink);
-}
-
-.kt-design[data-dashboard-root] .kasitek-pilot-actions .kasitek-pilot-avatar-button:hover:not(:disabled) {
-  border-color: var(--kt-strong);
-  background: var(--kt-hover);
-  color: var(--kt-ink);
-}
-
-.kt-design[data-dashboard-root] .kasitek-pilot-avatar {
-  --kt-avatar-size: calc(var(--kt-control) - 4px);
-  background: transparent;
-  color: var(--kt-ink);
-  font-size: var(--kt-caption);
-  font-weight: 550;
-}
-
-.kt-design[data-dashboard-root] .kasitek-pilot-avatar-fallback {
-  display: inline-grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-
 /* Notifications popover: matches the design notification panel surface while
    keeping WorkStore groups, unread state and footer navigation. */
 .kt-design[data-dashboard-root] .kasitek-pilot-notifications {

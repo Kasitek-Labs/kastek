@@ -181,3 +181,18 @@
     }
   }
 }
+
+@layer components {
+  /* Keep persistent chat controls above the centered empty conversation. */
+  .kt-conv-layout[data-active="false"][data-centered="true"]:has(> .kt-conv-layout-header) {
+    padding-top: 0;
+  }
+
+  .kt-conv-layout[data-active="false"][data-centered="true"] > .kt-conv-layout-header {
+    margin-bottom: auto;
+  }
+
+  .kt-conv-layout[data-active="false"][data-centered="true"]:has(> .kt-conv-layout-header) > .kt-conv-layout-dock {
+    margin-bottom: auto;
+  }
+}
