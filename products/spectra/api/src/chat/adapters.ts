@@ -688,12 +688,14 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
             agentId: this.config.agentId,
             mode: "live",
             message: input.message,
+            async: true,
             ...(this.config.deploymentId ? { deploymentId: this.config.deploymentId } : {}),
             ...(this.config.versionId ? { versionId: this.config.versionId } : {}),
             ...(model ? { model } : {}),
           }
         : {
             content: input.message,
+            async: true,
             ...(model ? { model } : {}),
           };
 
@@ -1001,7 +1003,10 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
             {
               method: "GET",
               headers: this.authHeaders(token, { accept: "text/event-stream" }),
-              signal: this.requestSignal(input.signal),
+              signal: AbortSignal.any([
+                input.signal,
+                AbortSignal.timeout(Math.max(this.config.deps.policy.timeoutMs ?? 60_000, 300_000)),
+              ]),
             },
           );
           const contentType = streamResponse.headers.get("content-type") ?? "";
@@ -1080,7 +1085,7 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
 
       // Bounded polling fallback.
       if (!settled && (upstreamSessionId || upstreamRunId)) {
-        const deadline = Date.now() + Math.min(this.config.deps.policy.timeoutMs ?? 60_000, 120_000);
+        const deadline = Date.now() + Math.max(this.config.deps.policy.timeoutMs ?? 60_000, 300_000);
         let delayMs = 150;
         let pollAttempts = 0;
         const maxAttempts = 200;

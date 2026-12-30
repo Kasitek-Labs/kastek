@@ -519,6 +519,9 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
     assert.equal(completedTurn.status, "done");
     assert.equal(completedTurn.approvals[0].status, "approved");
 
+    const sessionStart = upstreamCalls.find((c) => c.method === "POST" && c.url === "https://nexus.example.test/v1/sessions");
+    assert.equal(sessionStart?.body?.async, true, "chat start requests an async run so activity can stream");
+
     // Verify upstream approval call payload.
     const approvalCall = upstreamCalls.find((c) => c.url.endsWith("/v1/approvals/req-approve-1/decision"));
     assert.ok(approvalCall);

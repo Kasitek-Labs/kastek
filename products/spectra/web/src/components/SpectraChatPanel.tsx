@@ -95,7 +95,6 @@ function mergeApproval(approvals: readonly ChatApproval[], next: ChatApproval): 
 
 function capabilityLabels(subject: ChatSubject): string[] {
   const labels: string[] = [];
-  if (subject.capabilities.streaming) labels.push("Streaming");
   if (subject.capabilities.approvals) labels.push("Approvals");
   if (subject.capabilities.cancel) labels.push("Cancel");
   if (subject.capabilities.trace) labels.push("Trace");
