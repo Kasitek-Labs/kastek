@@ -1,4 +1,3 @@
-import "./Profiles.css";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@kasitek-labs/ui/button";
