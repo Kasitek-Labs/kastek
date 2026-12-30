@@ -2868,44 +2868,101 @@
     margin-top: 8px;
     padding-right: 4px;
   }
-  :where(.spectra-console-root) .run-summary-strip {
+  :where(.spectra-console-root) .run-head-meta {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 8px 24px;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  :where(.spectra-console-root) .run-head-sep {
+    color: var(--kt-muted);
+  }
+  :where(.spectra-console-root) .run-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     border: 1px solid color-mix(in srgb, var(--kt-line) 70%, transparent);
     border-radius: var(--kt-radius);
-    padding: 9px 12px;
+    padding: 10px 12px;
     background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
   }
-  :where(.spectra-console-root) .run-summary-item {
+  :where(.spectra-console-root) .run-progress-track {
+    height: 4px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--kt-ink) 8%, transparent);
+  }
+  :where(.spectra-console-root) .run-progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--kt-accent);
+    transition: width 180ms ease;
+  }
+  :where(.spectra-console-root) .run-progress-stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 22px;
+    margin: 0;
+  }
+  :where(.spectra-console-root) .run-progress-stats > div {
     display: flex;
     align-items: baseline;
     gap: 6px;
     min-width: 0;
   }
-  :where(.spectra-console-root) .run-summary-item > span {
+  :where(.spectra-console-root) .run-progress-stats dt {
     color: var(--kt-muted);
     font-size: 11px;
   }
-  :where(.spectra-console-root) .run-summary-item > strong {
+  :where(.spectra-console-root) .run-progress-stats dd {
+    margin: 0;
     color: var(--kt-ink);
     font-size: 13px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
-  :where(.spectra-console-root) .run-summary-item > small {
-    color: var(--kt-muted);
-    font-size: 11px;
+  :where(.spectra-console-root) .run-progress-stats dd.good {
+    color: var(--kt-accent);
+  }
+  :where(.spectra-console-root) .run-progress-stats dd.bad {
+    color: var(--kt-red);
+  }
+  :where(.spectra-console-root) .task-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  :where(.spectra-console-root) .task-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  :where(.spectra-console-root) .task-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
   }
   :where(.spectra-console-root) .trial-table tbody tr.task-row {
     cursor: pointer;
   }
-  :where(.spectra-console-root) .trial-table tbody tr.task-row:hover {
+  :where(.spectra-console-root) .trial-table tbody tr.task-row:hover td {
     background: color-mix(in srgb, var(--kt-ink) 4%, transparent);
   }
   :where(.spectra-console-root) .trial-table tbody tr.task-row:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--kt-accent) 55%, transparent);
     outline-offset: -2px;
+  }
+  @media (max-width: 680px) {
+    :where(.spectra-console-root) .task-filter-bar {
+      justify-content: flex-start;
+    }
   }
   :where(.spectra-console-root) .topbar .kt-btn { white-space: nowrap; flex-shrink: 0; }
   :where(.spectra-console-root) .managed-banner .dot-live { flex-shrink: 0; }

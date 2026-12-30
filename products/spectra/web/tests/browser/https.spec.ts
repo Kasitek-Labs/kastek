@@ -107,10 +107,10 @@ test("managed HTTPS HTTP-JSON target verifies TLS trust and completes a passing 
     await page.getByRole("button", { name: "Run evaluation" }).click();
     await page.waitForURL(/\/runs\/[0-9a-f-]+$/);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
-    await page.getByText("3/3 tasks passed").waitFor();
+    await page.locator(".run-progress").getByText("3/3", { exact: true }).waitFor();
     expect(observedInputs.length).toBeGreaterThanOrEqual(3);
     await page.reload();
-    await page.getByText("3/3 tasks passed").waitFor();
+    await page.locator(".run-progress").getByText("3/3", { exact: true }).waitFor();
     await shot(page, "https-managed-02-run-passed");
   } finally {
     agent.closeAllConnections();

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Button } from "@kasitek-labs/ui/button";
 import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@kasitek-labs/ui/dropdown-menu";
 import { Input } from "@kasitek-labs/ui/input";
 import { Label } from "@kasitek-labs/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
@@ -12,6 +13,7 @@ import { useSpectra } from "../state/session";
 import { useWorkflow } from "../state/workflow";
 import { errorMessage, hasRole, managedApi, streamRunEvents } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
+import { runProgress } from "../lib/run-metrics";
 import {
   countTrialOutcomes,
   filterRuns,
@@ -48,6 +50,14 @@ const ACTIVE_BASELINE_VALUE = "__active_baseline__";
 
 function rec(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function targetKindLabel(kind: string): string {
+  if (kind === "nexus") return "Nexus";
+  if (kind === "http-json") return "HTTP";
+  if (kind === "codex") return "Codex";
+  if (kind === "opencode") return "OpenCode";
+  return "Fixture";
 }
 
 export function graderSummary(grader: Grader | undefined): string {
@@ -287,7 +297,7 @@ export function RunsPage() {
                       </TableCell>
                       <TableCell>
                         <span className={`kind-badge kind-${run.targetSnapshot.kind}`}>
-                          {run.targetSnapshot.kind === "nexus" ? "Nexus" : run.targetSnapshot.kind === "http-json" ? "HTTP" : run.targetSnapshot.kind === "codex" ? "Codex" : run.targetSnapshot.kind === "opencode" ? "OpenCode" : "Fixture"}
+                          {targetKindLabel(run.targetSnapshot.kind)}
                         </span>{" "}
                         {run.targetSnapshot.name}
                       </TableCell>
@@ -621,6 +631,7 @@ export function RunDetailPage() {
   const regressedCount = comparison?.summary.regressed ?? 0;
   const linkedRegressions = runRegressionsQuery.data?.regressions ?? [];
   const artifactCount = artifactsQuery.data?.artifacts.length ?? 0;
+  const progress = runProgress(run);
 
   return (
     <div className="page">
@@ -630,10 +641,17 @@ export function RunDetailPage() {
       <header className="page-head">
         <div>
           <h1>
-            <span className="mono">{run.id.slice(0, 8)}</span> <StatusPill status={run.status} />
+            {run.suiteSnapshot.name} <StatusPill status={run.status} />
           </h1>
-          <p className="muted">
-            {run.suiteSnapshot.name} · {run.targetSnapshot.name}
+          <p className="muted run-head-meta">
+            <span className={`kind-badge kind-${run.targetSnapshot.kind}`}>
+              {targetKindLabel(run.targetSnapshot.kind)}
+            </span>
+            <span>{run.targetSnapshot.name}</span>
+            <span className="run-head-sep" aria-hidden="true">·</span>
+            <span className="mono">{run.id.slice(0, 8)}</span>
+            <span>v{run.suiteVersion}</span>
+            {run.executionMode === "private" || run.privateRunnerId ? <span className="chip">Private</span> : null}
           </p>
         </div>
         <div className="page-actions">
@@ -647,44 +665,38 @@ export function RunDetailPage() {
               Rerun
             </Button>
           ) : null}
-          {canEdit && run.status === "completed" ? (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setPromoteOpen(true)}
-              disabled={busy === "promote"}
-            >
-              {detail.activeBaseline?.runId === run.id ? "Update baseline" : "Promote to baseline"}
-            </Button>
-          ) : null}
           {canEdit && terminal ? (
-            <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmDeleteRun(true)} disabled={busy === "delete"}>
-              {busy === "delete" ? "Deleting…" : "Delete job"}
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" size="sm" aria-label="Job actions" title="Job actions">
+                  •••
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {run.status === "completed" ? (
+                  <DropdownMenuItem onSelect={() => setPromoteOpen(true)} disabled={busy === "promote"}>
+                    {detail.activeBaseline?.runId === run.id ? "Update baseline" : "Promote to baseline"}
+                  </DropdownMenuItem>
+                ) : null}
+                {run.status === "completed" ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={() => setConfirmDeleteRun(true)}
+                  disabled={busy === "delete"}
+                >
+                  {busy === "delete" ? "Deleting…" : "Delete job"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </div>
       </header>
 
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      {active ? (
-        <Notice tone="info">
-          Job is <strong>{run.status}</strong>. This page refreshes automatically as trials finish.
-        </Notice>
-      ) : null}
       {run.status === "cancelled" ? <Notice tone="warning">This job was cancelled. Partial results remain readable.</Notice> : null}
       {run.status === "failed" ? <Notice tone="error">Job failed: {run.error ?? "worker reported a failure"}</Notice> : null}
-      {run.status === "completed" && (run.passRate ?? 0) < 1 ? (
-        <Notice tone="warning">
-          Completed with failures: {run.totalCases - run.passedCases} of {run.totalCases} task(s) did not pass.
-        </Notice>
-      ) : null}
-      {run.status === "queued" && run.reservedCases > 0 ? (
-        <p className="muted small">
-          Reserved {run.reservedCases} task(s) and {formatUsd(run.reservedCostUsd)} while this job waits for a worker.
-        </p>
-      ) : null}
       {run.executionMode === "private" || run.privateRunnerId ? (
-        <section className="panel stack" data-testid="private-runner-boundary">
+        <Disclosure className="panel stack" summary="Private runner details" data-testid="private-runner-boundary">
           <div className="panel-head">
             <h2>Private runner boundary</h2>
             <span className="chip">runner {run.privateRunnerId ?? "unassigned"}</span>
@@ -705,41 +717,42 @@ export function RunDetailPage() {
             No managed fallback: queued trials stay on this private runner until it reconnects, is reassigned by an operator, or is cleared
             explicitly. Disconnecting or revoking a runner never sends these trials to managed workers.
           </Notice>
-        </section>
+        </Disclosure>
       ) : null}
 
-      <section className="run-summary-strip">
-        <div className="run-summary-item">
-          <span>Pass rate</span>
-          <strong>{formatPercent(run.passRate)}</strong>
-          <small>{run.passedCases}/{run.totalCases}</small>
+      <section className="run-progress" aria-label="Job progress">
+        <div
+          className="run-progress-track"
+          role="progressbar"
+          aria-label="Tasks completed"
+          aria-valuemin={0}
+          aria-valuemax={Math.max(progress.total, 1)}
+          aria-valuenow={progress.completed}
+        >
+          <span className="run-progress-fill" style={{ width: `${progress.percent}%` }} />
         </div>
-        <div className="run-summary-item">
-          <span>Cost</span>
-          <strong>{formatUsd(run.costUsd)}</strong>
-        </div>
-        <div className="run-summary-item">
-          <span>Submitted</span>
-          <strong>{formatDate(run.createdAt)}</strong>
-        </div>
-        <div className="run-summary-item">
-          <span>Baseline</span>
-          <strong>
-            {detail.activeBaseline ? (
-              detail.activeBaseline.runId !== run.id ? (
-                <Link to={`/runs/${detail.activeBaseline.runId}`}>{detail.activeBaseline.label}</Link>
-              ) : (
-                detail.activeBaseline.label
-              )
-            ) : run.baselineRunId ? (
-              <Link to={`/runs/${run.baselineRunId}`} className="mono">
-                {run.baselineRunId.slice(0, 8)}
-              </Link>
-            ) : (
-              "None"
-            )}
-          </strong>
-        </div>
+        <dl className="run-progress-stats">
+          <div>
+            <dt>Completed</dt>
+            <dd>{progress.completed}/{progress.total}</dd>
+          </div>
+          <div>
+            <dt>Passed</dt>
+            <dd className="good">{progress.passed}</dd>
+          </div>
+          <div>
+            <dt>Failed</dt>
+            <dd className={progress.failed > 0 ? "bad" : undefined}>{progress.failed}</dd>
+          </div>
+          <div>
+            <dt>Cost</dt>
+            <dd>{formatUsd(run.costUsd)}</dd>
+          </div>
+          <div>
+            <dt>Elapsed</dt>
+            <dd>{progress.elapsed}</dd>
+          </div>
+        </dl>
       </section>
 
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as RunDetailTab)}>
@@ -764,8 +777,7 @@ export function RunDetailPage() {
 
         <TabsContent value="cases" aria-label="Tasks">
         <section className="panel">
-          <div className="panel-head">
-            <h2>Tasks</h2>
+          <div className="task-filter-bar">
             <div className="case-filter-row" role="group" aria-label="Filter tasks by outcome">
               <Button
                 type="button"

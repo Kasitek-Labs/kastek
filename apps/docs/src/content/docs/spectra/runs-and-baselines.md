@@ -11,14 +11,20 @@ A job records the trials and evidence produced by an evaluation. Baselines are r
 
 1. Open **Jobs** and select a job, or open a job from **Regression plans**.
 2. Tasks come first. Use the task filters to focus on failures or errors, then open a trial to inspect inputs, outputs, grader reasons, timings, cost and retries.
-3. The job header shows the pinned suite and target, including a Nexus badge with the agent, revision, deployment, model override and server identity when pinned. Sample fixtures are labelled as scripted before launch; HTTP targets do not invent internal model counts.
+3. The job header identifies the suite and target. The task table shows execution status and available metrics. Missing measurements appear as `—`.
 4. Open **Trajectory** inside a trial to inspect ordered messages, model calls, tool/MCP actions, observations, errors, retries, nested agents and final output. Parallel actions in the same step stay grouped. Filter all steps, messages, model calls, tools or errors. Large traces show the first 50 steps until you choose to show all.
 5. The trajectory header reports the source format, native versus converted source, producer, capture mode and per-field coverage. Missing or partial evidence is shown explicitly, and an unavailable or empty trace is never presented as proof that no tools were used.
-6. Expand a step to review sanitized arguments, observations, timestamps, tokens, cost, model identity and linked event IDs. Grading and independent verifier assertions remain in a separate Verification panel above the agent trajectory, with expected/observed conditions, verifier version and spec digest, error categories (for example `unavailable_evidence` versus `assertion_failed`) and linked evidence references.
+6. Expand a step to review sanitized arguments, observations, timestamps, tokens, cost, model identity and linked event IDs. Grading and independent verifier assertions remain in the task’s Grading tab, with expected/observed conditions, verifier version and spec digest, error categories (for example `unavailable_evidence` versus `assertion_failed`) and linked evidence references.
 7. When ATIF v2 evidence was captured, download the sanitized consolidated trajectory (`?format=atif-v2`) or event stream from the trial endpoint. Historical ATIF v1.8 evidence remains viewable and is labelled legacy.
 8. Job links persist across reloads and restarts. Reconnecting the event stream does not duplicate trials.
 9. Stop a job that should not continue. Stopped jobs are recorded as cancelled.
 10. Download job evidence through the authorized artifact route when you need an export.
+
+## Concurrent evaluations
+
+A workspace accepts up to four active jobs by default. This admission limit does not set trial execution parallelism. Each Spectra worker loop executes one trial at a time. Multiple workers can claim different trials concurrently.
+
+For Agent Server targets, each trial creates a separate session with temporary memory. Turns within that trial share its session. Sessions isolate conversation history, while tools, knowledge and external resources can remain shared. Sessions are retained after completion.
 
 ## Compare
 

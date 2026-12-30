@@ -401,8 +401,9 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
 
     await page.goto(`/runs/${runId}`);
     await page.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
-    await page.getByText("3/3 tasks passed").waitFor();
-    await page.getByRole("button", { name: "Promote to baseline" }).click();
+    await page.locator(".run-progress").getByText("3/3", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Job actions" }).click();
+    await page.getByRole("menuitem", { name: "Promote to baseline" }).click();
     const promoteDialog = page.getByRole("dialog", { name: "Promote job to baseline?" });
     await promoteDialog.waitFor();
     await promoteDialog.getByLabel("Baseline label").fill("browser good baseline");
@@ -773,7 +774,8 @@ test("managed UI completes profile, plan, baseline, regression, triage, capture,
       )
       .toBe("completed");
     await page.goto(`/runs/${disposableRunId}`);
-    await page.getByRole("button", { name: "Delete job" }).click();
+    await page.getByRole("button", { name: "Job actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete job" }).click();
     const deleteDialog = page.getByRole("alertdialog", { name: "Delete this job?" });
     await deleteDialog.waitFor();
     await deleteDialog.getByRole("button", { name: "Delete job" }).click();

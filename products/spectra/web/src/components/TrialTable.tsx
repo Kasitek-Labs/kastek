@@ -1,26 +1,11 @@
 import { Link, useNavigate } from "react-router-dom";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import type { InspectionTrial } from "./run-inspection";
-import { StatusPill, formatUsd } from "./ui";
+import { trialMetricValues } from "../lib/run-metrics";
+import { StatusPill, formatPercent, formatUsd } from "./ui";
 
-function numberValue(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function gradePercent(trial: InspectionTrial): string {
-  if (trial.grades.length === 0) return "—";
-  let total = 0;
-  let passed = 0;
-  for (const grade of trial.grades) {
-    const weight = typeof grade.weight === "number" && grade.weight > 0 ? grade.weight : 1;
-    total += weight;
-    if (grade.passed) passed += weight;
-  }
-  return total > 0 ? `${Math.round((passed / total) * 100)}%` : "—";
-}
-
-function isPending(trial: InspectionTrial): boolean {
-  return trial.status === "queued" || trial.status === "running";
+function metricCount(value: number | null): string {
+  return value === null ? "—" : value.toLocaleString();
 }
 
 export function TrialTable({
@@ -40,23 +25,17 @@ export function TrialTable({
           <TableRow>
             <TableHead>Task</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead>Tool calls</TableHead>
+            <TableHead>Steps</TableHead>
+            <TableHead>Tools</TableHead>
             <TableHead>Model calls</TableHead>
-            <TableHead>Turns</TableHead>
             <TableHead>Cost</TableHead>
-            <TableHead>Grade</TableHead>
+            <TableHead>Score</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {trials.map((trial) => {
-            const pending = isPending(trial);
+            const metrics = trialMetricValues(trial);
             const classification = classificationsByCase?.get(trial.caseId);
-            const toolCalls = trial.toolCallsAvailable ? trial.toolCallsCount ?? trial.toolCalls.length : null;
-            const modelCalls =
-              numberValue(trial.trajectory.metrics?.modelCalls) ??
-              numberValue(trial.trajectory.totalWork?.modelCalls);
-            const turns = trial.messages.length > 0 ? trial.messages.length : null;
-            const cost = numberValue(trial.costUsd);
             const to = `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(trial.id)}`;
             const open = () => navigate(to);
             return (
@@ -67,6 +46,7 @@ export function TrialTable({
                 tabIndex={0}
                 onClick={open}
                 onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) return;
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
                     open();
@@ -74,8 +54,8 @@ export function TrialTable({
                 }}
               >
                 <TableCell>
-                  <div className="stack" style={{ gap: 2, minWidth: 0 }}>
-                    <span className="chip-row" style={{ margin: 0, gap: 6 }}>
+                  <div className="task-title">
+                    <span className="task-title-line">
                       <Link to={to} onClick={(event) => event.stopPropagation()}>
                         <strong>{trial.title}</strong>
                       </Link>
@@ -88,11 +68,11 @@ export function TrialTable({
                 <TableCell>
                   <StatusPill status={trial.status} />
                 </TableCell>
-                <TableCell>{pending || toolCalls === null ? "—" : toolCalls}</TableCell>
-                <TableCell>{pending || modelCalls === null ? "—" : modelCalls}</TableCell>
-                <TableCell>{pending || turns === null ? "—" : turns}</TableCell>
-                <TableCell>{pending || cost === null ? "—" : formatUsd(cost)}</TableCell>
-                <TableCell>{pending ? "—" : gradePercent(trial)}</TableCell>
+                <TableCell>{metricCount(metrics.steps)}</TableCell>
+                <TableCell>{metricCount(metrics.tools)}</TableCell>
+                <TableCell>{metricCount(metrics.modelCalls)}</TableCell>
+                <TableCell>{formatUsd(metrics.costUsd)}</TableCell>
+                <TableCell>{formatPercent(metrics.score)}</TableCell>
               </TableRow>
             );
           })}

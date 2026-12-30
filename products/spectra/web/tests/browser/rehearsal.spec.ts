@@ -33,8 +33,9 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.waitForURL(/\/runs\/[0-9a-f-]+$/);
       goodBaselineRunId = managedPage.url().split("/").pop()!;
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
-      await managedPage.getByText("3/3 tasks passed").waitFor();
-      await managedPage.getByRole("button", { name: "Promote to baseline" }).click();
+      await managedPage.locator(".run-progress").getByText("3/3", { exact: true }).waitFor();
+      await managedPage.getByRole("button", { name: "Job actions" }).click();
+      await managedPage.getByRole("menuitem", { name: "Promote to baseline" }).click();
       const dialog = managedPage.getByRole("dialog", { name: "Promote job to baseline?" });
       await dialog.getByLabel("Baseline label").fill("rehearsal good baseline");
       await dialog.getByRole("button", { name: "Promote to baseline" }).click();
@@ -73,7 +74,7 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
       await managedPage.waitForURL((url) => /\/runs\/[0-9a-f-]+$/.test(url.pathname) && !url.toString().endsWith(brokenRunId));
       fixedRunId = managedPage.url().split("/").pop()!;
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 60_000 });
-      await managedPage.getByText("3/3 tasks passed").waitFor();
+      await managedPage.locator(".run-progress").getByText("3/3", { exact: true }).waitFor();
       await managedPage.getByRole("tab", { name: /Compare & regressions/ }).click();
       await expect(managedPage.locator(".compare-case.cmp-regressed")).toHaveCount(0);
       await managedPage.locator(".compare-case.cmp-pass").first().waitFor({ timeout: 20_000 });
@@ -112,7 +113,8 @@ test("uninterrupted managed and direct rehearsal: baseline, regression, fix, rer
     await test.step("managed: promote fixed baseline → reload → rollback → reload", async () => {
       await managedPage.goto(`/runs/${fixedRunId}`);
       await managedPage.locator(".page-head .status-pill.status-completed").waitFor({ timeout: 30_000 });
-      await managedPage.getByRole("button", { name: "Promote to baseline" }).click();
+      await managedPage.getByRole("button", { name: "Job actions" }).click();
+      await managedPage.getByRole("menuitem", { name: "Promote to baseline" }).click();
       const promote = managedPage.getByRole("dialog", { name: "Promote job to baseline?" });
       await promote.getByLabel("Baseline label").fill("rehearsal fixed baseline");
       await promote.getByRole("button", { name: "Promote to baseline" }).click();
