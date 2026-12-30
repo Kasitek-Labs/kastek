@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "id": "kasitek-public-assistant",
   "name": "KasiTek Public Assistant",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "status": "complete",
   "audience": "public",
   "product": "kasitek-labs",

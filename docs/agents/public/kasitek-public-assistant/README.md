@@ -1,6 +1,6 @@
 # KasiTek Public Assistant Corpus
 
-Version: **1.0.0** · Status: **complete** · Audience: **public** · Last reviewed: **2026-12-30**
+Version: **1.0.1** · Status: **complete** · Audience: **public** · Last reviewed: **2026-12-30**
 
 Curated, upload-ready knowledge base, system prompt, and evaluation assets for a public-facing AI assistant representing **KasiTek Labs** to prospective customers, current customers, agencies, and developers.
 
