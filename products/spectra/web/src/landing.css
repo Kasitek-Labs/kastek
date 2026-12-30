@@ -1,7 +1,7 @@
 .evals-landing {
   box-sizing: border-box;
   color-scheme: light;
-  background: #f3f2c8;
+  background: #f8f7f2;
 }
 
 .evals-landing *,
@@ -16,8 +16,8 @@
 }
 
 .evals-landing .sheet {
-  background: #f3f2c8;
-  color: #191b12;
+  background: #f8f7f2;
+  color: #182522;
   font: 15px/1.5 "Geist Evals", Arial, sans-serif;
   min-height: 100svh;
   display: flex;
@@ -51,7 +51,7 @@
 
 .evals-landing header {
   padding: 29px 0;
-  border-bottom: 1px solid #1c1d1680;
+  border-bottom: 1px solid #e2e0d5;
 }
 
 .evals-landing .brand {
@@ -103,7 +103,7 @@
 }
 
 .evals-landing h1 {
-  color: #191b12;
+  color: #182522;
   font-size: min(7.85vw, 150px);
   font-weight: 515;
   letter-spacing: -.079em;
@@ -117,7 +117,7 @@
 }
 
 .evals-landing p {
-  color: #191b12;
+  color: #182522;
   max-width: 29em;
   font-size: clamp(17px, 1.43vw, 26px);
   line-height: 1.41;
@@ -129,8 +129,8 @@
   font-size: 16px;
   font-weight: 490;
   letter-spacing: -.025em;
-  color: #fbf9da;
-  background: #191b12;
+  color: #fff;
+  background: #182522;
   border-radius: 3px;
   padding: 16px 23px;
   gap: 38px;
@@ -138,7 +138,7 @@
 }
 
 .evals-landing .start:hover {
-  background: #424631;
+  background: #30463e;
 }
 
 .evals-landing .land {
@@ -159,13 +159,13 @@
   flex-wrap: wrap;
   gap: 12px 24px;
   padding: 21px 0 27px;
-  color: #f3f2c8;
+  color: #f8f7f2;
   letter-spacing: -.01em;
   font-size: 13px;
 }
 
 .evals-landing .base {
-  background: #191b12;
+  background: #182522;
 }
 
 .evals-landing footer nav {
