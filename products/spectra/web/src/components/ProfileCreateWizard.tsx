@@ -16,7 +16,6 @@ import {
   PROFILE_CREATE_STEPS,
   buildCatalogueProviderOptions,
   buildProfileDraft,
-  createKnowledgeBaseDraft,
   createProfileCreateState,
   firstInvalidProfileStep,
   formatModelMetadata,
@@ -266,11 +265,6 @@ function ProfileCreateWizardForm({
     });
   };
 
-  const addKnowledgeBase = () => {
-    const draft = createKnowledgeBaseDraft(crypto.randomUUID());
-    update({ knowledgeBases: [...state.knowledgeBases, draft] });
-  };
-
   const updateKnowledgeBase = (
     id: string,
     field: keyof Pick<ProfileKnowledgeBaseDraft, "name" | "description">,
@@ -513,20 +507,18 @@ function ProfileCreateWizardForm({
         ) : null}
 
         {step === "tools" ? (
-          <div className="profile-wizard-panel">
+          <div className="profile-wizard-panel profile-wizard-resources">
             <section className="profile-wizard-section" aria-labelledby="profile-create-tools-heading">
               <div className="profile-wizard-section-head">
                 <div>
                   <h3 id="profile-create-tools-heading">Tools</h3>
-                  <p className="field-hint">Select configured tools this profile can use. Optional.</p>
+
                 </div>
               </div>
               {toolsQuery.loading && !toolsQuery.data ? <Loading label="Loading tools…" /> : null}
               {toolsQuery.error ? <ErrorBanner error={toolsQuery.error} onRetry={toolsQuery.reload} /> : null}
               {!toolsQuery.loading && !toolsQuery.error && tools.length === 0 ? (
-                <Notice tone="info">
-                  No tools are configured in this workspace. You can add them later in Tools &amp; search.
-                </Notice>
+                <p className="field-hint">No tools configured yet.</p>
               ) : null}
               {tools.length > 0 ? (
                 <div className="profile-wizard-tool-list">
@@ -556,18 +548,12 @@ function ProfileCreateWizardForm({
             <section className="profile-wizard-section" aria-labelledby="profile-create-knowledge-heading">
               <div className="profile-wizard-section-head">
                 <div>
-                  <h3 id="profile-create-knowledge-heading">Knowledge bases (empty)</h3>
-                  <p className="field-hint">
-                    Optional. Define named knowledge base entries for this profile. They start empty — no documents are
-                    uploaded in this wizard. Documents must be supplied separately before the collection can answer questions.
-                  </p>
+                  <h3 id="profile-create-knowledge-heading">Knowledge</h3>
                 </div>
-                <Button variant="outline" size="sm" type="button" onClick={addKnowledgeBase} disabled={!canEdit}>
-                  Add empty knowledge base
-                </Button>
+
               </div>
               {state.knowledgeBases.length === 0 ? (
-                <p className="field-hint">No knowledge base entries added.</p>
+                <p className="field-hint">Document attachments aren’t available here yet.</p>
               ) : null}
               {state.knowledgeBases.length > 0 ? (
                 <div className="profile-wizard-kb-list">

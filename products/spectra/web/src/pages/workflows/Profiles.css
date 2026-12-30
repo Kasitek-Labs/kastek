@@ -453,3 +453,17 @@
     }
   }
 }
+
+@layer components {
+  :where(.spectra-console-root) .profile-wizard-resources .profile-wizard-section {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root) .profile-wizard-resources .profile-wizard-section + .profile-wizard-section {
+    border-top: 1px solid var(--kt-line);
+    padding-top: 20px;
+  }
+}
