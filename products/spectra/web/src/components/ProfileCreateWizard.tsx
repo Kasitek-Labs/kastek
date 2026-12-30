@@ -17,6 +17,8 @@ import { ErrorBanner, Loading, Modal, Notice, errorText } from "./ui";
 import { ActionFeedback, useAction } from "./workflow";
 import { useQuery } from "../lib/useQuery";
 import { useWorkflow } from "../state/workflow";
+import { useSpectra } from "../state/session";
+import { profileDraftKey, readProfileDraft, saveProfileDraft, clearProfileDraft } from "../lib/profile-create-draft";
 import {
   PROFILE_CREATE_STEPS,
   buildProfileDraft,
@@ -55,18 +57,24 @@ function StepIndicator({ step }: { step: ProfileCreateStep }) {
   );
 }
 
-export function ProfileCreateWizard({
+function ProfileCreateWizardForm({
   onClose,
   onCreated,
+  draftKey,
 }: {
+  draftKey: string;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
   const { client, mode, sourceKey, epoch, canEdit } = useWorkflow();
-  const [state, setState] = useState<ProfileCreateState>(createProfileCreateState);
-  const [step, setStep] = useState<ProfileCreateStep>("basics");
+  const [restored] = useState(() => readProfileDraft(draftKey));
+  const [state, setState] = useState<ProfileCreateState>(() => restored?.state ?? createProfileCreateState());
+  const [step, setStep] = useState<ProfileCreateStep>(() => restored?.step ?? "basics");
+  const [storageFailed, setStorageFailed] = useState(false);
+  useEffect(() => {
+    setStorageFailed(!saveProfileDraft(draftKey, { state, step }));
+  }, [draftKey, state, step]);
   const [attempted, setAttempted] = useState(false);
-  const [kbSeq, setKbSeq] = useState(1);
   const [modelReload, setModelReload] = useState(0);
   const [modelCatalog, setModelCatalog] = useState<{
     providerKey: string;
@@ -93,7 +101,7 @@ export function ProfileCreateWizard({
   const toolsQuery = useQuery(
     ["profile-create-tools", sourceKey, epoch],
     (signal) => client.listTools(signal),
-    step === "tools",
+    step === "tools" || step === "review",
   );
 
   const choices = useMemo(
@@ -189,8 +197,7 @@ export function ProfileCreateWizard({
   };
 
   const addKnowledgeBase = () => {
-    const draft = createKnowledgeBaseDraft(`kb-${kbSeq}`);
-    setKbSeq((value) => value + 1);
+    const draft = createKnowledgeBaseDraft(crypto.randomUUID());
     update({ knowledgeBases: [...state.knowledgeBases, draft] });
   };
 
@@ -248,7 +255,10 @@ export function ProfileCreateWizard({
       () => client.createProfile({ draft, publish: false }),
       "Profile draft created.",
     );
-    if (result?.id) onCreated(result.id);
+    if (result?.id) {
+      clearProfileDraft(draftKey);
+      onCreated(result.id);
+    }
   };
 
   const selectedTools = tools.filter((tool) => state.toolIds.includes(tool.id));
@@ -267,6 +277,7 @@ export function ProfileCreateWizard({
         }}
       >
         <StepIndicator step={step} />
+        {storageFailed ? <Notice tone="warning">Browser draft could not be saved. Keep this window open to preserve your progress.</Notice> : <span className="field-hint">Draft saved in this browser</span>}
 
         {step === "basics" ? (
           <div className="profile-wizard-panel">
@@ -657,8 +668,12 @@ export function ProfileCreateWizard({
         <ActionFeedback error={action.error} notice={action.notice} />
         <div className="profile-wizard-actions">
           <Button variant="outline" type="button" onClick={close} disabled={action.busy}>
-            Cancel
+            Close
           </Button>
+          <Button variant="ghost" type="button" disabled={action.busy} onClick={() => {
+            clearProfileDraft(draftKey);
+            onClose();
+          }}>Discard draft</Button>
           <span className="profile-wizard-actions-spacer" />
           {step !== "basics" ? (
             <Button variant="outline" type="button" onClick={previousStep} disabled={action.busy}>
@@ -678,4 +693,11 @@ export function ProfileCreateWizard({
       </form>
     </Modal>
   );
+}
+
+export function ProfileCreateWizard(props: { onClose: () => void; onCreated: (id: string) => void }) {
+  const { sourceKey } = useWorkflow();
+  const { account } = useSpectra();
+  const key = profileDraftKey(account?.id ?? "direct", sourceKey);
+  return <ProfileCreateWizardForm key={key} {...props} draftKey={key} />;
 }
