@@ -24,6 +24,12 @@ export const emptyMessagingRoutingDraft: MessagingRoutingDraft = {
   botId: "",
 };
 
+/** Extract the numeric bot ID prefix from a Telegram BotFather token. */
+export function telegramBotIdFromToken(token: string): string | null {
+  const match = /^(\d{1,32}):/.exec(token.trim());
+  return match?.[1] ?? null;
+}
+
 /**
  * Mirror the server's ChannelMessagingRouting contract into editable form
  * values. Unknown or mismatched stored routing starts empty.

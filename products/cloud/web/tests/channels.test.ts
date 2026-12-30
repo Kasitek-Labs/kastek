@@ -25,6 +25,7 @@ import {
   credentialFieldHint,
   emptyMessagingRoutingDraft,
   routingDraftFromConfig,
+  telegramBotIdFromToken,
 } from "../src/nexus-ui/features/channels/messagingChannelUtils.ts";
 import type {
   AgentChannel,
@@ -269,4 +270,11 @@ test("preserves Meta OAuth binding metadata without leaking tokens", () => {
   assert.equal(created.channel.oauthAppSource, "deployment");
   assert.equal(created.channel.agentName, "Support Agent");
   assert.equal("webhookVerifyToken" in created, false);
+});
+
+test("derives Telegram bot ID from bot token prefix", () => {
+  assert.equal(telegramBotIdFromToken("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"), "123456789");
+  assert.equal(telegramBotIdFromToken(" 987654:abc-def "), "987654");
+  assert.equal(telegramBotIdFromToken("invalid-token"), null);
+  assert.equal(telegramBotIdFromToken(""), null);
 });

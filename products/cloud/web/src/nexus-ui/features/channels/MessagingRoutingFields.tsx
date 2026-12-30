@@ -53,7 +53,32 @@ export function MessagingRoutingFields({
     </Field>
   ) : null;
 
-  if (mode === "optional" && kind === "telegram") return null;
+  if (mode === "optional" && kind === "telegram") {
+    return (
+      <div className="stack" style={{ gap: 12 }}>
+        <Field
+          label="Bot ID"
+          htmlFor={`${idPrefix}-bot-id`}
+          hint="Auto-detected from the bot token prefix."
+          error={fieldError("botId")}
+        >
+          <Input
+            id={`${idPrefix}-bot-id`}
+            value={value.botId}
+            onChange={(event) => update("botId", event.target.value)}
+            disabled={disabled}
+            inputMode="numeric"
+            placeholder="123456789"
+            spellCheck={false}
+          />
+        </Field>
+      </div>
+    );
+  }
+
+  if (mode === "required" && kind === "telegram") {
+    return rootError ? <Notice tone="error">{rootError}</Notice> : null;
+  }
 
   return (
     <div className="stack" style={{ gap: 12 }}>
@@ -161,7 +186,7 @@ export function MessagingRoutingFields({
           </>
         ) : null}
 
-        {kind === "telegram" && showRequired ? (
+        {kind === "telegram" && mode === "all" ? (
           <Field
             label="Bot ID"
             htmlFor={`${idPrefix}-bot-id`}

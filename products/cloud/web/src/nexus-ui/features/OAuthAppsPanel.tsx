@@ -482,6 +482,11 @@ export function OAuthAppsPanel() {
 
               {form.target.supportsWebhook ? (
                 <div className="stack" style={{ gap: 8 }}>
+                  <CopyField
+                    value={form.target.callbackUrl}
+                    label="OAuth redirect URI"
+                    copyLabel="Copy URI"
+                  />
                   {activeWebhookUrl ? (
                     <CopyField
                       value={activeWebhookUrl}

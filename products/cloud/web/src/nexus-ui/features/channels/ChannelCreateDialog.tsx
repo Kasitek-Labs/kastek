@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { SocialBrandIcon } from "@kasitek-labs/ui/brand";
 import { Button } from "@kasitek-labs/ui/button";
 import {
@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@kasitek-labs/ui/dialog";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
-import { Notice } from "@kasitek-labs/ui/feedback";
+import { Notice, StatusPill } from "@kasitek-labs/ui/feedback";
 import { Field } from "@kasitek-labs/ui/fields";
 import { Icon } from "@kasitek-labs/ui/icons";
 import {
@@ -21,6 +21,7 @@ import {
 } from "@kasitek-labs/ui/select";
 import { Textarea } from "@kasitek-labs/ui/textarea";
 import { useAgentsUi } from "../../context";
+import { openBlankOAuthPopup } from "../tool-discovery/helpers";
 import {
   channelErrorMessage,
   channelFieldErrorMap,
@@ -33,6 +34,7 @@ import {
   buildCredentialPayload,
   buildRoutingConfig,
   emptyMessagingRoutingDraft,
+  telegramBotIdFromToken,
   type MessagingRoutingDraft,
 } from "./messagingChannelUtils";
 import type {
@@ -42,6 +44,7 @@ import type {
   ChannelCreateResult,
   ChannelKind,
   MessagingChannelKind,
+  MetaChannelOAuthSession,
 } from "./types";
 
 function originsFromText(value: string): string[] {
@@ -53,6 +56,18 @@ function originsFromText(value: string): string[] {
 
 function isMessagingKind(kind: ChannelKind): kind is MessagingChannelKind {
   return kind !== "website";
+}
+
+function isMetaKind(kind: ChannelKind): kind is "whatsapp" | "facebook" | "instagram" {
+  return kind === "whatsapp" || kind === "facebook" || kind === "instagram";
+}
+
+function FacebookMark({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+    </svg>
+  );
 }
 
 function ChannelKindLogo({ kind }: { kind: ChannelKind }) {
@@ -139,23 +154,88 @@ export function ChannelCreateDialog({
   const [manualOpen, setManualOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
+  const [oauthSession, setOauthSession] = useState<MetaChannelOAuthSession | null>(null);
+  const [selectedAssetId, setSelectedAssetId] = useState("");
+  const pollTimerRef = useRef<number | null>(null);
+  const popupRef = useRef<Window | null>(null);
+  const lastDerivedBotIdRef = useRef<string | null>(null);
+
   const metaOAuth = catalogue.oauthApps?.meta;
   const isWhatsapp = entry.kind === "whatsapp";
-  const embeddedReady = Boolean(
-    isWhatsapp &&
-      metaOAuth?.embeddedSignupReady &&
-      metaOAuth.appId &&
-      metaOAuth.embeddedSignupConfigId,
-  );
+  const isFacebookOrInstagram = entry.kind === "facebook" || entry.kind === "instagram";
+  const isMetaChannel = isMetaKind(entry.kind);
+  const isTelegram = entry.kind === "telegram";
+  const oneClickReady = isWhatsapp
+    ? Boolean(
+        metaOAuth?.embeddedSignupReady &&
+          metaOAuth.appId &&
+          metaOAuth.embeddedSignupConfigId,
+      )
+    : isFacebookOrInstagram
+      ? Boolean(metaOAuth?.oauthReady)
+      : false;
 
   const requiredCredentialFields = entry.credentialFields.filter((field) => field.required);
   const optionalCredentialFields = entry.credentialFields.filter((field) => !field.required);
-  const hasOptionalRouting = entry.requiresRouting && entry.kind !== "telegram";
+  const hasOptionalRouting = entry.requiresRouting;
   const hasAdvancedFields = hasOptionalRouting || optionalCredentialFields.length > 0;
 
   const originErrors = Object.entries(errors)
     .filter(([path]) => path === "allowedOrigins" || path.startsWith("allowedOrigins["))
     .map(([, message]) => message);
+
+  const stopPolling = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopPolling();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!oauthSession || oauthSession.status !== "pending") {
+      stopPolling();
+      return;
+    }
+    const controller = new AbortController();
+    const state = oauthSession.state;
+    const poll = async () => {
+      try {
+        const next = await channelsApi.getMetaOAuthSession(state, controller.signal);
+        if (controller.signal.aborted) return;
+        setOauthSession(next);
+        if (next.status === "ready") {
+          stopPolling();
+          const firstAvailable = next.assets.find((asset) => !asset.alreadyConnected) ?? next.assets[0];
+          setSelectedAssetId(firstAvailable ? firstAvailable.assetId : "");
+          setSignupBusy(false);
+        } else if (next.status === "failed" || next.status === "completed") {
+          stopPolling();
+          setSignupBusy(false);
+          if (next.status === "failed" && next.errorMessage) {
+            setFormError(next.errorMessage);
+          }
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        stopPolling();
+        setSignupBusy(false);
+        setFormError(channelErrorMessage(error));
+      }
+    };
+    pollTimerRef.current = window.setInterval(() => {
+      void poll();
+    }, 1500);
+    return () => {
+      controller.abort();
+      stopPolling();
+    };
+  }, [oauthSession?.state, oauthSession?.status]);
 
   const clearError = (fieldPath: string) => {
     setErrors((current) => {
@@ -167,35 +247,115 @@ export function ChannelCreateDialog({
     setFormError(null);
   };
 
+  const resetOAuthFlow = () => {
+    stopPolling();
+    setOauthSession(null);
+    setSelectedAssetId("");
+    setSignupBusy(false);
+    setFormError(null);
+  };
+
   const close = () => {
-    if (busy || signupBusy) return;
+    if (busy) return;
+    stopPolling();
     setCredentialValues({});
     onClose();
   };
 
-  const connectWithFacebook = async () => {
-    if (!canEdit || busy || signupBusy || !embeddedReady || !metaOAuth?.appId || !metaOAuth.embeddedSignupConfigId) {
-      return;
+  const handleCredentialChange = (key: string, value: string) => {
+    setCredentialValues((current) => ({ ...current, [key]: value }));
+    clearError(`credentials.${key}`);
+    clearError("credentials");
+    if (isTelegram && key === "botToken") {
+      const derived = telegramBotIdFromToken(value);
+      setRoutingDraft((current) => {
+        if (
+          !current.botId.trim() ||
+          current.botId === lastDerivedBotIdRef.current
+        ) {
+          lastDerivedBotIdRef.current = derived;
+          return { ...current, botId: derived ?? "" };
+        }
+        return current;
+      });
+      clearError("routing.botId");
     }
+  };
+
+  const connectWithFacebook = async () => {
+    if (!canEdit || busy || signupBusy || !oneClickReady) return;
     if (!selectedAgentId) {
       setFormError("Select an agent first.");
       return;
     }
-    setSignupBusy(true);
     setFormError(null);
     setErrors({});
+
+    if (isWhatsapp) {
+      if (!metaOAuth?.appId || !metaOAuth.embeddedSignupConfigId) return;
+      setSignupBusy(true);
+      try {
+        const signup = await launchWhatsappEmbeddedSignup({
+          appId: metaOAuth.appId,
+          configId: metaOAuth.embeddedSignupConfigId,
+        });
+        const result = await channelsApi.completeWhatsappEmbeddedSignup(selectedAgentId, signup);
+        onCreated(result);
+        notify("WhatsApp connected.");
+      } catch (error) {
+        setFormError(channelErrorMessage(error));
+      } finally {
+        setSignupBusy(false);
+      }
+      return;
+    }
+
+    if (entry.kind !== "facebook" && entry.kind !== "instagram") return;
+    const popup = openBlankOAuthPopup();
+    if (!popup) {
+      setFormError("Popup was blocked. Allow popups for this site and try again.");
+      return;
+    }
+    popupRef.current = popup;
+    setSignupBusy(true);
     try {
-      const signup = await launchWhatsappEmbeddedSignup({
-        appId: metaOAuth.appId,
-        configId: metaOAuth.embeddedSignupConfigId,
+      const started = await channelsApi.startMetaOAuth(selectedAgentId, entry.kind);
+      if (!popup.closed) {
+        popup.location.href = started.authorizationUrl;
+      }
+      setOauthSession({
+        state: started.state,
+        kind: started.kind,
+        agentId: selectedAgentId,
+        status: "pending",
+        assets: [],
+        errorMessage: null,
+        expiresAt: started.expiresAt,
       });
-      const result = await channelsApi.completeWhatsappEmbeddedSignup(selectedAgentId, signup);
+    } catch (error) {
+      if (!popup.closed) popup.close();
+      setSignupBusy(false);
+      setFormError(channelErrorMessage(error));
+    }
+  };
+
+  const connectSelectedAsset = async () => {
+    if (!oauthSession || oauthSession.status !== "ready" || !selectedAssetId || busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const result = await channelsApi.selectMetaOAuthAsset(oauthSession.state, {
+        assetId: selectedAssetId,
+      });
+      if (popupRef.current && !popupRef.current.closed) {
+        popupRef.current.close();
+      }
       onCreated(result);
-      notify("WhatsApp connected.");
+      notify(`${entry.label} connected.`);
     } catch (error) {
       setFormError(channelErrorMessage(error));
     } finally {
-      setSignupBusy(false);
+      setBusy(false);
     }
   };
 
@@ -212,7 +372,11 @@ export function ChannelCreateDialog({
     const payload: ChannelCreateInput = { kind: entry.kind };
     if (entry.requiresOrigins) payload.allowedOrigins = originsFromText(originsText);
     if (entry.requiresRouting && isMessagingKind(entry.kind)) {
-      payload.routing = buildRoutingConfig(entry.kind, routingDraft);
+      const nextRoutingDraft =
+        isTelegram && !routingDraft.botId.trim()
+          ? { ...routingDraft, botId: telegramBotIdFromToken(credentialValues.botToken ?? "") ?? "" }
+          : routingDraft;
+      payload.routing = buildRoutingConfig(entry.kind, nextRoutingDraft);
     }
     if (entry.credentialFields.length > 0) {
       const credentials = buildCredentialPayload(entry.credentialFields, credentialValues);
@@ -231,8 +395,12 @@ export function ChannelCreateDialog({
       const nextErrors = channelFieldErrorMap(error);
       setErrors(nextErrors);
       setFormError(channelErrorMessage(error));
-      if (embeddedReady) setManualOpen(true);
-      if (nextErrors["routing.apiVersion"] || nextErrors["credentials.verifyToken"]) {
+      if (oneClickReady) setManualOpen(true);
+      if (
+        nextErrors["routing.apiVersion"] ||
+        nextErrors["routing.botId"] ||
+        nextErrors["credentials.verifyToken"]
+      ) {
         setAdvancedOpen(true);
       }
     } finally {
@@ -266,7 +434,7 @@ export function ChannelCreateDialog({
         </Field>
       ) : null}
 
-      {entry.requiresRouting && isMessagingKind(entry.kind) ? (
+      {entry.requiresRouting && isMessagingKind(entry.kind) && (!isTelegram || oneClickReady) ? (
         <div>
           <div className="field-label" style={{ marginBottom: 8 }}>
             Routing
@@ -282,24 +450,20 @@ export function ChannelCreateDialog({
             errors={errors}
             idPrefix={`${idPrefix}-routing`}
             disabled={anyBusy}
-            mode={embeddedReady ? "all" : "required"}
+            mode={oneClickReady ? "all" : "required"}
           />
         </div>
       ) : null}
 
-      {requiredCredentialFields.length > 0 || (embeddedReady && entry.credentialFields.length > 0) ? (
+      {requiredCredentialFields.length > 0 || (oneClickReady && entry.credentialFields.length > 0) ? (
         <div>
           <div className="field-label" style={{ marginBottom: 8 }}>
             Credentials
           </div>
           <MessagingCredentialFields
-            fields={embeddedReady ? entry.credentialFields : requiredCredentialFields}
+            fields={oneClickReady ? entry.credentialFields : requiredCredentialFields}
             values={credentialValues}
-            onChange={(key, value) => {
-              setCredentialValues((current) => ({ ...current, [key]: value }));
-              clearError(`credentials.${key}`);
-              clearError("credentials");
-            }}
+            onChange={handleCredentialChange}
             errors={errors}
             idPrefix={`${idPrefix}-create`}
             disabled={anyBusy}
@@ -307,7 +471,7 @@ export function ChannelCreateDialog({
         </div>
       ) : null}
 
-      {!embeddedReady && hasAdvancedFields && isMessagingKind(entry.kind) ? (
+      {!oneClickReady && hasAdvancedFields && isMessagingKind(entry.kind) ? (
         <Disclosure
           summary="Advanced"
           open={advancedOpen}
@@ -334,11 +498,7 @@ export function ChannelCreateDialog({
               <MessagingCredentialFields
                 fields={optionalCredentialFields}
                 values={credentialValues}
-                onChange={(key, value) => {
-                  setCredentialValues((current) => ({ ...current, [key]: value }));
-                  clearError(`credentials.${key}`);
-                  clearError("credentials");
-                }}
+                onChange={handleCredentialChange}
                 errors={errors}
                 idPrefix={`${idPrefix}-create-adv`}
                 disabled={anyBusy}
@@ -349,6 +509,8 @@ export function ChannelCreateDialog({
       ) : null}
     </>
   );
+
+  const selectedAsset = oauthSession?.assets.find((asset) => asset.assetId === selectedAssetId) ?? null;
 
   return (
     <Dialog
@@ -422,42 +584,115 @@ export function ChannelCreateDialog({
               </Field>
             ) : null}
 
-            {embeddedReady ? (
+            {oneClickReady ? (
               <>
-                <div className="channel-fb-signup-box">
-                  <Button
-                    type="button"
-                    className="channel-fb-button"
-                    loading={signupBusy}
-                    loadingLabel="Connecting…"
-                    disabled={anyBusy || !selectedAgentId}
-                    onClick={() => void connectWithFacebook()}
-                  >
-                    <svg width={16} height={16} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-                    </svg>
-                    Continue with Facebook
-                  </Button>
-                  <div className="row-between wrap" style={{ gap: 8 }}>
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      {metaOAuth?.source === "deployment"
-                        ? "Uses deployment Meta app"
-                        : "Uses workspace Meta app"}
-                    </span>
-                    {canManageOAuthApps ? (
-                      <button
-                        type="button"
-                        className="channel-inline-link"
-                        onClick={() => {
-                          close();
-                          navigate("/connections/oauth-apps");
-                        }}
-                      >
-                        Manage
-                      </button>
-                    ) : null}
+                {oauthSession?.status === "ready" ? (
+                  <div className="channel-fb-signup-box">
+                    <div className="field-label">
+                      {entry.kind === "facebook"
+                        ? "Select a Facebook Page"
+                        : "Select an Instagram account"}
+                    </div>
+                    {oauthSession.assets.length === 0 ? (
+                      <Notice tone="warning">
+                        {entry.kind === "facebook"
+                          ? "No eligible Facebook Pages found for this login."
+                          : "No linked Instagram Business accounts found for this login."}
+                      </Notice>
+                    ) : (
+                      <div className="channel-asset-list">
+                        {oauthSession.assets.map((asset) => (
+                          <label
+                            key={asset.assetId}
+                            className="channel-asset-card"
+                            data-selected={asset.assetId === selectedAssetId && !asset.alreadyConnected}
+                            data-disabled={asset.alreadyConnected}
+                          >
+                            <input
+                              type="radio"
+                              name={`${idPrefix}-meta-asset`}
+                              value={asset.assetId}
+                              checked={asset.assetId === selectedAssetId}
+                              disabled={asset.alreadyConnected || busy}
+                              onChange={() => setSelectedAssetId(asset.assetId)}
+                            />
+                            <div style={{ minWidth: 0 }}>
+                              <div className="oauth-app-name truncate">{asset.name}</div>
+                              {asset.subtitle ? (
+                                <div className="cell-sub truncate">Page · {asset.subtitle}</div>
+                              ) : null}
+                            </div>
+                            {asset.alreadyConnected ? (
+                              <StatusPill status="connected" tone="neutral" label="Connected" />
+                            ) : null}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    <div className="row-between wrap" style={{ gap: 8, marginTop: 4 }}>
+                      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={resetOAuthFlow}>
+                        Try again
+                      </Button>
+                      {oauthSession.assets.length > 0 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          loading={busy}
+                          loadingLabel="Connecting…"
+                          disabled={!selectedAsset || selectedAsset.alreadyConnected || busy}
+                          onClick={() => void connectSelectedAsset()}
+                        >
+                          Connect
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="channel-fb-signup-box">
+                    <Button
+                      type="button"
+                      className="channel-fb-button"
+                      loading={signupBusy}
+                      loadingLabel={
+                        oauthSession?.status === "pending" ? "Waiting for Facebook…" : "Connecting…"
+                      }
+                      disabled={anyBusy || !selectedAgentId}
+                      onClick={() => void connectWithFacebook()}
+                    >
+                      <FacebookMark size={16} />
+                      Continue with Facebook
+                    </Button>
+                    <div className="row-between wrap" style={{ gap: 8 }}>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        {oauthSession?.status === "pending"
+                          ? "Finish sign-in in the popup window."
+                          : metaOAuth?.source === "deployment"
+                            ? "Uses deployment Meta app"
+                            : "Uses workspace Meta app"}
+                      </span>
+                      {oauthSession?.status === "pending" ? (
+                        <button
+                          type="button"
+                          className="channel-inline-link"
+                          onClick={resetOAuthFlow}
+                        >
+                          Cancel
+                        </button>
+                      ) : canManageOAuthApps ? (
+                        <button
+                          type="button"
+                          className="channel-inline-link"
+                          onClick={() => {
+                            close();
+                            navigate("/connections/oauth-apps");
+                          }}
+                        >
+                          Manage
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
 
                 <Disclosure
                   summary="Advanced · Manual setup"
@@ -481,7 +716,7 @@ export function ChannelCreateDialog({
                 </Disclosure>
 
                 <DialogFooter>
-                  <Button type="button" variant="outline" onClick={close} disabled={anyBusy}>
+                  <Button type="button" variant="outline" onClick={close} disabled={busy}>
                     Cancel
                   </Button>
                 </DialogFooter>
@@ -493,10 +728,14 @@ export function ChannelCreateDialog({
                 className="stack"
                 style={{ gap: 14 }}
               >
-                {isWhatsapp && canManageOAuthApps ? (
+                {isMetaChannel && canManageOAuthApps ? (
                   <Notice tone="info">
                     <div className="row-between wrap" style={{ gap: 8 }}>
-                      <span>Enable 1-click Facebook signup in Connections → OAuth apps.</span>
+                      <span>
+                        {isWhatsapp && metaOAuth?.configured && !metaOAuth.embeddedSignupConfigId
+                          ? "Add an Embedded Signup Config ID in Connections → OAuth apps to enable 1-click WhatsApp setup."
+                          : "Enable 1-click Facebook login in Connections → OAuth apps."}
+                      </span>
                       <Button
                         type="button"
                         size="sm"
