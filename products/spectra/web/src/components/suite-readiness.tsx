@@ -1,3 +1,4 @@
+import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import type { ReadinessResult, RequirementReadiness } from "../lib/types";
 import { ErrorBanner, Loading, Notice, StatusPill } from "./ui";
 
@@ -116,9 +117,16 @@ export function ReadinessPanel({
         </ul>
       ) : null}
       {!compact && readiness.tasks.length > 0 ? (
-        <div>
-          <h4>Task compatibility</h4>
-          <ul className="simple-list readiness-list">
+        <Disclosure
+          className="readiness-tasks"
+          summary={
+            <>
+              <h4>Task compatibility</h4>
+              <span className="muted small">{readiness.tasks.length} task{readiness.tasks.length === 1 ? "" : "s"}</span>
+            </>
+          }
+        >
+          <ul className="simple-list readiness-list readiness-task-list">
             {readiness.tasks.map((task) => (
               <li key={task.taskId} className="small">
                 <StatusPill status={task.status} /> <strong>{task.title || titleFor(task.taskId)}</strong>{" "}
@@ -131,7 +139,7 @@ export function ReadinessPanel({
               </li>
             ))}
           </ul>
-        </div>
+        </Disclosure>
       ) : null}
       {readiness.warnings.length > 0 ? (
         <Notice tone="warning">

@@ -2852,6 +2852,22 @@
     display: block;
     overflow-wrap: anywhere;
   }
+  :where(.spectra-console-root) .readiness-tasks > summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+  :where(.spectra-console-root) .readiness-tasks > summary h4 {
+    margin: 0;
+  }
+  :where(.spectra-console-root) .readiness-task-list {
+    max-height: 240px;
+    overflow-y: auto;
+    margin-top: 8px;
+    padding-right: 4px;
+  }
   :where(.spectra-console-root) .topbar .kt-btn { white-space: nowrap; flex-shrink: 0; }
   :where(.spectra-console-root) .managed-banner .dot-live { flex-shrink: 0; }
   :where(.spectra-console-root) .managed-banner-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
