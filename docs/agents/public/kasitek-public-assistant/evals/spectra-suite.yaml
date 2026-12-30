@@ -1,7 +1,7 @@
 schemaVersion: "1.0"
 id: kasitek-public-assistant
 title: KasiTek public assistant regression suite
-description: Deterministic regression checks covering applied AI positioning, product routing, architecture boundaries, open-source licensing, rollout honesty, and safety refusals.
+description: Checks answers about KasiTek and its products.
 suiteKind: regression
 tags: [public-assistant, corpus]
 tasks:
