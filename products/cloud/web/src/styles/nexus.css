@@ -425,7 +425,8 @@
   .kt-design .tab { border: 0; background: transparent; color: var(--kt-muted); padding: 8px 11px; font-size: 12.5px; font-weight: 550; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
   .kt-design .tab:hover { color: var(--kt-ink); }
   .kt-design .tab.active { color: var(--kt-ink); border-bottom-color: var(--kt-accent); }
-  .kt-design .pill-filter { border: 1px solid var(--kt-line); background: var(--kt-surface); color: color-mix(in srgb, var(--kt-ink) 82%, var(--kt-muted)); padding: 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 550; }
+  .kt-design .filters-bar > .subtabs { flex: none; max-width: 100%; }
+  .kt-design .pill-filter { flex: none; border: 1px solid var(--kt-line); background: var(--kt-surface); color: color-mix(in srgb, var(--kt-ink) 82%, var(--kt-muted)); padding: 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 550; white-space: nowrap; }
   .kt-design .pill-filter:hover { border-color: var(--kt-strong); background: var(--kt-hover); }
   .kt-design .pill-filter.active { border-color: color-mix(in srgb, var(--kt-accent) 40%, var(--kt-line)); background: var(--kt-soft); color: var(--kt-accent); }
   .kt-design tbody tr.clickable { cursor: pointer; }
