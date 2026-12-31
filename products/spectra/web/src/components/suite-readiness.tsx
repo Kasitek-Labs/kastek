@@ -1,3 +1,5 @@
+import { Button } from "@kasitek-labs/ui/button";
+import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import type { ReadinessResult, RequirementReadiness } from "../lib/types";
 import { ErrorBanner, Loading, Notice, StatusPill } from "./ui";
@@ -57,6 +59,32 @@ export function ReadinessPanel({
   const readyRequirements = readiness.requirements.filter((entry) => entry.status === "ready").length;
   const deployment = deploymentLabel(readiness);
   const titleFor = (taskId: string) => taskTitles?.[taskId] ?? taskId;
+  if (!ready) {
+    const messages = [...readiness.blockers, ...readiness.unverified, ...readiness.warnings].map((entry) => entry.message).join(" ");
+    const busy = /too many concurrent requests|too many requests|\b429\b|rate.limit/i.test(messages);
+    const unreachable = /could not be inspected|deployment could not be resolved|fetch failed|ECONNREFUSED|timed? ?out/i.test(messages);
+    const summary = busy
+      ? "The agent server is busy. Wait a moment, then retry."
+      : unreachable
+        ? "Couldn’t check the agent server. Check the connection, then retry."
+        : "Some tasks need changes to the agent configuration.";
+    const requirements = readiness.requirements.filter((entry) => entry.status !== "ready");
+    return (
+      <section className="stack-sm" aria-label={title} data-testid="readiness-panel">
+        <div className="panel-head"><h3>{title}</h3><StatusPill status="blocked" /></div>
+        <Notice tone={busy ? "warning" : "error"}>{summary}</Notice>
+        {!busy && !unreachable && requirements.length > 0 ? (
+          <ul className="simple-list readiness-list">
+            {requirements.map((entry) => <li key={entry.requirementId}><strong>{entry.label || entry.kind.replaceAll("_", " ")}</strong><p className="muted small">{requirementAction(entry)}</p></li>)}
+          </ul>
+        ) : null}
+        {onRetry ? <div><Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRetry}>{loading ? "Checking…" : "Retry check"}</Button></div> : null}
+        <Disclosure summary="Technical details" summaryClassName="muted small" className="run-log">
+          <CodeBlock code={JSON.stringify({ deployment: readiness.deployment, checkedAt: readiness.observedAt, blockers: readiness.blockers, unverified: readiness.unverified, warnings: readiness.warnings, requirements: readiness.requirements, tasks: readiness.tasks }, null, 2)} language="json" copyable />
+        </Disclosure>
+      </section>
+    );
+  }
   return (
     <section className="stack-sm" aria-label={title} data-testid="readiness-panel">
       <div className="panel-head">
@@ -80,14 +108,7 @@ export function ReadinessPanel({
           </>
         ) : null}
       </div>
-      {!ready ? (
-        <Notice tone="error">
-          {readiness.blockers[0]?.message ?? `${readiness.blockedTaskIds.length} task(s) are blocked by target readiness.`}
-          {readiness.blockers.length > 1 ? ` (+${readiness.blockers.length - 1} more)` : ""}
-        </Notice>
-      ) : (
-        <Notice tone="success">All selected tasks match the deployed agent configuration.</Notice>
-      )}
+      <Notice tone="success">All selected tasks match the deployed agent configuration.</Notice>
       {readiness.unverified.length > 0 && !readiness.blockers.some((blocker) => /unverified/i.test(blocker.message)) ? (
         <Notice tone="warning">
           Unverified: {readiness.unverified.map((entry) => entry.message).join(" ")}

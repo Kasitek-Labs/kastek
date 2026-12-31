@@ -732,10 +732,6 @@ function NewRunModalDialog({
 
               {activeSuiteSelected && chosenTarget && !suiteIsEmpty ? (
                 <div className="new-run-summary">
-                  {readinessQuery.loading && !readiness ? <Loading label="Checking target readiness…" /> : null}
-                  {readinessQuery.error ? (
-                    <ErrorBanner error={readinessQuery.error} onRetry={readinessQuery.reload} />
-                  ) : null}
                   <ReadinessPanel
                     readiness={readiness}
                     loading={readinessQuery.loading}
