@@ -114,6 +114,7 @@ jobs:
               orgId: process.env.VERCEL_ORG_ID,
               projectName: process.env.PROJECT_NAME,
             }, null, 2));
+          '
           vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
           vercel build --prod --yes --token="$VERCEL_TOKEN"
           DEPLOY_OUTPUT="$(vercel deploy --prebuilt --prod --skip-domain --token="$VERCEL_TOKEN" --meta "sourceSha=$GITHUB_SHA")"
