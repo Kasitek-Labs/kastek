@@ -82,10 +82,10 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
 // Shared Radix Dialog wrapper: keeps the existing Modal API for all callsites,
 // including title naming, overlay/Escape close, focus trap/restore and busy
 // guards enforced by callers that ignore onClose while in flight.
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide, xl }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; xl?: boolean }) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent aria-describedby={undefined} className={wide ? "sm:max-w-3xl" : undefined}>
+      <DialogContent aria-describedby={undefined} className={xl ? "sm:max-w-5xl" : wide ? "sm:max-w-3xl" : undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

@@ -7,28 +7,28 @@ description: Spectra agent evaluation platform documentation. Evaluate agents ag
 
 # Spectra
 
-Spectra runs your test suites against the agent you ship, compares every run with a saved baseline, and shows case-level evidence when something regresses. Use a managed hosted workspace, or connect a Spectra server you run yourself.
+Spectra runs your test suites against the agent you ship, compares every job with a saved baseline, and shows task-level evidence when something regresses. Use a managed hosted workspace, or connect a Spectra server you run yourself.
 
-A workspace owns the catalog and history. A runner executes trials. A target is the agent under test. Managed workspaces execute on Spectra's hosted runner; a self-hosted server executes against your own target and keeps its catalog, run history and credentials on your infrastructure.
+A workspace owns the catalog and history. A runner executes trials. A target is the agent under test. Managed workspaces execute on Spectra's hosted runner; a self-hosted server executes against your own target and keeps its catalog, job history and credentials on your infrastructure.
 
 <div class="product-links">
   <a class="product-link" href="/spectra/quickstart/"><strong>Quickstart</strong><span>Sign in, run the sample evaluation and save a baseline.</span></a>
   <a class="product-link" href="/spectra/agent-profiles/"><strong>Agent profiles</strong><span>Draft, validate and publish immutable agent revisions.</span></a>
-  <a class="product-link" href="/spectra/regression-plans/"><strong>Regression plans</strong><span>Pin inputs, choose comparison mode and run or resume an execution.</span></a>
-  <a class="product-link" href="/spectra/suites/"><strong>Suites and cases</strong><span>Edit cases, prompts, assertions and grader bindings.</span></a>
-  <a class="product-link" href="/spectra/runs-and-baselines/"><strong>Runs and baselines</strong><span>Inspect trials, compare candidates and manage baselines.</span></a>
-  <a class="product-link" href="/spectra/regressions-and-captures/"><strong>Regressions and captures</strong><span>Triage regressions, create cases from captures and export evidence.</span></a>
+  <a class="product-link" href="/spectra/regression-plans/"><strong>Regression plans</strong><span>Pin inputs, choose comparison mode and run or resume a job.</span></a>
+  <a class="product-link" href="/spectra/suites/"><strong>Suites and tasks</strong><span>Edit tasks, prompts, assertions and grader bindings.</span></a>
+  <a class="product-link" href="/spectra/runs-and-baselines/"><strong>Jobs and baselines</strong><span>Inspect trials, compare jobs and manage baselines.</span></a>
+  <a class="product-link" href="/spectra/regressions-and-captures/"><strong>Regressions and captures</strong><span>Triage regressions, create tasks from captures and export evidence.</span></a>
   <a class="product-link" href="/spectra/connections/"><strong>Connections</strong><span>Targets, providers, agent servers, private runners and self-hosted servers.</span></a>
-  <a class="product-link" href="/spectra/troubleshooting/"><strong>Troubleshooting</strong><span>Recover stuck runs, failed sign-ins and denied connections.</span></a>
+  <a class="product-link" href="/spectra/troubleshooting/"><strong>Troubleshooting</strong><span>Recover stuck jobs, failed sign-ins and denied connections.</span></a>
 </div>
 
 ## What a workspace contains
 
 - **Agent profiles.** Versioned definitions of an agent under test, with immutable published revisions.
-- **Suites and datasets.** Versioned test cases, prompts, assertions, deterministic graders and pinned data inputs.
+- **Suites and datasets.** Versioned tasks, prompts, assertions, deterministic graders and pinned data inputs.
 - **Regression plans.** Saved plan configurations that pin a profile revision, suite, dataset, target, baseline, graders, thresholds and trial budget.
-- **Runs and executions.** Durable executions with per-case trials, grader reasons, timings and evidence, plus cancellation, safe resume and linked reruns.
-- **Baselines, regressions and captures.** Promoted reference runs, scoped baseline history and rollback, regression triage, and sanitized captures that can become draft cases with provenance.
+- **Jobs.** Durable jobs with per-task trials, grader reasons, timings and evidence, plus cancellation, safe resume and linked reruns.
+- **Baselines, regressions and captures.** Promoted reference jobs, scoped baseline history and rollback, regression triage, and sanitized captures that can become draft tasks with provenance.
 - **Connections.** The Spectra server, agent targets, agent-server OAuth connections, model providers, tools, MCP connections and private runners.
 
 ## Hosted or self-hosted

@@ -3,12 +3,7 @@ import { Link } from "react-router-dom";
 import "../landing-fonts.css";
 import "../spectra-auth.css";
 
-/*
- * Approved public auth surface (typography/visual contract): keep
- * landing-fonts.css, spectra-auth.css, the cream/hash palette and the
- * raster/SVG brand asset unchanged. No console chrome or shared console
- * controls mount here.
- */
+/* Public auth uses the Nexus neutral palette with Spectra branding. */
 
 const DOCS_URL = "https://docs.kasitek.co.za/spectra/";
 const GITHUB_URL = "https://github.com/Kasitek-Labs/evals";

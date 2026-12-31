@@ -33,7 +33,6 @@ export function LoginPage() {
 
   return (
     <SpectraAuthShell>
-      <p className="spectra-auth-eyebrow">Sign in</p>
       <h1>Sign in to Spectra</h1>
       {providerError ? <Notice tone="warning">Sign-in was cancelled. You can try again below.</Notice> : null}
       {params.get("invite") ? (
@@ -47,7 +46,7 @@ export function LoginPage() {
         <ArrowRight />
       </a>
       <p className="spectra-auth-hint">
-        Testing a private deployment? <Link to="/servers">Connect your self-hosted server</Link> instead.
+        <Link to="/servers">Connect a self-hosted server</Link>
       </p>
     </SpectraAuthShell>
   );

@@ -679,3 +679,16 @@ test("hosted suites preview through the canonical engine, keep revision history 
   const missing = await app.inject({ method: "GET", url: `${base}/suites/${suite.id}/revisions`, headers });
   assert.equal(missing.statusCode, 404);
 });
+
+test("profile creation keeps named knowledge collections in an unpublished draft", async () => {
+  const { app } = await createTestApp();
+  try {
+    const { base, headers } = await workspaceBase(app, "wizard-owner@example.com");
+    const knowledgeBases = [{ name: "Policy", description: "Support policies", documents: [] }];
+    const result = await app.inject({ method: "POST", url: `${base}/profiles`, headers, payload: { draft: { name: "Support", instructions: "Help customers", model: { provider: "openai", model: "test-model" }, knowledgeBases }, publish: false } });
+    assert.equal(result.statusCode, 201, result.body);
+    assert.equal(result.json().profile.lifecycle, "draft");
+    assert.equal(result.json().profile.currentRevision, 0);
+    assert.deepEqual(result.json().profile.draft.knowledgeBases, knowledgeBases);
+  } finally { await app.close(); }
+});

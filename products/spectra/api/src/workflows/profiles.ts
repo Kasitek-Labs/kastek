@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { sha256Json } from "@kasitek/evals-host";
 import { normalizeAgnoProfileConfig } from "../agno.js";
@@ -21,6 +22,22 @@ import {
 } from "./util.js";
 
 const SECRET_KEY = /^(api[-_]?key|secret|client[-_]?secret|password|access[-_]?token|refresh[-_]?token|bearer|authorization|credential|credentials|private[-_]?key|token)$/i;
+const MAX_PROFILE_DOCUMENT_BYTES = 50 * 1024 * 1024;
+const DOCUMENT_MIME_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+
+function profileDocumentFilename(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const base = value.split(/[\\/]/).pop()?.trim() ?? "";
+  if (!base || base.length > 255 || /[\u0000-\u001f\u007f]/.test(base)) return "";
+  return base;
+}
+
+function profileDocumentMimeType(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "application/octet-stream";
+  const mimeType = value.trim();
+  if (mimeType.length > 200 || !DOCUMENT_MIME_TYPE.test(mimeType)) return "";
+  return mimeType;
+}
 
 function findSecretKey(value: unknown, path = "draft"): string | null {
   if (!value || typeof value !== "object") return null;
@@ -272,6 +289,15 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
       issues.push({ path: "toolRefs", message: error instanceof Error ? error.message : "Invalid toolRefs" });
     }
   }
+  if (input.toolCatalogueIds !== undefined) {
+    try {
+      const ids = arrayOfStrings(input.toolCatalogueIds, "toolCatalogueIds", { max: 128 });
+      if (ids?.some((id) => id.length > 200)) issues.push({ path: "toolCatalogueIds", message: "toolCatalogueIds contains an entry that is too long" });
+      else if (ids) draft.toolCatalogueIds = ids;
+    } catch (error) {
+      issues.push({ path: "toolCatalogueIds", message: error instanceof Error ? error.message : "Invalid toolCatalogueIds" });
+    }
+  }
   let declaredToolConfigIds: string[] | undefined;
   if (input.toolConfigIds !== undefined) {
     try {
@@ -306,6 +332,84 @@ function validateProfileShape(raw: unknown, workspaceId: string, deps: WorkflowD
       draft.builtinTools = arrayOfStrings(input.builtinTools, "builtinTools", { max: 64 });
     } catch (error) {
       issues.push({ path: "builtinTools", message: error instanceof Error ? error.message : "Invalid builtinTools" });
+    }
+  }
+  if (input.knowledgeBases !== undefined) {
+    if (!Array.isArray(input.knowledgeBases)) {
+      issues.push({ path: "knowledgeBases", message: "knowledgeBases must be an array" });
+    } else {
+      const bases: Array<Record<string, unknown>> = [];
+      const seenNames = new Set<string>();
+      input.knowledgeBases.forEach((rawBase, index) => {
+        const path = `knowledgeBases[${index}]`;
+        if (!rawBase || typeof rawBase !== "object" || Array.isArray(rawBase)) {
+          issues.push({ path, message: "Knowledge base must be an object" });
+          return;
+        }
+        const base = rawBase as Record<string, unknown>;
+        const baseName = typeof base.name === "string" ? base.name.trim() : "";
+        if (!baseName) {
+          issues.push({ path: `${path}.name`, message: "Knowledge base name is required" });
+          return;
+        }
+        if (baseName.length > 200) issues.push({ path: `${path}.name`, message: "Knowledge base name is too long" });
+        const normalized = baseName.toLowerCase();
+        if (seenNames.has(normalized)) issues.push({ path: `${path}.name`, message: `Duplicate knowledge base ${baseName}` });
+        else seenNames.add(normalized);
+        if (base.description !== undefined && typeof base.description !== "string") {
+          issues.push({ path: `${path}.description`, message: "Description must be a string" });
+        }
+        const baseDescription = typeof base.description === "string" ? base.description.trim() : "";
+        const citationMode =
+          base.citationMode === "none" ||
+          base.citationMode === "document" ||
+          base.citationMode === "link" ||
+          base.citationMode === "detailed"
+            ? base.citationMode
+            : undefined;
+        if (base.citationMode !== undefined && !citationMode) {
+          issues.push({ path: `${path}.citationMode`, message: "citationMode must be none, document, link or detailed" });
+        }
+        const documents: Array<Record<string, unknown>> = [];
+        if (base.documents !== undefined) {
+          if (!Array.isArray(base.documents)) {
+            issues.push({ path: `${path}.documents`, message: "documents must be an array of stored document references" });
+          } else {
+            base.documents.forEach((rawDoc, docIndex) => {
+              const docPath = `${path}.documents[${docIndex}]`;
+              if (!rawDoc || typeof rawDoc !== "object" || Array.isArray(rawDoc)) {
+                issues.push({ path: docPath, message: "Document must be a stored document reference" });
+                return;
+              }
+              const doc = rawDoc as Record<string, unknown>;
+              const docName = typeof doc.name === "string" ? doc.name : "";
+              const sha256 = typeof doc.sha256 === "string" ? doc.sha256 : "";
+              const sizeBytes = typeof doc.sizeBytes === "number" ? doc.sizeBytes : Number.NaN;
+              const mimeType = typeof doc.mimeType === "string" ? doc.mimeType : "";
+              const artifactKey = typeof doc.artifactKey === "string" ? doc.artifactKey : "";
+              if (
+                !docName ||
+                !/^[a-f0-9]{64}$/i.test(sha256) ||
+                !Number.isFinite(sizeBytes) ||
+                sizeBytes < 0 ||
+                !mimeType ||
+                !artifactKey
+              ) {
+                issues.push({ path: docPath, message: "Document is not a valid stored document reference" });
+                return;
+              }
+              documents.push({ name: docName, sha256: sha256.toLowerCase(), sizeBytes, mimeType, artifactKey });
+            });
+          }
+        }
+        bases.push({
+          name: baseName,
+          ...(baseDescription ? { description: baseDescription } : {}),
+          ...(citationMode ? { citationMode } : {}),
+          documents,
+        });
+      });
+      draft.knowledgeBases = bases;
     }
   }
   for (const key of ["mcpServers", "memory"] as const) {
@@ -405,6 +509,38 @@ async function enrichProfiles(deps: WorkflowDeps, workspaceId: string, profiles:
 }
 
 export function registerProfileRoutes(app: FastifyInstance, deps: WorkflowDeps): void {
+  app.post("/api/workspaces/:workspaceId/profile-documents", { bodyLimit: MAX_PROFILE_DOCUMENT_BYTES }, async (request, reply) => {
+    const workspaceId = workspaceParam(request);
+    const ctx = await deps.canEdit(request, workspaceId);
+    const query = getQuery(request);
+    const name = profileDocumentFilename(query.filename);
+    if (!name) throw badRequest("filename is required");
+    const mimeType = profileDocumentMimeType(query.mimeType);
+    if (!mimeType) throw badRequest("mimeType is invalid");
+    const body = request.body;
+    if (!Buffer.isBuffer(body) || body.byteLength === 0) {
+      throw badRequest("Document body must be non-empty binary data");
+    }
+    if (body.byteLength > MAX_PROFILE_DOCUMENT_BYTES) {
+      throw badRequest("Document exceeds the 50 MB limit");
+    }
+    const stored = await deps.evidenceStore.write(workspaceId, body, mimeType);
+    const sha256 = createHash("sha256").update(body).digest("hex");
+    const document = {
+      name,
+      sha256,
+      sizeBytes: body.byteLength,
+      mimeType,
+      artifactKey: stored.storageKey,
+    };
+    await deps.audit(ctx, "profile.document_uploaded", "profile_document", stored.storageKey, {
+      name,
+      mimeType,
+      sizeBytes: body.byteLength,
+    });
+    return reply.code(201).send({ document });
+  });
+
   app.get("/api/workspaces/:workspaceId/profiles", async (request) => {
     const workspaceId = workspaceParam(request);
     await deps.canRead(request, workspaceId);

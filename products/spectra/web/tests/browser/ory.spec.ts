@@ -78,7 +78,8 @@ test("HTTPS Ory and Core browser sign-in, callback, logout, expiry, cancellation
     expect(afterRevocation).toContain("Personal workspace");
     stub.scenario.orgsBySubject["ory-browser-alice"] = originalOrgs;
 
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: /^Account menu:/ }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
     await page.waitForURL(/\/login/);
     expect(await page.evaluate(async () => (await fetch("/api/session")).status)).toBe(401);
     await page.goto("/runs");

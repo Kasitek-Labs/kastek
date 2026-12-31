@@ -20,6 +20,7 @@
 @import "@kasitek-labs/ui/theme.css";
 @import "@kasitek-labs/ui/design.css";
 @import "./console-domain.css";
+@import "./pages/workflows/Profiles.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -28,8 +29,8 @@
 
 @layer base {
   :root {
-    --spectra-public-cream: #f3f2c8;
-    --spectra-public-ink: #191b12;
+    --spectra-public-background: #f8f7f2;
+    --spectra-public-ink: #182522;
     --spectra-console-dark: #141416;
     --spectra-console-light: #f4f5f6;
   }
@@ -50,7 +51,7 @@
   }
 
   html[data-surface="public"] {
-    background: var(--spectra-public-cream);
+    background: var(--spectra-public-background);
     color-scheme: light;
   }
 
@@ -76,9 +77,9 @@
 }
 
 @layer components {
-  /* Approved public boundary: landing/auth keep cream + Geist Evals, light only. */
+  /* Approved public boundary: landing/auth use Nexus neutrals + Geist Evals, light only. */
   .kt-design.spectra-public-surface {
-    background: var(--spectra-public-cream);
+    background: var(--spectra-public-background);
     color: var(--spectra-public-ink);
     color-scheme: light;
     font-family: "Geist Evals", Arial, sans-serif;

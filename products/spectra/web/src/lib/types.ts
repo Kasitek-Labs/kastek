@@ -65,6 +65,96 @@ export interface Grader {
   ignoreCase?: boolean;
 }
 
+export type SuiteRequirementKind = "tool" | "knowledge" | "approval_policy" | "evidence_capability";
+
+export interface SuiteRequirement {
+  id: string;
+  kind: SuiteRequirementKind;
+  label: string;
+  criteria: JsonObject;
+}
+
+export type RequirementReadinessStatus = "ready" | "missing" | "unverified";
+
+export interface RequirementReadiness {
+  requirementId: string;
+  kind: SuiteRequirementKind | string;
+  label: string;
+  status: RequirementReadinessStatus;
+  reason: string;
+  taskIds: string[];
+  observed?: JsonObject;
+}
+
+export interface ReadinessBlocker {
+  code: string;
+  message: string;
+  taskIds?: string[];
+  requirementId?: string;
+  kind?: string;
+}
+
+export interface TaskReadiness {
+  taskId: string;
+  title?: string;
+  status: "ready" | "blocked";
+  requirementIds: string[];
+  blockers: ReadinessBlocker[];
+}
+
+export interface ReadinessDeployment {
+  connectionId?: string;
+  agentId?: string;
+  versionId?: string;
+  deploymentId?: string;
+  agentName?: string;
+  agentVersion?: number;
+  configHash?: string;
+}
+
+export interface ReadinessResult {
+  suiteId?: string;
+  suiteVersion?: number;
+  targetId: string;
+  deployment?: ReadinessDeployment;
+  status: "ready" | "blocked";
+  requirements: RequirementReadiness[];
+  tasks: TaskReadiness[];
+  eligibleTaskIds: string[];
+  blockedTaskIds: string[];
+  blockers: ReadinessBlocker[];
+  warnings: Array<{ code?: string; message: string }>;
+  observedAt?: string;
+  unverified: ReadinessBlocker[];
+  raw: JsonObject;
+}
+
+export interface ResourceEntry {
+  id?: string;
+  name?: string;
+  label?: string;
+  kind?: string;
+  version?: string | number;
+  [key: string]: unknown;
+}
+
+export interface TargetResources {
+  targetId: string;
+  kind?: string;
+  deployment?: ReadinessDeployment;
+  resources: {
+    tools: ResourceEntry[];
+    knowledge: ResourceEntry[];
+    approvalPolicies: ResourceEntry[];
+    evidenceCapabilities: ResourceEntry[];
+    [key: string]: unknown;
+  };
+  observedAt?: string;
+  warnings: string[];
+  unverified: string[];
+  raw: JsonObject;
+}
+
 export interface SuiteCase {
   id: string;
   title: string;
@@ -80,6 +170,8 @@ export interface Suite {
   description: string;
   version: number;
   cases: SuiteCase[];
+  requirements?: SuiteRequirement[];
+  tasks?: JsonObject[];
   sample: boolean;
   createdAt: string;
   updatedAt: string;
@@ -147,6 +239,21 @@ export interface SafeTargetSnapshot {
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type TrialStatus = "queued" | "running" | "passed" | "failed" | "error" | "cancelled";
 
+export interface SkippedTaskRecord {
+  taskId: string;
+  title?: string;
+  status: "blocked" | "skipped";
+  reasons: ReadinessBlocker[];
+}
+
+export interface RunCoverage {
+  selected: number;
+  executed: number;
+  skipped: number;
+  complete: boolean;
+  skippedTaskIds: string[];
+}
+
 export interface Run {
   id: string;
   workspaceId: string;
@@ -156,6 +263,7 @@ export interface Run {
   targetId: string;
   targetSnapshot: SafeTargetSnapshot;
   status: RunStatus;
+  concurrency: number;
   totalCases: number;
   completedCases: number;
   passedCases: number;
@@ -171,17 +279,31 @@ export interface Run {
   baselineRunId: string | null;
   executionMode?: "managed" | "private";
   privateRunnerId?: string | null;
+  requestedTaskIds?: string[];
+  executedTaskIds?: string[];
+  skippedTasks?: SkippedTaskRecord[];
+  coverage?: RunCoverage;
+  admission?: ReadinessResult | null;
+  executionRecheck?: JsonObject | null;
+  pinnedResources?: JsonObject | null;
 }
 
 export interface Grade {
   passed: boolean;
   message: string;
+  graderType?: string;
+  label?: string;
+  weight?: number;
+  hardGate?: boolean;
+  evidence?: JsonObject;
+  blocker?: { code: string; message: string };
 }
 
 export interface Trial {
   id: string;
   runId: string;
   caseId: string;
+  taskId?: string;
   caseTitle: string;
   position: number;
   input: string;
@@ -198,6 +320,8 @@ export interface Trial {
   startedAt: string | null;
   completedAt: string | null;
   workerId?: string | null;
+  errorKind?: string;
+  setupError?: string | null;
   canonical?: Record<string, unknown> | null;
   toolEvidence?: { available?: boolean; count?: number | null; reason?: string };
   toolCallsAvailable?: boolean;
@@ -645,9 +769,24 @@ export interface WorkflowSuiteCase {
   turns: string[];
   expected: string;
   grader: Grader;
-  /** False when the original task only had non-text graders that the text editor preserves verbatim. */
+  /** False when the original task only has non-text graders that the text editor preserves verbatim. */
   primaryGraderEditable?: boolean;
+  /** Full canonical primary grader, retained so metadata and complex values survive editing. */
+  primaryGraderRaw?: JsonObject;
+  /** Canonical per-turn metadata aligned with `turns`; `undefined` entries are plain prompt turns. */
+  turnMeta?: Array<JsonObject | undefined>;
   extraGraders?: JsonObject[];
+  description?: string;
+  tags?: string[];
+  polarity?: "positive" | "negative";
+  critical?: boolean;
+  environment?: JsonObject;
+  scoring?: JsonObject;
+  limits?: JsonObject;
+  datasetRef?: JsonObject;
+  graderRefs?: JsonObject[];
+  requirementIds?: string[];
+  referenceSolution?: JsonObject;
   rawTask?: JsonObject;
 }
 
@@ -660,6 +799,7 @@ export interface WorkflowSuite {
   path?: string;
   suiteKind?: string;
   tags?: string[];
+  requirements?: SuiteRequirement[];
   cases: WorkflowSuiteCase[];
   caseCount?: number;
   updatedAt?: string | null;
@@ -688,6 +828,7 @@ export interface SuiteInput {
   description?: string;
   suiteKind?: string;
   tags?: string[];
+  requirements?: SuiteRequirement[];
   raw?: JsonObject;
   cases: WorkflowSuiteCase[];
 }
@@ -725,6 +866,14 @@ export interface ProfilePreflight {
   warnings: string[];
   checks: Array<{ name?: string; ok?: boolean; message?: string }>;
   checkedAt?: string;
+}
+
+export interface ProfileKnowledgeDocument {
+  name: string;
+  sha256: string;
+  sizeBytes: number;
+  mimeType: string;
+  artifactKey: string;
 }
 
 export interface WorkflowProfile {
@@ -1020,6 +1169,81 @@ export interface ConnectionsOverview {
   providers: ProviderConnectionRecord[];
   privateRunners: PrivateRunnerRecord[];
   oauth: { supported: boolean; replacement?: string };
+}
+
+export interface ProviderCatalogueProvider {
+  id: string;
+  name: string;
+  protocol?: string;
+  modelsAvailable: boolean;
+  /** Canonical provider identifier written to profile drafts when it differs from the catalogue entry ID. */
+  profileProvider?: string;
+}
+
+export interface ProviderCatalogueResponseError {
+  code?: string;
+  message: string;
+}
+
+export interface ProviderCatalogue {
+  providers: ProviderCatalogueProvider[];
+  source?: string;
+  updatedAt?: string;
+  error?: ProviderCatalogueResponseError;
+}
+
+export interface ProviderCatalogueModel {
+  id: string;
+  name?: string;
+  contextLength?: number;
+  maxOutputTokens?: number;
+  supportsTools?: boolean;
+}
+
+export interface ProviderCatalogueModels {
+  provider: string;
+  models: ProviderCatalogueModel[];
+  source?: string;
+  updatedAt?: string;
+  error?: ProviderCatalogueResponseError;
+}
+
+export type ToolCatalogueKind = "builtin" | "integration";
+
+export interface ToolCatalogueConfigurationField {
+  name: string;
+  label: string;
+  required: boolean;
+  type: string;
+}
+
+export interface ToolCatalogueCredentialSlot {
+  name: string;
+  label: string;
+  required: boolean;
+}
+
+export interface ToolCatalogueInstallation {
+  runtime: string;
+  mapping: string;
+}
+
+export interface ToolCatalogueEntry {
+  id: string;
+  name: string;
+  description: string;
+  kind: ToolCatalogueKind;
+  icon?: string;
+  installation: ToolCatalogueInstallation;
+  configurationFields?: ToolCatalogueConfigurationField[];
+  credentialSlots?: ToolCatalogueCredentialSlot[];
+  inputSchema?: JsonObject;
+  outputSchema?: JsonObject;
+}
+
+export interface ToolCatalogue {
+  version: string;
+  tools: ToolCatalogueEntry[];
 }
 
 

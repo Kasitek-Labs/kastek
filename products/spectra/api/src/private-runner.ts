@@ -13,7 +13,9 @@ import {
   type HostRuntimeOptions,
 } from "@kasitek/evals-host";
 import { AgentServerTargetAdapter } from "@kasitek/evals-targets";
+import type { TargetAdapter } from "@kasitek/evals-contracts";
 import { TargetExecutionError, type FetchLike, type LookupLike, type TargetPolicy } from "./engine.js";
+import { compileNativeTrialPlan, executeCanonicalTrial, nativeTrialOutcome } from "./native/execution.js";
 
 export interface RunnerJob {
   trialId: string;
@@ -24,7 +26,15 @@ export interface RunnerJob {
   expected: string;
   grader: { type: string; value?: string; ignoreCase?: boolean };
   planId: string;
-  suite: { id: string; name: string; version: number; description?: string; cases: Array<{ id: string; title: string; input: string; expected: string; grader?: unknown }> };
+  suite: {
+    id: string;
+    name: string;
+    version: number;
+    description?: string;
+    cases: Array<{ id: string; title: string; input: string; expected: string; grader?: unknown }>;
+    requirements?: unknown[];
+    tasks?: unknown[];
+  };
   target: { id: string; name: string; kind: "fixture" | "http-json" | "nexus"; config: Record<string, unknown> };
   runCreatedAt: string;
   leaseTtlMs: number;
@@ -42,6 +52,7 @@ export interface RunnerResultPayload {
   latencyMs?: number;
   costUsd?: number;
   canonicalFingerprint?: string;
+  errorKind?: "setup" | "infrastructure" | "agent";
   /** Sanitized canonical execution evidence (ATIF v1.8/v2, tool calls, metrics) for hosted inspection. */
   execution?: unknown;
   /** Present when execution evidence exceeded the runner upload bound and was omitted. */
@@ -244,19 +255,6 @@ function boundedExecutionUpload(execution: unknown): { execution?: unknown; exec
 export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOptions): Promise<RunnerResultPayload> {
   const policy = options.policy ?? defaultPolicy;
   try {
-    const suite = {
-      id: job.suite.id,
-      name: job.suite.name,
-      version: job.suite.version,
-      ...(job.suite.description ? { description: job.suite.description } : {}),
-      cases: job.suite.cases,
-    };
-    const target = { id: job.target.id, name: job.target.name, kind: job.target.kind, config: job.target.config };
-    const compiled = compileHostedPlan({ suite: suite as never, target: target as never, planId: job.planId, now: job.runCreatedAt });
-    if (!compiled.ok || !compiled.plan) {
-      const blockers = compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ");
-      return { runId: job.runId, trialId: job.trialId, status: "error", error: `Plan compilation failed: ${blockers}` };
-    }
     const isNexus = job.target.kind === "nexus";
     const nexusConfig = isNexus ? job.target.config : null;
     const credentialRef = job.target.kind === "http-json" && typeof job.target.config.secretRef === "string"
@@ -268,11 +266,11 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
     if (credentialRef) {
       localSecret = await resolveLocalCredential(credentialRef, options);
     }
-    let nexusAdapter: ReturnType<HostExecutionAdapter["createTargetAdapter"]> | undefined;
+
     if (isNexus) {
       const baseUrl = typeof nexusConfig?.baseUrl === "string" ? nexusConfig.baseUrl : "";
       if (!baseUrl) {
-        return { runId: job.runId, trialId: job.trialId, status: "error", error: "nexus_config_missing: Nexus target snapshot has no connection baseUrl" };
+        return { runId: job.runId, trialId: job.trialId, status: "error", error: "nexus_config_missing: Nexus target snapshot has no connection baseUrl", errorKind: "setup" };
       }
       if (!localSecret) {
         return {
@@ -280,6 +278,7 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
           trialId: job.trialId,
           status: "error",
           error: `nexus_credential_missing: set local credential ${credentialRef ?? "nexus_<connectionId>"} on this private runner`,
+          errorKind: "setup",
         };
       }
       const timeoutMs = typeof nexusConfig?.timeoutMs === "number" && Number.isFinite(nexusConfig.timeoutMs) ? nexusConfig.timeoutMs : Math.max(120_000, policy.timeoutMs);
@@ -292,6 +291,7 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
           trialId: job.trialId,
           status: "error",
           error: `nexus_destination_blocked: ${error instanceof Error ? error.message : String(error)}`,
+          errorKind: "infrastructure",
         };
       }
       const baseAdapter = new AgentServerTargetAdapter({
@@ -312,22 +312,69 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
           nexusConnectionId: String(nexusConfig?.connectionId ?? ""),
         },
       });
-      nexusAdapter = {
+      let adapterFailure: string | undefined;
+      const nexusAdapter: TargetAdapter = {
         id: baseAdapter.id,
         capabilities: baseAdapter.capabilities,
         healthCheck: () => baseAdapter.healthCheck(),
         async runTrial(task, context) {
-          return await baseAdapter.runTrial(task, context);
+          try {
+            return await baseAdapter.runTrial(task, context);
+          } catch (error) {
+            adapterFailure = error instanceof Error ? error.message : String(error);
+            throw error;
+          }
         },
       };
+      const { compiled, target: canonicalTarget } = compileNativeTrialPlan({
+        suite: job.suite as never,
+        target: { id: job.target.id, name: job.target.name, kind: "nexus", config: job.target.config } as never,
+        planId: job.planId,
+        now: job.runCreatedAt,
+        taskId: job.caseId,
+      });
+      if (!compiled.ok || !compiled.plan) {
+        const blockers = compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ");
+        return { runId: job.runId, trialId: job.trialId, status: "error", error: `Plan compilation failed: ${blockers}`, errorKind: "setup" };
+      }
+      const canonical = await executeCanonicalTrial({
+        plan: compiled.plan,
+        runId: job.runId,
+        target: canonicalTarget,
+        targetAdapter: nexusAdapter,
+        taskId: job.caseId,
+        trial: 1,
+        now: () => new Date().toISOString(),
+        extraSecrets: [localSecret],
+      });
+      const outcome = nativeTrialOutcome(canonical, adapterFailure);
+      return {
+        runId: job.runId,
+        trialId: job.trialId,
+        status: outcome.status,
+        ...(outcome.actual !== null ? { actual: outcome.actual } : {}),
+        latencyMs: outcome.latencyMs,
+        costUsd: outcome.costUsd,
+        ...(outcome.error ? { error: outcome.error } : {}),
+        ...(outcome.errorKind ? { errorKind: outcome.errorKind } : {}),
+        canonicalFingerprint: canonicalTrialFingerprint(canonical),
+        ...boundedExecutionUpload(canonical.execution),
+      };
     }
-    const executionAdapter: HostExecutionAdapter | undefined = nexusAdapter
-      ? {
-          createTargetAdapter() {
-            return nexusAdapter!;
-          },
-        }
-      : undefined;
+
+    const suite = {
+      id: job.suite.id,
+      name: job.suite.name,
+      version: job.suite.version,
+      ...(job.suite.description ? { description: job.suite.description } : {}),
+      cases: job.suite.cases,
+    };
+    const target = { id: job.target.id, name: job.target.name, kind: job.target.kind, config: job.target.config };
+    const compiled = compileHostedPlan({ suite: suite as never, target: target as never, planId: job.planId, now: job.runCreatedAt });
+    if (!compiled.ok || !compiled.plan) {
+      const blockers = compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ");
+      return { runId: job.runId, trialId: job.trialId, status: "error", error: `Plan compilation failed: ${blockers}` };
+    }
     const runtime: HostRuntimeOptions = {
       storage: { recordTrial() {} },
       network: {
@@ -341,7 +388,6 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
           return null;
         },
       },
-      ...(executionAdapter ? { execution: executionAdapter } : {}),
     };
     const canonical = await executeHostedTrial(runtime, {
       plan: compiled.plan,
@@ -368,7 +414,7 @@ export async function executeRunnerJob(job: RunnerJob, options: PrivateRunnerOpt
   } catch (error) {
     const code = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError ? error.code : "worker_error";
     const message = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError ? error.message : "Trial execution failed";
-    return { runId: job.runId, trialId: job.trialId, status: "error", error: `${code}: ${message}` };
+    return { runId: job.runId, trialId: job.trialId, status: "error", error: `${code}: ${message}`, errorKind: code === "worker_error" ? "setup" : "infrastructure" };
   }
 }
 

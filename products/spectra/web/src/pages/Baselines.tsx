@@ -85,13 +85,13 @@ function ResolutionPanel({
       </div>
       <form className="run-form run-form-inline" onSubmit={resolve}>
         <div className="field field-grow">
-          <Label htmlFor="baseline-resolve-run-id">Run ID</Label>
+          <Label htmlFor="baseline-resolve-run-id">Job ID</Label>
           <Input
             id="baseline-resolve-run-id"
             value={runId}
             onChange={(event) => setRunId(event.target.value)}
-            placeholder="run id"
-            aria-label={`Resolve run ID for ${suite.name}`}
+            placeholder="job id"
+            aria-label={`Resolve job ID for ${suite.name}`}
           />
         </div>
         <Button type="submit" variant="outline" disabled={busy || !runId.trim()}>
@@ -111,7 +111,7 @@ function ResolutionPanel({
           </Notice>
           {resolution.suggestions && resolution.suggestions.length > 0 ? (
             <div className="muted small">
-              Suggested completed runs: {resolution.suggestions.map((item) => String(item.runId ?? "")).filter(Boolean).join(", ")}
+              Suggested completed jobs: {resolution.suggestions.map((item) => String(item.runId ?? "")).filter(Boolean).join(", ")}
             </div>
           ) : null}
           {canEdit ? (
@@ -125,17 +125,17 @@ function ResolutionPanel({
                 }}
                 disabled={busy || !(resolution.runId || runId.trim())}
               >
-                Approve run as baseline
+                Approve job as baseline
               </Button>
             </div>
           ) : null}
         </>
       ) : null}
       {approveOpen ? (
-        <Modal title="Approve run as baseline?" onClose={() => { if (!busy) setApproveOpen(false); }}>
+        <Modal title="Approve job as baseline?" onClose={() => { if (!busy) setApproveOpen(false); }}>
           <div className="form-stack">
             <p className="muted">
-              Approve run <code>{resolution?.runId || runId.trim()}</code> as the active baseline for <strong>{suite.name}</strong>. Promotion is
+              Approve job <code>{resolution?.runId || runId.trim()}</code> as the active baseline for <strong>{suite.name}</strong>. Promotion is
               conflict-checked against the current active baseline and records an audit event.
             </p>
             {approveError ? <ErrorBanner error={approveError} /> : null}
@@ -256,7 +256,7 @@ function SuiteBaselinePanel({
             <span className="eyebrow">Active baseline</span>
             <strong>{active.label}</strong>
             <p className="muted small">
-              From run{" "}
+              From job{" "}
               {mode === "direct" ? (
                 <code>{active.runId}</code>
               ) : (
@@ -270,7 +270,7 @@ function SuiteBaselinePanel({
           </div>
           {mode === "managed" ? (
             <Button asChild variant="outline" size="sm">
-              <Link to={runLink(mode, active.runId)}>Open baseline run</Link>
+              <Link to={runLink(mode, active.runId)}>Open baseline job</Link>
             </Button>
           ) : null}
         </div>
@@ -286,7 +286,7 @@ function SuiteBaselinePanel({
                 <strong>{baseline.label}</strong>{" "}
                 {baseline.active ? <span className="sample-badge">Active</span> : <span className="muted small">superseded</span>}
                 <div className="muted small">
-                  Run{" "}
+                  Job{" "}
                   {mode === "direct" ? (
                     <code>{baseline.runId}</code>
                   ) : (
@@ -354,7 +354,7 @@ function SuiteBaselinePanel({
           <div className="form-stack">
             <p className="muted">
               Restore <strong>{rollbackTarget.label || rollbackTarget.runId.slice(0, 8)}</strong> as the active baseline for{" "}
-              <strong>{suite.name}</strong>. A new baseline record and audit event are written; earlier runs and evidence stay intact.
+              <strong>{suite.name}</strong>. A new baseline record and audit event are written; earlier jobs and evidence stay intact.
             </p>
             {rollbackError ? <ErrorBanner error={rollbackError} /> : null}
             <div className="field">
@@ -394,7 +394,7 @@ export function BaselinesPage() {
       <header className="page-head">
         <div>
           <h1>Baselines</h1>
-          <p>Approved reference runs per suite.</p>
+          <p>Approved reference jobs per suite.</p>
         </div>
       </header>
       <CapabilityBanner />

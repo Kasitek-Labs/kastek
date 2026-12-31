@@ -16,8 +16,12 @@ import {
   type ProfileInstallationRecord,
 } from "../profile-installation-core.js";
 import type { HttpTargetConfig, NexusTargetConfig, TargetRecord } from "../types.js";
-import { resolveAgentConnectionCredentials } from "../workflows/connections.js";
-import { type WorkflowDeps, asRecord, getData, listData } from "../workflows/util.js";
+import {
+  probeAgentServer,
+  publicAgentRow,
+  resolveAgentConnectionCredentials,
+} from "../workflows/connections.js";
+import { type WorkflowDeps, asRecord, getData, listData, putData } from "../workflows/util.js";
 
 /* ------------------------------------------------------------------ contract */
 
@@ -39,6 +43,13 @@ export type ChatSubjectRef =
       revision?: number;
       installationId?: string;
       environmentId?: string;
+    }
+  | {
+      kind: "agent_server_agent";
+      connectionId: string;
+      agentId: string;
+      versionId?: string;
+      deploymentId?: string;
     };
 
 export interface ChatCapabilities {
@@ -51,7 +62,7 @@ export interface ChatCapabilities {
 
 export interface ChatSubject {
   key: string;
-  kind: "profile_installation" | "profile" | "target";
+  kind: "profile_installation" | "profile" | "target" | "agent_server_agent";
   label: string;
   subtitle?: string;
   runtimeKind: ChatRuntimeKind;
@@ -677,12 +688,14 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
             agentId: this.config.agentId,
             mode: "live",
             message: input.message,
+            async: true,
             ...(this.config.deploymentId ? { deploymentId: this.config.deploymentId } : {}),
             ...(this.config.versionId ? { versionId: this.config.versionId } : {}),
             ...(model ? { model } : {}),
           }
         : {
             content: input.message,
+            async: true,
             ...(model ? { model } : {}),
           };
 
@@ -813,7 +826,10 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
           type === "tool.started" ||
           type === "tool.completed" ||
           type === "tool.failed" ||
-          type === "tool.denied"
+          type === "tool.denied" ||
+          type === "tool.timed_out" ||
+          type === "tool.retried" ||
+          type === "tool.truncated"
         ) {
           const id =
             nonEmptyString(data.callId) ??
@@ -828,11 +844,11 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
             stepsMap.get(id)?.name ??
             "tool";
           const stepStatus: ChatActivityStep["status"] =
-            type === "tool.requested"
+            type === "tool.requested" || type === "tool.retried"
               ? "pending"
               : type === "tool.started"
                 ? "running"
-                : type === "tool.completed"
+                : type === "tool.completed" || type === "tool.truncated"
                   ? data.isError === true
                     ? "error"
                     : "success"
@@ -842,8 +858,12 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
           const rawInput = data.input ?? data.arguments ?? data.args;
           const rawOutput = data.output ?? data.result;
           const metaVal = nonEmptyString(data.meta);
-          const errVal = nonEmptyString(data.error) ?? (typeof data.isError === "boolean" && data.isError ? "Tool execution failed" : undefined);
-          const durationMs = finiteNumber(data.durationMs ?? data.duration_ms);
+          const errVal =
+            nonEmptyString(data.error) ??
+            nonEmptyString(data.message) ??
+            nonEmptyString(data.reason) ??
+            (typeof data.isError === "boolean" && data.isError ? "Tool execution failed" : undefined);
+          const durationMs = finiteNumber(data.durationMs ?? data.duration_ms ?? data.latencyMs);
           const description = nonEmptyString(data.description);
           const parentId = nonEmptyString(data.parentId ?? data.parent_id);
           upsertStep(
@@ -862,6 +882,65 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
             },
             true,
           );
+          return "continue";
+        }
+
+        if (type === "context.retrieval" || type === "context.retrieval_failed") {
+          const eventId = nonEmptyString(payload.id) ?? `knowledge-${stepsMap.size + 1}`;
+          const knowledgeCount = finiteNumber(data.knowledgeCount ?? data.passages ?? data.count) ?? 0;
+          const memoryCount = finiteNumber(data.memoryCount) ?? 0;
+          const parts: string[] = [];
+          if (knowledgeCount > 0) parts.push(`Retrieved ${knowledgeCount} passage${knowledgeCount === 1 ? "" : "s"}`);
+          if (memoryCount > 0) parts.push(`Read ${memoryCount} memory item${memoryCount === 1 ? "" : "s"}`);
+          const failed = type === "context.retrieval_failed";
+          const reason = nonEmptyString(data.reason);
+          upsertStep(
+            {
+              id: `knowledge:${eventId}`,
+              kind: "tool",
+              name: parts.join(" · ") || "Reading documents",
+              status: failed ? "error" : "success",
+              ...(failed && reason ? { error: reason } : {}),
+            },
+            true,
+          );
+          return "continue";
+        }
+
+        if (type === "model.started" || type === "model.completed" || type === "model.failed") {
+          const callId = nonEmptyString(data.callId) ?? nonEmptyString(payload.id) ?? `model-${stepsMap.size + 1}`;
+          const failed = type === "model.failed";
+          const model = nonEmptyString(data.requestedModel);
+          const durationMs = finiteNumber(data.latencyMs);
+          upsertStep(
+            {
+              id: `model:${callId}`,
+              kind: "step",
+              name: model ? `Writing response · ${model}` : "Writing response",
+              status: type === "model.started" ? "running" : failed ? "error" : "success",
+              ...(durationMs !== undefined ? { durationMs } : {}),
+              ...(failed && nonEmptyString(data.errorCode) ? { error: nonEmptyString(data.errorCode) } : {}),
+            },
+            true,
+          );
+          return "continue";
+        }
+
+        if (type === "approval.decided" || type === "approval.expired") {
+          const requestId = nonEmptyString(data.requestId ?? payload.requestId);
+          const decision: "approved" | "denied" | "expired" =
+            type === "approval.expired"
+              ? "expired"
+              : data.approved === true || data.decision === "approved"
+                ? "approved"
+                : "denied";
+          if (requestId) {
+            const existing = approvalsMap.get(requestId);
+            if (existing) {
+              approvalsMap.set(requestId, { ...existing, status: decision, canDecide: false });
+            }
+            input.emit({ type: "approval.resolved", turnId: input.turnId, requestId, decision });
+          }
           return "continue";
         }
 
@@ -920,11 +999,14 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
         try {
           const streamResponse = await guardedFetch(
             this.config.deps,
-            `${baseUrl}/v1/runs/${encodeURIComponent(upstreamRunId)}/stream`,
+            `${baseUrl}/v1/runs/${encodeURIComponent(upstreamRunId)}/events/stream?view=activity`,
             {
               method: "GET",
               headers: this.authHeaders(token, { accept: "text/event-stream" }),
-              signal: this.requestSignal(input.signal),
+              signal: AbortSignal.any([
+                input.signal,
+                AbortSignal.timeout(Math.max(this.config.deps.policy.timeoutMs ?? 60_000, 300_000)),
+              ]),
             },
           );
           const contentType = streamResponse.headers.get("content-type") ?? "";
@@ -1003,7 +1085,7 @@ export class NexusAgentServerChatAdapter implements SpectraChatAdapter {
 
       // Bounded polling fallback.
       if (!settled && (upstreamSessionId || upstreamRunId)) {
-        const deadline = Date.now() + Math.min(this.config.deps.policy.timeoutMs ?? 60_000, 120_000);
+        const deadline = Date.now() + Math.max(this.config.deps.policy.timeoutMs ?? 60_000, 300_000);
         let delayMs = 150;
         let pollAttempts = 0;
         const maxAttempts = 200;
@@ -1917,6 +1999,86 @@ function buildInstallationSubject(
   };
 }
 
+function buildAgentServerAgentSubject(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  connection: Record<string, unknown>,
+  agent: Record<string, unknown>,
+): ResolvedChatSubject {
+  const connectionId = String(connection.id ?? "");
+  const agentId = String(agent.id ?? "");
+  const connectionName = nonEmptyString(connection.label) ?? nonEmptyString(connection.name) ?? nonEmptyString(connection.baseUrl) ?? connectionId;
+  const label = nonEmptyString(agent.name) ?? agentId;
+  const versionId = nonEmptyString(agent.latestVersionId) ?? nonEmptyString(agent.latest_version_id);
+  const deploymentId = nonEmptyString(agent.deploymentId) ?? nonEmptyString(agent.deployment_id);
+  const latestVersion = typeof agent.latestVersion === "number"
+    ? agent.latestVersion
+    : typeof agent.latest_version === "number"
+      ? agent.latest_version
+      : undefined;
+  const model = nonEmptyString(agent.model);
+  const ref: ChatSubjectRef = {
+    kind: "agent_server_agent",
+    connectionId,
+    agentId,
+    ...(versionId ? { versionId } : {}),
+    ...(deploymentId ? { deploymentId } : {}),
+  };
+  const subject: ChatSubject = {
+    key: `agent_server:${connectionId}:${agentId}`,
+    kind: "agent_server_agent",
+    label,
+    subtitle: [connectionName, latestVersion !== undefined ? `v${latestVersion}` : "connected agent"].join(" · "),
+    runtimeKind: "nexus",
+    supported: true,
+    capabilities: { ...NEXUS_CAPABILITIES },
+    ref,
+    connectionId,
+    agentId,
+    ...(model ? { model } : {}),
+  };
+  return {
+    subject,
+    createAdapter: async () =>
+      new NexusAgentServerChatAdapter({
+        deps,
+        workspaceId,
+        connectionId,
+        agentId,
+        ...(versionId ? { versionId } : {}),
+        ...(deploymentId ? { deploymentId } : {}),
+        ...(model ? { model } : {}),
+      }),
+  };
+}
+
+async function chatAgentsForConnection(
+  deps: WorkflowDeps,
+  workspaceId: string,
+  connection: Record<string, unknown>,
+): Promise<Array<Record<string, unknown>>> {
+  const connectionId = String(connection.id ?? "");
+  if (!connectionId) return [];
+  if (Array.isArray(connection.agents)) {
+    return connection.agents
+      .map((agent) => asRecord(agent))
+      .filter((agent) => typeof agent.id === "string" && agent.id.length > 0);
+  }
+  try {
+    const credentials = await resolveAgentConnectionCredentials(deps, workspaceId, connectionId);
+    const probe = await probeAgentServer(deps, credentials.baseUrl, credentials.token);
+    const agents = probe.agents.slice(0, 50).map(publicAgentRow).filter((agent) => typeof agent.id === "string" && agent.id.length > 0);
+    await putData(deps, workspaceId, "agent_connections", connectionId, {
+      ...connection,
+      agents,
+      updatedAt: new Date().toISOString(),
+    });
+    return agents;
+  } catch {
+    return [];
+  }
+}
+
 function buildTargetSubject(
   deps: WorkflowDeps,
   workspaceId: string,
@@ -2190,6 +2352,25 @@ export async function listWorkspaceChatSubjects(
     );
   }
 
+  const coveredAgents = new Set<string>();
+  for (const target of targets) {
+    if (target.kind !== "nexus") continue;
+    const config = target.config as NexusTargetConfig;
+    coveredAgents.add(`${config.connectionId}:${config.agentId}`);
+  }
+  const connectedAgentGroups = await Promise.all(
+    [...agentConnections.values()].map(async (connection) => {
+      const agents = await chatAgentsForConnection(deps, workspaceId, connection);
+      const connectionId = String(connection.id ?? "");
+      return agents
+        .filter((agent) => !coveredAgents.has(`${connectionId}:${String(agent.id ?? "")}`))
+        .map((agent) => buildAgentServerAgentSubject(deps, workspaceId, connection, agent).subject);
+    }),
+  );
+  for (const group of connectedAgentGroups) {
+    for (const subject of group) subjects.push(subject);
+  }
+
   for (const target of targets) {
     subjects.push(buildTargetSubject(deps, workspaceId, target, agentConnections).subject);
   }
@@ -2208,6 +2389,21 @@ export async function resolveChatSubject(
     const agentConnList = await listData(deps, workspaceId, "agent_connections");
     const agentConnections = new Map(agentConnList.map((c) => [String(c.id ?? ""), c]));
     return buildTargetSubject(deps, workspaceId, target, agentConnections);
+  }
+
+  if (ref.kind === "agent_server_agent") {
+    const connection = await getData(deps, workspaceId, "agent_connections", ref.connectionId);
+    if (!connection) throw notFound("Connection");
+    const storedAgents = Array.isArray(connection.agents)
+      ? connection.agents.map((agent) => asRecord(agent))
+      : [];
+    const stored = storedAgents.find((agent) => String(agent.id ?? "") === ref.agentId) ?? {};
+    return buildAgentServerAgentSubject(deps, workspaceId, connection, {
+      ...stored,
+      id: ref.agentId,
+      ...(ref.versionId ? { latestVersionId: ref.versionId } : {}),
+      ...(ref.deploymentId ? { deploymentId: ref.deploymentId } : {}),
+    });
   }
 
   const { installations, environments, profileMap, agentConnections, providerConnections } =

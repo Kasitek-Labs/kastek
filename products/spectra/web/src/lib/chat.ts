@@ -8,7 +8,8 @@ export type ChatRuntimeKind = "nexus" | "agno" | "http-json" | "fixture" | "code
 export type ChatSubjectRef =
   | { kind: "target"; targetId: string }
   | { kind: "profile_installation"; installationId: string }
-  | { kind: "profile"; profileId: string; revision?: number; installationId?: string; environmentId?: string };
+  | { kind: "profile"; profileId: string; revision?: number; installationId?: string; environmentId?: string }
+  | { kind: "agent_server_agent"; connectionId: string; agentId: string; versionId?: string; deploymentId?: string };
 
 export interface ChatCapabilities {
   streaming: boolean;
@@ -20,7 +21,7 @@ export interface ChatCapabilities {
 
 export interface ChatSubject {
   key: string;
-  kind: "profile_installation" | "profile" | "target";
+  kind: "profile_installation" | "profile" | "target" | "agent_server_agent";
   label: string;
   subtitle?: string;
   runtimeKind: ChatRuntimeKind;
@@ -145,7 +146,7 @@ const DISABLED_CAPABILITIES: ChatCapabilities = {
 };
 
 const DIRECT_UNAVAILABLE_REASON =
-  "This self-hosted Direct server does not expose interactive chat routes yet. Use Runs to evaluate this agent or connect through a Managed workspace.";
+  "This self-hosted Direct server does not expose interactive chat routes yet. Use Jobs to evaluate this agent or connect through a Managed workspace.";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -588,6 +589,8 @@ export interface ChatSubjectQueryParams {
   target?: string | null;
   profile?: string | null;
   revision?: string | number | null;
+  connection?: string | null;
+  agent?: string | null;
 }
 
 /**
@@ -606,6 +609,18 @@ export function selectInitialChatSubject(
       (subject) =>
         subject.installationId === installation ||
         (subject.ref.kind === "profile_installation" && subject.ref.installationId === installation),
+    );
+    if (matched) return matched;
+  }
+
+  const connection = params.connection?.trim() || "";
+  const agent = params.agent?.trim() || "";
+  if (connection && agent) {
+    const matched = subjects.find(
+      (subject) =>
+        subject.kind === "agent_server_agent" &&
+        subject.connectionId === connection &&
+        subject.agentId === agent,
     );
     if (matched) return matched;
   }
@@ -667,6 +682,9 @@ export function chatSubjectToQueryParams(subject: ChatSubject): Record<string, s
       profile: subject.profileId,
       ...(subject.profileRevision !== undefined ? { revision: String(subject.profileRevision) } : {}),
     };
+  }
+  if (subject.kind === "agent_server_agent" && subject.connectionId && subject.agentId) {
+    return { connection: subject.connectionId, agent: subject.agentId };
   }
   return {};
 }

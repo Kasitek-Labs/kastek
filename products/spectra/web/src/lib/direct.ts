@@ -23,6 +23,8 @@ import type {
   DirectSuiteEntry,
   DirectTargetEntry,
   PairingPermission,
+  RunCoverage,
+  SkippedTaskRecord,
 } from "./types";
 
 export const PAIRINGS_KEY = "spectra.pairings.v1";
@@ -1257,6 +1259,46 @@ export async function directRequest<T>(
   });
 }
 
+export interface DirectRunStartInput {
+  suite: string;
+  target: string;
+  trials?: number;
+  taskIds?: string[];
+  allowPartial?: boolean;
+  tasks?: string[];
+  tags?: string[];
+  runTags?: string[];
+  experiment?: string;
+}
+
+export interface DirectRunProvenance {
+  requestedTaskIds?: string[];
+  executedTaskIds?: string[];
+  skippedTasks?: SkippedTaskRecord[];
+  coverage?: RunCoverage;
+  admission?: Record<string, unknown> | null;
+  pinnedResources?: Record<string, unknown> | null;
+  executionRecheck?: Record<string, unknown> | null;
+}
+
+export interface DirectRunStarted extends DirectRunProvenance {
+  id: string;
+}
+
+export interface DirectRunStatus extends DirectRunProvenance {
+  id: string;
+  status: string;
+  summary?: Record<string, unknown> | null;
+  bundle?: string | null;
+  profileId?: string | null;
+  log?: string[];
+}
+
+export interface DirectSuiteReadinessInput {
+  targetId: string;
+  taskIds?: string[];
+}
+
 export const directApi = {
   capabilities: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<DirectCapabilities>(connection, token, "/api/capabilities", options),
@@ -1294,20 +1336,31 @@ export const directApi = {
     directRequest<{ ok: boolean }>(connection, token, `/api/targets/${encodeURIComponent(targetId)}`, { method: "DELETE" }),
   previewTarget: (connection: DirectConnection, token: string, body: Record<string, unknown>, options?: DirectRequestOptions) =>
     directRequest<Record<string, any>>(connection, token, "/api/targets/preview", { ...options, method: "POST", body }),
+  suiteReadiness: (
+    connection: DirectConnection,
+    token: string,
+    suiteId: string,
+    input: DirectSuiteReadinessInput,
+    options?: DirectRequestOptions,
+  ) =>
+    directRequest<{ readiness: Record<string, unknown> }>(
+      connection,
+      token,
+      `/api/suites/${encodeURIComponent(suiteId)}/readiness`,
+      { ...options, method: "POST", body: input },
+    ),
   results: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<{ results: DirectResultEntry[] }>(connection, token, "/api/results?enriched=1", options),
   result: (connection: DirectConnection, token: string, bundle: string, options?: DirectRequestOptions) =>
     directRequest<DirectResultDetail>(connection, token, `/api/results/${encodeURIComponent(bundle)}`, options),
-  startRun: (connection: DirectConnection, token: string, input: { suite: string; target: string; trials?: number }, options?: DirectRequestOptions) =>
-    directRequest<{ id: string }>(connection, token, "/api/runs", { ...options, method: "POST", body: { ...input, trials: input.trials ?? 1 } }),
+  startRun: (connection: DirectConnection, token: string, input: DirectRunStartInput, options?: DirectRequestOptions) =>
+    directRequest<DirectRunStarted>(connection, token, "/api/runs", {
+      ...options,
+      method: "POST",
+      body: { ...input, trials: input.trials ?? 1 },
+    }),
   runStatus: (connection: DirectConnection, token: string, runId: string, options?: DirectRequestOptions) =>
-    directRequest<{
-      id: string;
-      status: string;
-      summary?: Record<string, unknown> | null;
-      bundle?: string | null;
-      log?: string[];
-    }>(connection, token, `/api/runs/${encodeURIComponent(runId)}/status`, options),
+    directRequest<DirectRunStatus>(connection, token, `/api/runs/${encodeURIComponent(runId)}/status`, options),
   stopRun: (connection: DirectConnection, token: string, runId: string) =>
     directRequest<{ id: string; status: string }>(connection, token, `/api/runs/${encodeURIComponent(runId)}/stop`, { method: "POST", body: {} }),
   baselines: (connection: DirectConnection, token: string, suiteId: string, options?: DirectRequestOptions) =>
@@ -1568,6 +1621,15 @@ export const directApi = {
     directRequest<Record<string, any>>(connection, token, "/api/connections/oauth/start", { method: "POST", body: input }),
   oauthStatus: (connection: DirectConnection, token: string, sessionId: string, options?: DirectRequestOptions) =>
     directRequest<Record<string, any>>(connection, token, `/api/connections/oauth/status?session=${encodeURIComponent(sessionId)}`, options),
+  providerConfigs: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(connection, token, "/api/settings/providers", options),
+  providerModels: (connection: DirectConnection, token: string, providerId: string, options?: DirectRequestOptions) =>
+    directRequest<Record<string, any>>(
+      connection,
+      token,
+      `/api/settings/providers/${encodeURIComponent(providerId)}/models`,
+      options,
+    ),
   settingsTools: (connection: DirectConnection, token: string, options?: DirectRequestOptions) =>
     directRequest<Record<string, any>>(connection, token, "/api/settings/tools", options),
   createSettingTool: (connection: DirectConnection, token: string, input: Record<string, unknown>) =>

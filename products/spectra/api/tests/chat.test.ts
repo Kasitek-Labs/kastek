@@ -50,7 +50,14 @@ function makeSseResponse(
   });
 }
 
-async function seedAgentConnection(store: any, workspaceId: string, id: string, baseUrl: string, token = CONNECTION_TOKEN) {
+async function seedAgentConnection(
+  store: any,
+  workspaceId: string,
+  id: string,
+  baseUrl: string,
+  token = CONNECTION_TOKEN,
+  agents: Array<Record<string, unknown>> = [],
+) {
   const now = new Date().toISOString();
   await store.putWorkflow(workspaceId, "agent_connections", id, {
     id,
@@ -59,6 +66,7 @@ async function seedAgentConnection(store: any, workspaceId: string, id: string, 
     baseUrl,
     authType: "apiKey",
     encryptedApiKey: encryptSecret(token, SECRET_KEY_BUF),
+    agents,
     createdBy: "owner",
     createdAt: now,
     updatedAt: now,
@@ -128,7 +136,16 @@ test("GET /capabilities advertises interactiveChat and GET /chat/subjects classi
     assert.equal(caps.statusCode, 200);
     assert.equal(caps.json().features.interactiveChat, true);
 
-    await seedAgentConnection(store, workspaceId, "conn-nexus", "https://nexus.example.test");
+    await seedAgentConnection(store, workspaceId, "conn-nexus", "https://nexus.example.test", CONNECTION_TOKEN, [
+      {
+        id: "agent-connected",
+        name: "Connected Support",
+        model: "gpt-4o-mini",
+        latestVersion: 2,
+        latestVersionId: "ver-c2",
+        deploymentId: "dep-c2",
+      },
+    ]);
 
     // Nexus target
     const nexusTarget = await store.createTarget({
@@ -254,6 +271,15 @@ test("GET /capabilities advertises interactiveChat and GET /chat/subjects classi
       multiTurn: true,
     });
 
+    const sConnected = byKey.get("agent_server:conn-nexus:agent-connected");
+    assert.ok(sConnected, "connected agent-server agent present");
+    assert.equal(sConnected.supported, true);
+    assert.equal(sConnected.runtimeKind, "nexus");
+    assert.equal(sConnected.label, "Connected Support");
+    assert.equal(sConnected.ref.kind, "agent_server_agent");
+    assert.equal(sConnected.ref.connectionId, "conn-nexus");
+    assert.equal(sConnected.ref.agentId, "agent-connected");
+
     const sNexusTarget = byKey.get(`target:${nexusTarget.id}`);
     assert.ok(sNexusTarget);
     assert.equal(sNexusTarget.supported, true);
@@ -320,7 +346,7 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
         headers: { "content-type": "application/json" },
       });
     }
-    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-run-1/stream") {
+    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-run-1/events/stream?view=activity") {
       return makeSseResponse(
         [
           { event: "message.delta", data: { delta: "Checking " } },
@@ -332,6 +358,9 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
             event: "approval.requested",
             data: { requestId: "req-approve-1", toolName: "deploy_service", summary: "Approve deploy?" },
           },
+          { event: "context.retrieval", data: { knowledgeCount: 2, memoryCount: 0 } },
+          { event: "model.started", data: { callId: "model-1", requestedModel: "gpt-4.1-mini" } },
+          { event: "model.completed", data: { callId: "model-1", latencyMs: 12 } },
           {
             event: "tool.completed",
             data: {
@@ -369,7 +398,7 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
         headers: { "content-type": "application/json" },
       });
     }
-    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-run-2/stream") {
+    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-run-2/events/stream?view=activity") {
       // Hold open until aborted by /stop.
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -470,6 +499,9 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
 
     const stepFrames = frames.filter((f) => f.event === "activity.step");
     assert.ok(stepFrames.length >= 2);
+    const stepNames = stepFrames.map((f) => String((f.data.step as Record<string, unknown>).name ?? ""));
+    assert.ok(stepNames.some((name) => name === "Retrieved 2 passages"));
+    assert.ok(stepNames.some((name) => name === "Writing response · gpt-4.1-mini"));
     for (const sf of stepFrames) {
       const step = sf.data.step as Record<string, unknown>;
       assert.equal("input" in step, false, "public activity.step must omit input");
@@ -486,6 +518,9 @@ test("Nexus adapter e2e: SSE stream, CORS headers, approvals, trace redaction, s
     assert.equal(completedTurn.content, "Checking done!");
     assert.equal(completedTurn.status, "done");
     assert.equal(completedTurn.approvals[0].status, "approved");
+
+    const sessionStart = upstreamCalls.find((c) => c.method === "POST" && c.url === "https://nexus.example.test/v1/sessions");
+    assert.equal(sessionStart?.body?.async, true, "chat start requests an async run so activity can stream");
 
     // Verify upstream approval call payload.
     const approvalCall = upstreamCalls.find((c) => c.url.endsWith("/v1/approvals/req-approve-1/decision"));
@@ -941,7 +976,7 @@ test("Nexus adapter falls back to bounded polling when upstream SSE stream retur
         headers: { "content-type": "application/json" },
       });
     }
-    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-poll-run-1/stream") {
+    if (method === "GET" && url === "https://nexus.example.test/v1/runs/nx-poll-run-1/events/stream?view=activity") {
       return new Response("not found", { status: 404 });
     }
     if (method === "GET" && url === "https://nexus.example.test/v1/sessions/nx-poll-1") {

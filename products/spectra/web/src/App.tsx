@@ -3,7 +3,7 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 
 import { BrandLockup, BrandMark } from "@kasitek-labs/ui/brand";
 import { Button } from "@kasitek-labs/ui/button";
 import { Icon, type IconName } from "@kasitek-labs/ui/icons";
-import { WorkspaceSwitcher } from "@kasitek-labs/ui/shell";
+import { AccountMenu, WorkspaceSwitcher, type AccountMenuItem } from "@kasitek-labs/ui/shell";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@kasitek-labs/ui/sheet";
 import { Sidebar, type SidebarSection } from "@kasitek-labs/ui/sidebar";
 import { useSpectra } from "./state/session";
@@ -17,6 +17,7 @@ import { OverviewPage } from "./pages/Overview";
 import { SuitesPage, SuiteDetailPage } from "./pages/Suites";
 import { TargetsPage, TargetEditorPage } from "./pages/Targets";
 import { RunsPage, RunDetailPage } from "./pages/Runs";
+import { TrialDetailPage } from "./pages/TrialDetail";
 import { BaselinesPage } from "./pages/Baselines";
 import { ChatPage } from "./pages/Chat";
 import { SettingsPage } from "./pages/Settings";
@@ -210,7 +211,7 @@ function ManagedShellContent() {
       items: [
         { to: "/overview", label: "Overview", icon: "House" },
         { to: "/chat", label: "Chat", icon: "MessageSquare" },
-        { to: "/runs", label: "Runs", icon: "Play" },
+        { to: "/runs", label: "Jobs", icon: "Play" },
         { to: "/baselines", label: "Baselines", icon: "Archive" },
         { to: "/triage", label: "Regressions & triage", icon: "GitBranch" },
       ],
@@ -274,31 +275,57 @@ function ManagedShellContent() {
     />
   );
 
+  const consoleUrl = import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za";
+  const accountItems: AccountMenuItem[] = [
+    { id: "account", label: "Account", icon: <Icon name="UserRound" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    { id: "workspace", label: "Workspace", icon: <Icon name="Settings" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    { id: "members", label: "Members", icon: <Icon name="Users" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    { id: "appearance", label: "Appearance", icon: <Icon name="Palette" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    { id: "billing", label: "Billing & plan", icon: <Icon name="Wallet" size={16} strokeWidth={1.7} aria-hidden="true" /> },
+    {
+      id: "sign-out",
+      label: "Sign out",
+      icon: <Icon name="LogOut" size={16} strokeWidth={1.7} aria-hidden="true" />,
+      separatorBefore: true,
+      tone: "danger",
+    },
+  ];
+
   const sidebarFooter = (
-    <>
-      <div className="account-chip">
-        <span className="avatar-dot" aria-hidden="true">
-          {(account?.displayName ?? account?.email ?? "?").slice(0, 1).toUpperCase()}
-        </span>
-        <div>
-          <strong>{account?.displayName}</strong>
-          <small>{account?.email}</small>
-        </div>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="sign-out"
-        onClick={() => {
-          if (isMobile) setNavOpen(false);
-          if (dirty) setPendingNav("__logout__");
-          else signOut();
-        }}
-      >
-        Sign out
-      </Button>
-    </>
+    <AccountMenu
+      triggerVariant="detailed"
+      align="start"
+      user={{
+        name: account?.displayName || account?.email || "Account",
+        email: account?.displayName ? account?.email : undefined,
+      }}
+      items={accountItems}
+      onAction={(id) => {
+        switch (id) {
+          case "account":
+            guardedNavigate("/settings?tab=account");
+            return;
+          case "workspace":
+            guardedNavigate("/settings?tab=workspace");
+            return;
+          case "members":
+            guardedNavigate("/settings?tab=members");
+            return;
+          case "appearance":
+            guardedNavigate("/settings?tab=appearance");
+            return;
+          case "billing":
+            if (isMobile) setNavOpen(false);
+            window.open(`${consoleUrl}/#subscriptions`, "_blank", "noopener,noreferrer");
+            return;
+          case "sign-out":
+            if (isMobile) setNavOpen(false);
+            if (dirty) setPendingNav("__logout__");
+            else signOut();
+            return;
+        }
+      }}
+    />
   );
 
   const openSearch = () => {
@@ -323,7 +350,16 @@ function ManagedShellContent() {
       ) : null}
       {isMobile ? (
         <Sheet open={navOpen} onOpenChange={setNavOpen}>
-          <SheetContent side="left" className="w-80 max-w-[88vw] p-0">
+          <SheetContent
+            side="left"
+            className="w-80 max-w-[88vw] p-0"
+            onPointerDownOutside={(event) => {
+              if ((event.target as Element | null)?.closest?.(".kt-menu")) event.preventDefault();
+            }}
+            onInteractOutside={(event) => {
+              if ((event.target as Element | null)?.closest?.(".kt-menu")) event.preventDefault();
+            }}
+          >
             <SheetHeader className="sr-only">
               <SheetTitle>Navigation</SheetTitle>
               <SheetDescription>Spectra workspace navigation</SheetDescription>
@@ -350,7 +386,7 @@ function ManagedShellContent() {
             </Button>
           ) : null}
           <div className="managed-banner">
-            <span className="dot-live" aria-hidden="true" /> Managed workspace · {activeWorkspace.name}
+            <span className="dot-live" aria-hidden="true" /><span className="managed-banner-label">Managed workspace · {activeWorkspace.name}</span>
           </div>
           <span className="spacer" />
           <Button
@@ -368,10 +404,10 @@ function ManagedShellContent() {
             size="sm"
             onClick={() => openNewRun()}
             disabled={!canRun}
-            title={canRun ? "Start a new run" : `Your ${activeWorkspace.role} role cannot start runs`}
+            title={canRun ? "Start a new job" : `Your ${activeWorkspace.role} role cannot start jobs`}
           >
             <Icon name="Plus" className="icon" size={17} strokeWidth={1.7} aria-hidden="true" />
-            New run
+            New job
           </Button>
         </div>
         <div className="main-inner" key={`${activeWorkspace.id}-${activeWorkspace.role}`}>
@@ -498,7 +534,7 @@ function DirectShell() {
       <Button
         type="button"
         size="sm"
-        className="sign-out"
+        className="direct-disconnect"
         onClick={() => {
           if (isMobile) setNavOpen(false);
           if (dirty) setPendingNav("__disconnect__");
@@ -687,6 +723,7 @@ export function App() {
         <Route path="/targets/:targetId" element={<TargetEditorPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/runs/:runId" element={<RunDetailPage />} />
+        <Route path="/runs/:runId/tasks/:trialId" element={<TrialDetailPage />} />
         <Route path="/baselines" element={<BaselinesPage />} />
         <Route path="/profiles" element={<ProfilesPage />} />
         <Route path="/profiles/:profileId" element={<ProfileDetailPage />} />

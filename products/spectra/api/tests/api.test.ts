@@ -601,3 +601,75 @@ test("durable leases: requeue before dispatch, fail closed after uncertain dispa
   assert.equal(finished?.status, "completed");
   assert.equal(finished?.passedCases, 3);
 });
+
+
+test("create an empty suite before adding tasks", async () => {
+  const { app } = await createTestApp();
+  try {
+    const { workspaceId } = await session(app, "suite-author@example.com");
+    const result = await app.inject({
+      method: "POST", url: `/api/workspaces/${workspaceId}/suites`,
+      headers: as("suite-author@example.com"), payload: { name: "Customer support" },
+    });
+    assert.equal(result.statusCode, 201, result.body);
+    assert.deepEqual(result.json().suite.cases, []);
+    assert.equal(result.json().suite.name, "Customer support");
+  } finally { await app.close(); }
+});
+
+test("a local suite can be run once without appearing in the saved suite list", async () => {
+  const { app } = await createTestApp();
+  try {
+    const { workspaceId } = await session(app, "local-suite@example.com");
+    const headers = as("local-suite@example.com");
+    const { targets } = await seedTestCatalog(app, workspaceId, headers);
+    const targetId = targets.find((t) => t.config.variant === "good")!.id;
+    const payload = {
+      name: "Throwaway check",
+      description: "Local only",
+      cases: [
+        {
+          id: "local-refund",
+          title: "States the refund window",
+          input: "What is your refund window?",
+          expected: "Refunds are available within 30 days.",
+          grader: { type: "contains", value: "30 days", ignoreCase: true },
+        },
+      ],
+    };
+    const submitted = await app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/runs`,
+      headers,
+      payload: { suite: payload, targetId },
+    });
+    assert.equal(submitted.statusCode, 201, submitted.body);
+    const run = submitted.json().run;
+    assert.equal(run.suiteSnapshot.name, "Throwaway check");
+    assert.equal(run.suiteSnapshot.cases.length, 1);
+    assert.equal(run.totalCases, 1);
+
+    const listed = await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers });
+    assert.equal(listed.json().suites.some((suite: any) => suite.name === "Throwaway check"), false);
+
+    const blocked = await app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/runs`,
+      headers,
+      payload: { suite: { ...payload, name: "Broken local" }, targetId, environmentId: "missing-env" },
+    });
+    assert.equal(blocked.statusCode, 404);
+    const afterFailure = await app.inject({ method: "GET", url: `/api/workspaces/${workspaceId}/suites`, headers });
+    assert.equal(afterFailure.json().suites.some((suite: any) => suite.name === "Broken local"), false);
+
+    const noSuite = await app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/runs`,
+      headers,
+      payload: { targetId },
+    });
+    assert.equal(noSuite.statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});

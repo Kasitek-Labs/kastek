@@ -1,8 +1,10 @@
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@kasitek-labs/ui/select";
 import { Button } from "@kasitek-labs/ui/button";
 import { ExecutionTrace } from "@kasitek-labs/ui/chat";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
 import { formatJson, trajectoryToExecutionSteps } from "../lib/trajectory";
+import { formatElapsed, formatTrialCost } from "../lib/run-metrics";
 import { useMemo, useState } from "react";
 import type { InspectionTrajectory, InspectionTrajectoryAction, InspectionTrajectoryStep } from "../lib/trajectory";
 import { Notice } from "./ui";
@@ -18,7 +20,7 @@ function compactText(value: unknown): string {
 }
 
 function numberLabel(value: unknown): string {
-  return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "unknown";
+  return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "—";
 }
 
 function coverageTone(state: string): string {
@@ -40,11 +42,10 @@ function stepMatches(step: InspectionTrajectoryStep, filter: string): boolean {
 
 function renderActionDetails(action: InspectionTrajectoryAction) {
   const hasExtensions = Boolean(action.extensions && Object.keys(action.extensions).length > 0);
-  if (action.output !== undefined && !hasExtensions) {
-    return undefined;
-  }
+
   return (
     <div className="stack">
+      <span className="muted small mono">{action.actionId}</span>
       {action.output === undefined ? (
         <p className="muted small">No observation captured for this action.</p>
       ) : null}
@@ -100,8 +101,10 @@ function renderStepDetails(step: InspectionTrajectoryStep) {
 export function TrajectoryInspect({
   trajectory,
   onDownloadAtifV2,
+  showMetrics = true,
 }: {
   trajectory: InspectionTrajectory;
+  showMetrics?: boolean;
   onDownloadAtifV2?: () => void;
 }) {
   const [filter, setFilter] = useState("all");
@@ -124,90 +127,55 @@ export function TrajectoryInspect({
   const toolCalls = toolsUnavailable ? undefined : trajectory.toolCallsCount ?? metrics.toolCalls ?? totalWork.toolCalls;
   const totalTokens = metrics.totalTokens ?? totalWork.totalTokens;
   const costUsd = metrics.costUsd ?? totalWork.costUsd;
+  const durationMs =
+    typeof metrics.latencyMs === "number"
+      ? metrics.latencyMs
+      : typeof totalWork.durationMs === "number"
+        ? totalWork.durationMs
+        : null;
+  const lastStepText = trajectory.steps.length > 0 ? trajectory.steps[trajectory.steps.length - 1]?.text?.trim() : undefined;
+  const showFinalOutput =
+    Boolean(trajectory.finalOutput) && (!lastStepText || lastStepText !== trajectory.finalOutput?.trim());
+  const hasProvenance =
+    Boolean(trajectory.producer) ||
+    Boolean(trajectory.captureMode) ||
+    Boolean(trajectory.capturedAt) ||
+    Boolean(sessionId) ||
+    runIds.length > 0 ||
+    coverageEntries.length > 0 ||
+    trajectory.documents.length > 0 ||
+    trajectory.losses.length > 0 ||
+    Boolean(onDownloadAtifV2 && trajectory.documents.some((document) => document.format === "trajectories"));
 
   return (
     <div className="trajectory-view" data-testid="trajectory-view">
       {!trajectory.available && trajectory.reason ? <Notice tone="warning">{trajectory.reason}</Notice> : null}
-      <div className="trajectory-header">
-        <div className="trajectory-badges">
-          <span className="chip">source {trajectory.sourceFormat}</span>
-          <span className="chip">kind {trajectory.sourceKind}</span>
-          {trajectory.captureMode ? <span className="chip">capture {trajectory.captureMode}</span> : null}
-          {trajectory.producer ? <span className="chip">producer {trajectory.producer}</span> : null}
-          {trajectory.capturedAt ? <span className="muted small">{trajectory.capturedAt}</span> : null}
-          {onDownloadAtifV2 && trajectory.documents.some((document) => document.format === "trajectories") ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onDownloadAtifV2}>
-              Download sanitized ATIF v2
-            </Button>
-          ) : null}
-        </div>
-        {sessionId || runIds.length > 0 ? (
-          <div className="muted small mono">
-            {sessionId ? `session ${sessionId}` : ""}
-            {runIds.length > 0 ? `${sessionId ? " · " : ""}runs ${runIds.join(", ")}` : ""}
-          </div>
-        ) : null}
-        {coverageEntries.length > 0 ? (
-          <div className="coverage-row" aria-label="Trace coverage">
-            <span className="muted small">Coverage:</span>
-            {coverageEntries.map(([key, value]) => (
-              <span key={key} className={`chip coverage-chip ${coverageTone(value)}`}>
-                {key.replaceAll("_", " ")}: {value}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <div className="trajectory-summary-grid">
-          <div><span className="muted small">Model attempts</span><strong>{numberLabel(modelCalls)}</strong></div>
-          <div><span className="muted small">Tool actions</span><strong>{toolsUnavailable ? "unavailable" : numberLabel(toolCalls)}</strong></div>
-          <div><span className="muted small">Tokens</span><strong>{numberLabel(totalTokens)}</strong></div>
-          <div><span className="muted small">Cost</span><strong>{typeof costUsd === "number" ? `$${costUsd.toFixed(4)}` : "unknown"}</strong></div>
-          <div><span className="muted small">Duration</span><strong>{metrics.latencyMs !== undefined ? `${numberLabel(metrics.latencyMs)} ms` : totalWork.durationMs !== undefined ? `${numberLabel(totalWork.durationMs)} ms` : "unknown"}</strong></div>
-        </div>
-        {trajectory.documents.length > 0 ? (
-          <div className="muted small">
-            Artifacts: {trajectory.documents.map((document) => `${document.format ?? "?"} · ${document.schemaVersion ?? "?"} · ${document.recordCount ?? "?"} records`).join(" · ")}
-          </div>
-        ) : null}
-        {trajectory.warnings.length > 0 ? (
-          <Notice tone="warning">
-            <strong>Capture warnings:</strong> {trajectory.warnings.slice(0, 4).join(" ")}
-            {trajectory.warnings.length > 4 ? ` (+${trajectory.warnings.length - 4} more)` : ""}
-          </Notice>
-        ) : null}
-        {trajectory.losses.length > 0 ? (
-          <Disclosure
-            className="run-log"
-            summaryClassName="muted small"
-            summary={<>Conversion losses ({trajectory.losses.length})</>}
-          >
-            <ul className="muted small">
-              {trajectory.losses.map((loss, index) => <li key={index}>{loss}</li>)}
-            </ul>
-          </Disclosure>
-        ) : null}
-      </div>
+      {trajectory.warnings.length > 0 ? (
+        <Notice tone="warning">
+          <strong>Capture warnings:</strong> {trajectory.warnings.slice(0, 4).join(" ")}
+          {trajectory.warnings.length > 4 ? ` (+${trajectory.warnings.length - 4} more)` : ""}
+        </Notice>
+      ) : null}
+      {showMetrics && <div className="trajectory-metrics" aria-label="Trajectory metrics">
+        <span><span className="muted">Model attempts</span> <strong>{numberLabel(modelCalls)}</strong></span>
+        <span><span className="muted">Tool actions</span> <strong>{toolsUnavailable ? "—" : numberLabel(toolCalls)}</strong></span>
+        <span><span className="muted">Tokens</span> <strong>{numberLabel(totalTokens)}</strong></span>
+        <span><span className="muted">Cost</span> <strong>{formatTrialCost(typeof costUsd === "number" ? costUsd : null)}</strong></span>
+        <span><span className="muted">Duration</span> <strong>{formatElapsed(durationMs)}</strong></span>
+      </div>}
 
-      <div className="case-filter-row trajectory-filters" role="group" aria-label="Filter trajectory steps">
-        {[
-          ["all", `All (${trajectory.steps.length})`],
-          ["messages", "Messages"],
-          ["model", "Model calls"],
-          ["tools", "Tools"],
-          ["errors", "Errors"],
-        ].map(([value, label]) => (
-          <Button
-            key={value}
-            type="button"
-            variant={filter === value ? "default" : "outline"}
-            size="sm"
-            className={`case-filter-btn ${filter === value ? "active" : ""}`}
-            aria-pressed={filter === value}
-            onClick={() => setFilter(value!)}
-          >
-            {label}
-          </Button>
-        ))}
+      <div className="trace-toolbar">
+        <strong>{filtered.length} {filtered.length === 1 ? "step" : "steps"}</strong>
+        <Select value={filter} onValueChange={setFilter}>
+          <SelectTrigger aria-label="Filter trajectory steps"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All steps</SelectItem>
+            <SelectItem value="messages">Messages</SelectItem>
+            <SelectItem value="model">Model calls</SelectItem>
+            <SelectItem value="tools">Tools</SelectItem>
+            <SelectItem value="errors">Errors</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {trajectory.steps.length === 0 ? (
@@ -233,11 +201,58 @@ export function TrajectoryInspect({
           ) : null}
         </>
       )}
-      {trajectory.finalOutput ? (
+      {showFinalOutput && trajectory.finalOutput ? (
         <div className="stack">
           <strong className="small">Final output</strong>
           <CodeBlock code={trajectory.finalOutput} copyable={false} />
         </div>
+      ) : null}
+      {hasProvenance ? (
+        <Disclosure className="run-log trajectory-provenance" summaryClassName="muted small" summary="Trace details">
+          <div className="stack">
+            <div className="trajectory-badges">
+              <span className="chip">source {trajectory.sourceFormat}</span>
+              <span className="chip">kind {trajectory.sourceKind}</span>
+              {trajectory.captureMode ? <span className="chip">capture {trajectory.captureMode}</span> : null}
+              {trajectory.producer ? <span className="chip">producer {trajectory.producer}</span> : null}
+              {trajectory.capturedAt ? <span className="muted small">{trajectory.capturedAt}</span> : null}
+              {onDownloadAtifV2 && trajectory.documents.some((document) => document.format === "trajectories") ? (
+                <Button type="button" variant="ghost" size="sm" onClick={onDownloadAtifV2}>
+                  Download sanitized ATIF v2
+                </Button>
+              ) : null}
+            </div>
+            {sessionId || runIds.length > 0 ? (
+              <div className="muted small mono">
+                {sessionId ? `session ${sessionId}` : ""}
+                {runIds.length > 0 ? `${sessionId ? " · " : ""}runs ${runIds.join(", ")}` : ""}
+              </div>
+            ) : null}
+            {coverageEntries.length > 0 ? (
+              <div className="coverage-row" aria-label="Trace coverage">
+                <span className="muted small">Coverage:</span>
+                {coverageEntries.map(([key, value]) => (
+                  <span key={key} className={`chip coverage-chip ${coverageTone(value)}`}>
+                    {key.replaceAll("_", " ")}: {value}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {trajectory.documents.length > 0 ? (
+              <div className="muted small">
+                Artifacts: {trajectory.documents.map((document) => `${document.format ?? "?"} · ${document.schemaVersion ?? "?"} · ${document.recordCount ?? "?"} records`).join(" · ")}
+              </div>
+            ) : null}
+            {trajectory.losses.length > 0 ? (
+              <div>
+                <div className="muted small">Conversion losses ({trajectory.losses.length})</div>
+                <ul className="muted small">
+                  {trajectory.losses.map((loss, index) => <li key={index}>{loss}</li>)}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </Disclosure>
       ) : null}
     </div>
   );

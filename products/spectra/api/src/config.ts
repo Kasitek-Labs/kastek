@@ -30,6 +30,7 @@ const configurationSchema = z.object({
   SPECTRA_S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_OTLP_PUBLIC_URL: z.preprocess(emptyToUndefined, z.url().optional()),
+  SPECTRA_WORKER_CAPACITY: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(64).default(4)),
 });
 
 export interface SpectraOryConfig {
@@ -55,6 +56,9 @@ export interface SpectraObjectStorageConfig {
 
 export type SpectraMaintenanceMode = "off" | "drain" | "read_only";
 
+export const DEFAULT_WORKER_CAPACITY = 4;
+export const MAX_WORKER_CAPACITY = 64;
+
 export interface SpectraConfig {
   nodeEnv: "development" | "test" | "production";
   host: string;
@@ -75,6 +79,7 @@ export interface SpectraConfig {
   maintenanceMode: SpectraMaintenanceMode;
   objectStorage: SpectraObjectStorageConfig | null;
   otlpPublicUrl: string | null;
+  workerCapacity: number;
 }
 
 export function decodeSecretKey(value: string): Buffer {
@@ -223,5 +228,6 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, 
     maintenanceMode: parsed.SPECTRA_MAINTENANCE_MODE,
     objectStorage,
     otlpPublicUrl: parsed.SPECTRA_OTLP_PUBLIC_URL ? parsed.SPECTRA_OTLP_PUBLIC_URL.replace(/\/+$/, "") : null,
+    workerCapacity: parsed.SPECTRA_WORKER_CAPACITY,
   };
 }

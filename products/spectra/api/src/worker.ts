@@ -12,6 +12,7 @@ import {
   type HostRuntimeOptions,
 } from "@kasitek/evals-host";
 import { AgentServerTargetAdapter } from "@kasitek/evals-targets";
+import type { TargetAdapter } from "@kasitek/evals-contracts";
 import {
   EnvironmentRunnerError,
   executeEnvironmentTrial,
@@ -37,6 +38,9 @@ import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
 import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
 import { sanitizeTrialEvidence } from "./run-evidence.js";
+import { compileNativeTrialPlan, executeCanonicalTrial, nativeTrialOutcome } from "./native/execution.js";
+import { recheckRunReadiness } from "./native/service.js";
+import { DEFAULT_WORKER_CAPACITY, MAX_WORKER_CAPACITY } from "./config.js";
 import {
   ProductTelemetryClient,
   bucketCaseCount,
@@ -96,6 +100,8 @@ export async function resolveAgentConnectionCredential(
 }
 
 export interface WorkerLoopOptions extends WorkerOptions {
+  /** Maximum trials this worker process may execute concurrently. */
+  capacity?: number;
   pollIntervalMs?: number;
   leaseSweepIntervalMs?: number;
   /** Return false while draining so workers finish in-flight work and claim nothing new. */
@@ -137,37 +143,48 @@ function evidenceDocumentFor(
   });
 }
 
+const evidenceCreationInFlight = new Map<string, Promise<ArtifactRecord>>();
+
 export async function createRunEvidence(
   store: SpectraStore,
   evidenceStore: EvidenceStore,
   workspaceId: string,
   runId: string,
 ): Promise<ArtifactRecord> {
-  const run = await store.getRun(workspaceId, runId);
-  if (!run) throw new Error("Run not found while creating evidence");
-  const name = `run-${run.id}-evidence.json`;
-  const existing = (await store.listArtifacts(workspaceId, runId)).find((artifact) => artifact.name === name);
-  if (existing) return existing;
-  const trials = (await store.getTrials(runId)).map((trial) => sanitizeTrialEvidence(trial));
-  const events = await store.listEvents(runId, 0);
-  let baselineRun: RunRecord | null = null;
-  let baselineTrials: TrialRecord[] = [];
-  if (run.baselineRunId) {
-    baselineRun = await store.getRun(workspaceId, run.baselineRunId);
-    if (baselineRun) baselineTrials = await store.getTrials(baselineRun.id);
-  }
-  const document = evidenceDocumentFor(run, trials, events, baselineRun, baselineTrials);
-  const body = JSON.stringify(document, null, 2);
-  const written = await evidenceStore.write(workspaceId, body, "application/json");
-  return store.createArtifact({
-    workspaceId,
-    runId,
-    name,
-    contentType: "application/json",
-    sha256: sha256Hex(body),
-    storageKey: written.storageKey,
-    sizeBytes: written.sizeBytes,
+  const key = `${workspaceId}:${runId}`;
+  const inFlight = evidenceCreationInFlight.get(key);
+  if (inFlight) return inFlight;
+  const creation = (async () => {
+    const run = await store.getRun(workspaceId, runId);
+    if (!run) throw new Error("Run not found while creating evidence");
+    const name = `run-${run.id}-evidence.json`;
+    const existing = (await store.listArtifacts(workspaceId, runId)).find((artifact) => artifact.name === name);
+    if (existing) return existing;
+    const trials = (await store.getTrials(runId)).map((trial) => sanitizeTrialEvidence(trial));
+    const events = await store.listEvents(runId, 0);
+    let baselineRun: RunRecord | null = null;
+    let baselineTrials: TrialRecord[] = [];
+    if (run.baselineRunId) {
+      baselineRun = await store.getRun(workspaceId, run.baselineRunId);
+      if (baselineRun) baselineTrials = await store.getTrials(baselineRun.id);
+    }
+    const document = evidenceDocumentFor(run, trials, events, baselineRun, baselineTrials);
+    const body = JSON.stringify(document, null, 2);
+    const written = await evidenceStore.write(workspaceId, body, "application/json");
+    return store.createArtifact({
+      workspaceId,
+      runId,
+      name,
+      contentType: "application/json",
+      sha256: sha256Hex(body),
+      storageKey: written.storageKey,
+      sizeBytes: written.sizeBytes,
+    });
+  })().finally(() => {
+    evidenceCreationInFlight.delete(key);
   });
+  evidenceCreationInFlight.set(key, creation);
+  return creation;
 }
 
 async function resolveTargetSecret(run: RunRecord, options: WorkerOptions): Promise<string | undefined> {
@@ -189,6 +206,22 @@ function hostedSuiteForRun(run: RunRecord) {
     version: run.suiteSnapshot.version,
     cases: run.suiteSnapshot.cases,
   };
+}
+
+function shouldRecheckNativeRun(run: RunRecord): boolean {
+  return run.targetSnapshot.kind === "nexus";
+}
+
+function classifyWorkerError(error: unknown, code: string): "setup" | "infrastructure" | "agent" {
+  if (
+    code === "nexus_connection_unavailable" ||
+    code === "nexus_destination_blocked" ||
+    code === "nexus_execution_failed" ||
+    code.startsWith("ENV_RUNNER_")
+  ) {
+    return "infrastructure";
+  }
+  return "setup";
 }
 
 /**
@@ -220,6 +253,11 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     }).catch(() => undefined);
     return true;
   }
+  const heartbeatIntervalMs = Math.max(50, Math.floor(leaseMs / 3));
+  const heartbeat = setInterval(() => {
+    void store.heartbeatTrial(trial.id, workerId, leaseMs).catch(() => undefined);
+  }, heartbeatIntervalMs);
+  heartbeat.unref?.();
   try {
     if (run.targetSnapshot.kind === "http-json") {
       // Mark before dispatch: an expired lease from here on becomes a manual
@@ -400,12 +438,52 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       await persistEvidenceIfTerminal(completed.run, options);
       return true;
     }
-    let nexusAdapter: ReturnType<HostExecutionAdapter["createTargetAdapter"]> | undefined;
-    let nexusSecret: string | undefined;
     if (run.targetSnapshot.kind === "nexus") {
       const config = run.targetSnapshot.config as NexusTargetConfig;
       if (!options.resolveConnection) {
         throw new TargetExecutionError("nexus_connection_resolver_unavailable", "Nexus connection resolution is not configured on this worker");
+      }
+      if (shouldRecheckNativeRun(run)) {
+        const { recheck } = await recheckRunReadiness({
+          store,
+          secretKey: null,
+          workspaceId: run.workspaceId,
+          run,
+          target: run.targetSnapshot,
+          checkedAt: new Date().toISOString(),
+          resolveConnection: options.resolveConnection,
+          ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as typeof fetch } : {}),
+        });
+        await store.setRunExecutionRecheck(run.workspaceId, run.id, recheck);
+        if (recheck.status !== "ready") {
+          const code = recheck.status === "changed" ? "readiness_changed" : "readiness_blocked";
+          const reasons = recheck.reasons.length > 0
+            ? recheck.reasons
+            : [{ code: "READINESS_BLOCKED", message: "Readiness changed before execution" }];
+          const message = reasons.map((reason) => `${reason.code}: ${reason.message}`).join("; ");
+          const completed = await store.completeTrial({
+            trialId: trial.id,
+            workerId,
+            status: "error",
+            actual: null,
+            grades: [],
+            passed: false,
+            latencyMs: 0,
+            costUsd: 0,
+            error: `${code}: ${message}`.slice(0, 400),
+            completedAt: new Date().toISOString(),
+            errorKind: "setup",
+            setupError: {
+              code,
+              status: recheck.status,
+              reasons,
+              checkedAt: recheck.checkedAt ?? new Date().toISOString(),
+              ...(recheck.deployment ? { deployment: recheck.deployment } : {}),
+            },
+          });
+          await persistEvidenceIfTerminal(completed.run, options);
+          return true;
+        }
       }
       const connection = await options.resolveConnection(run.workspaceId, config.connectionId);
       if (!connection || !connection.baseUrl || !connection.token) {
@@ -427,7 +505,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           error instanceof Error ? error.message : "Nexus connection destination is blocked by outbound policy",
         );
       }
-      nexusSecret = connection.token;
+      const nexusSecret = connection.token;
       const baseAdapter = new AgentServerTargetAdapter({
         id: run.targetSnapshot.id,
         title: run.targetSnapshot.name,
@@ -446,7 +524,8 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           nexusConnectionId: config.connectionId,
         },
       });
-      nexusAdapter = {
+      let adapterFailure: string | undefined;
+      const nativeAdapter: TargetAdapter = {
         id: baseAdapter.id,
         capabilities: baseAdapter.capabilities,
         healthCheck: () => baseAdapter.healthCheck(),
@@ -454,16 +533,81 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           try {
             return await baseAdapter.runTrial(task, context);
           } catch (error) {
-            throw new TargetExecutionError(
-              "nexus_execution_failed",
-              error instanceof Error ? error.message : String(error),
-            );
+            adapterFailure = error instanceof Error ? error.message : String(error);
+            throw error;
           }
         },
       };
+      const planId = `run:${run.id}:${trial.caseId}:1`;
+      const { compiled, target: canonicalTarget } = compileNativeTrialPlan({
+        suite: run.suiteSnapshot,
+        target: run.targetSnapshot,
+        planId,
+        now: run.startedAt ?? run.createdAt,
+        taskId: trial.caseId,
+      });
+      if (!compiled.ok || !compiled.plan) {
+        throw new TargetExecutionError(
+          "worker_error",
+          `Plan compilation failed: ${compiled.blockers.map((blocker) => `${blocker.code}: ${blocker.message}`).join("; ")}`,
+        );
+      }
       // Creating a Nexus session/run can trigger real external side effects;
       // mark dispatch before any outbound evaluation request.
       await store.markDispatchAttempted(trial.id, workerId);
+      const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
+      const { result: canonical } = await chargeTrialWithWallet({
+        billing: options.billing ?? null,
+        markupBps: options.markupBps ?? spectraMarkupBps(),
+        workspaceId: run.workspaceId,
+        runId: run.id,
+        trialId: trial.id,
+        targetKind: run.targetSnapshot.kind,
+        estimatedCostUsd: estimateTrialCostUsd(run.targetSnapshot.kind),
+        runMaxCostUsd: workspace?.limits.maxCostUsd ?? 0,
+        currentRunCostUsd: run.costUsd,
+        execute: async () => {
+          const value = await executeCanonicalTrial({
+            plan: compiled.plan!,
+            runId: run.id,
+            target: canonicalTarget,
+            targetAdapter: nativeAdapter,
+            taskId: trial.caseId,
+            trial: 1,
+            now: () => new Date().toISOString(),
+            extraSecrets: [nexusSecret],
+          });
+          return { result: value, actualCostUsd: value.execution.metrics.costUsd ?? 0 };
+        },
+      });
+      const outcome = nativeTrialOutcome(canonical, adapterFailure);
+      const trialFingerprint = canonicalTrialFingerprint(canonical);
+      const completed = await store.completeTrial({
+        trialId: trial.id,
+        workerId,
+        status: outcome.status,
+        actual: outcome.actual,
+        grades: outcome.grades,
+        passed: outcome.passed,
+        latencyMs: outcome.latencyMs,
+        costUsd: outcome.costUsd,
+        error: outcome.error,
+        completedAt: new Date().toISOString(),
+        canonical: {
+          engineVersion: "0.2.0",
+          planId: compiled.plan.planId,
+          planDigest: compiled.plan.digest ?? sha256Json(compiled.plan as never),
+          suiteHash: compiled.plan.suiteHash,
+          trialFingerprint,
+          score: outcome.score,
+          passAtK: null,
+          verdict: outcome.status,
+          trial: canonical,
+        },
+        ...(outcome.errorKind ? { errorKind: outcome.errorKind } : {}),
+      });
+      await persistEvidenceIfTerminal(completed.run, options);
+      return true;
     }
     const secret = await resolveTargetSecret(run, options);
     const suite = hostedSuiteForRun(run);
@@ -482,13 +626,6 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     const secretRef = run.targetSnapshot.kind === "http-json"
       ? (run.targetSnapshot.config as HttpTargetConfig).secretRef
       : undefined;
-    const executionAdapter: HostExecutionAdapter | undefined = nexusAdapter
-      ? {
-          createTargetAdapter() {
-            return nexusAdapter!;
-          },
-        }
-      : undefined;
     const runtime: HostRuntimeOptions = {
       storage: { recordTrial() {} },
       network: {
@@ -502,9 +639,8 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           return null;
         },
       },
-      ...(executionAdapter ? { execution: executionAdapter } : {}),
     };
-    const extraSecrets = [secret, nexusSecret].filter((value): value is string => typeof value === "string" && value.length > 0);
+    const extraSecrets = [secret].filter((value): value is string => typeof value === "string" && value.length > 0);
     const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
     const { result: canonical } = await chargeTrialWithWallet({
       billing: options.billing ?? null,
@@ -557,8 +693,10 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     });
     await persistEvidenceIfTerminal(completed.run, options);
   } catch (error) {
-    const code = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError || error instanceof EnvironmentRunnerError ? error.code : "worker_error";
-    const message = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError || error instanceof EnvironmentRunnerError ? error.message : "Trial execution failed";
+    const known = error instanceof HostTargetExecutionError || error instanceof TargetExecutionError || error instanceof EnvironmentRunnerError;
+    const code = known ? error.code : "worker_error";
+    const message = known ? error.message : "Trial execution failed";
+    const errorKind = classifyWorkerError(error, code);
     try {
       const completed = await store.completeTrial({
         trialId: trial.id,
@@ -571,11 +709,15 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
         costUsd: 0,
         error: `${code}: ${message}`.slice(0, 400),
         completedAt: new Date().toISOString(),
+        errorKind,
+        ...(errorKind === "setup" ? { setupError: { code, message } } : {}),
       });
       await persistEvidenceIfTerminal(completed.run, options);
     } catch {
       // Lease lost or run cancelled while executing; the sweep finalises state.
     }
+  } finally {
+    clearInterval(heartbeat);
   }
   return true;
 }
@@ -623,48 +765,59 @@ export interface WorkerLoop {
 }
 
 export function startWorkerLoop(options: WorkerLoopOptions): WorkerLoop {
+  const capacity = options.capacity ?? DEFAULT_WORKER_CAPACITY;
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > MAX_WORKER_CAPACITY) {
+    throw new Error(`Worker capacity must be an integer between 1 and ${MAX_WORKER_CAPACITY}`);
+  }
   const pollIntervalMs = options.pollIntervalMs ?? 250;
   const leaseSweepIntervalMs = options.leaseSweepIntervalMs ?? 5_000;
   const maxAttempts = options.maxAttempts ?? 3;
+  const baseWorkerId = options.workerId ?? `worker-${randomUUID().slice(0, 8)}`;
+  const laneWorkerIds = Array.from({ length: capacity }, (_, index) =>
+    capacity === 1 ? baseWorkerId : `${baseWorkerId}-lane-${index + 1}`,
+  );
   let stopped = false;
   let lastSweep = 0;
-  let timer: NodeJS.Timeout | null = null;
-  let current: Promise<void> | null = null;
+  let sweepInFlight: Promise<void> | null = null;
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const claimingEnabled = () => !options.isClaimingEnabled || options.isClaimingEnabled();
 
-  const tick = async () => {
-    if (stopped) return;
-    if (options.isClaimingEnabled && !options.isClaimingEnabled()) return;
+  const maybeSweep = async () => {
+    if (sweepInFlight) return sweepInFlight;
     const now = Date.now();
-    if (now - lastSweep >= leaseSweepIntervalMs) {
-      lastSweep = now;
-      await options.store.expireLeases(new Date(now), maxAttempts).catch(() => undefined);
-    }
-    let processed = 0;
-    while (!stopped && processed < 25) {
-      const claimed = await runWorkerOnce(options);
-      if (!claimed) break;
-      processed += 1;
-    }
+    if (now - lastSweep < leaseSweepIntervalMs) return;
+    lastSweep = now;
+    sweepInFlight = options.store.expireLeases(new Date(now), maxAttempts)
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => {
+        sweepInFlight = null;
+      });
+    return sweepInFlight;
   };
 
-  const run = async () => {
+  const lane = async (laneWorkerId: string) => {
     while (!stopped) {
       try {
-        await tick();
+        if (claimingEnabled()) {
+          await maybeSweep();
+          if (!stopped && claimingEnabled()) {
+            const claimed = await runWorkerOnce({ ...options, workerId: laneWorkerId });
+            if (claimed) continue;
+          }
+        }
       } catch {
-        // Transient store failures should not kill the worker loop.
+        // Transient store failures should not kill the worker lane.
       }
       if (stopped) break;
       await wait(pollIntervalMs);
     }
   };
 
-  current = run();
+  const current = Promise.all(laneWorkerIds.map((laneWorkerId) => lane(laneWorkerId))).then(() => undefined);
   return {
     async stop() {
       stopped = true;
-      if (timer) clearTimeout(timer);
       await current;
     },
   };

@@ -23,6 +23,7 @@ async function main(): Promise<void> {
     workerId,
     evidenceStore,
     productTelemetry,
+    capacity: config.workerCapacity,
     isClaimingEnabled: () => config.maintenanceMode === "off",
     pollIntervalMs: Number(process.env.SPECTRA_WORKER_POLL_MS ?? 250),
     maxAttempts: Number(process.env.SPECTRA_WORKER_MAX_ATTEMPTS ?? 3),

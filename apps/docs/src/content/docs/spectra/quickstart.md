@@ -18,20 +18,20 @@ Workspace identity is shown in the sidebar. Switching workspace clears cached da
 ## 2. Connect an agent and run your first evaluation
 
 1. Open **Connections & runners** to connect a Nexus or Agno agent server, or open **Targets** to add an HTTP JSON endpoint or Codex/OpenCode runtime.
-2. Open **Suites** and create a suite with your test cases, expected replies, and grader bindings.
-3. Choose **New run** in the toolbar and select your suite and target, or use a regression plan from **Regression plans**.
-4. Follow the execution until it completes and a signed gate verdict is shown.
-5. Open the run to inspect each case, the expected and actual reply, grader reasons, timing and cost.
-6. Promote the completed run to a baseline from the baseline or evidence view.
+2. Open **Suites** and create a suite with your tasks, expected replies, and grader bindings.
+3. Choose **New job** in the toolbar and select your suite and target, or use a regression plan from **Regression plans**. For a quick job, set **Concurrency** to cap simultaneous trials (default 4).
+4. Follow the job until it completes and a signed gate verdict is shown.
+5. Open the job to inspect each task, the expected and actual reply, grader reasons, timing and cost.
+6. Promote the completed job to a baseline from the baseline or evidence view.
 
 ## 3. Evaluate your own agent
 
 1. Open **Targets** and add the agent endpoint you are allowed to test. Map the request and reply, test the connection, then save it.
-2. Store any target credential as a workspace secret and reference it from the target. Do not paste secrets into prompts, case text or documentation.
+2. Store any target credential as a workspace secret and reference it from the target. Do not paste secrets into prompts, task text or documentation.
 3. Open **Agent profiles**, create a profile for your agent, save the draft, validate it and publish an immutable revision.
-4. Open **Suites** to adjust cases, assertions and grader bindings, or import a dataset from **Library**.
+4. Open **Suites** to adjust tasks, assertions and grader bindings, or import a dataset from **Library**.
 5. Open **Regression plans**, choose the profile revision, suite, dataset, target, baseline, graders, thresholds and trial budget, review the effective plan, then launch.
-6. Reload or return later to check progress. Open the completed execution to compare it with the baseline and see which cases changed.
+6. Reload or return later to check progress. Open the completed job to compare it with the baseline and see which tasks changed.
 
 ## 4. Check a self-hosted server instead
 
@@ -41,5 +41,5 @@ If your data must stay on infrastructure you control, choose **Self-hosted serve
 
 - [Agent profiles](/spectra/agent-profiles/)
 - [Regression plans](/spectra/regression-plans/)
-- [Runs and baselines](/spectra/runs-and-baselines/)
+- [Jobs and baselines](/spectra/runs-and-baselines/)
 - [Regressions and captures](/spectra/regressions-and-captures/)

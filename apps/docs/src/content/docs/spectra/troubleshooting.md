@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Resolve common Spectra sign-in, run, target, evidence and self-hosted connection issues.
+description: Resolve common Spectra sign-in, job, target, evidence and self-hosted connection issues.
 ---
 
 # Troubleshooting
@@ -12,10 +12,11 @@ description: Resolve common Spectra sign-in, run, target, evidence and self-host
 - An action is denied: confirm your role in the workspace. Owners manage members and billing, editors author and publish, runners execute plans, and viewers have read-only access.
 - Membership was revoked during an active session: reload. Server authorization is rechecked on requests and queued work.
 
-## A run is queued or looks slow
+## A job is queued or looks slow
 
-- Check workspace concurrency and daily run limits in **Settings**.
-- A queued execution may take a moment to appear in execution detail; keep the dialog open while Spectra rechecks the server.
+- Check workspace concurrency and daily job limits in **Settings**.
+- Check the job's concurrency: it caps simultaneous trials within that job. Actual parallelism is also limited by available worker pool capacity, so trials can stay queued even when the job requests more.
+- A queued job may take a moment to appear in job detail; keep the dialog open while Spectra rechecks the server.
 - Reload the page to resume progress; reconnect does not duplicate trials.
 - If a private runner is offline, bring the worker back or reassign/revoke the runner. Hosted execution does not silently take over private-runner jobs.
 
@@ -29,7 +30,7 @@ description: Resolve common Spectra sign-in, run, target, evidence and self-host
 
 ## A comparison is blocked or has no verdict
 
-- A missing baseline, incompatible input fingerprint, stale evidence, incomplete run or cancelled run never becomes passing. Review which inputs changed and rerun with matching inputs or promote a new baseline.
+- A missing baseline, incompatible input fingerprint, stale evidence, incomplete job or cancelled job never becomes passing. Review which inputs changed and rerun with matching inputs or promote a new baseline.
 - Baseline promotion or rollback can fail if the active baseline changed elsewhere; reload and confirm the current baseline before retrying.
 
 ## A capture does not publish
@@ -43,7 +44,7 @@ description: Resolve common Spectra sign-in, run, target, evidence and self-host
 - `NEXUS_REVISION_NOT_FOUND` or `NEXUS_REVISION_NOT_DEPLOYED`: refresh the agent list and choose a published revision that has a deployment. Draft revisions and mutable `latest` aliases are not accepted.
 - `NEXUS_DEPLOYMENT_REVISION_MISMATCH`: choose the deployment bound to the selected revision, or deploy that revision on the agent server first.
 - `nexus_connection_unavailable` on a hosted worker: the connection was revoked, its credential is missing or the server key could not be decrypted. Reconnect or rotate the credential and resubmit.
-- Localhost and private agent servers require a private runner. Confirm the run is assigned to an online runner and that the runner has the local `nexus_<connectionId>` credential.
+- Localhost and private agent servers require a private runner. Confirm the job is assigned to an online runner and that the runner has the local `nexus_<connectionId>` credential.
 
 ## Trajectory evidence is unavailable or incomplete
 
@@ -51,11 +52,11 @@ description: Resolve common Spectra sign-in, run, target, evidence and self-host
 - Fixture and plain HTTP targets return only a final answer unless they report structured telemetry; their trajectory view explains that no immutable artifact was captured.
 - Partial or converted evidence lists warnings and conversion losses next to its coverage. A missing field is unknown, not zero.
 - Verification assertions distinguish failed conditions from permission failures, interrupted checks, unavailable evidence and verifier errors. An inconclusive assertion is not shown as passing.
-- Historical runs without ATIF v1.8 or v2 artifacts remain readable; their switches are shown as unavailable rather than synthesized.
+- Historical jobs without ATIF v1.8 or v2 artifacts remain readable; their switches are shown as unavailable rather than synthesized.
 
 ## Evidence download is denied
 
-- Evidence downloads require workspace authorization and are checked separately from the run view. Confirm you are in the correct workspace and have access.
+- Evidence downloads require workspace authorization and are checked separately from the job view. Confirm you are in the correct workspace and have access.
 - Retention may have expired old artifacts; check the retention information shown with the evidence.
 
 ## Self-hosted server connection fails
@@ -71,5 +72,5 @@ description: Resolve common Spectra sign-in, run, target, evidence and self-host
 - Complete **Connect** or **Reconnect** on the destination server, return to the installation dialog and refresh readiness. Keep existing shared connections when repairing one installation.
 - An uncertain or already-in-progress request must be checked on the destination server before retrying. Reusing the same key does not restart an uncertain operation; a fresh key should be used only after reconciliation.
 - An upgrade or rebind that adds access needs fresh permission approval. Canceling authorization does not approve those changes.
-- A pre-run launch check blocks disconnected servers, revoked access or changed tool schemas before queuing a run. Reconnect the account on the server or choose **Rebind** on the installation to review and approve a current binding without republishing an unchanged profile. Spectra never falls back to a different account or broadens permissions automatically.
+- A pre-launch check blocks disconnected servers, revoked access or changed tool schemas before queuing a job. Reconnect the account on the server or choose **Rebind** on the installation to review and approve a current binding without republishing an unchanged profile. Spectra never falls back to a different account or broadens permissions automatically.
 - Unsupported Agno tool registrations must be installed on the AgentOS runtime first. A saved HTTP endpoint declaration alone does not make a callable tool.

@@ -240,12 +240,12 @@ function WorkspaceTab({
         {usage ? (
           <div className="stat-grid stat-grid-tight">
             <div className="stat-card">
-              <span className="stat-label">Runs today</span>
+              <span className="stat-label">Jobs today</span>
               <strong>{usage.runsToday}</strong>
               <small>limit {usage.limits.maxRunsPerDay} / day</small>
             </div>
             <div className="stat-card">
-              <span className="stat-label">Active runs</span>
+              <span className="stat-label">Active jobs</span>
               <strong>{usage.activeRuns}</strong>
               <small>limit {usage.limits.maxConcurrentRuns} concurrent</small>
             </div>
@@ -291,12 +291,12 @@ function WorkspaceTab({
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Execution limits</h2>
+          <h2>Job limits</h2>
         </div>
         <form className="form-stack" onSubmit={saveLimits}>
           <div className="field-row field-row-4">
             <div className="field">
-              <Label htmlFor="settings-limit-max-cases">Max cases per run</Label>
+              <Label htmlFor="settings-limit-max-cases">Max tasks per job</Label>
               <Input
                 id="settings-limit-max-cases"
                 type="number"
@@ -307,7 +307,7 @@ function WorkspaceTab({
               />
             </div>
             <div className="field">
-              <Label htmlFor="settings-limit-max-concurrent">Max concurrent runs</Label>
+              <Label htmlFor="settings-limit-max-concurrent">Max concurrent jobs</Label>
               <Input
                 id="settings-limit-max-concurrent"
                 type="number"
@@ -330,7 +330,7 @@ function WorkspaceTab({
               />
             </div>
             <div className="field">
-              <Label htmlFor="settings-limit-max-runs">Max runs per day</Label>
+              <Label htmlFor="settings-limit-max-runs">Max jobs per day</Label>
               <Input
                 id="settings-limit-max-runs"
                 type="number"
@@ -348,7 +348,7 @@ function WorkspaceTab({
               </Button>
             </div>
           ) : (
-            <p className="muted small">Only workspace owners can change execution limits.</p>
+            <p className="muted small">Only workspace owners can change job limits.</p>
           )}
         </form>
       </section>
@@ -505,7 +505,7 @@ function MembersTab({
       const result = await managedApi.removeMember(workspaceId, memberId);
       setNotice({
         tone: "success",
-        text: `${memberEmail} removed. ${result.cancelledRuns} active run(s) cancelled.`,
+        text: `${memberEmail} removed. ${result.cancelledRuns} active job(s) cancelled.`,
       });
       membersQuery.reload();
     } catch (caught) {
@@ -617,7 +617,7 @@ function MembersTab({
         )}
         <p className="muted small">
           Roles: <strong>owner</strong> manages members, limits and everything else; <strong>editor</strong> edits suites, targets, secrets and
-          baselines; <strong>runner</strong> submits and cancels runs; <strong>viewer</strong> reads results and evidence. Access is re-checked on
+          baselines; <strong>runner</strong> submits and cancels jobs; <strong>viewer</strong> reads results and evidence. Access is re-checked on
           every request.
         </p>
       </section>
@@ -709,7 +709,7 @@ function MembersTab({
           onCancel={() => setRemoveTarget(null)}
           onConfirm={() => remove(removeTarget.id, removeTarget.email)}
         >
-          They lose access to this workspace immediately. Their queued and running runs will be cancelled.
+          They lose access to this workspace immediately. Their queued and running jobs will be cancelled.
         </ConfirmDialog>
       ) : null}
     </div>
@@ -851,7 +851,7 @@ function AuditTab({ workspaceId, epoch }: { workspaceId: string; epoch: number }
       {query.loading && !query.data ? (
         <Loading />
       ) : (query.data?.events.length ?? 0) === 0 ? (
-        <EmptyState title="No audit events yet">Workspace activity such as runs, invitations and secret changes appears here.</EmptyState>
+        <EmptyState title="No audit events yet">Workspace activity such as jobs, invitations and secret changes appears here.</EmptyState>
       ) : (
         <div className="table-wrap">
           <Table className="data-table">
@@ -888,7 +888,7 @@ function AuditTab({ workspaceId, epoch }: { workspaceId: string; epoch: number }
 function AppearanceTab() {
   return (
     <div className="stack">
-      <section className="panel">
+      <section className="panel appearance-panel">
         <div className="panel-head">
           <h2>Appearance</h2>
         </div>

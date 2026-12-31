@@ -73,6 +73,12 @@ function subjectFallbackLink(mode: "managed" | "direct", subject: ChatSubject): 
       label: "Open target editor",
     };
   }
+  if (subject.kind === "agent_server_agent") {
+    return {
+      to: `${base}/connections`,
+      label: "Open agent servers",
+    };
+  }
   return {
     to: `${base}/profiles`,
     label: "Browse agent profiles",
@@ -89,7 +95,6 @@ function mergeApproval(approvals: readonly ChatApproval[], next: ChatApproval): 
 
 function capabilityLabels(subject: ChatSubject): string[] {
   const labels: string[] = [];
-  if (subject.capabilities.streaming) labels.push("Streaming");
   if (subject.capabilities.approvals) labels.push("Approvals");
   if (subject.capabilities.cancel) labels.push("Cancel");
   if (subject.capabilities.trace) labels.push("Trace");

@@ -516,31 +516,14 @@ test("Nexus dispatch fails closed when the authorized connection is revoked or m
     ).json().suite;
     // Revoke the connection before dispatch.
     await ctx.app.inject({ method: "DELETE", url: `${base}/connections/${connection.id}`, headers });
-    const run = (
-      await ctx.app.inject({ method: "POST", url: `${base}/runs`, headers, payload: { suiteId: suite.id, targetId: target.id } })
-    ).json().run;
-    const secretKey = Buffer.from(TEST_SECRET_KEY, "hex");
-    while (
-      await runWorkerOnce({
-        store: ctx.store,
-        policy: { allowHttpTargets: true, allowPrivateTargets: true, timeoutMs: 2000 },
-        evidenceStore: ctx.evidenceStore,
-        workerId: "nexus-fail-worker",
-        resolveConnection: (workspaceIdValue, connectionId) =>
-          resolveAgentConnectionCredential(ctx.store, secretKey, workspaceIdValue, connectionId),
-      })
-    ) {
-      // drain
-    }
-    const detail = (await ctx.app.inject({ method: "GET", url: `${base}/runs/${run.id}`, headers })).json();
-    assert.equal(detail.run.status, "failed");
-    assert.equal(detail.trials[0].status, "error");
-    assert.match(detail.trials[0].error ?? "", /nexus_connection_unavailable/);
-    const trajectory = (
-      await ctx.app.inject({ method: "GET", url: `${base}/runs/${run.id}/trials/${detail.trials[0].id}/trajectory`, headers })
-    ).json();
-    assert.equal(trajectory.available, false);
-    assert.match(trajectory.reason, /No trajectory evidence captured/);
+    const response = await ctx.app.inject({
+      method: "POST", url: `${base}/runs`, headers,
+      payload: { suiteId: suite.id, targetId: target.id },
+    });
+    assert.equal(response.statusCode, 409, response.body);
+    assert.equal(response.json().error.code, "READINESS_BLOCKED");
+    assert.equal(response.json().error.readiness.status, "blocked");
+
   } finally {
     await ctx.app.close();
     await ctx.store.close();

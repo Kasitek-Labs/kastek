@@ -30,9 +30,9 @@ async function editProfileDescription(page: Page, description: string, expectedR
 async function launchPlanAndClose(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Preview saved revision" }).click();
   await page.getByText("Plan is valid and ready to run.").waitFor();
-  await page.getByRole("button", { name: "Launch execution" }).click();
-  await page.getByText("Plan execution queued.").waitFor();
-  const executionDialog = page.getByRole("dialog", { name: /Execution exec-/ });
+  await page.getByRole("button", { name: "Launch plan job" }).click();
+  await page.getByText("Plan job queued.").waitFor();
+  const executionDialog = page.getByRole("dialog", { name: /Plan job exec-/ });
   await executionDialog.waitFor();
   await executionDialog.locator(".status-pill.status-completed").first().waitFor();
   await executionDialog.locator(".status-pill.status-passing").first().waitFor();
@@ -83,7 +83,7 @@ test("direct workspace upgrade, reconnect, post-upgrade plan execution and backu
       await result.locator(".status-pill.status-completed").waitFor({ timeout: 20_000 });
       await page.getByLabel("Baseline label on your server").fill("upgrade baseline good");
       await page.getByRole("button", { name: "Promote to baseline" }).click();
-      const promote = page.getByRole("alertdialog", { name: "Promote run to active baseline?" });
+      const promote = page.getByRole("alertdialog", { name: "Promote job to active baseline?" });
       await promote.getByRole("button", { name: "Promote to baseline" }).click();
       await page.getByText(/Baseline saved on your server/).waitFor();
       await page.getByText(/Active baseline: .*upgrade baseline good/).waitFor();

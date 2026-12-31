@@ -7,6 +7,7 @@ import type {
   Invitation,
   Member,
   PairingPermission,
+  ProfileKnowledgeDocument,
   Run,
   RunComparison,
   RunDetail,
@@ -16,6 +17,8 @@ import type {
   Suite,
   SuiteCase,
   SuitePreviewResult,
+  ReadinessResult,
+  TargetResources,
   WorkflowSuiteRevision,
   Target,
   TargetKind,
@@ -31,13 +34,21 @@ export class ApiError extends Error {
   status: number;
   code: string;
   issues?: Array<{ path: string; message: string }>;
+  payload?: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string, issues?: Array<{ path: string; message: string }>) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    issues?: Array<{ path: string; message: string }>,
+    payload?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.issues = issues;
+    this.payload = payload;
   }
 }
 
@@ -54,10 +65,12 @@ async function parseError(response: Response): Promise<ApiError> {
   let code = `HTTP_${response.status}`;
   let message = response.statusText || `Request failed (${response.status})`;
   let issues: Array<{ path: string; message: string }> | undefined;
+  let payload: Record<string, unknown> | undefined;
   try {
     const text = await response.text();
     if (text) {
       const body = JSON.parse(text) as { error?: { code?: string; message?: string; issues?: Array<{ path: string; message: string }> } };
+      payload = body as Record<string, unknown>;
       if (body.error?.code) code = body.error.code;
       if (body.error?.message) message = body.error.message;
       if (Array.isArray(body.error?.issues)) issues = body.error.issues;
@@ -65,7 +78,7 @@ async function parseError(response: Response): Promise<ApiError> {
   } catch {
     // Keep generic message.
   }
-  return new ApiError(response.status, code, message, issues);
+  return new ApiError(response.status, code, message, issues, payload);
 }
 
 export async function managedFetch(path: string, options: RequestOptions = {}): Promise<Response> {
@@ -94,6 +107,30 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return (await response.json()) as T;
 }
 
+export async function managedUpload<T>(
+  path: string,
+  body: BodyInit,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { accept: "application/json", ...headers },
+      body,
+      signal,
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new ApiError(0, "NETWORK_ERROR", "Spectra API could not be reached. Check your connection and try again.");
+  }
+  if (!response.ok) throw await parseError(response);
+  return (await response.json()) as T;
+}
+
 export interface RunStreamHandlers {
   onEvent(event: RunEvent): void;
   onEnd?(status: string): void;
@@ -116,7 +153,7 @@ export async function streamRunEvents(
     { headers: { accept: "text/event-stream" }, signal },
   );
   const reader = response.body?.getReader();
-  if (!reader) throw new ApiError(0, "STREAM_UNAVAILABLE", "The run event stream is not available in this browser.");
+  if (!reader) throw new ApiError(0, "STREAM_UNAVAILABLE", "The job event stream is not available in this browser.");
   const decoder = new TextDecoder();
   let buffer = "";
   let ended = false;
@@ -199,6 +236,11 @@ export interface SessionResponse {
   }>;
 }
 
+export interface SubmitRunOptions {
+  concurrency?: number;
+  [key: string]: unknown;
+}
+
 export const managedApi = {
   session: (signal?: AbortSignal) => request<SessionResponse>("/api/session", { signal }),
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST", body: {} }),
@@ -229,17 +271,28 @@ export const managedApi = {
   suites: (workspaceId: string, signal?: AbortSignal) => request<{ suites: Suite[] }>(`/api/workspaces/${workspaceId}/suites`, { signal }),
   suite: (workspaceId: string, suiteId: string, signal?: AbortSignal) =>
     request<{ suite: Suite; baselines: Baseline[] }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { signal }),
-  createSuite: (workspaceId: string, body: { name: string; description?: string; cases: SuiteCase[] }) =>
+  createSuite: (workspaceId: string, body: Record<string, unknown>) =>
     request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites`, { method: "POST", body }),
   updateSuite: (
     workspaceId: string,
     suiteId: string,
-    body: { name?: string; description?: string; cases?: SuiteCase[]; expectedVersion?: number },
+    body: Record<string, unknown>,
   ) => request<{ suite: Suite }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "PUT", body }),
   deleteSuite: (workspaceId: string, suiteId: string) =>
     request<{ ok: boolean }>(`/api/workspaces/${workspaceId}/suites/${suiteId}`, { method: "DELETE" }),
-  previewSuite: (workspaceId: string, body: { name?: string; description?: string; cases: SuiteCase[] }, signal?: AbortSignal) =>
+  previewSuite: (workspaceId: string, body: Record<string, unknown>, signal?: AbortSignal) =>
     request<SuitePreviewResult>(`/api/workspaces/${workspaceId}/suites/preview`, { method: "POST", body, signal }),
+  suiteReadiness: (workspaceId: string, suiteId: string, body: { targetId: string; taskIds?: string[] }, signal?: AbortSignal) =>
+    request<{ readiness: ReadinessResult }>(
+      `/api/workspaces/${workspaceId}/suites/${encodeURIComponent(suiteId)}/readiness`,
+      { method: "POST", body, signal },
+    ),
+  draftSuiteReadiness: (
+    workspaceId: string,
+    body: { targetId: string; suite: Record<string, unknown>; taskIds?: string[] },
+    signal?: AbortSignal,
+  ) =>
+    request<{ readiness: ReadinessResult }>(`/api/workspaces/${workspaceId}/suites/readiness`, { method: "POST", body, signal }),
   suiteRevisions: (workspaceId: string, suiteId: string, signal?: AbortSignal) =>
     request<{ suiteId: string; currentVersion: number; revisions: WorkflowSuiteRevision[] }>(
       `/api/workspaces/${workspaceId}/suites/${suiteId}/revisions`,
@@ -263,14 +316,16 @@ export const managedApi = {
       `/api/workspaces/${workspaceId}/targets/${targetId}/test`,
       { method: "POST", body: { input } },
     ),
+  targetResources: (workspaceId: string, targetId: string, signal?: AbortSignal) =>
+    request<TargetResources>(`/api/workspaces/${workspaceId}/targets/${encodeURIComponent(targetId)}/resources`, { signal }),
 
   runs: (workspaceId: string, limit = 50, signal?: AbortSignal) =>
     request<{ runs: Run[]; limit: number }>(`/api/workspaces/${workspaceId}/runs?limit=${limit}`, { signal }),
-  submitRun: (workspaceId: string, suiteId: string, targetId: string, idempotencyKey: string, extra: Record<string, unknown> = {}) =>
+  submitRun: (workspaceId: string, suiteId: string, targetId: string, idempotencyKey: string, extra: SubmitRunOptions = {}) =>
     request<{ run: Run; created: boolean }>(`/api/workspaces/${workspaceId}/runs`, {
       method: "POST",
       headers: { "idempotency-key": idempotencyKey },
-      body: { ...extra, suiteId, targetId, idempotencyKey },
+      body: { ...extra, ...(suiteId ? { suiteId } : {}), targetId, idempotencyKey },
     }),
   run: (workspaceId: string, runId: string, signal?: AbortSignal) =>
     request<RunDetail>(`/api/workspaces/${workspaceId}/runs/${runId}`, { signal }),
@@ -369,6 +424,19 @@ export const managedApi = {
     ),
   createProfile: (workspaceId: string, body: Record<string, unknown>) =>
     request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles`, { method: "POST", body }),
+  uploadProfileDocument: (
+    workspaceId: string,
+    input: { filename: string; mimeType: string; bytes: ArrayBuffer },
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams({ filename: input.filename, mimeType: input.mimeType });
+    return managedUpload<{ document: ProfileKnowledgeDocument }>(
+      `/api/workspaces/${workspaceId}/profile-documents?${query.toString()}`,
+      input.bytes,
+      { "content-type": "application/octet-stream" },
+      signal,
+    );
+  },
   saveProfileDraft: (workspaceId: string, profileId: string, draft: unknown) =>
     request<{ profile: Record<string, any> }>(`/api/workspaces/${workspaceId}/profiles/${encodeURIComponent(profileId)}`, {
       method: "PUT",
@@ -711,6 +779,21 @@ export const managedApi = {
     }),
 
   /* -------------------------------------------------------- connections */
+  providerCatalogue: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ providers: Array<Record<string, any>>; source?: string; updatedAt?: string; error?: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/provider-catalogue`,
+      { signal },
+    ),
+  toolCatalogue: (workspaceId: string, signal?: AbortSignal) =>
+    request<{ version: string; tools: Array<Record<string, any>> }>(
+      `/api/workspaces/${workspaceId}/tool-catalogue`,
+      { signal },
+    ),
+  providerCatalogueModels: (workspaceId: string, providerId: string, signal?: AbortSignal) =>
+    request<{ provider: string; models: Array<Record<string, any>>; source?: string; updatedAt?: string; error?: Record<string, any> }>(
+      `/api/workspaces/${workspaceId}/provider-catalogue/${encodeURIComponent(providerId)}/models`,
+      { signal },
+    ),
   providerPresets: (workspaceId: string, signal?: AbortSignal) =>
     request<{ presets: Array<Record<string, any>> }>(`/api/workspaces/${workspaceId}/connections/provider-presets`, { signal }),
   oauthStatus: (workspaceId: string, signal?: AbortSignal) =>
@@ -724,6 +807,11 @@ export const managedApi = {
     ),
   connectAgentServer: (workspaceId: string, input: Record<string, unknown>) =>
     request<Record<string, any>>(`/api/workspaces/${workspaceId}/connections/agent-servers`, { method: "POST", body: input }),
+  syncConnectionTargets: (workspaceId: string, connectionId: string) =>
+    request<{ created: number; targets: Array<Record<string, unknown>> }>(
+      `/api/workspaces/${workspaceId}/connections/${encodeURIComponent(connectionId)}/sync-targets`,
+      { method: "POST", body: {} },
+    ),
   connectionHealth: (workspaceId: string, connectionId?: string, signal?: AbortSignal) =>
     request<{ connections: Array<Record<string, any>> }>(
       `/api/workspaces/${workspaceId}/connections/health${connectionId ? `?id=${encodeURIComponent(connectionId)}` : ""}`,
@@ -874,7 +962,7 @@ export const managedApi = {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.issues?.length) return `${error.message}: ${error.issues.map((issue) => issue.message).join("; ")}`;
+    if (error.issues?.length) return `${error.message}: ${error.issues.map((issue) => issue.path ? `${issue.path}: ${issue.message}` : issue.message).join("; ")}`;
     return error.message;
   }
   if (error instanceof Error) return error.message;

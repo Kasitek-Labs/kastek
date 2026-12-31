@@ -1,3 +1,4 @@
+import "./console.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
@@ -6,7 +7,6 @@ import { SpectraProvider } from "./state/session";
 import { WorkflowProvider } from "./state/workflow";
 import { bootstrapSpectraAppearance } from "./design/appearance";
 import { SpectraDesignFoundation } from "./design/SpectraDesignFoundation";
-import "./console.css";
 
 bootstrapSpectraAppearance();
 

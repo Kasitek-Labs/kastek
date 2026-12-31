@@ -31,8 +31,8 @@ function CapturePreviewPanel({ preview }: { preview: CapturePreview }) {
       <MetaGrid
         entries={[
           ["Trial", preview.trialId ?? "—"],
-          ["Provenance source", String(preview.provenance.source ?? (preview.provenance.runId ? "run" : "—"))],
-          ["Run", String(preview.provenance.runId ?? "—")],
+          ["Provenance source", String(preview.provenance.source ?? (preview.provenance.runId ? "job" : "—"))],
+          ["Job", String(preview.provenance.runId ?? "—")],
           ["Suite", String(preview.provenance.suiteId ?? preview.provenance.suitePath ?? "—")],
           ["Trial fingerprint", String(preview.provenance.trialFingerprint ?? "—")],
         ]}
@@ -151,7 +151,7 @@ function ManagedCaptures() {
           ...(draftCaseId.trim() ? { caseId: draftCaseId.trim() } : {}),
           ...(draftExpected ? { expected: draftExpected } : {}),
         }),
-      "Draft case created for review.",
+      "Draft task created for review.",
     );
     if (result) {
       setDetailQuery(result);
@@ -164,7 +164,7 @@ function ManagedCaptures() {
     if (!detailQuery) return;
     const result = await action.run(
       () => client.publishCapture(detailQuery.id, { confirm: true }),
-      "Captured case published to the destination suite.",
+      "Captured task published to the destination suite.",
     );
     if (result) {
       setPublishConfirm(false);
@@ -198,16 +198,16 @@ function ManagedCaptures() {
         <section className="panel stack">
           <div className="panel-head">
             <h2>Capture from a trial</h2>
-            <span className="muted small">Preview redactions, capture provenance, then draft a case</span>
+            <span className="muted small">Preview redactions, capture provenance, then draft a task</span>
           </div>
           <form className="field-row" onSubmit={doPreview}>
             <Label className="field field-grow">
-              <span>Run ID</span>
-              <Input value={runId} onChange={(event) => { setRunId(event.target.value); setPreview(null); }} placeholder="run id" />
+              <span>Job ID</span>
+              <Input value={runId} onChange={(event) => { setRunId(event.target.value); setPreview(null); }} placeholder="job id" />
             </Label>
             <Label className="field field-grow">
-              <span>Case ID</span>
-              <Input value={caseId} onChange={(event) => { setCaseId(event.target.value); setPreview(null); }} placeholder="case id" />
+              <span>Task ID</span>
+              <Input value={caseId} onChange={(event) => { setCaseId(event.target.value); setPreview(null); }} placeholder="task id" />
             </Label>
             <Button variant="outline" type="submit" style={{ alignSelf: "end" }} disabled={action.busy || !runId.trim() || !caseId.trim()}>
               Preview capture
@@ -240,7 +240,7 @@ function ManagedCaptures() {
 
       <section className="panel stack">
         <div className="toolbar">
-          <h2 style={{ margin: 0 }}>Captured cases</h2>
+          <h2 style={{ margin: 0 }}>Captured tasks</h2>
           <div className="field" style={{ minWidth: 180 }}>
             <Label htmlFor="capture-status-filter">Status</Label>
             <Select
@@ -273,7 +273,7 @@ function ManagedCaptures() {
                 <TableRow>
                   <TableHead>Capture</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Run / case</TableHead>
+                  <TableHead>Job / task</TableHead>
                   <TableHead>Redactions</TableHead>
                   <TableHead>Destination</TableHead>
                   <TableHead>Updated</TableHead>
@@ -321,10 +321,10 @@ function ManagedCaptures() {
               entries={[
                 ["Capture ID", <code key="id">{detailQuery.id}</code>],
                 ["Status", <StatusPill key="st" status={detailQuery.status} />],
-                ["Run", <Link key="run" to={`/runs/${encodeURIComponent(detailQuery.runId)}`}>{detailQuery.runId}</Link>],
-                ["Case", detailQuery.caseId],
+                ["Job", <Link key="run" to={`/runs/${encodeURIComponent(detailQuery.runId)}`}>{detailQuery.runId}</Link>],
+                ["Task", detailQuery.caseId],
                 ["Destination suite", detailQuery.destinationSuiteId ?? "—"],
-                ["Last rerun run", detailQuery.lastRerunRunId ? <Link key="rr" to={`/runs/${encodeURIComponent(detailQuery.lastRerunRunId)}`}>{detailQuery.lastRerunRunId}</Link> : "—"],
+                ["Last rerun job", detailQuery.lastRerunRunId ? <Link key="rr" to={`/runs/${encodeURIComponent(detailQuery.lastRerunRunId)}`}>{detailQuery.lastRerunRunId}</Link> : "—"],
               ]}
             />
             {detailQuery.redactions.length > 0 ? (
@@ -351,7 +351,7 @@ function ManagedCaptures() {
             </Disclosure>
 
             <div className="panel stack">
-              <h3>Draft case</h3>
+              <h3>Draft task</h3>
               {detailQuery.draftCase ? (
                 <>
                   <JsonPreview value={detailQuery.draftCase} />
@@ -375,7 +375,7 @@ function ManagedCaptures() {
                           <Input value={draftSuiteId} onChange={(event) => setDraftSuiteId(event.target.value)} placeholder="support-smoke" />
                         </Label>
                         <Label className="field field-grow">
-                          <span>New case ID (optional)</span>
+                          <span>New task ID (optional)</span>
                           <Input value={draftCaseId} onChange={(event) => setDraftCaseId(event.target.value)} placeholder="capture-xxxx" />
                         </Label>
                       </div>
@@ -385,36 +385,36 @@ function ManagedCaptures() {
                       </Label>
                       <div>
                         <Button variant="outline" type="button" onClick={doDraftCase} disabled={action.busy || !draftSuiteId.trim()}>
-                          Create draft case
+                          Create draft task
                         </Button>
                       </div>
                     </>
                   )}
                 </div>
               ) : (
-                <p className="muted small">Your role cannot create draft cases.</p>
+                <p className="muted small">Your role cannot create draft tasks.</p>
               )}
             </div>
 
             {detailQuery.publishedCase ? (
               <div className="panel stack">
-                <h3>Published case</h3>
+                <h3>Published task</h3>
                 <JsonPreview value={detailQuery.publishedCase} />
                 {canRun ? (
                   <div className="stack">
                     <div className="field-row">
                       <Label className="field field-grow">
-                        <span>Rerun target ID (optional; defaults to original run target)</span>
+                        <span>Rerun target ID (optional; defaults to original job target)</span>
                         <Input value={rerunTargetId} onChange={(event) => setRerunTargetId(event.target.value)} />
                       </Label>
                       <Button variant="outline" type="button" style={{ alignSelf: "end" }} onClick={doRerun} disabled={action.busy}>
-                        Rerun captured case
+                        Rerun captured task
                       </Button>
                     </div>
                     {rerunResult ? (
                       <Notice tone="success">
                         Rerun queued as <Link to={`/runs/${encodeURIComponent(rerunResult.runId)}`}>{rerunResult.runId}</Link>
-                        {rerunResult.created === false ? " (existing idempotent run reused)" : ""}.
+                        {rerunResult.created === false ? " (existing idempotent job reused)" : ""}.
                       </Notice>
                     ) : null}
                   </div>
@@ -433,15 +433,15 @@ function ManagedCaptures() {
 
       {publishConfirm && detailQuery ? (
         <ConfirmDialog
-          title="Publish captured case to suite?"
-          confirmLabel="Publish case"
+          title="Publish captured task to suite?"
+          confirmLabel="Publish task"
           busy={action.busy}
           onCancel={() => setPublishConfirm(false)}
           onConfirm={doPublish}
         >
-          Publishing appends the drafted case <code>{String((detailQuery.draftCase as Record<string, unknown> | null | undefined)?.caseId ?? "")}</code> to
+          Publishing appends the drafted task <code>{String((detailQuery.draftCase as Record<string, unknown> | null | undefined)?.caseId ?? "")}</code> to
           suite <code>{draftSuiteId || detailQuery.destinationSuiteId}</code> as a new immutable suite revision. The capture provenance is
-          carried into the published case.
+          carried into the published task.
         </ConfirmDialog>
       ) : null}
     </div>
@@ -492,7 +492,7 @@ function DirectCaptures() {
       <ActionFeedback error={action.error} notice={action.notice} />
       <Notice tone="info">
         <strong>Direct capture review is legacy.</strong> Direct self-hosted servers expose trial capture review and capture-from-trial
-        endpoints, but do not store hosted capture records, draft-case lifecycle, publication confirmation, rerun tracking, or capture
+        endpoints, but do not store hosted capture records, draft-task lifecycle, publication confirmation, rerun tracking, or capture
         listings. Hosted workspaces provide the full capture record workflow; use the forms below on direct servers.
       </Notice>
       <section className="panel stack">
@@ -501,11 +501,11 @@ function DirectCaptures() {
         </div>
         <form className="field-row" onSubmit={doPreview}>
           <Label className="field field-grow">
-            <span>Run ID</span>
-            <Input value={runId} onChange={(event) => { setRunId(event.target.value); setPreview(null); }} placeholder="run id" />
+            <span>Job ID</span>
+            <Input value={runId} onChange={(event) => { setRunId(event.target.value); setPreview(null); }} placeholder="job id" />
           </Label>
           <Label className="field field-grow">
-            <span>Task / case ID</span>
+            <span>Task ID</span>
             <Input value={taskId} onChange={(event) => { setTaskId(event.target.value); setPreview(null); }} placeholder="task id" />
           </Label>
           <Label className="field" style={{ width: 100 }}>
@@ -573,7 +573,7 @@ export function CapturesPage() {
         title={mode === "managed" ? "Captures & evidence" : "Capture review"}
       >
         {mode === "managed"
-          ? "Redacted captures, published cases and reruns."
+          ? "Redacted captures, published tasks and reruns."
           : "Review redacted trial captures and add captured tasks to suites on your direct server."}
       </PageIntro>
       <CapabilityBanner />

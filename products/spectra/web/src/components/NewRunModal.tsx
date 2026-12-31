@@ -21,9 +21,13 @@ import { useWorkflow } from "../state/workflow";
 import { errorMessage, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import { resolveInitialNewRunTab, type NewRunTab } from "../lib/runs-ledger";
+import { DEFAULT_RUN_CONCURRENCY, RUN_CONCURRENCY_ERROR, MAX_RUN_CONCURRENCY, MIN_RUN_CONCURRENCY, parseRunConcurrency } from "../lib/run-concurrency";
 import { defaultSuite, defaultTarget, targetOptionLabel } from "../lib/targets";
+import { parseSuiteFile } from "../lib/suite-import";
 import { EmptyState, ErrorBanner, Loading, Modal, Notice } from "./ui";
-import type { NexusTargetConfig } from "../lib/types";
+import { managedInputFromCanonicalSuite, readinessFromError, workflowSuiteToManagedPayload } from "../lib/workflow";
+import { ReadinessPanel } from "./suite-readiness";
+import type { ReadinessResult, SuiteInput } from "../lib/types";
 
 const MANAGED_RUNNER_VALUE = "__managed_workers__";
 const NO_ENVIRONMENT_VALUE = "__none__";
@@ -103,6 +107,14 @@ export function useNewRunModal(): NewRunModalContextValue {
   return value;
 }
 
+interface LocalSuiteSelection {
+  token: number;
+  fileName: string;
+  input: SuiteInput;
+  payload: ReturnType<typeof workflowSuiteToManagedPayload>;
+  tasks: Array<{ id: string; title: string }>;
+}
+
 function NewRunModalDialog({
   options,
   onClose,
@@ -132,13 +144,22 @@ function NewRunModalDialog({
   const [planId, setPlanId] = useState(options.planId ?? "");
   const [runnerId, setRunnerId] = useState("");
   const [suiteId, setSuiteId] = useState(options.suiteId ?? "");
+  const [suiteSource, setSuiteSource] = useState<"saved" | "local">("saved");
+  const [localSuite, setLocalSuite] = useState<LocalSuiteSelection | null>(null);
+  const [localSuiteError, setLocalSuiteError] = useState<string | null>(null);
+  const [localSuiteLoading, setLocalSuiteLoading] = useState(false);
+  const localFileRequest = useRef(0);
   const [targetId, setTargetId] = useState(options.targetId ?? "");
+  const [concurrency, setConcurrency] = useState(String(DEFAULT_RUN_CONCURRENCY));
+  const [concurrencyTouched, setConcurrencyTouched] = useState(false);
   const [environmentId, setEnvironmentId] = useState("");
   const [profileId, setProfileId] = useState("");
   const [profileRevision, setProfileRevision] = useState("");
   const [providerConnectionId, setProviderConnectionId] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [syncingTargets, setSyncingTargets] = useState(false);
+  const syncedConnectionsRef = useRef("");
 
   const requestClose = () => {
     if (busy) return;
@@ -153,6 +174,41 @@ function NewRunModalDialog({
   );
   const suitesQuery = useQuery(["new-run-suites", workspaceId, epoch], (signal) => managedApi.suites(workspaceId, signal), true);
   const targetsQuery = useQuery(["new-run-targets", workspaceId, epoch], (signal) => managedApi.targets(workspaceId, signal), true);
+  const agentConnectionsQuery = useQuery(
+    ["new-run-agent-connections", workspaceId, epoch],
+    (signal) => managedApi.connections(workspaceId, signal),
+    tab === "quick",
+  );
+  const agentServerConnections: Array<Record<string, unknown>> = Array.isArray(agentConnectionsQuery.data?.agentServers)
+    ? (agentConnectionsQuery.data.agentServers as Array<Record<string, unknown>>)
+    : [];
+  const agentServerSyncKey = agentServerConnections
+    .map((connection) => String(connection.id ?? ""))
+    .filter(Boolean)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (tab !== "quick" || !agentServerSyncKey || syncedConnectionsRef.current === agentServerSyncKey) return;
+    syncedConnectionsRef.current = agentServerSyncKey;
+    let cancelled = false;
+    setSyncingTargets(true);
+    void Promise.all(
+      agentServerConnections
+        .map((connection) => String(connection.id ?? ""))
+        .filter(Boolean)
+        .map((connectionId) => managedApi.syncConnectionTargets(workspaceId, connectionId).catch(() => null)),
+    )
+      .then((results) => {
+        if (cancelled) return;
+        if (results.some((result) => result && result.created > 0)) targetsQuery.reload();
+      })
+      .finally(() => {
+        if (!cancelled) setSyncingTargets(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentServerConnections, agentServerSyncKey, tab, targetsQuery.reload, workspaceId]);
 
   const activePlans = useMemo(
     () => (plansQuery.data ?? []).filter((plan) => plan.status !== "archived"),
@@ -226,16 +282,129 @@ function NewRunModalDialog({
     tab === "plan" && Boolean(selectedPlan),
   );
 
+  const activeSuiteSelected = suiteSource === "local" ? Boolean(localSuite) : Boolean(chosenSuite);
+  const parsedConcurrency = parseRunConcurrency(concurrency);
+  const concurrencyError = concurrencyTouched && parsedConcurrency === null ? RUN_CONCURRENCY_ERROR : null;
+  const suiteTaskCount =
+    suiteSource === "local"
+      ? localSuite?.tasks.length ?? 0
+      : chosenSuite
+        ? chosenSuite.cases.length > 0
+          ? chosenSuite.cases.length
+          : chosenSuite.tasks?.length ?? 0
+        : 0;
+  const suiteIsEmpty = activeSuiteSelected && suiteTaskCount === 0;
+  const localSuiteReady = Boolean(localSuite) && !localSuiteLoading && !localSuiteError;
+  const activeSuiteKey =
+    suiteSource === "local"
+      ? localSuite && localSuiteReady
+        ? `local:${localSuite.token}`
+        : ""
+      : chosenSuite
+        ? `saved:${chosenSuite.id}:${chosenSuite.version}`
+        : "";
   const suitePreviewQuery = useQuery(
-    ["new-run-suite-preview", workspaceId, chosenSuite?.id ?? "", chosenSuite?.version ?? 0],
-    (signal) =>
-      managedApi.previewSuite(
-        workspaceId,
-        { name: chosenSuite!.name, description: chosenSuite!.description, cases: chosenSuite!.cases },
-        signal,
-      ),
-    tab === "quick" && Boolean(chosenSuite),
+    ["new-run-suite-preview", workspaceId, activeSuiteKey],
+    (signal) => {
+      if (suiteSource === "local") {
+        return client.previewSuite(localSuite!.input).then((value) => ({ key: activeSuiteKey, value }));
+      }
+      return managedApi
+        .previewSuite(
+          workspaceId,
+          {
+            name: chosenSuite!.name,
+            description: chosenSuite!.description,
+            ...(chosenSuite!.requirements !== undefined ? { requirements: chosenSuite!.requirements } : {}),
+            ...(Array.isArray(chosenSuite!.tasks) && chosenSuite!.tasks.length > 0
+              ? { tasks: chosenSuite!.tasks }
+              : { cases: chosenSuite!.cases }),
+          },
+          signal,
+        )
+        .then((value) => ({ key: activeSuiteKey, value }));
+    },
+    tab === "quick" && activeSuiteSelected && !suiteIsEmpty && (suiteSource !== "local" || localSuiteReady),
   );
+  const suitePreview = activeSuiteKey && suitePreviewQuery.data?.key === activeSuiteKey ? suitePreviewQuery.data.value : null;
+
+  const readinessQuery = useQuery(
+    ["new-run-suite-readiness", workspaceId, activeSuiteKey, chosenTarget?.id ?? ""],
+    (signal) =>
+      (suiteSource === "local"
+        ? client.draftSuiteReadiness(localSuite!.input, chosenTarget!.id, undefined, signal)
+        : client.suiteReadiness(chosenSuite!.id, chosenTarget!.id, undefined, signal)
+      ).then((value) => ({ key: activeSuiteKey, value })),
+    tab === "quick" && activeSuiteSelected && !suiteIsEmpty && (suiteSource !== "local" || localSuiteReady) && Boolean(chosenTarget),
+  );
+  const [conflictReadiness, setConflictReadiness] = useState<ReadinessResult | null>(null);
+  const readinessValue = activeSuiteKey && readinessQuery.data?.key === activeSuiteKey ? readinessQuery.data.value : null;
+  const readiness = activeSuiteSelected ? (readinessValue ?? conflictReadiness) : null;
+  const readinessBlocked =
+    suiteSource === "local"
+      ? !localSuiteReady || readinessQuery.loading || readinessQuery.error !== null || (readiness ? readiness.status !== "ready" : true)
+      : readiness
+        ? readiness.status !== "ready"
+        : true;
+  useEffect(() => {
+    if (readinessValue) setConflictReadiness(null);
+  }, [readinessValue]);
+  const compatibleTaskIds = readiness?.eligibleTaskIds ?? [];
+  const canRunCompatible =
+    readiness !== null &&
+    readiness.blockedTaskIds.length > 0 &&
+    compatibleTaskIds.length > 0;
+
+  const loadLocalSuite = async (file: File | null) => {
+    const requestId = ++localFileRequest.current;
+    setLocalSuiteError(null);
+    setLocalSuite(null);
+    setConflictReadiness(null);
+    setSubmitError(null);
+    if (!file) {
+      setLocalSuiteLoading(false);
+      return;
+    }
+    setLocalSuiteLoading(true);
+    try {
+      const body = parseSuiteFile(await file.text(), file.name);
+      const wrapped = body.suite && typeof body.suite === "object" && !Array.isArray(body.suite) ? (body.suite as Record<string, unknown>) : body;
+      if (!Array.isArray(wrapped.tasks)) throw new Error("Choose a suite file containing a tasks array.");
+      const converted = managedInputFromCanonicalSuite(wrapped);
+      if (converted.issues.length > 0) {
+        throw new Error(converted.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; "));
+      }
+      const payload = workflowSuiteToManagedPayload(converted.input);
+      if (requestId !== localFileRequest.current) return;
+      setLocalSuite({
+        token: requestId,
+        fileName: file.name,
+        input: converted.input,
+        payload,
+        tasks: payload.tasks.map((task, index) => ({
+          id: typeof task.id === "string" ? task.id : `task-${index + 1}`,
+          title: typeof task.title === "string" ? task.title : "",
+        })),
+      });
+    } catch (caught) {
+      if (requestId !== localFileRequest.current) return;
+      setLocalSuiteError(errorMessage(caught));
+    } finally {
+      if (requestId === localFileRequest.current) setLocalSuiteLoading(false);
+    }
+  };
+
+  const suiteTasks =
+    suiteSource === "local"
+      ? localSuite?.tasks ?? []
+      : chosenSuite
+        ? chosenSuite.cases.length > 0
+          ? chosenSuite.cases.map((entry) => ({ id: entry.id, title: entry.title }))
+          : (chosenSuite.tasks ?? []).map((task, index) => ({
+              id: typeof task.id === "string" ? task.id : `task-${index + 1}`,
+              title: typeof task.title === "string" ? task.title : "",
+            }))
+        : [];
 
   const selectTab = (next: NewRunTab) => {
     setUserPickedTab(true);
@@ -264,17 +433,26 @@ function NewRunModalDialog({
     } catch (caught) {
       setSubmitError(errorMessage(caught));
       setBusy(false);
+      const fromError = readinessFromError(caught);
+      if (fromError) setConflictReadiness(fromError);
+      else readinessQuery.reload();
     }
   };
 
-  const submitQuickRun = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!chosenSuite || !chosenTarget || !canRun) return;
+  const submitQuickRun = async (event: FormEvent | null, allowPartial = false) => {
+    event?.preventDefault();
+    if (!activeSuiteSelected || !chosenTarget || !canRun) return;
+    if (suiteSource === "local" && !localSuiteReady) return;
     if (environmentNeedsProfile && !profileId) return;
+    if (allowPartial && !canRunCompatible) return;
+    if (parsedConcurrency === null) {
+      setConcurrencyTouched(true);
+      return;
+    }
     setBusy(true);
     setSubmitError(null);
     try {
-      const extra: Record<string, unknown> = {};
+      const extra: Record<string, unknown> = { concurrency: parsedConcurrency };
       if (chosenEnvironment) {
         extra.environmentId = chosenEnvironment.id;
         extra.environmentRevision = chosenEnvironment.revision;
@@ -285,7 +463,14 @@ function NewRunModalDialog({
         }
         if (providerConnectionId) extra.providerConnectionId = providerConnectionId;
       }
-      const result = await managedApi.submitRun(workspaceId, chosenSuite.id, chosenTarget.id, newIdempotencyKey(), extra);
+      if (allowPartial) extra.allowPartial = true;
+      const result =
+        suiteSource === "local"
+          ? await managedApi.submitRun(workspaceId, "", chosenTarget.id, newIdempotencyKey(), {
+              ...extra,
+              suite: localSuite!.payload,
+            })
+          : await managedApi.submitRun(workspaceId, chosenSuite!.id, chosenTarget.id, newIdempotencyKey(), extra);
       onLaunched();
       onClose();
       navigate(`/runs/${result.run.id}`);
@@ -298,20 +483,19 @@ function NewRunModalDialog({
   const planPreview = planPreviewQuery.data;
   const planMatrixCount = planPreview?.matrix?.length ?? 0;
   const planSuiteCount = planPreview?.counts?.suites ?? planPreview?.counts?.suiteCount;
-  const suitePreview = suitePreviewQuery.data;
 
   return (
-    <Modal title="New run" onClose={requestClose} wide>
+    <Modal title="New job" onClose={requestClose} wide>
       <Tabs value={tab} onValueChange={(value) => selectTab(value as NewRunTab)}>
-        <TabsList aria-label="Run type">
+        <TabsList aria-label="Job type">
           <TabsTrigger value="plan">
             Regression plan{activePlans.length > 0 ? ` (${activePlans.length})` : ""}
           </TabsTrigger>
-          <TabsTrigger value="quick">Quick run</TabsTrigger>
+          <TabsTrigger value="quick">Quick job</TabsTrigger>
         </TabsList>
 
         {!canRun ? (
-          <Notice tone="info">Your {activeWorkspace!.role} role can read results but cannot start runs.</Notice>
+          <Notice tone="info">Your {activeWorkspace!.role} role can read results but cannot start jobs.</Notice>
         ) : null}
         {submitError ? <Notice tone="error">{submitError}</Notice> : null}
 
@@ -335,7 +519,7 @@ function NewRunModalDialog({
                     Create regression plan
                   </Button>
                   <Button type="button" variant="outline" onClick={() => selectTab("quick")}>
-                    Use quick run instead
+                    Use quick job instead
                   </Button>
                 </div>
               </EmptyState>
@@ -396,7 +580,7 @@ function NewRunModalDialog({
                         <>
                           <p className="muted small" style={{ margin: 0 }}>
                             Ready to launch
-                            {planMatrixCount > 0 ? ` · ${planMatrixCount} planned run(s)` : ""}
+                            {planMatrixCount > 0 ? ` · ${planMatrixCount} planned job(s)` : ""}
                             {planSuiteCount !== undefined ? ` · ${planSuiteCount} suite(s)` : ""}
                           </p>
                           {planPreview.warnings.length > 0 ? (
@@ -448,29 +632,60 @@ function NewRunModalDialog({
 
         <TabsContent value="quick">
           {tab === "quick" ? (
-            <form className="stack" onSubmit={submitQuickRun}>
+            <form className="stack" noValidate onSubmit={(event) => void submitQuickRun(event)}>
               <ErrorBanner error={suitesQuery.error} onRetry={suitesQuery.reload} />
               <ErrorBanner error={targetsQuery.error} onRetry={targetsQuery.reload} />
               <div className="field">
-                <Label htmlFor="new-run-suite">Suite</Label>
-                <Select value={chosenSuite?.id ?? ""} onValueChange={setSuiteId}>
-                  <SelectTrigger id="new-run-suite" aria-label="Run suite" disabled={suites.length === 0} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {suites.map((suite) => (
-                      <SelectItem key={suite.id} value={suite.id}>
-                        {suite.name} · v{suite.version} · {suite.cases.length} case{suite.cases.length === 1 ? "" : "s"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label>Suite source</Label>
+                <Tabs value={suiteSource} onValueChange={(value) => { setSuiteSource(value as "saved" | "local"); setConflictReadiness(null); setSubmitError(null); }}>
+                  <TabsList aria-label="Suite source">
+                    <TabsTrigger value="saved">Saved suite</TabsTrigger>
+                    <TabsTrigger value="local">Local file</TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
+              {suiteSource === "saved" ? (
+                <div className="field">
+                  <Label htmlFor="new-run-suite">Suite</Label>
+                  <Select value={chosenSuite?.id ?? ""} onValueChange={setSuiteId}>
+                    <SelectTrigger id="new-run-suite" aria-label="Run suite" disabled={suites.length === 0} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {suites.map((suite) => (
+                        <SelectItem key={suite.id} value={suite.id}>
+                          {suite.name} · v{suite.version} · {suite.cases.length} task{suite.cases.length === 1 ? "" : "s"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <div className="field">
+                  <Label htmlFor="new-run-suite-file">Local suite file</Label>
+                  <Input
+                    id="new-run-suite-file"
+                    type="file"
+                    accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
+                    disabled={busy}
+                    onChange={(event) => void loadLocalSuite(event.target.files?.[0] ?? null)}
+                  />
+                  {localSuiteLoading ? <span className="muted small">Reading suite…</span> : null}
+                  {localSuiteError ? <Notice tone="error">{localSuiteError}</Notice> : null}
+                  {localSuite ? (
+                    <span className="muted small">
+                      {localSuite.input.name} · {localSuite.tasks.length} task{localSuite.tasks.length === 1 ? "" : "s"} · runs without saving
+                    </span>
+                  ) : !localSuiteLoading && !localSuiteError ? (
+                    <span className="muted small">JSON or YAML. Runs once without adding it to Suites.</span>
+                  ) : null}
+                </div>
+              )}
               <div className="field">
                 <Label htmlFor="new-run-target">Target</Label>
                 <Select value={chosenTarget?.id ?? ""} onValueChange={setTargetId}>
                   <SelectTrigger id="new-run-target" aria-label="Run target" disabled={targets.length === 0} className="w-full">
-                    <SelectValue />
+                    <SelectValue placeholder={syncingTargets ? "Loading connected agents…" : targets.length === 0 ? "No targets yet" : undefined} />
                   </SelectTrigger>
                   <SelectContent>
                     {targets.map((target) => (
@@ -480,41 +695,56 @@ function NewRunModalDialog({
                     ))}
                   </SelectContent>
                 </Select>
+                {syncingTargets ? <span className="muted small">Adding connected agents as targets…</span> : null}
+                {!syncingTargets && targets.length === 0 ? (
+                  <span className="muted small">Connect an agent server or add a target first.</span>
+                ) : null}
+              </div>
+              <div className="field new-run-concurrency">
+                <Label htmlFor="new-run-concurrency">Concurrency</Label>
+                <Input
+                  id="new-run-concurrency"
+                  type="number"
+                  min={MIN_RUN_CONCURRENCY}
+                  max={MAX_RUN_CONCURRENCY}
+                  step={1}
+                  value={concurrency}
+                  disabled={busy}
+                  aria-invalid={concurrencyError ? true : undefined}
+                  aria-describedby={concurrencyError ? "new-run-concurrency-error" : "new-run-concurrency-help"}
+                  onChange={(event) => setConcurrency(event.target.value)}
+                  onBlur={() => setConcurrencyTouched(true)}
+                />
+                {concurrencyError ? (
+                  <span id="new-run-concurrency-error" className="field-error" role="alert">
+                    {concurrencyError}
+                  </span>
+                ) : (
+                  <span id="new-run-concurrency-help" className="muted small">
+                    Max simultaneous trials
+                  </span>
+                )}
               </div>
 
-              {chosenTarget?.kind === "codex" || chosenTarget?.kind === "opencode" ? (() => {
-                const config = chosenTarget.config as { command?: string; version?: string; model?: string };
-                return (
-                  <Notice tone="info">
-                    <strong>{chosenTarget.kind === "codex" ? "Codex" : "OpenCode"} CLI runtime:</strong> {config.command ?? chosenTarget.kind}
-                    {config.version ? ` · pinned ${config.version}` : ""}
-                    {config.model ? ` · model ${config.model}` : ""}
-                    <br />
-                    <span className="muted small">
-                      Requires an authorized local/private runner (or ephemeral environment) to execute in an isolated workspace with native ATIF v2 capture.
-                    </span>
-                  </Notice>
-                );
-              })() : chosenTarget?.kind === "nexus" ? (() => {
-                const config = chosenTarget.config as NexusTargetConfig;
-                const runners = activeRunners.find((runner) => runner.id === runnerId);
-                return (
-                  <Notice tone="info">
-                    <strong>Nexus execution target:</strong> {config.agentName ?? config.agentId} ·{" "}
-                    {config.agentVersion !== undefined ? `revision v${config.agentVersion}` : `revision ${config.versionId.slice(0, 8)}`} · deployment{" "}
-                    <span className="mono">{config.deploymentId.slice(0, 8)}</span>
-                    {config.model ? ` · model ${config.model}` : ""} · server <span className="mono">{config.baseUrl ?? config.connectionId}</span>
-                    <br />
-                    <span className="muted small">
-                      Isolated temporary session per trial · execution:{" "}
-                      {runners ? `private runner ${runners.name}` : "hosted managed worker (localhost/private servers require assigning a private runner)"}
-                    </span>
-                  </Notice>
-                );
-              })() : null}
+              {suiteIsEmpty ? (
+                <Notice tone="info">This suite has no tasks yet. Add tasks in Suites before running.</Notice>
+              ) : null}
+
+              {activeSuiteSelected && chosenTarget && !suiteIsEmpty ? (
+                <div className="new-run-summary">
+                  <ReadinessPanel
+                    readiness={readiness}
+                    loading={readinessQuery.loading}
+                    error={readinessQuery.error}
+                    onRetry={readinessQuery.reload}
+                    taskTitles={Object.fromEntries(suiteTasks.map((task) => [task.id, task.title || task.id]))}
+                    title="Target readiness"
+                  />
+                </div>
+              ) : null}
 
               <div className="field">
-                <Label htmlFor="new-run-environment">Evaluation environment (optional)</Label>
+                <Label htmlFor="new-run-environment">Environment (optional)</Label>
                 <Select
                   value={environmentId || NO_ENVIRONMENT_VALUE}
                   onValueChange={(value) => setEnvironmentId(value === NO_ENVIRONMENT_VALUE ? "" : value)}
@@ -523,7 +753,7 @@ function NewRunModalDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={NO_ENVIRONMENT_VALUE}>None · run the selected target directly</SelectItem>
+                    <SelectItem value={NO_ENVIRONMENT_VALUE}>None — run target directly</SelectItem>
                     {environments.map((environment) => (
                       <SelectItem key={String(environment.id)} value={String(environment.id)}>
                         {String(environment.name ?? environment.id)} · r{String(environment.revision ?? 1)} · {String(environment.lifecycle ?? "")} / {String(environment.adapterId ?? "")}
@@ -593,46 +823,30 @@ function NewRunModalDialog({
                 </div>
               ) : null}
 
-              {chosenSuite ? (
+              {activeSuiteSelected && !suiteIsEmpty ? (
                 <div className="new-run-summary">
                   {suitePreviewQuery.loading && !suitePreview ? <Loading label="Checking suite…" /> : null}
                   {suitePreviewQuery.error ? <ErrorBanner error={suitePreviewQuery.error} onRetry={suitePreviewQuery.reload} /> : null}
-                  {suitePreview ? (
-                    <>
-                      <p className="muted small" style={{ margin: 0 }}>
-                        {suitePreview.ok
-                          ? `Ready: ${suitePreview.trialIds.length} planned trial(s)`
-                          : "Plan compilation found blockers. Resolve them in the suite before submitting."}
-                      </p>
-                      {suitePreview.blockers.length > 0 ? (
-                        <Notice tone="error">
-                          <strong>Blockers:</strong> {suitePreview.blockers.map((blocker) => blocker.message).join(" ")}
-                        </Notice>
-                      ) : null}
-                      {suitePreview.warnings.length > 0 ? (
-                        <Notice tone="warning">
-                          <strong>Warnings:</strong> {suitePreview.warnings.map((warning) => warning.message).join(" ")}
-                        </Notice>
-                      ) : null}
-                    </>
+                  {suitePreview && !suitePreview.ok && !readinessBlocked ? (
+                    <Notice tone="error">{suitePreview.blockers.map((blocker) => blocker.message).join(" ")}</Notice>
                   ) : null}
-                  {chosenSuite.cases.length > 0 ? (
+                  {suitePreview && suitePreview.warnings.length > 0 ? (
+                    <Notice tone="warning">{suitePreview.warnings.map((warning) => warning.message).join(" ")}</Notice>
+                  ) : null}
+                  {suiteTasks.length > 0 ? (
                     <Disclosure
                       className="new-run-cases"
                       summary={
                         <>
-                          Preview {chosenSuite.cases.length} case{chosenSuite.cases.length === 1 ? "" : "s"}
+                          Tasks ({suiteTasks.length})
                         </>
                       }
                     >
                       <ul>
-                        {chosenSuite.cases.map((item) => (
+                        {suiteTasks.map((item) => (
                           <li key={item.id}>{item.title || item.id}</li>
                         ))}
                       </ul>
-                      {suitePreview?.digest ? (
-                        <div className="muted small mono">digest {suitePreview.digest.slice(0, 16)}…</div>
-                      ) : null}
                     </Disclosure>
                   ) : null}
                 </div>
@@ -642,11 +856,32 @@ function NewRunModalDialog({
                 <Button type="button" variant="outline" onClick={requestClose}>
                   Cancel
                 </Button>
+                {canRunCompatible ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    loading={busy}
+                    loadingLabel="Submitting…"
+                    disabled={!canRun || busy || !activeSuiteSelected || suiteIsEmpty || !chosenTarget || (environmentNeedsProfile && !profileId)}
+                    onClick={() => void submitQuickRun(null, true)}
+                  >
+                    Run compatible tasks ({compatibleTaskIds.length})
+                  </Button>
+                ) : null}
                 <Button
                   type="submit"
                   loading={busy}
                   loadingLabel="Submitting…"
-                  disabled={!canRun || busy || !chosenSuite || !chosenTarget || (environmentNeedsProfile && !profileId) || Boolean(suitePreview && !suitePreview.ok)}
+                  disabled={
+                    !canRun ||
+                    busy ||
+                    !activeSuiteSelected ||
+                    suiteIsEmpty ||
+                    !chosenTarget ||
+                    (environmentNeedsProfile && !profileId) ||
+                    Boolean(suitePreview && !suitePreview.ok) ||
+                    readinessBlocked
+                  }
                 >
                   Run evaluation
                 </Button>

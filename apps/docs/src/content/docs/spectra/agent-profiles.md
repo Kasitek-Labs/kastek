@@ -12,7 +12,7 @@ An agent profile describes the agent under evaluation: its model, target binding
 1. Open **Agent profiles**.
 2. Search and filter the inventory by name, ID, lifecycle, suite, plan or baseline.
 3. Create a profile from scratch or import JSON. Imports are validated and previewed before anything is saved.
-4. Edit the draft and save it. A draft never changes a published revision or any run already linked to one.
+4. Edit the draft and save it. A draft never changes a published revision or any job already linked to one.
 5. Validate the draft for model, target, tool and binding issues. Validation checks configuration and does not grant tool permissions or export secrets.
 6. Publish the draft to create an immutable revision with its inputs and fingerprint.
 7. Use **History** to browse revisions and restore an earlier revision as the next revision when needed. IDs and historical links remain stable.
@@ -56,4 +56,4 @@ Editing a draft is safe; publishing changes the revision new plans use. Use the 
 
 - [Regression plans](/spectra/regression-plans/)
 - [Suites](/spectra/suites/)
-- [Runs and baselines](/spectra/runs-and-baselines/)
+- [Jobs and baselines](/spectra/runs-and-baselines/)

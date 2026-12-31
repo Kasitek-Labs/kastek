@@ -2,16 +2,22 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { badRequest, conflict, notFound, quotaExceeded } from "../errors.js";
 import { estimateTrialCostUsd } from "../engine.js";
+import {
+  canonicalTaskTrialFields,
+  casesToCanonicalTasks,
+} from "../native/requirements.js";
 import type {
   ArtifactRecord,
   AuditInput,
   AuditRecord,
   BaselineRecord,
+  CanonicalTask,
   CompleteTrialInput,
   CreateRunInput,
   CreateSuiteInput,
   CreateTargetInput,
   EnsureAccountInput,
+  ExecutionRecheck,
   Grader,
   InvitationRecord,
   PairingSigningKeyRecord,
@@ -25,6 +31,7 @@ import type {
   SpectraWorkspace,
   SuiteCase,
   SuiteRecord,
+  SuiteRequirement,
   TargetConfig,
   TargetKind,
   TargetRecord,
@@ -35,6 +42,7 @@ import type {
   WorkspaceRole,
   WorkflowRecord,
 } from "../types.js";
+import { DEFAULT_RUN_CONCURRENCY, MAX_RUN_CONCURRENCY, MIN_RUN_CONCURRENCY } from "../types.js";
 import type {
   ClaimServerEnrollmentInput,
   ClaimServerEnrollmentResult,
@@ -62,6 +70,14 @@ function num(value: unknown): number {
   return Number(value ?? 0);
 }
 
+function runConcurrency(value: number | undefined): number {
+  const concurrency = value ?? DEFAULT_RUN_CONCURRENCY;
+  if (!Number.isInteger(concurrency) || concurrency < MIN_RUN_CONCURRENCY || concurrency > MAX_RUN_CONCURRENCY) {
+    throw badRequest(`Run concurrency must be an integer between ${MIN_RUN_CONCURRENCY} and ${MAX_RUN_CONCURRENCY}`);
+  }
+  return concurrency;
+}
+
 function mapAccount(row: Row): SpectraAccount {
   return { id: row.id, email: row.email, displayName: row.display_name, createdAt: iso(row.created_at) };
 }
@@ -84,14 +100,19 @@ function mapWorkspace(row: Row): SpectraWorkspace {
 }
 
 function mapSuite(row: Row): SuiteRecord {
+  const cases = (row.cases ?? []) as SuiteCase[];
+  const storedTasks = Array.isArray(row.tasks) ? (row.tasks as CanonicalTask[]) : [];
   return {
     id: row.id,
     workspaceId: row.workspace_id,
     name: row.name,
     description: row.description,
     version: row.version,
-    cases: row.cases as SuiteCase[],
+    cases,
+    requirements: Array.isArray(row.requirements) ? (row.requirements as SuiteRequirement[]) : [],
+    tasks: storedTasks.length > 0 ? storedTasks : casesToCanonicalTasks(cases),
     sample: row.sample,
+    ephemeral: Boolean(row.ephemeral),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
@@ -121,6 +142,7 @@ function mapRun(row: Row): RunRecord {
     targetSnapshot: row.target_snapshot,
     status: row.status,
     idempotencyKey: row.idempotency_key,
+    concurrency: num(row.concurrency ?? 1),
     totalCases: row.total_cases,
     completedCases: row.completed_cases,
     passedCases: row.passed_cases,
@@ -137,6 +159,13 @@ function mapRun(row: Row): RunRecord {
     baselineRunId: row.baseline_run_id,
     executionMode: row.private_runner_id ? "private" : "managed",
     privateRunnerId: row.private_runner_id ?? null,
+    ...(Array.isArray(row.requested_task_ids) ? { requestedTaskIds: row.requested_task_ids } : {}),
+    ...(Array.isArray(row.executed_task_ids) ? { executedTaskIds: row.executed_task_ids } : {}),
+    ...(Array.isArray(row.skipped_tasks) ? { skippedTasks: row.skipped_tasks } : {}),
+    ...(row.coverage ? { coverage: row.coverage } : {}),
+    ...(row.admission ? { admission: row.admission } : {}),
+    ...(row.execution_recheck ? { executionRecheck: row.execution_recheck } : {}),
+    ...(row.pinned_resources ? { pinnedResources: row.pinned_resources } : {}),
   };
 }
 
@@ -146,6 +175,7 @@ function mapTrial(row: Row): TrialRecord {
     workspaceId: row.workspace_id,
     runId: row.run_id,
     caseId: row.case_id,
+    taskId: row.case_id,
     caseTitle: row.case_title,
     position: row.position,
     input: row.input,
@@ -162,6 +192,8 @@ function mapTrial(row: Row): TrialRecord {
     latencyMs: row.latency_ms,
     costUsd: row.cost_usd === null || row.cost_usd === undefined ? null : num(row.cost_usd),
     error: row.error,
+    ...(row.error_kind ? { errorKind: row.error_kind } : {}),
+    ...(row.setup_error ? { setupError: row.setup_error } : {}),
     startedAt: isoOrNull(row.started_at),
     completedAt: isoOrNull(row.completed_at),
     createdAt: iso(row.created_at),
@@ -671,7 +703,7 @@ export class PostgresSpectraStore implements SpectraStore {
   }
 
   async listSuites(workspaceId: string): Promise<SuiteRecord[]> {
-    const result = await this.pool.query<Row>("SELECT * FROM spectra.suites WHERE workspace_id = $1 ORDER BY created_at ASC", [workspaceId]);
+    const result = await this.pool.query<Row>("SELECT * FROM spectra.suites WHERE workspace_id = $1 AND NOT ephemeral ORDER BY created_at ASC", [workspaceId]);
     return result.rows.map(mapSuite);
   }
 
@@ -681,27 +713,49 @@ export class PostgresSpectraStore implements SpectraStore {
   }
 
   async createSuite(input: CreateSuiteInput): Promise<SuiteRecord> {
+    const tasks = input.tasks && input.tasks.length > 0 ? input.tasks : casesToCanonicalTasks(input.cases ?? []);
     const row = (
       await this.pool.query<Row>(
-        `INSERT INTO spectra.suites (id, workspace_id, name, description, cases, sample, created_by)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7) RETURNING *`,
-        [randomUUID(), input.workspaceId, input.name, input.description ?? "", JSON.stringify(input.cases), input.sample ?? false, input.createdBy ?? null],
+        `INSERT INTO spectra.suites (id, workspace_id, name, description, cases, requirements, tasks, sample, ephemeral, created_by)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10) RETURNING *`,
+        [
+          randomUUID(),
+          input.workspaceId,
+          input.name,
+          input.description ?? "",
+          JSON.stringify(input.cases ?? []),
+          JSON.stringify(input.requirements ?? []),
+          JSON.stringify(tasks),
+          input.sample ?? false,
+          input.ephemeral ?? false,
+          input.createdBy ?? null,
+        ],
       )
     ).rows[0]!;
     return mapSuite(row);
   }
 
-  async updateSuite(workspaceId: string, suiteId: string, patch: { name?: string; description?: string; cases?: SuiteCase[] }): Promise<SuiteRecord | null> {
+  async updateSuite(
+    workspaceId: string,
+    suiteId: string,
+    patch: { name?: string; description?: string; cases?: SuiteCase[]; requirements?: SuiteRequirement[]; tasks?: CanonicalTask[] },
+  ): Promise<SuiteRecord | null> {
+    const casesJson = patch.cases ? JSON.stringify(patch.cases) : null;
+    const requirementsJson = patch.requirements ? JSON.stringify(patch.requirements) : null;
+    const tasksJson = patch.tasks ? JSON.stringify(patch.tasks) : null;
+    const changed = casesJson !== null || requirementsJson !== null || tasksJson !== null;
     const row = (
       await this.pool.query<Row>(
         `UPDATE spectra.suites SET
            name = COALESCE($3, name),
            description = COALESCE($4, description),
            cases = COALESCE($5::jsonb, cases),
-           version = version + CASE WHEN $5::jsonb IS NULL THEN 0 ELSE 1 END,
+           requirements = COALESCE($6::jsonb, requirements),
+           tasks = COALESCE($7::jsonb, tasks),
+           version = version + $8,
            updated_at = now()
          WHERE workspace_id = $1 AND id = $2 RETURNING *`,
-        [workspaceId, suiteId, patch.name ?? null, patch.description ?? null, patch.cases ? JSON.stringify(patch.cases) : null],
+        [workspaceId, suiteId, patch.name ?? null, patch.description ?? null, casesJson, requirementsJson, tasksJson, changed ? 1 : 0],
       )
     ).rows[0];
     return row ? mapSuite(row) : null;
@@ -762,6 +816,7 @@ export class PostgresSpectraStore implements SpectraStore {
   }
 
   async createRun(input: CreateRunInput): Promise<{ run: RunRecord; created: boolean }> {
+    const concurrency = runConcurrency(input.concurrency);
     try {
       return await transaction(this.pool, async (client) => {
         if (input.idempotencyKey) {
@@ -780,10 +835,24 @@ export class PostgresSpectraStore implements SpectraStore {
           await client.query<Row>("SELECT * FROM spectra.targets WHERE workspace_id = $1 AND id = $2", [input.workspaceId, input.targetId])
         ).rows[0];
         if (!target) throw notFound("Target");
-        const cases = suite.cases as SuiteCase[];
+        const mappedSuite = mapSuite(suite);
+        const cases = mappedSuite.cases;
         if (cases.length > num(workspaceRow.max_cases_per_run)) {
           throw quotaExceeded(`Suite exceeds the ${num(workspaceRow.max_cases_per_run)}-case limit per run`);
         }
+        const canonicalTasks = mappedSuite.tasks.length > 0 ? mappedSuite.tasks : casesToCanonicalTasks(cases);
+        const executedTaskIds = input.executedTaskIds ?? canonicalTasks.map((task) => task.id);
+        const executedSet = new Set(executedTaskIds);
+        const executedTasks = canonicalTasks.filter((task) => executedSet.has(task.id));
+        const requestedTaskIds = input.requestedTaskIds ?? canonicalTasks.map((task) => task.id);
+        const skippedTasks = input.skippedTasks ?? [];
+        const coverage = input.coverage ?? {
+          selected: requestedTaskIds.length,
+          executed: executedTasks.length,
+          skipped: skippedTasks.length,
+          complete: skippedTasks.length === 0 && executedTasks.length === requestedTaskIds.length,
+          skippedTaskIds: skippedTasks.map((task) => task.taskId),
+        };
         const aggregate = (
           await client.query<Row>(
             `SELECT
@@ -804,7 +873,7 @@ export class PostgresSpectraStore implements SpectraStore {
           await client.query<Row>("SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM spectra.runs WHERE workspace_id = $1", [input.workspaceId])
         ).rows[0]!;
         const unitCost = estimateTrialCostUsd(target.kind as TargetKind);
-        const reservedCostUsd = Number((unitCost * cases.length).toFixed(6));
+        const reservedCostUsd = Number((unitCost * executedTasks.length).toFixed(6));
         if (num(spent.spent) + num(aggregate.reserved_cost) + reservedCostUsd > num(workspaceRow.max_cost_usd)) {
           throw quotaExceeded(`Workspace cost limit of $${num(workspaceRow.max_cost_usd)} would be exceeded`);
         }
@@ -815,14 +884,23 @@ export class PostgresSpectraStore implements SpectraStore {
             [input.workspaceId, suite.id],
           )
         ).rows[0];
-        const suiteSnapshot = { id: suite.id, name: suite.name, version: suite.version, cases };
+        const suiteSnapshot = {
+          id: suite.id,
+          name: suite.name,
+          version: suite.version,
+          ...(mappedSuite.description ? { description: mappedSuite.description } : {}),
+          cases,
+          requirements: mappedSuite.requirements,
+          tasks: canonicalTasks,
+        };
         const targetSnapshot = { id: target.id, name: target.name, kind: target.kind, config: target.config };
         const runRow = (
           await client.query<Row>(
             `INSERT INTO spectra.runs
               (id, workspace_id, suite_id, suite_version, suite_snapshot, target_id, target_snapshot, status,
-               idempotency_key, total_cases, reserved_cases, reserved_cost_usd, created_by, baseline_run_id, private_runner_id)
-             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, 'queued', $8, $9, $9, $10, $11, $12, $13)
+               idempotency_key, concurrency, total_cases, reserved_cases, reserved_cost_usd, created_by, baseline_run_id, private_runner_id,
+               requested_task_ids, executed_task_ids, skipped_tasks, coverage, admission, pinned_resources)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, 'queued', $8, $9, $10, $10, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb)
              RETURNING *`,
             [
               runId,
@@ -833,15 +911,23 @@ export class PostgresSpectraStore implements SpectraStore {
               target.id,
               JSON.stringify(targetSnapshot),
               input.idempotencyKey,
-              cases.length,
+              concurrency,
+              executedTasks.length,
               reservedCostUsd,
               input.createdBy,
               activeBaseline?.run_id ?? null,
               input.privateRunnerId ?? null,
+              JSON.stringify(requestedTaskIds),
+              JSON.stringify(executedTaskIds),
+              JSON.stringify(skippedTasks),
+              JSON.stringify(coverage),
+              input.admission ? JSON.stringify(input.admission) : null,
+              input.pinnedResources ? JSON.stringify(input.pinnedResources) : null,
             ],
           )
         ).rows[0]!;
-        for (const [index, item] of cases.entries()) {
+        for (const [index, task] of executedTasks.entries()) {
+          const fields = canonicalTaskTrialFields(task);
           await client.query(
             `INSERT INTO spectra.trials
               (id, workspace_id, run_id, case_id, case_title, position, input, expected, grader)
@@ -850,16 +936,16 @@ export class PostgresSpectraStore implements SpectraStore {
               randomUUID(),
               input.workspaceId,
               runId,
-              item.id,
-              item.title,
+              fields.caseId,
+              fields.title,
               index,
-              JSON.stringify(item.input),
-              JSON.stringify(item.expected),
-              JSON.stringify(item.grader ?? { type: "equals", ignoreCase: true }),
+              JSON.stringify(fields.input),
+              JSON.stringify(fields.expected),
+              JSON.stringify(fields.grader),
             ],
           );
         }
-        await this.appendEventTx(client, runId, "run.queued", { totalCases: cases.length });
+        await this.appendEventTx(client, runId, "run.queued", { totalCases: executedTasks.length });
         return { run: mapRun(runRow), created: true };
       });
     } catch (error) {
@@ -872,6 +958,16 @@ export class PostgresSpectraStore implements SpectraStore {
       }
       throw error;
     }
+  }
+
+  async getRunByIdempotencyKey(workspaceId: string, idempotencyKey: string): Promise<RunRecord | null> {
+    const row = (
+      await this.pool.query<Row>("SELECT * FROM spectra.runs WHERE workspace_id = $1 AND idempotency_key = $2", [
+        workspaceId,
+        idempotencyKey,
+      ])
+    ).rows[0];
+    return row ? mapRun(row) : null;
   }
 
   async getRun(workspaceId: string, runId: string): Promise<RunRecord | null> {
@@ -897,90 +993,119 @@ export class PostgresSpectraStore implements SpectraStore {
     return result.rows.map(mapTrial);
   }
 
+  private async claimTrialFromLockedRun(
+    client: PoolClient,
+    run: Row,
+    workerId: string,
+    leaseMs: number,
+    runEventPayload: Record<string, unknown>,
+    trialEventExtra: Record<string, unknown>,
+  ): Promise<TrialRecord | null> {
+    // The run row is already locked FOR UPDATE in this transaction, so the
+    // running count and trial claim are serialized per job across workers.
+    const running = (
+      await client.query<Row>(
+        "SELECT COUNT(*)::int AS count FROM spectra.trials WHERE run_id = $1 AND status = 'running'",
+        [run.id],
+      )
+    ).rows[0]!;
+    if (num(running.count) >= num(run.concurrency ?? 1)) return null;
+    const trialRow = (
+      await client.query<Row>(
+        `SELECT t.* FROM spectra.trials t
+         WHERE t.run_id = $1 AND t.status = 'queued'
+         ORDER BY t.position ASC, t.created_at ASC
+         FOR UPDATE OF t SKIP LOCKED
+         LIMIT 1`,
+        [run.id],
+      )
+    ).rows[0];
+    if (!trialRow) return null;
+    const claimed = (
+      await client.query<Row>(
+        `UPDATE spectra.trials SET
+           status = 'running',
+           attempt = attempt + 1,
+           worker_id = $2,
+           lease_expires_at = now() + ($3 * interval '1 millisecond'),
+           started_at = COALESCE(started_at, now()),
+           updated_at = now()
+         WHERE id = $1
+         RETURNING *`,
+        [trialRow.id, workerId, leaseMs],
+      )
+    ).rows[0]!;
+    if (run.status === "queued") {
+      await client.query(
+        "UPDATE spectra.runs SET status = 'running', started_at = COALESCE(started_at, now()) WHERE id = $1",
+        [run.id],
+      );
+      await this.appendEventTx(client, run.id, "run.running", runEventPayload);
+    }
+    await this.appendEventTx(client, run.id, "trial.claimed", {
+      trialId: claimed.id,
+      caseId: claimed.case_id,
+      workerId,
+      ...trialEventExtra,
+      attempt: claimed.attempt,
+    });
+    return mapTrial(claimed);
+  }
+
   async claimNextTrial(workerId: string, leaseMs: number): Promise<TrialRecord | null> {
     return transaction(this.pool, async (client) => {
-      const claimed = (
-        await client.query<Row>(
-          `WITH candidate AS (
-             SELECT t.id FROM spectra.trials t
-             JOIN spectra.runs r ON r.id = t.run_id
-             WHERE t.status = 'queued' AND r.status IN ('queued', 'running') AND r.private_runner_id IS NULL
-             ORDER BY r.created_at ASC, t.position ASC
-             FOR UPDATE OF t SKIP LOCKED
-             LIMIT 1
-           )
-           UPDATE spectra.trials t SET
-             status = 'running',
-             attempt = t.attempt + 1,
-             worker_id = $1,
-             lease_expires_at = now() + ($2 * interval '1 millisecond'),
-             started_at = COALESCE(t.started_at, now()),
-             updated_at = now()
-           FROM candidate WHERE t.id = candidate.id
-           RETURNING t.*`,
-          [workerId, leaseMs],
-        )
-      ).rows[0];
-      if (!claimed) return null;
-      const run = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [claimed.run_id])).rows[0];
-      if (!run || !["queued", "running"].includes(run.status)) {
-        await client.query("UPDATE spectra.trials SET status = 'cancelled', updated_at = now(), lease_expires_at = NULL WHERE id = $1", [claimed.id]);
-        return null;
+      const skipped: string[] = [];
+      while (true) {
+        const run = (
+          await client.query<Row>(
+            `SELECT r.* FROM spectra.runs r
+             WHERE r.status IN ('queued', 'running')
+               AND r.private_runner_id IS NULL
+               AND NOT (r.id = ANY($1::uuid[]))
+               AND EXISTS (SELECT 1 FROM spectra.trials t WHERE t.run_id = r.id AND t.status = 'queued')
+             ORDER BY r.created_at ASC, r.id ASC
+             FOR UPDATE OF r
+             LIMIT 1`,
+            [skipped],
+          )
+        ).rows[0];
+        if (!run) return null;
+        const claimed = await this.claimTrialFromLockedRun(client, run, workerId, leaseMs, {}, {});
+        if (claimed) return claimed;
+        skipped.push(String(run.id));
       }
-      if (run.status === "queued") {
-        await client.query("UPDATE spectra.runs SET status = 'running', started_at = COALESCE(started_at, now()) WHERE id = $1", [run.id]);
-        await this.appendEventTx(client, run.id, "run.running", {});
-      }
-      await this.appendEventTx(client, run.id, "trial.claimed", {
-        trialId: claimed.id,
-        caseId: claimed.case_id,
-        workerId,
-        attempt: claimed.attempt,
-      });
-      return mapTrial(claimed);
     });
   }
 
   async claimRunnerTrial(workspaceId: string, runnerId: string, workerId: string, leaseMs: number): Promise<TrialRecord | null> {
     return transaction(this.pool, async (client) => {
-      const claimed = (
-        await client.query<Row>(
-          `WITH candidate AS (
-             SELECT t.id FROM spectra.trials t
-             JOIN spectra.runs r ON r.id = t.run_id
-             WHERE t.status = 'queued' AND r.status IN ('queued', 'running')
-               AND r.workspace_id = $3 AND r.private_runner_id = $4
-             ORDER BY r.created_at ASC, t.position ASC
-             FOR UPDATE OF t SKIP LOCKED
-             LIMIT 1
-           )
-           UPDATE spectra.trials t SET
-             status = 'running',
-             attempt = t.attempt + 1,
-             worker_id = $1,
-             lease_expires_at = now() + ($2 * interval '1 millisecond'),
-             started_at = COALESCE(t.started_at, now()),
-             updated_at = now()
-           FROM candidate WHERE t.id = candidate.id
-           RETURNING t.*`,
-          [workerId, leaseMs, workspaceId, runnerId],
-        )
-      ).rows[0];
-      if (!claimed) return null;
-      const run = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [claimed.run_id])).rows[0];
-      if (!run) return null;
-      if (run.status === "queued") {
-        await client.query("UPDATE spectra.runs SET status = 'running', started_at = COALESCE(started_at, now()) WHERE id = $1", [run.id]);
-        await this.appendEventTx(client, run.id, "run.running", { executionMode: "private", runnerId });
+      const skipped: string[] = [];
+      while (true) {
+        const run = (
+          await client.query<Row>(
+            `SELECT r.* FROM spectra.runs r
+             WHERE r.status IN ('queued', 'running')
+               AND r.workspace_id = $1 AND r.private_runner_id = $2
+               AND NOT (r.id = ANY($3::uuid[]))
+               AND EXISTS (SELECT 1 FROM spectra.trials t WHERE t.run_id = r.id AND t.status = 'queued')
+             ORDER BY r.created_at ASC, r.id ASC
+             FOR UPDATE OF r
+             LIMIT 1`,
+            [workspaceId, runnerId, skipped],
+          )
+        ).rows[0];
+        if (!run) return null;
+        const claimed = await this.claimTrialFromLockedRun(
+          client,
+          run,
+          workerId,
+          leaseMs,
+          { executionMode: "private", runnerId },
+          { runnerId },
+        );
+        if (claimed) return claimed;
+        skipped.push(String(run.id));
       }
-      await this.appendEventTx(client, run.id, "trial.claimed", {
-        trialId: claimed.id,
-        caseId: claimed.case_id,
-        workerId,
-        runnerId,
-        attempt: claimed.attempt,
-      });
-      return mapTrial(claimed);
     });
   }
 
@@ -1060,12 +1185,32 @@ export class PostgresSpectraStore implements SpectraStore {
     return run;
   }
 
+  async setRunExecutionRecheck(workspaceId: string, runId: string, recheck: ExecutionRecheck): Promise<RunRecord | null> {
+    const row = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.runs SET execution_recheck = $3::jsonb WHERE workspace_id = $1 AND id = $2 RETURNING *`,
+        [workspaceId, runId, JSON.stringify(recheck)],
+      )
+    ).rows[0];
+    if (!row) return null;
+    await this.appendEvent(runId, "run.execution_recheck", {
+      status: recheck.status,
+      reasons: recheck.reasons,
+      checkedAt: recheck.checkedAt,
+    });
+    return mapRun(row);
+  }
+
   async completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }> {
     return transaction(this.pool, async (client) => {
+      const locator = (await client.query<Row>("SELECT run_id FROM spectra.trials WHERE id = $1", [input.trialId])).rows[0];
+      if (!locator) throw notFound("Trial");
+      // Lock the run before its trial so completion, cancellation and lease
+      // expiry share one lock order and cannot deadlock each other.
+      const runRow = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [locator.run_id])).rows[0];
+      if (!runRow) throw notFound("Run");
       const trialRow = (await client.query<Row>("SELECT * FROM spectra.trials WHERE id = $1 FOR UPDATE", [input.trialId])).rows[0];
       if (!trialRow) throw notFound("Trial");
-      const runRow = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 FOR UPDATE", [trialRow.run_id])).rows[0];
-      if (!runRow) throw notFound("Run");
       if (TERMINAL.has(trialRow.status)) {
         return { trial: mapTrial(trialRow), run: mapRun(runRow) };
       }
@@ -1086,7 +1231,9 @@ export class PostgresSpectraStore implements SpectraStore {
           `UPDATE spectra.trials SET
              status = $2, actual = $3, grades = $4::jsonb, passed = $5, latency_ms = $6, cost_usd = $7,
              error = $8, completed_at = $9, updated_at = $9, lease_expires_at = NULL,
-             engine = COALESCE($10::jsonb, engine)
+             engine = COALESCE($10::jsonb, engine),
+             error_kind = COALESCE($11, error_kind),
+             setup_error = COALESCE($12::jsonb, setup_error)
            WHERE id = $1 RETURNING *`,
           [
             input.trialId,
@@ -1099,6 +1246,8 @@ export class PostgresSpectraStore implements SpectraStore {
             input.error,
             input.completedAt,
             input.canonical ? JSON.stringify(input.canonical) : null,
+            input.errorKind ?? null,
+            input.setupError ? JSON.stringify(input.setupError) : null,
           ],
         )
       ).rows[0]!;
@@ -1121,19 +1270,36 @@ export class PostgresSpectraStore implements SpectraStore {
 
   async expireLeases(now: Date, maxAttempts: number): Promise<number> {
     return transaction(this.pool, async (client) => {
+      const lockedRuns = (
+        await client.query<Row>(
+          `SELECT r.id, r.status FROM spectra.runs r
+           WHERE r.status <> 'cancelled'
+             AND EXISTS (
+               SELECT 1 FROM spectra.trials t
+               WHERE t.run_id = r.id AND t.status = 'running'
+                 AND t.lease_expires_at IS NOT NULL AND t.lease_expires_at <= $1
+             )
+           ORDER BY r.id ASC
+           FOR UPDATE OF r SKIP LOCKED`,
+          [now],
+        )
+      ).rows;
+      if (lockedRuns.length === 0) return 0;
+      const runStatus = new Map(lockedRuns.map((run) => [String(run.id), String(run.status)]));
       const expired = (
         await client.query<Row>(
           `SELECT t.* FROM spectra.trials t
-           WHERE t.status = 'running' AND t.lease_expires_at IS NOT NULL AND t.lease_expires_at <= $1
-           FOR UPDATE OF t SKIP LOCKED`,
-          [now],
+           WHERE t.run_id = ANY($1::uuid[]) AND t.status = 'running'
+             AND t.lease_expires_at IS NOT NULL AND t.lease_expires_at <= $2
+           ORDER BY t.run_id ASC, t.created_at ASC
+           FOR UPDATE OF t`,
+          [lockedRuns.map((run) => run.id), now],
         )
       ).rows;
       let changed = 0;
       const affectedRuns = new Set<string>();
       for (const row of expired) {
-        const run = (await client.query<Row>("SELECT status FROM spectra.runs WHERE id = $1", [row.run_id])).rows[0];
-        if (!run || run.status === "cancelled") continue;
+        if (runStatus.get(String(row.run_id)) === "cancelled") continue;
         const timestamp = now.toISOString();
         changed += 1;
         if (!row.dispatch_attempted_at && row.attempt < maxAttempts) {

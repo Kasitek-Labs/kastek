@@ -35,13 +35,13 @@
     text-decoration: none;
   }
 
-  /* Shared button anchors keep their canonical component colors and never
-     inherit the plain-link accent/underline treatment. */
-  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn)) {
+  /* Shared button and navigation anchors own their component colors.
+     Plain content-link styles must not override inactive or active navigation. */
+  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn):not(.kt-nav-item)) {
     color: var(--kt-accent);
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn)):hover {
+  :where(.spectra-console-root:not(.spectra-public-surface)) a:where(:not([data-slot="button"]):not(.kt-btn):not(.kt-nav-item)):hover {
     text-decoration: underline;
   }
 
@@ -605,56 +605,24 @@
     margin-left: auto;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    min-width: 0;
-    padding: 4px 4px 0;
+  :where(.spectra-console-root:not(.spectra-public-surface)) .kt-sidebar-nav {
+    padding-bottom: 12px;
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip div {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.25;
+  :where(.spectra-console-root:not(.spectra-public-surface)) .kt-sidebar-footer {
+    border-top: 1px solid var(--kt-line);
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip strong {
-    font-size: 13px;
-    font-weight: 550;
-    color: var(--kt-ink);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .account-chip small {
-    font-size: 11.5px;
-    color: var(--kt-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .avatar-dot {
-    width: 27px;
-    height: 27px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--kt-ink) 7%, transparent);
-    color: var(--kt-ink);
-    display: grid;
-    place-items: center;
-    font-size: 11.5px;
-    font-weight: 550;
-    flex: none;
-  }
-
-  :where(.spectra-console-root:not(.spectra-public-surface)) .sign-out {
+  :where(.spectra-console-root:not(.spectra-public-surface)) .direct-disconnect {
     justify-content: flex-start;
     gap: 8px;
     font-size: 13px;
     padding: 5px 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .appearance-panel {
+    width: 100%;
+    max-width: calc(44rem + 36px);
   }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) .direct-chip {
@@ -2048,6 +2016,10 @@
     color: var(--kt-accent);
   }
 
+  :where(.spectra-console-root:not(.spectra-public-surface)) .new-run-concurrency {
+    max-width: 170px;
+  }
+
   :where(.spectra-console-root:not(.spectra-public-surface)) .new-run-summary {
     border: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
     border-radius: var(--kt-radius);
@@ -2149,8 +2121,8 @@
   :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-view {
     display: flex;
     flex-direction: column;
-    gap: 0.85rem;
-    padding-top: 0.4rem;
+    gap: 0.65rem;
+    padding-top: 0.25rem;
   }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-header {
@@ -2166,6 +2138,25 @@
     flex-wrap: wrap;
     gap: 0.35rem;
     align-items: center;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-metrics {
+    gap: 0.25rem 0.9rem;
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-metrics > span {
+    white-space: nowrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-metrics strong {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-provenance {
+    margin-top: 0.15rem;
   }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-summary-grid {
@@ -2195,9 +2186,13 @@
     border-color: color-mix(in srgb, var(--kt-red) 55%, transparent);
   }
 
-  :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-filters {
-    margin-top: 0.25rem;
+  .trajectory-view .trace-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
   }
+  .trajectory-view .trace-toolbar [role="combobox"] { width: 9rem; }
 
   :where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-message {
     margin: 0;
@@ -2362,5 +2357,776 @@
     :where(.spectra-console-root:not(.spectra-public-surface)) .spectra-chat-stage {
       min-height: 480px;
     }
+  }
+
+  /* ---------------------------------------------------------- suite editor */
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-error {
+    display: block;
+    color: var(--kt-red);
+    font-size: 12px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-hint {
+    display: block;
+    color: var(--kt-muted);
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-label {
+    font-size: 13px;
+    color: var(--kt-muted);
+    font-weight: 500;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-check-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--kt-ink);
+    font-size: 13px;
+    line-height: 1.35;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field-check-inline:has([disabled]) {
+    cursor: not-allowed;
+    opacity: 0.7;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field [aria-invalid="true"] {
+    border-color: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .field [aria-invalid="true"]:focus {
+    border-color: var(--kt-red);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--kt-red) 12%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .stack-sm {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .inline-callout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 70%, transparent);
+    border-radius: 7px;
+    padding: 8px 10px;
+    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-toolbar-status {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-meta-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
+    gap: 12px;
+    align-items: start;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-editor-grid {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    border: 0;
+    border-right: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+    border-radius: 0;
+    padding: 0 16px 0 0;
+    background: transparent;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-nav-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kt-line) 55%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-nav-head h2 {
+    font-family: var(--kt-mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-nav .case-list {
+    gap: 3px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-button {
+    padding: 7px 8px;
+    gap: 7px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-button.active {
+    border-color: color-mix(in srgb, var(--kt-accent) 42%, transparent);
+    background: color-mix(in srgb, var(--kt-accent) 7%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-pane {
+    min-width: 0;
+    padding: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .dot-status {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--kt-muted);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .dot-status.good {
+    background: var(--kt-green);
+    opacity: 0.6;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .dot-status.warn {
+    background: var(--kt-red);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-editor-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-editor-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-editor-heading h2 {
+    font-size: 18px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-section + .task-section {
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-section-head h3 {
+    font-size: 14.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-disclosure {
+    border-top: 1px solid color-mix(in srgb, var(--kt-line) 55%, transparent);
+    padding-top: 10px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-disclosure > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    list-style: none;
+    cursor: pointer;
+    color: var(--kt-muted);
+    font-size: 12.5px;
+    font-weight: 550;
+    padding: 2px 0;
+    border-radius: 4px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-disclosure > summary::before {
+    content: "▸";
+    font-size: 10px;
+    line-height: 1;
+    flex: none;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-disclosure[open] > summary::before {
+    content: "▾";
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-disclosure > summary:hover {
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .task-disclosure-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 10px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-options {
+    border-top: 1px solid color-mix(in srgb, var(--kt-line) 55%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-turns {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .turn-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .turn-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .approval-list,
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grader-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .approval-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 0.8fr) auto;
+    gap: 8px;
+    align-items: end;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .approval-row > button {
+    align-self: end;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .effect-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    align-items: center;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grading-primary {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grader-list-block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grader-list-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grader-list-head h4 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--kt-ink);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grader-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 70%, transparent);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: color-mix(in srgb, var(--kt-ink) 1.5%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grader-editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grader-add-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .grader-add-row .field {
+    flex: 1 1 220px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-validation {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-validation > .validation-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 11px;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 70%, transparent);
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-validation > .validation-row.ok {
+    border-color: color-mix(in srgb, var(--kt-green) 24%, transparent);
+    background: color-mix(in srgb, var(--kt-green) 4%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-validation > .validation-row.bad {
+    border-color: color-mix(in srgb, var(--kt-red) 26%, transparent);
+    background: color-mix(in srgb, var(--kt-red) 4%, transparent);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-validation .simple-list li.validation-row {
+    justify-content: flex-start;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 0;
+    border-bottom: 0;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .validation-row {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 12.5px;
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .validation-row.ok > span:first-child {
+    color: var(--kt-green);
+  }
+
+  :where(.spectra-console-root:not(.spectra-public-surface)) .validation-row.bad > span:first-child {
+    color: var(--kt-red);
+  }
+
+  @media (max-width: 1080px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-3 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 940px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-editor-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 14px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-nav {
+      border-right: 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--kt-line) 65%, transparent);
+      padding: 0 0 12px;
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-nav .case-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+      gap: 4px;
+    }
+  }
+
+  @media (max-width: 680px) {
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-meta-fields,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .field-row-3,
+    :where(.spectra-console-root:not(.spectra-public-surface)) .approval-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-nav .case-list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    :where(.spectra-console-root:not(.spectra-public-surface)) .suite-case-pane {
+      padding: 0;
+    }
+  }
+
+}
+
+@layer components {
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-task-list {
+    border-right: 0;
+    padding: 0;
+  }
+  :where(.spectra-console-root:not(.spectra-public-surface)) .suite-task-list .suite-nav-head {
+    border-bottom: 0;
+    padding-block: 8px 16px;
+  }
+}
+
+@layer components {
+  :where(.spectra-console-root) .suite-case-button {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  :where(.spectra-console-root) .suite-case-button-main {
+    flex: 1;
+    text-align: left;
+  }
+  :where(.spectra-console-root) .readiness-list > li {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  :where(.spectra-console-root) .readiness-tasks > summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+  :where(.spectra-console-root) .readiness-tasks > summary h4 {
+    margin: 0;
+  }
+  :where(.spectra-console-root) .readiness-task-list {
+    max-height: 240px;
+    overflow-y: auto;
+    margin-top: 8px;
+    padding-right: 4px;
+  }
+  :where(.spectra-console-root) .run-head-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  :where(.spectra-console-root) .run-head-sep {
+    color: var(--kt-muted);
+  }
+  :where(.spectra-console-root) .run-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid color-mix(in srgb, var(--kt-line) 70%, transparent);
+    border-radius: var(--kt-radius);
+    padding: 10px 12px;
+    background: color-mix(in srgb, var(--kt-ink) 2%, transparent);
+  }
+  :where(.spectra-console-root) .run-progress-track {
+    height: 4px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--kt-ink) 8%, transparent);
+  }
+  :where(.spectra-console-root) .run-progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--kt-accent);
+    transition: width 180ms ease;
+  }
+  :where(.spectra-console-root) .run-progress-stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 22px;
+    margin: 0;
+  }
+  :where(.spectra-console-root) .run-progress-stats > div {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  :where(.spectra-console-root) .run-progress-stats dt {
+    color: var(--kt-muted);
+    font-size: 11px;
+  }
+  :where(.spectra-console-root) .run-progress-stats dd {
+    margin: 0;
+    color: var(--kt-ink);
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  :where(.spectra-console-root) .run-progress-stats dd.good {
+    color: var(--kt-accent);
+  }
+  :where(.spectra-console-root) .run-progress-stats dd.bad {
+    color: var(--kt-red);
+  }
+  :where(.spectra-console-root) .task-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  :where(.spectra-console-root) .task-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  :where(.spectra-console-root) .task-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  :where(.spectra-console-root) .trial-table tbody tr.task-row {
+    cursor: pointer;
+  }
+  :where(.spectra-console-root) .trial-table tbody tr.task-row:hover td {
+    background: color-mix(in srgb, var(--kt-ink) 4%, transparent);
+  }
+  :where(.spectra-console-root) .trial-table tbody tr.task-row:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--kt-accent) 55%, transparent);
+    outline-offset: -2px;
+  }
+  @media (max-width: 680px) {
+    :where(.spectra-console-root) .task-filter-bar {
+      justify-content: flex-start;
+    }
+  }
+  :where(.spectra-console-root) .topbar .kt-btn { white-space: nowrap; flex-shrink: 0; }
+  :where(.spectra-console-root) .managed-banner .dot-live { flex-shrink: 0; }
+  :where(.spectra-console-root) .managed-banner-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* Completed steps retain their leading check and accessible status. */
+:where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-view .kt-exec-step[data-status="success"] > .kt-exec-step-head .kt-exec-step-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:where(.spectra-console-root:not(.spectra-public-surface)) .trajectory-view .kt-exec-trace {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:where(.spectra-console-root) .task-conversation {
+  border-top: 1px solid var(--kt-line);
+  padding-top: 1rem;
+}
+:where(.spectra-console-root) .task-conversation-summary {
+  display: inline-flex;
+  gap: 16px;
+  max-width: calc(100% - 24px);
+  vertical-align: middle;
+  align-items: center;
+}
+:where(.spectra-console-root) .task-conversation-summary strong { flex-shrink: 0; }
+:where(.spectra-console-root) .task-conversation-summary > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:where(.spectra-console-root) .task-conversation-body {
+  display: grid;
+  gap: 20px;
+  max-width: 80ch;
+  padding-block: 20px 8px;
+  overflow-wrap: anywhere;
+}
+
+.spectra-console-root .task-inspection {
+  max-width: 1080px;
+  margin-inline: auto;
+  gap: 1.5rem;
+}
+.task-inspection .task-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0;
+}
+.task-inspection .task-stats > div {
+  flex: 1 1 7rem;
+}
+@media (min-width: 900px) {
+  .task-inspection .task-stats > div + div {
+    border-inline-start: 1px solid var(--kt-line);
+    padding-inline-start: clamp(1rem, 2vw, 2rem);
+  }
+}
+.task-stats dt { font-size: 0.8125rem; color: var(--kt-muted); }
+.task-stats dd { margin: 0.375rem 0 0; font-size: 1rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.task-inspection .task-summary { gap: 1rem; }
+.task-inspection .trace-toolbar { border-bottom: 1px solid var(--kt-line); padding-bottom: 1rem; }
+.task-inspection .trajectory-view { gap: 1.25rem; }
+.task-inspection .kt-exec-step-head { padding-block: 0.4rem; }
+.task-inspection .kt-exec-step-name { font-size: 0.875rem; }
+.task-inspection .kt-exec-step-desc { margin-top: 0.25rem; }
+.task-inspection .kt-exec-trace { padding-inline: 0; }
+
+.task-inspection .trial-files {
+  display: grid;
+  grid-template-columns: minmax(12rem, 23%) minmax(0, 1fr);
+  border: 1px solid var(--kt-line);
+  border-radius: var(--kt-radius);
+  background: var(--kt-surface);
+  overflow: hidden;
+}
+.trial-files nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1rem 0.75rem;
+  border-inline-end: 1px solid var(--kt-line);
+  max-height: 70vh;
+  overflow: auto;
+}
+.trial-files nav h3 {
+  margin: 0 0 0.375rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--kt-muted);
+}
+.trial-files nav button {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 0.5rem 0.625rem;
+  font: 0.8125rem/1.45 ui-monospace, monospace;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.trial-files nav button[aria-current] {
+  color: var(--kt-accent);
+  background: color-mix(in srgb, var(--kt-accent) 10%, transparent);
+}
+.trial-file-preview header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--kt-line);
+  overflow-wrap: anywhere;
+}
+.trial-file-preview > p { padding: 1rem; }
+.trial-file-code { overflow: auto; max-height: 62vh; padding: 0.75rem; }
+@media (max-width: 700px) {
+  .task-inspection .trial-files { grid-template-columns: minmax(0, 1fr); }
+  .trial-files nav { max-height: 12rem; border-inline-end: 0; border-bottom: 1px solid var(--kt-line); }
+}
+
+/* Wrapped tables use the product wrapper as their sole frame and scroll area.
+   This belongs with component adapters so the shared shell cannot override it. */
+@layer components {
+  :where(.spectra-console-root:not(.spectra-public-surface)) .table-wrap > [data-slot="table-container"] {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
   }
 }

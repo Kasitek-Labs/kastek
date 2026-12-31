@@ -7,7 +7,8 @@ import {
   migrateSpectraEvidenceV1ToV2,
   trajectoryViewForTrial,
 } from "@kasitek/evals-host";
-import { OtlpIngestError } from "@kasitek/evals-core";
+import { OtlpIngestError, compilePlan, sha256Json } from "@kasitek/evals-core";
+import { NATIVE_AGENT_SERVER_CAPABILITIES } from "./native/readiness.js";
 import { createSpectraOtlpIngestor } from "./otlp.js";
 import type { SpectraConfig } from "./config.js";
 import { decryptSecret, encryptSecret, hashToken, randomToken, sha256Hex } from "./crypto.js";
@@ -25,7 +26,37 @@ import {
 import { SpectraError, badRequest, conflict, forbidden, notFound } from "./errors.js";
 import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
-import type { HttpTargetConfig, NexusTargetConfig, RunRecord, TargetKind, WorkspaceLimits, WorkspaceRole } from "./types.js";
+import type {
+  CanonicalTask,
+  HttpTargetConfig,
+  NexusTargetConfig,
+  RunCoverage,
+  RunRecord,
+  SuiteCase,
+  SuiteRecord,
+  SuiteRequirement,
+  TargetKind,
+  WorkspaceLimits,
+  WorkspaceRole,
+} from "./types.js";
+import {
+  canonicalSuiteSpec,
+  canonicalTasksToCases,
+  casesToCanonicalTasks,
+  validateCanonicalSuite,
+  validateSuiteRequirements,
+  type SuiteValidationIssue,
+} from "./native/requirements.js";
+import {
+  admitReadiness,
+  evaluateTargetReadiness,
+  inspectTarget,
+  nativeSuiteSpecFor,
+  pinnedResourcesForInspection,
+  resourcesDigestForInspection,
+  resourcesSnapshotForInspection,
+  suiteRequiresNativeAdmission,
+} from "./native/service.js";
 import { headerValue, requireWorkspace, type PrincipalResolver, type WorkspaceContext } from "./accounts/session.js";
 import { createRunEvidence } from "./worker.js";
 import {
@@ -41,6 +72,8 @@ import { registerPlanRoutes } from "./workflows/plans.js";
 import { registerLibraryRoutes } from "./workflows/library.js";
 import { registerQualityRoutes } from "./workflows/quality.js";
 import { registerConnectionRoutes, resolveNexusTargetBinding } from "./workflows/connections.js";
+import { registerProviderCatalogueRoutes } from "./workflows/provider-catalogue.js";
+import { registerToolCatalogueRoutes } from "./workflows/tool-catalogue.js";
 import { registerRunnerRoutes } from "./workflows/runners.js";
 import { registerIntegrationRoutes } from "./workflows/integrations.js";
 import { registerEnvironmentRoutes } from "./workflows/environments.js";
@@ -70,8 +103,17 @@ function parseLimit(value: unknown, fallback: number, max: number): number {
 const suiteInput = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).optional(),
-  cases: z.array(z.unknown()).min(1).max(500),
+  cases: z.array(z.unknown()).max(500).optional(),
+  requirements: z.array(z.unknown()).max(200).optional(),
+  tasks: z.array(z.unknown()).max(500).optional(),
 });
+
+function throwValidationIssues(issues: SuiteValidationIssue[]): never {
+  if (issues.length > 0) {
+    throw Object.assign(new Error(issues[0]!.message), { statusCode: 400, issues });
+  }
+  throw Object.assign(new Error("Suite is invalid"), { statusCode: 400 });
+}
 
 const targetInput = z.object({
   name: z.string().trim().min(1).max(120),
@@ -123,9 +165,17 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     });
 
   const suiteRevisionId = () => randomUUID();
+  const suiteRevisionHash = (suite: { name: string; description: string; cases: unknown; requirements?: unknown; tasks?: unknown }) =>
+    sha256Hex(JSON.stringify({
+      name: suite.name,
+      description: suite.description,
+      cases: suite.cases,
+      requirements: suite.requirements ?? [],
+      tasks: suite.tasks ?? [],
+    }));
   const recordSuiteRevision = async (
     workspaceId: string,
-    suite: { id: string; version: number; name: string; description: string; cases: unknown },
+    suite: { id: string; version: number; name: string; description: string; cases: unknown; requirements?: unknown; tasks?: unknown },
     action: string,
     accountId: string | null,
     metadata: Record<string, unknown> = {},
@@ -136,7 +186,9 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       name: suite.name,
       description: suite.description,
       cases: suite.cases,
-      hash: sha256Hex(JSON.stringify({ name: suite.name, description: suite.description, cases: suite.cases })),
+      requirements: suite.requirements ?? [],
+      tasks: suite.tasks ?? [],
+      hash: suiteRevisionHash(suite),
       action,
       createdBy: accountId,
       createdAt: new Date().toISOString(),
@@ -147,7 +199,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   };
   const ensureSuiteRevision = async (
     workspaceId: string,
-    suite: { id: string; version: number; name: string; description: string; cases: unknown },
+    suite: { id: string; version: number; name: string; description: string; cases: unknown; requirements?: unknown; tasks?: unknown },
     accountId: string | null,
   ) => {
     const existing = (await store.listWorkflow(workspaceId, "suite_revisions"))
@@ -155,6 +207,74 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       .filter((entry) => entry.suiteId === suite.id && entry.version === suite.version);
     if (existing.length === 0) await recordSuiteRevision(workspaceId, suite, "snapshot", accountId);
   };
+
+  const prepareSuiteWrite = (
+    body: {
+      name?: string;
+      description?: string;
+      cases?: unknown[];
+      requirements?: unknown[];
+      tasks?: unknown[];
+    },
+    existing?: { id: string; name: string; description: string; cases: SuiteCase[]; requirements?: SuiteRequirement[]; tasks?: CanonicalTask[] },
+  ): { cases?: SuiteCase[]; requirements?: SuiteRequirement[]; tasks?: CanonicalTask[] } => {
+    const name = body.name ?? existing?.name ?? "Suite";
+    const description = body.description ?? existing?.description ?? "";
+    const normalizeTasks = (raw: unknown[]): CanonicalTask[] =>
+      raw.map((entry) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry as CanonicalTask;
+        const task = { ...(entry as Record<string, unknown>) };
+        if (task.requirementRefs !== undefined && task.requirementIds === undefined) {
+          task.requirementIds = task.requirementRefs;
+        }
+        delete task.requirementRefs;
+        return task as CanonicalTask;
+      });
+
+    if (body.tasks !== undefined) {
+      const tasks = normalizeTasks(body.tasks);
+      const requirements = (body.requirements !== undefined ? body.requirements : existing?.requirements ?? []) as SuiteRequirement[];
+      const issues = validateSuiteRequirements({ requirements, tasks });
+      if (issues.length > 0) throwValidationIssues(issues);
+      if (tasks.length > 0) {
+        const canonicalIssues = validateCanonicalSuite({
+          id: existing?.id ?? "suite-draft",
+          name,
+          description,
+          requirements,
+          tasks,
+        });
+        if (canonicalIssues.length > 0) throwValidationIssues(canonicalIssues);
+      }
+      const cases = body.cases !== undefined
+        ? (body.cases.length > 0 ? validateSuiteCases(body.cases) : [])
+        : canonicalTasksToCases(tasks);
+      return { cases, requirements, tasks };
+    }
+    if (body.cases !== undefined) {
+      const cases = body.cases.length > 0 ? validateSuiteCases(body.cases) : [];
+      const tasks = casesToCanonicalTasks(cases);
+      const requirements = (body.requirements !== undefined ? body.requirements : existing?.requirements ?? []) as SuiteRequirement[];
+      const issues = validateSuiteRequirements({ requirements, tasks });
+      if (issues.length > 0) throwValidationIssues(issues);
+      return { cases, requirements, tasks };
+    }
+    if (body.requirements !== undefined) {
+      const requirements = body.requirements as SuiteRequirement[];
+      const tasks = existing?.tasks ?? casesToCanonicalTasks(existing?.cases ?? []);
+      const issues = validateSuiteRequirements({ requirements, tasks });
+      if (issues.length > 0) throwValidationIssues(issues);
+      return { requirements, tasks };
+    }
+    return {};
+  };
+
+  const readinessConflict = (
+    code: string,
+    message: string,
+    readiness: Awaited<ReturnType<typeof evaluateTargetReadiness>>["readiness"],
+    blockers?: unknown[],
+  ): SpectraError => new SpectraError(409, code, message, { readiness, ...(blockers ? { blockers } : {}) });
 
   const otlpIngestor = createSpectraOtlpIngestor(config, secretKey);
 
@@ -391,16 +511,26 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
     const ctx = await canEdit(request, workspaceId);
     const body = suiteInput.parse(request.body ?? {});
-    const cases = validateSuiteCases(body.cases);
+    const prepared = prepareSuiteWrite(body);
+    const cases = prepared.cases ?? [];
+    const requirements = prepared.requirements ?? [];
+    const tasks = prepared.tasks ?? [];
     const suite = await store.createSuite({
       workspaceId,
       name: body.name,
       description: body.description ?? "",
       cases,
+      requirements,
+      tasks,
       createdBy: ctx.account.id,
     });
     await recordSuiteRevision(workspaceId, suite, "created", ctx.account.id);
-    await audit(ctx, "suite.created", "suite", suite.id, { name: suite.name, cases: suite.cases.length });
+    await audit(ctx, "suite.created", "suite", suite.id, {
+      name: suite.name,
+      cases: suite.cases.length,
+      requirements: suite.requirements.length,
+      tasks: suite.tasks.length,
+    });
     return reply.code(201).send({ suite });
   });
 
@@ -411,10 +541,49 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       .object({
         name: z.string().max(120).optional(),
         description: z.string().max(2000).optional(),
-        cases: z.array(z.unknown()).min(1).max(500),
+        cases: z.array(z.unknown()).max(500).optional(),
+        requirements: z.array(z.unknown()).max(200).optional(),
+        tasks: z.array(z.unknown()).max(500).optional(),
       })
       .parse(request.body ?? {});
-    const preview = previewHostedSuite({ ...(body.name !== undefined ? { name: body.name } : {}), ...(body.description !== undefined ? { description: body.description } : {}), cases: body.cases });
+    if (body.tasks !== undefined || body.requirements !== undefined) {
+      const prepared = prepareSuiteWrite({
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.cases !== undefined ? { cases: body.cases } : {}),
+        ...(body.requirements !== undefined ? { requirements: body.requirements } : {}),
+        ...(body.tasks !== undefined ? { tasks: body.tasks } : {}),
+      });
+      const spec = nativeSuiteSpecFor({
+        id: "suite-preview",
+        name: body.name?.trim() || "Suite preview",
+        ...(body.description ? { description: body.description } : {}),
+        requirements: prepared.requirements ?? [],
+        tasks: prepared.tasks ?? [],
+        cases: prepared.cases ?? [],
+      });
+      const compiled = compilePlan(
+        { suite: spec, suiteHash: sha256Json(spec as never) },
+        { ...NATIVE_AGENT_SERVER_CAPABILITIES },
+        { planId: "suite-preview", now: "1970-01-01T00:00:00.000Z", targetId: "preview-target" },
+      );
+      const manifest = (compiled.plan?.manifest ?? []) as unknown as Array<Record<string, unknown>>;
+      return {
+        ok: compiled.ok,
+        suiteHash: sha256Json(spec as never),
+        ...(compiled.plan ? { digest: compiled.plan.digest } : {}),
+        trialIds: manifest.map((entry) => String(entry.trialId ?? `${String(entry.taskId)}:${String(entry.trial)}`)),
+        manifest,
+        blockers: (compiled.blockers ?? []) as Array<{ code?: string; message?: string }>,
+        warnings: (compiled.warnings ?? []) as Array<{ code?: string; message?: string }>,
+        issues: [],
+      };
+    }
+    const preview = previewHostedSuite({
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(body.description !== undefined ? { description: body.description } : {}),
+      cases: body.cases ?? [],
+    });
     return preview;
   });
 
@@ -439,7 +608,9 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         name: suite.name,
         description: suite.description,
         cases: suite.cases,
-        hash: sha256Hex(JSON.stringify({ name: suite.name, description: suite.description, cases: suite.cases })),
+        requirements: suite.requirements ?? [],
+        tasks: suite.tasks ?? casesToCanonicalTasks(suite.cases),
+        hash: suiteRevisionHash(suite),
         action: "current",
         createdAt: suite.updatedAt,
       });
@@ -460,12 +631,24 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       .filter((entry) => entry.suiteId === suiteId);
     const target = records.find((entry) => entry.id === body.revisionId);
     if (!target) throw notFound("Suite revision");
-    const cases = validateSuiteCases(target.cases);
+    const restored = prepareSuiteWrite(
+      {
+        ...(typeof target.name === "string" ? { name: target.name } : {}),
+        ...(typeof target.description === "string" ? { description: target.description } : {}),
+        ...(Array.isArray(target.cases) ? { cases: target.cases } : {}),
+        ...(Array.isArray(target.requirements) ? { requirements: target.requirements } : {}),
+        ...(Array.isArray(target.tasks) ? { tasks: target.tasks } : {}),
+      },
+      suite,
+    );
+    const cases = restored.cases ?? [];
     await ensureSuiteRevision(workspaceId, suite, ctx.account.id);
     const updated = await store.updateSuite(workspaceId, suiteId, {
       name: typeof target.name === "string" ? target.name : suite.name,
       description: typeof target.description === "string" ? target.description : suite.description,
       cases,
+      requirements: restored.requirements ?? suite.requirements ?? [],
+      tasks: restored.tasks ?? casesToCanonicalTasks(cases),
     });
     if (!updated) throw notFound("Suite");
     await recordSuiteRevision(workspaceId, updated, "reverted", ctx.account.id, {
@@ -474,6 +657,73 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     });
     await audit(ctx, "suite.reverted", "suite", suiteId, { version: updated.version, restoredFromVersion: target.version });
     return { suite: updated };
+  });
+
+  app.post("/api/workspaces/:workspaceId/suites/readiness", async (request) => {
+    const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
+    await canRead(request, workspaceId);
+    const body = z
+      .object({
+        targetId: z.uuid(),
+        suite: z.object({
+          id: z.string().max(120).optional(),
+          name: z.string().max(200).optional(),
+          description: z.string().max(5000).optional(),
+          requirements: z.array(z.unknown()).max(200).optional(),
+          tasks: z.array(z.unknown()).max(500).optional(),
+          cases: z.array(z.unknown()).max(500).optional(),
+        }),
+        taskIds: z.array(z.string().min(1).max(120)).max(500).optional(),
+      })
+      .parse(request.body ?? {});
+    const target = await store.getTarget(workspaceId, body.targetId);
+    if (!target) throw notFound("Target");
+    const suiteInput = {
+      id: body.suite.id?.trim() || "suite-draft",
+      name: body.suite.name?.trim() || "Suite draft",
+      ...(body.suite.description !== undefined ? { description: body.suite.description } : {}),
+      requirements: (body.suite.requirements ?? []) as SuiteRequirement[],
+      ...(body.suite.tasks !== undefined ? { tasks: body.suite.tasks as CanonicalTask[] } : {}),
+      ...(body.suite.cases !== undefined ? { cases: body.suite.cases as SuiteCase[] } : {}),
+    };
+    const { readiness } = await evaluateTargetReadiness({
+      store,
+      secretKey,
+      workspaceId,
+      suite: suiteInput,
+      target,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      ...(body.taskIds ? { selection: { taskIds: body.taskIds } } : {}),
+    });
+    return { readiness };
+  });
+
+  app.post("/api/workspaces/:workspaceId/suites/:suiteId/readiness", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const suiteId = idParam(params.suiteId, "Suite");
+    await canRead(request, workspaceId);
+    const body = z
+      .object({
+        targetId: z.uuid(),
+        taskIds: z.array(z.string().min(1).max(120)).max(500).optional(),
+      })
+      .parse(request.body ?? {});
+    const suite = await store.getSuite(workspaceId, suiteId);
+    if (!suite) throw notFound("Suite");
+    const target = await store.getTarget(workspaceId, body.targetId);
+    if (!target) throw notFound("Target");
+    const { readiness } = await evaluateTargetReadiness({
+      store,
+      secretKey,
+      workspaceId,
+      suite,
+      suiteVersion: suite.version,
+      target,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      ...(body.taskIds ? { selection: { taskIds: body.taskIds } } : {}),
+    });
+    return { readiness };
   });
 
   app.get("/api/workspaces/:workspaceId/suites/:suiteId", async (request) => {
@@ -495,7 +745,9 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       .object({
         name: z.string().trim().min(1).max(120).optional(),
         description: z.string().max(2000).optional(),
-        cases: z.array(z.unknown()).min(1).max(500).optional(),
+        cases: z.array(z.unknown()).max(500).optional(),
+        requirements: z.array(z.unknown()).max(200).optional(),
+        tasks: z.array(z.unknown()).max(500).optional(),
         expectedVersion: z.number().int().positive().optional(),
       })
       .parse(request.body ?? {});
@@ -504,12 +756,14 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     if (body.expectedVersion !== undefined && existing.version !== body.expectedVersion) {
       throw conflict("SUITE_STALE", "Suite changed since it was loaded. Reload the latest revision and try again.");
     }
-    const cases = body.cases ? validateSuiteCases(body.cases) : undefined;
+    const prepared = prepareSuiteWrite(body, existing);
     await ensureSuiteRevision(workspaceId, existing, ctx.account.id);
     const updated = await store.updateSuite(workspaceId, suiteId, {
       ...(body.name !== undefined ? { name: body.name } : {}),
       ...(body.description !== undefined ? { description: body.description } : {}),
-      ...(cases ? { cases } : {}),
+      ...(prepared.cases !== undefined ? { cases: prepared.cases } : {}),
+      ...(prepared.requirements !== undefined ? { requirements: prepared.requirements } : {}),
+      ...(prepared.tasks !== undefined ? { tasks: prepared.tasks } : {}),
     });
     if (!updated) throw notFound("Suite");
     await recordSuiteRevision(workspaceId, updated, "updated", ctx.account.id);
@@ -563,6 +817,58 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const target = await store.getTarget(workspaceId, targetId);
     if (!target) throw notFound("Target");
     return { target };
+  });
+
+  app.get("/api/workspaces/:workspaceId/targets/:targetId/resources", async (request) => {
+    const params = request.params as Record<string, unknown>;
+    const workspaceId = idParam(params.workspaceId, "Workspace");
+    const targetId = idParam(params.targetId, "Target");
+    await canRead(request, workspaceId);
+    const target = await store.getTarget(workspaceId, targetId);
+    if (!target) throw notFound("Target");
+    const inspection = await inspectTarget({
+      store,
+      secretKey,
+      workspaceId,
+      target,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    });
+    const capabilityIds: Record<string, string> = {
+      transcript: "transcript",
+      toolCalls: "tool_calls",
+      approvals: "approval_events",
+      multiTurn: "multi_turn",
+      mcpEndpoint: "mcp_endpoint",
+      cost: "cost",
+      outcomeState: "outcome_state",
+      judge: "judge",
+    };
+    const evidenceCapabilities = Object.entries(inspection.capabilities)
+      .filter(([, enabled]) => enabled === true)
+      .map(([capability]) => {
+        const id = capabilityIds[capability] ?? capability;
+        return { id, name: id };
+      });
+    return {
+      targetId: target.id,
+      kind: target.kind,
+      deployment: inspection.deployment,
+      resolution: inspection.resolution,
+      resources: {
+        tools: inspection.tools,
+        knowledge: inspection.knowledge,
+        knowledgeBindingsVerified: inspection.knowledgeBindingsVerified,
+        approvalPolicies: inspection.approvalPolicies,
+        approvalPoliciesVerified: inspection.approvalPoliciesVerified,
+        builtinTools: inspection.builtinTools,
+        evidenceCapabilities,
+        limitations: inspection.limitations,
+      },
+      observedAt: inspection.observedAt,
+      warnings: inspection.warnings,
+      unverified: inspection.unverified,
+      limitations: inspection.limitations,
+    };
   });
 
   app.put("/api/workspaces/:workspaceId/targets/:targetId", async (request) => {
@@ -652,15 +958,26 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const ctx = await canRun(request, workspaceId);
     const body = z
       .object({
-        suiteId: z.uuid(),
+        suiteId: z.uuid().optional(),
+        suite: z
+          .object({
+            name: z.string().trim().min(1).max(120),
+            description: z.string().max(2000).optional(),
+            cases: z.array(z.unknown()).max(500).optional(),
+            requirements: z.array(z.unknown()).max(200).optional(),
+            tasks: z.array(z.unknown()).max(500).optional(),
+          })
+          .optional(),
         targetId: z.uuid(),
         idempotencyKey: z.string().trim().min(1).max(120).optional(),
+        concurrency: z.number().int().min(1).max(50).optional(),
         runnerId: z.string().trim().min(1).max(64).optional(),
         environmentId: z.string().trim().min(1).max(120).optional(),
         environmentRevision: z.number().int().positive().optional(),
         profileId: z.string().trim().min(1).max(120).optional(),
         profileRevision: z.number().int().positive().optional(),
         providerConnectionId: z.string().trim().min(1).max(120).optional(),
+        allowPartial: z.boolean().optional(),
         installation: z
           .object({
             id: z.string().trim().min(1).max(200),
@@ -732,16 +1049,114 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         throw badRequest("Ephemeral and persistent environments require a pinned profileId", "ENVIRONMENT_PROFILE_REQUIRED");
       }
     }
-    const result = await store.createRun({
-      workspaceId,
-      suiteId: body.suiteId,
-      targetId: body.targetId,
-      idempotencyKey,
-      createdBy: ctx.account.id,
-      createdByEmail: ctx.account.email,
-      createdByName: ctx.account.displayName,
-      privateRunnerId,
-    });
+    let admissionPayload: {
+      requestedTaskIds?: string[];
+      executedTaskIds?: string[];
+      skippedTasks?: RunRecord["skippedTasks"];
+      coverage?: RunCoverage;
+      admission?: RunRecord["admission"];
+      pinnedResources?: RunRecord["pinnedResources"];
+    } = {};
+    const targetForAdmission = await store.getTarget(workspaceId, body.targetId);
+    if (!targetForAdmission) throw notFound("Target");
+    const existingIdempotentRun = idempotencyKey
+      ? await store.getRunByIdempotencyKey(workspaceId, idempotencyKey)
+      : null;
+    if (existingIdempotentRun) {
+      return reply.code(200).send({ run: existingIdempotentRun, created: false });
+    }
+    let ephemeralSuiteId: string | null = null;
+    let suiteForAdmission: SuiteRecord | null = null;
+    if (body.suite) {
+      if (body.suiteId) throw badRequest("Provide either suiteId or suite, not both", "SUITE_AMBIGUOUS");
+      const prepared = prepareSuiteWrite(body.suite);
+      suiteForAdmission = await store.createSuite({
+        workspaceId,
+        name: body.suite.name,
+        description: body.suite.description ?? "",
+        cases: prepared.cases ?? [],
+        requirements: prepared.requirements ?? [],
+        tasks: prepared.tasks ?? [],
+        ephemeral: true,
+        createdBy: ctx.account.id,
+      });
+      ephemeralSuiteId = suiteForAdmission.id;
+    } else {
+      if (!body.suiteId) throw badRequest("suiteId or suite is required", "SUITE_REQUIRED");
+      suiteForAdmission = await store.getSuite(workspaceId, body.suiteId);
+      if (!suiteForAdmission) throw notFound("Suite");
+    }
+    const discardEphemeralSuite = async () => {
+      if (!ephemeralSuiteId) return;
+      await store.deleteSuite(workspaceId, ephemeralSuiteId).catch(() => undefined);
+    };
+    try {
+      if (targetForAdmission.kind === "nexus" || suiteRequiresNativeAdmission(suiteForAdmission)) {
+        const { readiness, inspection } = await evaluateTargetReadiness({
+          store,
+          secretKey,
+          workspaceId,
+          suite: suiteForAdmission,
+          suiteVersion: suiteForAdmission.version,
+          target: targetForAdmission,
+          ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        });
+        const admission = admitReadiness({
+          suite: suiteForAdmission,
+          readiness,
+          allowPartial: body.allowPartial === true,
+        });
+        if (!admission.admitted) {
+          const code = admission.errorCode ?? "READINESS_BLOCKED";
+          const message =
+            code === "NO_ELIGIBLE_TASKS"
+              ? "No eligible tasks are ready for this target"
+              : code === "EMPTY_SELECTION"
+                ? "Suite has no tasks to run"
+                : code === "INVALID_SELECTION"
+                  ? "Task selection is invalid"
+                  : "Suite is not ready for this target";
+          throw readinessConflict(code, message, readiness, admission.blockers);
+        }
+        admissionPayload = {
+          requestedTaskIds: admission.originalTaskIds,
+          executedTaskIds: admission.executedTaskIds,
+          skippedTasks: admission.skippedTasks,
+          coverage: {
+            selected: admission.originalTaskIds.length,
+            executed: admission.executedTaskIds.length,
+            skipped: admission.skippedTasks.length,
+            complete:
+              admission.skippedTasks.length === 0 &&
+              admission.executedTaskIds.length === admission.originalTaskIds.length,
+            skippedTaskIds: admission.skippedTasks.map((task) => task.taskId),
+          },
+          admission,
+          pinnedResources: pinnedResourcesForInspection(inspection),
+        };
+      }
+    } catch (error) {
+      await discardEphemeralSuite();
+      throw error;
+    }
+    let result: Awaited<ReturnType<SpectraStore["createRun"]>>;
+    try {
+      result = await store.createRun({
+        workspaceId,
+        suiteId: suiteForAdmission.id,
+        targetId: body.targetId,
+        idempotencyKey,
+        ...(body.concurrency !== undefined ? { concurrency: body.concurrency } : {}),
+        createdBy: ctx.account.id,
+        createdByEmail: ctx.account.email,
+        createdByName: ctx.account.displayName,
+        privateRunnerId,
+        ...admissionPayload,
+      });
+    } catch (error) {
+      await discardEphemeralSuite();
+      throw error;
+    }
     if (installationSnapshot) {
       const blockers = installationSnapshotMatchesTarget(installationSnapshot, {
         id: result.run.targetSnapshot.id,
@@ -787,6 +1202,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
         suiteId: result.run.suiteId,
         targetId: result.run.targetId,
         totalCases: result.run.totalCases,
+        concurrency: result.run.concurrency,
         ...(body.environmentId ? { environmentId: body.environmentId } : {}),
         ...(installationSnapshot ? { installationId: installationSnapshot.id } : {}),
         ...(privateRunnerId ? { executionMode: "private", runnerId: privateRunnerId } : {}),
@@ -1302,6 +1718,8 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   registerLibraryRoutes(app, workflowDeps);
   registerQualityRoutes(app, workflowDeps);
   registerConnectionRoutes(app, workflowDeps);
+  registerProviderCatalogueRoutes(app, workflowDeps);
+  registerToolCatalogueRoutes(app, workflowDeps);
   registerRunnerRoutes(app, workflowDeps);
   registerIntegrationRoutes(app, workflowDeps);
   registerEnvironmentRoutes(app, workflowDeps);

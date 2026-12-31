@@ -16,6 +16,7 @@ import type {
 } from "@kasitek/evals-contracts";
 import type { StoredToolConfig } from "@kasitek/evals-core";
 import type { ProfileInstallationAttemptRecord, ProfileInstallationRecord } from "./profile-installation-core.js";
+import { resolveToolCatalogueSelection } from "./tool-catalogue.js";
 
 interface EnvironmentLeaseFilter {
   workspaceId?: string;
@@ -360,9 +361,12 @@ export class SpectraEvalStoreView {
         }
       : { model: typeof modelValue === "string" && modelValue.trim() ? modelValue.trim() : "openrouter/free" };
     const declaredTools = Array.isArray(draft.tools) ? draft.tools : [];
+    const toolCatalogueIds = stringList(draft.toolCatalogueIds);
+    const resolvedCatalogue = resolveToolCatalogueSelection(toolCatalogueIds);
     const builtinTools = [...new Set([
       ...(Array.isArray(draft.builtinTools) ? draft.builtinTools.map(String) : []),
       ...declaredTools.filter((entry): entry is string => typeof entry === "string"),
+      ...resolvedCatalogue.builtinTools,
     ])];
     const objectTools = declaredTools.filter(
       (entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry),
@@ -371,7 +375,10 @@ export class SpectraEvalStoreView {
     const toolBindings = parseToolBindings(draft.toolBindings);
     const toolRefs = stringList(draft.toolRefs);
     const mcpConnectionConfigIds = stringList(draft.mcpConnectionConfigIds);
-    const mcpCatalogueIds = stringList(draft.mcpCatalogueIds);
+    const mcpCatalogueIds = [...new Set([
+      ...stringList(draft.mcpCatalogueIds),
+      ...resolvedCatalogue.mcpCatalogueIds,
+    ])];
     const knowledgeBases = parseKnowledgeBases(draft.knowledgeBases);
     const webSearchProvider =
       draft.webSearchProvider === "tavily" || draft.webSearchProvider === "brave" || draft.webSearchProvider === "exa"
@@ -384,6 +391,9 @@ export class SpectraEvalStoreView {
     const metadata = {
       ...(isRecord(draft.metadata) ? draft.metadata : {}),
       spectraRuntimeKind: runtimeKind,
+      ...(resolvedCatalogue.unknownIds.length > 0
+        ? { spectraUnknownToolCatalogueIds: resolvedCatalogue.unknownIds }
+        : {}),
     } as JsonObject;
     const agent: StoredAgentConfig = {
       name: String(draft.name ?? profileData.name ?? profileId),

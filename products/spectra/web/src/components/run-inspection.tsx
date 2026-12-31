@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChatMessageContent, Conversation } from "@kasitek-labs/ui/chat";
 import { CodeBlock } from "@kasitek-labs/ui/code";
 import { Disclosure } from "@kasitek-labs/ui/disclosure";
-import type { RunComparison, Trial } from "../lib/types";
+import type { Grade, RunComparison, Trial } from "../lib/types";
 import { toolCallAvailability, trajectoryFromExecution, type InspectionTrajectory } from "../lib/trajectory";
 import { normalizeVerifications } from "../lib/verification";
 import type { VerifierAssertionResult } from "../lib/types";
@@ -47,8 +47,20 @@ export interface InspectionTrial {
   actual?: string | null;
   status: string;
   passed?: boolean | null;
-  grades: Array<{ passed: boolean; message: string; status?: string }>;
+  grades: Array<{
+    passed: boolean;
+    message: string;
+    status?: string;
+    graderType?: string;
+    label?: string;
+    weight?: number;
+    hardGate?: boolean;
+    evidence?: Record<string, unknown>;
+    blocker?: { code: string; message: string };
+  }>;
   error?: string | null;
+  errorKind?: string | null;
+  setupError?: string | null;
   attempt?: string | number | null;
   latencyMs?: number | null;
   costUsd?: number | null;
@@ -119,8 +131,19 @@ export function inspectionTrialFromManaged(trial: Trial, graderLabel?: string, r
     actual: execution && typeof execution.finalOutput === "string" && execution.finalOutput.length > 0 ? execution.finalOutput : trial.actual,
     status: trial.status,
     passed: trial.passed,
-    grades: trial.grades.map((grade) => ({ passed: grade.passed, message: grade.message })),
+    grades: trial.grades.map((grade: Grade) => ({
+      passed: grade.passed,
+      message: grade.message,
+      ...(grade.graderType ? { graderType: grade.graderType } : {}),
+      ...(grade.label ? { label: grade.label } : {}),
+      ...(typeof grade.weight === "number" ? { weight: grade.weight } : {}),
+      ...(grade.hardGate !== undefined ? { hardGate: grade.hardGate } : {}),
+      ...(grade.evidence ? { evidence: grade.evidence } : {}),
+      ...(grade.blocker ? { blocker: grade.blocker } : {}),
+    })),
     error: trial.error,
+    errorKind: trial.errorKind ?? (trial.setupError ? "setup" : null),
+    setupError: trial.setupError ?? null,
     attempt: trial.attempt,
     latencyMs: typeof latency === "number" ? latency : null,
     costUsd: typeof cost === "number" ? cost : null,
@@ -141,10 +164,21 @@ export function inspectionTrialFromRaw(raw: Record<string, unknown>, index: numb
   const metrics = { ...rec(raw.metrics), ...rec(execution.metrics) };
   const grades = arr(raw.grades).map((item) => {
     const grade = rec(item);
+    const blocker = rec(grade.blocker);
     return {
       passed: grade.passed === true,
       message: str(grade.message ?? grade.reason ?? grade.label ?? grade.type, "grade"),
       ...(grade.status ? { status: str(grade.status) } : {}),
+      ...(grade.graderType || grade.type ? { graderType: str(grade.graderType ?? grade.type) } : {}),
+      ...(grade.label ? { label: str(grade.label) } : {}),
+      ...(typeof grade.weight === "number" ? { weight: grade.weight } : {}),
+      ...(typeof grade.hardGate === "boolean" ? { hardGate: grade.hardGate } : {}),
+      ...(grade.evidence && typeof grade.evidence === "object" && !Array.isArray(grade.evidence)
+        ? { evidence: grade.evidence as Record<string, unknown> }
+        : {}),
+      ...(blocker.message || blocker.code
+        ? { blocker: { code: str(blocker.code, "grader_blocked"), message: str(blocker.message ?? blocker.code) } }
+        : {}),
     };
   });
   const messagesRaw = Array.isArray(execution.transcript)
@@ -204,6 +238,8 @@ export function inspectionTrialFromRaw(raw: Record<string, unknown>, index: numb
     passed: raw.passed === true,
     grades,
     error: raw.error || execution.error ? errorMessage(raw.error || execution.error) : null,
+    errorKind: raw.errorKind !== undefined ? str(raw.errorKind) : raw.setupError ? "setup" : null,
+    setupError: typeof raw.setupError === "string" ? raw.setupError : null,
     attempt: (() => {
       const candidate = raw.attempts ?? raw.attempt ?? raw.trial ?? 1;
       return typeof candidate === "number" || typeof candidate === "string" ? candidate : 1;
@@ -224,11 +260,14 @@ export function TrialInspectCard({
   trial,
   classification,
   onDownloadTrajectory,
+  trajectoryDefaultOpen,
 }: {
   trial: InspectionTrial;
   classification?: string;
   onDownloadTrajectory?: () => void;
+  trajectoryDefaultOpen?: boolean;
 }) {
+  const [trajectoryOpen, setTrajectoryOpen] = useState(trajectoryDefaultOpen === true);
   const failed = trial.status === "failed" || trial.status === "error" || trial.passed === false;
   const passed = trial.status === "passed" || trial.passed === true;
   return (
@@ -267,8 +306,25 @@ export function TrialInspectCard({
           <ul className="grade-list">
             {trial.grades.map((grade, index) => (
               <li key={index} className={grade.passed ? "grade pass" : "grade fail"}>
-                {grade.passed ? "Pass" : "Fail"} · {grade.message}
-                {grade.status && !grade.passed ? ` (${grade.status})` : ""}
+                <div className="chip-row" style={{ margin: "0 0 4px" }}>
+                  <span>{grade.passed ? "Pass" : "Fail"}</span>
+                  {grade.label ? <strong>{grade.label}</strong> : null}
+                  {grade.graderType ? <span className="chip">{grade.graderType.replaceAll("_", " ")}</span> : null}
+                  {grade.hardGate ? <span className="chip">hard gate</span> : null}
+                  {typeof grade.weight === "number" && grade.weight !== 1 ? <span className="chip">weight {grade.weight}</span> : null}
+                  {grade.status && !grade.passed ? <span className="chip">{grade.status}</span> : null}
+                </div>
+                <div>{grade.message}</div>
+                {grade.blocker ? (
+                  <Notice tone="warning">
+                    Blocked ({grade.blocker.code}): {grade.blocker.message}
+                  </Notice>
+                ) : null}
+                {grade.evidence && Object.keys(grade.evidence).length > 0 ? (
+                  <Disclosure className="run-log" summaryClassName="muted small" summary="Grader evidence">
+                    <CodeBlock code={formatTraceValue(grade.evidence)} language="json" copyable={false} />
+                  </Disclosure>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -277,7 +333,17 @@ export function TrialInspectCard({
         )}
         <TrialVerificationList verifications={trial.verifications} />
       </section>
-      {trial.error ? <Notice tone="error">{trial.error}</Notice> : null}
+      {trial.setupError ? (
+        <Notice tone="error">
+          <strong>Setup error:</strong> {trial.setupError}
+        </Notice>
+      ) : null}
+      {trial.error ? (
+        <Notice tone="error">
+          {trial.errorKind ? <strong>{trial.errorKind === "setup" ? "Setup error" : trial.errorKind.replaceAll("_", " ")}: </strong> : null}
+          {trial.error}
+        </Notice>
+      ) : null}
       {trial.runtimeInfo ? (() => {
         const info = rec(trial.runtimeInfo);
         const evidence = rec(info.runtimeEvidence);
@@ -344,6 +410,8 @@ export function TrialInspectCard({
         className="run-log trajectory-details"
         data-testid="trial-trajectory-details"
         summaryClassName="muted small"
+        open={trajectoryOpen}
+        onToggle={(event) => setTrajectoryOpen(event.currentTarget.open)}
         summary={
           <>
             Trajectory · {trial.trajectory.steps.length} step{trial.trajectory.steps.length === 1 ? "" : "s"} ·{" "}
@@ -403,6 +471,117 @@ export function TrialInspectCard({
         <CodeBlock code={JSON.stringify(trial.raw, null, 2)} language="json" copyable={false} />
       </Disclosure>
     </article>
+  );
+}
+
+export function RunCoveragePanel({
+  coverage,
+  skippedTasks,
+  admission,
+  executionRecheck,
+}: {
+  coverage?: unknown;
+  skippedTasks?: unknown;
+  admission?: unknown;
+  executionRecheck?: unknown;
+}) {
+  const cov = rec(coverage);
+  const hasCoverage = Object.keys(cov).length > 0;
+  const selected = typeof cov.selected === "number" ? cov.selected : null;
+  const executed = typeof cov.executed === "number" ? cov.executed : null;
+  const skipped = typeof cov.skipped === "number" ? cov.skipped : 0;
+  const complete = cov.complete === true;
+  const tasks = arr(skippedTasks).map(rec).filter((entry) => entry.taskId || entry.title);
+  const admissionRec = rec(admission);
+  const recheck = rec(executionRecheck);
+  const admissionBlockers = arr(admissionRec.blockers).map(rec);
+  const recheckReasons = [...arr(recheck.blockers), ...arr(recheck.reasons)].map((reason) => {
+    if (typeof reason === "string") return reason;
+    const entry = rec(reason);
+    return [entry.code, entry.message ?? entry.reason].filter(Boolean).join(": ") || JSON.stringify(reason);
+  });
+  if (!hasCoverage && tasks.length === 0 && Object.keys(admissionRec).length === 0 && Object.keys(recheck).length === 0) return null;
+  const incomplete = hasCoverage && (!complete || skipped > 0);
+  return (
+    <section className="panel stack-sm" aria-label="Run coverage and admission">
+      <div className="panel-head">
+        <h2>Coverage &amp; admission</h2>
+        {hasCoverage ? <StatusPill status={incomplete ? "partial" : "complete"} /> : null}
+      </div>
+      {hasCoverage ? (
+        <div className="chip-row" style={{ margin: 0 }}>
+          {selected !== null ? <span className="chip">{selected} selected</span> : null}
+          {executed !== null ? <span className="chip">{executed} executed</span> : null}
+          <span className={`chip ${skipped > 0 ? "chip-regressed" : ""}`}>{skipped} skipped</span>
+          <span className="chip">{complete ? "complete" : "incomplete"}</span>
+        </div>
+      ) : null}
+      {incomplete ? (
+        <Notice tone="warning">
+          <strong>Incomplete coverage.</strong> {executed ?? "Some"} of {selected ?? "the selected"} task(s) executed; {skipped} skipped. The
+          pass rate covers executed tasks only.
+        </Notice>
+      ) : null}
+      {tasks.length > 0 ? (
+        <div>
+          <h3>Skipped tasks</h3>
+          <ul className="simple-list">
+            {tasks.map((task, index) => {
+              const reasons = arr(task.reasons).map((reason) => {
+                if (typeof reason === "string") return reason;
+                const entry = rec(reason);
+                return [entry.code, entry.message].filter(Boolean).join(": ");
+              }).filter(Boolean);
+              return (
+                <li key={`${String(task.taskId ?? index)}-${index}`} className="small">
+                  <StatusPill status={String(task.status ?? "skipped")} /> <strong>{str(task.title ?? task.taskId, "Task")}</strong>{" "}
+                  <code className="muted">{str(task.taskId)}</code>
+                  {reasons.length > 0 ? <span className="muted"> · {reasons.join("; ")}</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+      {Object.keys(admissionRec).length > 0 ? (
+        <Disclosure className="run-log" summaryClassName="muted small" summary={`Submission admission · ${str(admissionRec.status, "recorded")}`}>
+          <div className="stack-sm">
+            {admissionBlockers.length > 0 ? (
+              <ul className="simple-list">
+                {admissionBlockers.map((blocker, index) => (
+                  <li key={index} className="small">
+                    <strong>{str(blocker.code, "blocked")}</strong>: {str(blocker.message)}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted small">Admission recorded no blockers.</p>
+            )}
+            <Disclosure className="run-log" summaryClassName="muted small" summary="Admission record">
+              <CodeBlock code={formatTraceValue(admission)} language="json" copyable={false} />
+            </Disclosure>
+          </div>
+        </Disclosure>
+      ) : null}
+      {Object.keys(recheck).length > 0 ? (
+        <Disclosure className="run-log" summaryClassName="muted small" summary="Execution recheck">
+          <div className="stack-sm">
+            {recheckReasons.length > 0 ? (
+              <ul className="simple-list">
+                {recheckReasons.map((reason, index) => (
+                  <li key={index} className="small">
+                    {reason}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <Disclosure className="run-log" summaryClassName="muted small" summary="Execution recheck record">
+              <CodeBlock code={formatTraceValue(executionRecheck)} language="json" copyable={false} />
+            </Disclosure>
+          </div>
+        </Disclosure>
+      ) : null}
+    </section>
   );
 }
 

@@ -31,7 +31,7 @@ export function LandingPage() {
           - (.57 * bell(x, .76 - .18 * z, .134 + .04 * z)
             + .29 * bell(x, .15 + .24 * z, .16)
             + .23 * bell(x, 1.07, .17)) * (.74 + .22 * cos(z * 5.6))) * (1 - z);
-      const ink = "#191b12";
+      const ink = "#182522";
       const pitch = w < 600 ? 4.1 : 5.2;
       ctx.fillStyle = ink;
       for (let j = 0; j < 78; j++) {
@@ -62,7 +62,7 @@ export function LandingPage() {
       ctx.moveTo(x, yy - 8);
       ctx.lineTo(x, Math.max(10, yy - 37));
       ctx.stroke();
-      ctx.fillStyle = "#ed4a1b";
+      ctx.fillStyle = "#d75e33";
       ctx.beginPath();
       ctx.arc(x, yy, w < 600 ? 5 : 7, 0, Math.PI * 2);
       ctx.fill();

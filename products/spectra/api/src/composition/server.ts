@@ -28,6 +28,7 @@ async function main(): Promise<void> {
       store,
       evidenceStore,
       productTelemetry,
+      capacity: config.workerCapacity,
       billing: spectraBillingClient(),
       markupBps: spectraMarkupBps(),
       isClaimingEnabled: () => config.maintenanceMode === "off",

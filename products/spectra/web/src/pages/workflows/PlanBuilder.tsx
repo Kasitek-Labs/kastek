@@ -283,7 +283,7 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             })()}
           </div>
           <Label className="field" style={{ minWidth: 150 }}>
-            <span>Max regressed cases</span>
+            <span>Max regressed tasks</span>
             <Input
               type="number"
               min={0}
@@ -579,14 +579,14 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="approved">Approved baseline</SelectItem>
-              <SelectItem value="known-good-run">Known-good run</SelectItem>
+              <SelectItem value="known-good-run">Known-good job</SelectItem>
               <SelectItem value="none">No baseline</SelectItem>
             </SelectContent>
           </Select>
         </div>
         {baselineSource.mode === "known-good-run" ? (
           <Label className="field field-grow">
-            <span>Known-good run ID</span>
+            <span>Known-good job ID</span>
             <Input
               value={String(baselineSource.knownGoodRunId ?? "")}
               disabled={disabled}
@@ -595,7 +595,7 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
                   draft.baselineSource = { ...asRecord(draft.baselineSource), knownGoodRunId: event.target.value };
                 })
               }
-              aria-label="Direct plan known-good run"
+              aria-label="Direct plan known-good job"
             />
           </Label>
         ) : null}
@@ -650,12 +650,12 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
           />
         </Label>
         <Label className="field field-grow">
-          <span>Mandatory cases (comma-separated)</span>
+          <span>Mandatory tasks (comma-separated)</span>
           <Input
             value={asStringList(gateRules.mandatoryCases).join(", ")}
             disabled={disabled}
             onChange={(event) => updateGate("mandatoryCases", splitList(event.target.value))}
-            aria-label="Direct plan mandatory cases"
+            aria-label="Direct plan mandatory tasks"
           />
         </Label>
         <div className="field-check">
@@ -665,7 +665,7 @@ export function PlanBuilder({ mode, config, disabled = false, onChange }: PlanBu
             disabled={disabled}
             onCheckedChange={(checked) => updateGate("requireConfirmationForFlaky", checked === true)}
           />
-          <Label htmlFor="direct-plan-confirm-flaky">Confirm flaky cases</Label>
+          <Label htmlFor="direct-plan-confirm-flaky">Confirm flaky tasks</Label>
         </div>
       </div>
       <div className="field-row">

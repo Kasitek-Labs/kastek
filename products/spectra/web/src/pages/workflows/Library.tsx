@@ -359,7 +359,7 @@ function GradersTab() {
           <strong>Grader library is hosted-only.</strong> Direct self-hosted servers do not expose grader CRUD, qualification, invalidation,
           or recalibration endpoints. The old direct console's grader creation was local-only and never persisted.
           <div className="small" style={{ marginTop: 4 }}>
-            Replacement: deterministic graders on direct servers are defined per case in suite files (<code>grader.type</code>:
+            Replacement: deterministic graders on direct servers are defined per task in suite files (<code>grader.type</code>:
             <code> equals</code>, <code>contains</code>, or <code>regex</code>). Hosted workspaces additionally support library graders
             with qualification history.
           </div>
@@ -784,7 +784,7 @@ function TargetsTab() {
                 {suites.length === 0 ? <SelectItem value={ANY_FILTER}>No suites available</SelectItem> : null}
                 {suites.map((suite) => (
                   <SelectItem key={suite.id} value={suite.id}>
-                    {suite.name} · {suite.cases.length} case(s)
+                    {suite.name} · {suite.cases.length} task(s)
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -885,7 +885,7 @@ export function LibraryPage() {
       {client.capabilities.graders ? (
         <p className="muted small">Hosted deterministic grader library active.</p>
       ) : (
-        <p className="muted small">Direct mode: deterministic graders live per case in suite files.</p>
+        <p className="muted small">Direct mode: deterministic graders live per task in suite files.</p>
       )}
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList aria-label="Library sections">

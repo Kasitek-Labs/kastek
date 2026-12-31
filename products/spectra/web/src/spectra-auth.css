@@ -4,8 +4,8 @@
   min-height: 100svh;
   display: flex;
   flex-direction: column;
-  background: #f3f2c8;
-  color: #191b12;
+  background: #f8f7f2;
+  color: #182522;
   font: 15px/1.5 "Geist Evals", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -43,7 +43,7 @@
   justify-content: space-between;
   gap: 20px;
   padding: 29px 0;
-  border-bottom: 1px solid #1c1d1680;
+  border-bottom: 1px solid #e2e0d5;
 }
 
 .spectra-auth .spectra-auth-brand {
@@ -90,16 +90,17 @@
 }
 
 .spectra-auth .spectra-auth-card {
-  width: min(100%, 540px);
-  padding: 40px 36px 34px;
-  border: 1px solid #1c1d1645;
-  border-radius: 4px;
-  background: #f8f7d8;
+  width: min(100%, 450px);
+  padding: 38px 34px 32px;
+  border: 1px solid #e2e0d5;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 12px 36px #18252206;
 }
 
 .spectra-auth .spectra-auth-eyebrow {
   margin-bottom: 12px;
-  color: #c34116;
+  color: #096c59;
   font-size: 11px;
   font-weight: 650;
   letter-spacing: .14em;
@@ -107,11 +108,11 @@
 }
 
 .spectra-auth h1 {
-  color: #191b12;
-  font-size: clamp(36px, 5.2vw, 52px);
+  color: #182522;
+  font-size: clamp(30px, 5vw, 38px);
   font-weight: 515;
-  letter-spacing: -.065em;
-  line-height: 1.02;
+  letter-spacing: -.05em;
+  line-height: 1.12;
   text-wrap: balance;
 }
 
@@ -123,9 +124,9 @@
   width: 100%;
   margin-top: 28px;
   padding: 15px 22px;
-  border-radius: 3px;
-  background: #191b12;
-  color: #fbf9da;
+  border-radius: 10px;
+  background: #182522;
+  color: #fff;
   font-size: 15.5px;
   font-weight: 490;
   letter-spacing: -.025em;
@@ -133,7 +134,7 @@
 }
 
 .spectra-auth .spectra-auth-primary:hover {
-  background: #424631;
+  background: #30463e;
 }
 
 .spectra-auth .spectra-auth-primary svg {
@@ -141,14 +142,17 @@
 }
 
 .spectra-auth .spectra-auth-hint {
-  margin-top: 16px;
-  color: #62644f;
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid #eeede7;
+  color: #66716b;
   font-size: 12.5px;
   line-height: 1.5;
 }
 
 .spectra-auth .spectra-auth-base {
-  background: #191b12;
+  border-top: 1px solid #e2e0d5;
+  background: #f8f7f2;
 }
 
 .spectra-auth footer {
@@ -158,7 +162,7 @@
   justify-content: space-between;
   gap: 12px 20px;
   padding: 21px 0 27px;
-  color: #f3f2c8;
+  color: #66716b;
   font-size: 13px;
   letter-spacing: -.01em;
 }
@@ -208,7 +212,7 @@
   }
 
   .spectra-auth h1 {
-    font-size: 36px;
+    font-size: 32px;
   }
 
   .spectra-auth .spectra-auth-primary {
@@ -230,7 +234,7 @@
 
 .spectra-auth .banner {
   margin-top: 18px;
-  border-radius: 3px;
+  border-radius: 10px;
   font-size: 13px;
   line-height: 1.45;
 }
@@ -255,12 +259,12 @@
 
 .spectra-auth .banner-error {
   background: #ffe0d9;
-  border-color: #c34116;
+  border-color: #096c59;
   color: #7a1c08;
 }
 
 .spectra-auth .spectra-auth-hint a {
-  color: #191b12;
+  color: #182522;
   text-decoration: underline;
   text-underline-offset: 3px;
 }

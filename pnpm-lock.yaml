@@ -977,6 +977,9 @@ importers:
       '@kasitek/evals-targets':
         specifier: file:../vendor/kasitek-evals-targets-0.2.0.tgz
         version: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz
+      '@kasitek/runtime':
+        specifier: 0.1.0
+        version: 0.1.0
       fastify:
         specifier: 5.12.5
         version: 5.12.5
@@ -1020,6 +1023,9 @@ importers:
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@playwright/test':
         specifier: 1.62.1
@@ -2573,20 +2579,24 @@ packages:
       react-dom: ^18.3.1 || ^19.0.0
 
   '@kasitek/evals-contracts@file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz':
-    resolution: {integrity: sha512-vaIKffKjuYQUoScUOd+CBpEzmVAt65hoY5P6PqKZYJiXo4erQT/bzKFzlWafaYPkWfiU24l5ktOT7fvoQHjoSg==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
+    resolution: {integrity: sha512-NFtU2VwXDDiNW/DujtBhcZzs/sqdtK/6OlWzF3aUEO3zMkkHbL+a5ISueujZ0T6RpXDuvj1ar0Vp25a3SNfd5g==, tarball: file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-core@file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz':
-    resolution: {integrity: sha512-uLkGh5bDf5S62Z0HY0l1uzzvl2QLdDhfH7xZYXOpYDmO5QxwUhweYxBYHDsSfSko8xQPexI380aFn71fdiMUJw==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
+    resolution: {integrity: sha512-7b2a2RY+QpEc4KdJ4ZxHLmdWJjsWfjjh3roMd2CjnnVHr0mNcto6LJurQ86MbNQEhHiIlLBSnDSqYeqWkusvFw==, tarball: file:products/spectra/vendor/kasitek-evals-core-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-host@file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz':
-    resolution: {integrity: sha512-Abq1/LkLsKNAK3cQKmvUDe2Ht/RRXekcrTnSki5b7bO4EIpswb89bm2WT72hT4R0C+X97H1HL36s6bqSny6M/A==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    resolution: {integrity: sha512-NKfEVHzuVMuQHvIT2e9DIN+Smdv5VPcZJziONU4knjGxrVtVSCPP3EYcFTnFLobP7k2P9sVK4dVfmCrxncEPoA==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
-    resolution: {integrity: sha512-n1DXalxh4bMhZU6sebq0wXyhzUYLAFSzRUIvtU2SqhHW0yQ8xfI6vaAwI6HPla6XNc23W3wl1xJwLzInad0qLQ==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
+    resolution: {integrity: sha512-Tulli6t2mKioRjJpIKRAOGJD0GPEIhfOgpgGVlYlLXq0/v169oQP5bjCDnWQFddZcIsPs45oe/QO0w2zLWZB7Q==, tarball: file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz}
     version: 0.2.0
+
+  '@kasitek/runtime@0.1.0':
+    resolution: {integrity: sha512-AVxqhKgiPFUyxIOCrsmUNFTCYVxJvOdItJJie8A3MPo9l1vB1ynIlERnKyNWAaZgNBHKDejQwCNeUOcUz1I4VQ==}
+    engines: {node: '>=24'}
 
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
@@ -10379,6 +10389,8 @@ snapshots:
       '@kasitek/evals-contracts': file:products/spectra/vendor/kasitek-evals-contracts-0.2.0.tgz
       ajv: 8.20.0
       yaml: 2.9.1
+
+  '@kasitek/runtime@0.1.0': {}
 
   '@mdx-js/mdx@3.1.1':
     dependencies:

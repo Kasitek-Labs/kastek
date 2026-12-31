@@ -568,6 +568,7 @@
 }
 
 .chat-history-title {
+  max-width: 100%;
   font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
@@ -607,6 +608,7 @@
 .chat-context-meter[data-level="high"] { color: var(--kt-red); }
 
 .chat-history-meta {
+  max-width: 100%;
   font-size: 10px;
   color: var(--kt-muted);
   white-space: nowrap;
@@ -617,6 +619,7 @@
 .chat-history-actions {
   position: relative;
   display: flex;
+  flex: none;
   align-items: center;
   padding-right: 4px;
   opacity: 0;
