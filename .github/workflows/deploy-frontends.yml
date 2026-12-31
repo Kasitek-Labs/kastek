@@ -118,8 +118,8 @@ jobs:
           '
           vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
           # Vercel sensitive variables are pulled as the literal "[SENSITIVE]"
-          # placeholder. Restore the documented public Nexus origins so the
-          # prebuilt package can generate same-origin API rewrites.
+          # placeholder. Restore the documented public Nexus and Spectra origins
+          # so the prebuilt package can generate same-origin API rewrites.
           node -e '
             const fs = require("node:fs");
             const projectValues = {
@@ -133,6 +133,11 @@ jobs:
                 VITE_PRODUCT_CONSOLE_URL: "https://console.kasitek.co.za",
                 VITE_CONSOLE_URL: "https://console.kasitek.co.za",
               },
+              "kasitek-spectra": {
+                SPECTRA_API_PROXY_TARGET: "https://spectra-api.kasitek.co.za",
+                FRONTEND_URL: "https://spectra.kasitek.co.za",
+                VITE_CONSOLE_URL: "https://console.kasitek.co.za",
+              },
             };
             const publicValues = projectValues[process.env.PROJECT_NAME];
             const path = ".vercel/.env.production.local";
@@ -143,7 +148,7 @@ jobs:
               const key = line.slice(0, index).trim();
               const raw = line.slice(index + 1).trim().replace(/^["\x27]|["\x27]$/g, "");
               if (raw !== "[SENSITIVE]") return line;
-              if (key === "VITE_CLOUD_API_BASE") return `${key}=""`;
+              if (key === "VITE_CLOUD_API_BASE" || key === "VITE_SPECTRA_API_BASE") return `${key}=""`;
               if (key in publicValues) return `${key}="${publicValues[key]}"`;
               return line;
             });
