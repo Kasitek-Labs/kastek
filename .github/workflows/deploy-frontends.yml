@@ -106,6 +106,7 @@ jobs:
           test -n "$PROJECT_ID"
           test -n "$VERCEL_TOKEN"
           test -n "$VERCEL_ORG_ID"
+          export VERCEL_PROJECT_ID="$PROJECT_ID"
           mkdir -p .vercel
           node -e '
             const fs = require("node:fs");
