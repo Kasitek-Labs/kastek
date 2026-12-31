@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { decryptSecret, sha256Hex } from "../crypto.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { compareRunToBaseline } from "../engine.js";
+import { casesToCanonicalTasks } from "../native/requirements.js";
 import type { RunComparison, RunRecord, SuiteCase, TrialRecord } from "../types.js";
 import {
   type WorkflowDeps,
@@ -565,7 +566,11 @@ export function registerQualityRoutes(app: FastifyInstance, deps: WorkflowDeps):
     if (!suite) throw notFound("Suite");
     const capturedCase = asRecord(draft.case) as unknown as SuiteCase;
     if (suite.cases.some((item) => item.id === capturedCase.id)) throw conflict("CASE_ID_CONFLICT", `Suite already contains case ${capturedCase.id}`);
-    const updatedSuite = await deps.store.updateSuite(workspaceId, suiteId, { cases: [...suite.cases, capturedCase] });
+    const existingTasks = suite.tasks && suite.tasks.length > 0 ? suite.tasks : casesToCanonicalTasks(suite.cases);
+    const updatedSuite = await deps.store.updateSuite(workspaceId, suiteId, {
+      cases: [...suite.cases, capturedCase],
+      tasks: [...existingTasks, ...casesToCanonicalTasks([capturedCase])],
+    });
     if (!updatedSuite) throw notFound("Suite");
     const timestamp = nowIso();
     const publishedCase = {

@@ -692,6 +692,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       workspaceId,
       suite: suiteInput,
       target,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       ...(body.taskIds ? { selection: { taskIds: body.taskIds } } : {}),
     });
     return { readiness };
@@ -719,6 +720,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       suite,
       suiteVersion: suite.version,
       target,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       ...(body.taskIds ? { selection: { taskIds: body.taskIds } } : {}),
     });
     return { readiness };
@@ -824,7 +826,13 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     await canRead(request, workspaceId);
     const target = await store.getTarget(workspaceId, targetId);
     if (!target) throw notFound("Target");
-    const inspection = await inspectTarget({ store, secretKey, workspaceId, target });
+    const inspection = await inspectTarget({
+      store,
+      secretKey,
+      workspaceId,
+      target,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    });
     const capabilityIds: Record<string, string> = {
       transcript: "transcript",
       toolCalls: "tool_calls",
@@ -1091,6 +1099,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
           suite: suiteForAdmission,
           suiteVersion: suiteForAdmission.version,
           target: targetForAdmission,
+          ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
         });
         const admission = admitReadiness({
           suite: suiteForAdmission,

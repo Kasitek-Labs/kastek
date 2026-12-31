@@ -452,6 +452,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           target: run.targetSnapshot,
           checkedAt: new Date().toISOString(),
           resolveConnection: options.resolveConnection,
+          ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as typeof fetch } : {}),
         });
         await store.setRunExecutionRecheck(run.workspaceId, run.id, recheck);
         if (recheck.status !== "ready") {

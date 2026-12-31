@@ -21,7 +21,7 @@ test("errorMessage includes validation issues and falls back for unknown errors"
     { path: "name", message: "Name is required" },
     { path: "cases.0.id", message: "Case id must be unique" },
   ]);
-  assert.equal(errorMessage(validation), "Invalid request: Name is required; Case id must be unique");
+  assert.equal(errorMessage(validation), "Invalid request: name: Name is required; cases.0.id: Case id must be unique");
   assert.equal(errorMessage(new ApiError(409, "CONFLICT", "Already exists")), "Already exists");
   assert.equal(errorMessage(new Error("plain failure")), "plain failure");
   assert.equal(errorMessage("text failure"), "text failure");

@@ -1,4 +1,4 @@
-import { sha256Json } from "@kasitek/evals-core";
+import { AgentServerClient, sha256Json } from "@kasitek/evals-core";
 import type { PlanSelection, SuiteSpec } from "@kasitek/evals-contracts";
 import { decryptSecret } from "../crypto.js";
 import type { SpectraStore } from "../store/types.js";
@@ -100,6 +100,59 @@ type ConnectionResolver = (
   connectionId: string,
 ) => Promise<{ baseUrl: string; token: string } | null>;
 
+/**
+ * The shared AgentServerClient uses the global fetch. Keep inspection on the
+ * same injectable fetch implementation as the rest of the API so outbound
+ * readiness checks obey the configured transport and remain testable.
+ */
+function agentServerClient(input: {
+  baseUrl: string;
+  apiKey: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): AgentServerClient {
+  const client = new AgentServerClient({
+    baseUrl: input.baseUrl,
+    apiKey: input.apiKey,
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  if (!input.fetchImpl) return client;
+  const fetchImpl = input.fetchImpl;
+  const timeoutMs = input.timeoutMs ?? 30_000;
+  const baseUrl = client.baseUrl;
+  const headers = { authorization: `Bearer ${input.apiKey}` };
+  const request = async (path: string, init: RequestInit = {}) => {
+    const response = await fetchImpl(new URL(path, baseUrl), {
+      ...init,
+      headers: {
+        ...headers,
+        ...(init.body ? { "content-type": "application/json" } : {}),
+        ...init.headers,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await response.text();
+    let payload: unknown = text;
+    try {
+      payload = text ? JSON.parse(text) : {};
+    } catch {
+      // Plain text response.
+    }
+    if (!response.ok) {
+      const object = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+      const error = object.error && typeof object.error === "object" ? (object.error as Record<string, unknown>) : {};
+      const message =
+        typeof error.message === "string" && error.message.trim()
+          ? error.message.trim()
+          : `HTTP ${response.status}`;
+      throw new Error(`Agent server ${path}: ${message}`);
+    }
+    return { response, payload };
+  };
+  (client as unknown as { request: typeof request }).request = request;
+  return client;
+}
+
 export async function inspectNexusTarget(input: {
   store: SpectraStore;
   secretKey: Buffer | null;
@@ -107,6 +160,7 @@ export async function inspectNexusTarget(input: {
   target: TargetRecord;
   observedAt?: string;
   resolveConnection?: ConnectionResolver;
+  fetchImpl?: typeof fetch;
 }): Promise<AgentDeploymentInspection> {
   const config = input.target.config as NexusTargetConfig;
   const connection = input.resolveConnection
@@ -128,11 +182,11 @@ export async function inspectNexusTarget(input: {
     });
   }
   return inspectAgentServerDeployment({
-    connection: {
-      id: config.connectionId,
+    client: agentServerClient({
       baseUrl: connection.baseUrl,
       apiKey: connection.token,
-    },
+      ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+    }),
     connectionId: config.connectionId,
     agentId: config.agentId,
     versionId: config.versionId,
@@ -149,6 +203,7 @@ export async function inspectTarget(input: {
   target: TargetRecord;
   observedAt?: string;
   resolveConnection?: ConnectionResolver;
+  fetchImpl?: typeof fetch;
 }): Promise<AgentDeploymentInspection> {
   if (input.target.kind !== "nexus") {
     return unresolvedInspection({
@@ -204,6 +259,7 @@ export async function evaluateTargetReadiness(input: {
   selection?: PlanSelection;
   observedAt?: string;
   resolveConnection?: ConnectionResolver;
+  fetchImpl?: typeof fetch;
 }): Promise<{ readiness: ReadinessResult; inspection: AgentDeploymentInspection }> {
   const inspection = await inspectTarget({
     store: input.store,
@@ -212,6 +268,7 @@ export async function evaluateTargetReadiness(input: {
     target: input.target,
     ...(input.observedAt ? { observedAt: input.observedAt } : {}),
     ...(input.resolveConnection ? { resolveConnection: input.resolveConnection } : {}),
+    ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
   });
   const suite = nativeSuiteSpecFor(input.suite);
   const readiness = evaluateSuiteReadiness({
@@ -273,6 +330,7 @@ export async function recheckRunReadiness(input: {
   target: Pick<TargetRecord, "id" | "name" | "kind" | "config">;
   checkedAt?: string;
   resolveConnection?: ConnectionResolver;
+  fetchImpl?: typeof fetch;
 }): Promise<{ recheck: WorkerRecheckResult; inspection?: AgentDeploymentInspection; readiness?: ReadinessResult }> {
   const checkedAt = input.checkedAt ?? new Date().toISOString();
   const suite = input.run.suiteSnapshot;
@@ -288,6 +346,7 @@ export async function recheckRunReadiness(input: {
     selection,
     observedAt: checkedAt,
     ...(input.resolveConnection ? { resolveConnection: input.resolveConnection } : {}),
+    ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
   });
   const reasons: Array<{ code: string; message: string }> = [];
   const pinned = input.run.pinnedResources;
