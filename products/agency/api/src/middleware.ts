@@ -218,7 +218,7 @@ export async function extractTenantUserSession(
   if (!tenantToken && partnerToken) {
     const partner = (
       await context.pool.query(
-        `SELECT s.expires_at,s.last_used_at,p.status AS partner_status,p.email_verified,
+        `SELECT s.expires_at,s.last_used_at,p.id AS partner_id,p.status AS partner_status,p.email_verified,
                 u.id AS tenant_user_id,u.email,u.name,u.status AS user_status,w.id AS workspace_id,w.slug AS workspace_slug
          FROM agency_partner_sessions s
          JOIN agency_partners p ON p.id=s.partner_id
@@ -245,6 +245,7 @@ export async function extractTenantUserSession(
         [partner.tenant_user_id],
       )).rows.map((row) => row.role),
       agency_partner: true,
+      partner_id: partner.partner_id ?? null,
     };
   }
   const token = extractTenantSessionToken(request, context);
@@ -273,6 +274,7 @@ export async function extractTenantUserSession(
       )
     ).rows.map((row) => row.role),
     agency_partner: false,
+    partner_id: null,
   };
 }
 export async function extractTenantClientUserSession(

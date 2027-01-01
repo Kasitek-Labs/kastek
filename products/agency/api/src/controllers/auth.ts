@@ -20,6 +20,7 @@ export interface TenantUserPayload {
   name: string | null;
   roles: string[];
   agencyPartner: boolean;
+  partnerId: string | null;
 }
 export const newToken = () => randomBytes(48).toString('base64url');
 export function cookieOptions(
@@ -184,6 +185,7 @@ export async function authenticateTenantUser(
       name: user.name,
       roles: await tenantRoles(context.pool, user.id),
       agencyPartner: false,
+      partnerId: null,
     },
     token,
   ];
@@ -199,6 +201,7 @@ export function sessionPayload(
     name: session.name,
     roles: session.roles,
     agencyPartner: session.agency_partner,
+    partnerId: session.partner_id ?? null,
   };
 }
 export function loginInput(body: unknown): { email: string; password: string } {

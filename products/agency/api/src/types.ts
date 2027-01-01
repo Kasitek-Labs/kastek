@@ -21,6 +21,7 @@ export interface TenantUserSessionContext {
   name: string | null;
   roles: string[];
   agency_partner: boolean;
+  partner_id: string | null;
 }
 export interface TenantAccessContext {
   workspace_id: string;

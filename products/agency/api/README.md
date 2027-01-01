@@ -52,6 +52,25 @@ Useful auth and portal settings:
 
 The optional partner OIDC flow needs a separately registered Hydra client and matching callback. Partner sessions retain the provider ID token server-side so RP-initiated logout can send `id_token_hint` with `post_logout_redirect_uri`; the token is never returned by session APIs and is cleared when the session is revoked. Sessions created before the additive `agency_partner_sessions.id_token` migration fall back to the local partner login redirect instead of sending an invalid Hydra logout URL. For all-device logout, configure private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL`. Tenant staff and client accounts remain separate.
 
+## Verified partner payer contexts in Console
+
+Agency exposes internal service-token endpoints for Growth Core's Console bridge:
+
+- `GET /internal/console/partner-contexts`
+- `/internal/console/api/billing/*` (Console-compatible summary, plans, credits, credit packs,
+  activations, spend caps, plan/pack checkout and verify, subscription lifecycle and hosted
+  management link, usage, invoice detail/PDF/resend).
+
+Set `CORE_AGENCY_SERVICE_TOKEN` to the same value as Core's `CORE_AGENCY_SERVICE_TOKEN`. Core
+derives the exact Ory issuer/subject from the signed-in Console session; Agency resolves only an
+active, email-verified `agency_partners` row by that issuer/subject and requires the requested
+canonical context `agency_partner:<partnerId>` to match. It never matches by email or accepts a
+client-selected partner id. Every operation uses Agency's own `BillingClient` (`product:
+"agency"`) against the canonical partner tenant, so one partner account continues to pay for all
+its client workspaces and shares one subscription and wallet. Portal/client sessions have no
+partner row and still receive 401 on the existing tenant billing route. When the token is unset
+the internal endpoints fail closed with 503.
+
 Analytics publication is a separate worker process. To enable it, set these values in the Tenant
 service environment; the token must match the `tenant-platform` credential configured in the
 Analytics service:

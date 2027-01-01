@@ -44,6 +44,7 @@ export interface TenantConfig {
   billing_service_secret: string | null;
   billing_snapshot_secret: string | null;
   billing_enforcement: boolean;
+  core_agency_service_token: string | null;
   env: Record<string, string | undefined>;
 }
 const uint = (value: string | undefined, max: number): number | undefined => {
@@ -119,6 +120,7 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   billing_service_secret:billing_service_secret,
   billing_snapshot_secret:billing_snapshot_secret,
   billing_enforcement:billing_enforcement,
+  core_agency_service_token:optional('CORE_AGENCY_SERVICE_TOKEN'),
   env,
  };
 }
