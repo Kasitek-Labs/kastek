@@ -1021,7 +1021,11 @@ export class MemoryCloudStore implements CloudStore {
     if (input.metadata) {
       record.metadata = { ...record.metadata, ...structuredClone(input.metadata) };
     }
-    if (input.commitCount && record.countStatus === "held") {
+    if (
+      input.commitCount &&
+      record.countReservationId &&
+      (record.countStatus === "held" || record.countStatus === "reconciliation_required")
+    ) {
       record.countStatus = "commit_pending";
       record.countNextAttemptAt = timestamp;
     }

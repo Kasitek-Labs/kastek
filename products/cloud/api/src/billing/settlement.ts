@@ -166,7 +166,7 @@ export async function settleStoredSettlementIntent(input: {
       actualMicroUsd: record.actualMicroUsd,
       meterKey: record.meterKey,
       reference: record.reference,
-      metadata: settlementSettleMetadata(record, { replayedByWorker: true }),
+      metadata: settlementSettleMetadata(record, {}),
     });
   } catch (error) {
     const message = boundedError(error, "settlement failed");
@@ -418,7 +418,10 @@ export async function recoverPendingSettlementIntents(
   const now = options.now ?? new Date();
   const limit = Math.min(500, Math.max(1, options.limit ?? 100));
   const leaseMs = Math.min(600_000, Math.max(1_000, options.leaseMs ?? 60_000));
-  const staleAfterMs = Math.min(86_400_000, Math.max(1_000, options.staleAfterMs ?? 120_000));
+  // Longest configured inference request timeout is 5 minutes; keep the
+  // stale-in-flight window comfortably above it so active streams are not
+  // marked ambiguous while still running.
+  const staleAfterMs = Math.min(86_400_000, Math.max(1_000, options.staleAfterMs ?? 600_000));
   const ambiguous = await store.markStaleSettlementIntentsReconciliation({
     now,
     staleBefore: new Date(now.getTime() - staleAfterMs),

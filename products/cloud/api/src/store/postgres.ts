@@ -1852,9 +1852,11 @@ export class PostgresCloudStore implements CloudStore {
               pricing_basis = CASE WHEN $5::boolean THEN $6::jsonb ELSE pricing_basis END,
               usage = CASE WHEN $7::boolean THEN $8::jsonb ELSE usage END,
               metadata = metadata || $9::jsonb,
-              count_status = CASE WHEN $11::boolean AND count_status = 'held'
+              count_status = CASE WHEN $11::boolean AND count_reservation_id IS NOT NULL
+                                       AND count_status IN ('held', 'reconciliation_required')
                                   THEN 'commit_pending' ELSE count_status END,
-              count_next_attempt_at = CASE WHEN $11::boolean AND count_status = 'held'
+              count_next_attempt_at = CASE WHEN $11::boolean AND count_reservation_id IS NOT NULL
+                                                AND count_status IN ('held', 'reconciliation_required')
                                            THEN $10::timestamptz ELSE count_next_attempt_at END,
               next_attempt_at = $10::timestamptz,
               last_error = NULL,
