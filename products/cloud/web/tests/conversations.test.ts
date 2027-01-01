@@ -43,7 +43,7 @@ test("conversation filters default to the last seven active days and round-trip 
   const query = conversationFilterQuery(parsed, { tab: "all", conversationId: "cc_1" }).slice(1);
   const roundTripped = parseConversationFilters(new URLSearchParams(query));
   assert.deepEqual(roundTripped, parsed);
-  assert.equal(new URLSearchParams(query).get("conversation"), "cc_1");
+  assert.equal(new URLSearchParams(query).get("thread"), "cc_1");
   assert.equal(new URLSearchParams(query).get("tab"), "all");
 
   const fixed = parseConversationFilters(

@@ -294,7 +294,7 @@ export function conversationFilterQuery(
 ): string {
   const params = new URLSearchParams();
   if (options.tab && options.tab !== "overview") params.set("tab", options.tab);
-  if (options.conversationId) params.set("conversation", options.conversationId);
+  if (options.conversationId) params.set("thread", options.conversationId);
   const agentId = options.fixedAgentId ?? filters.agentId;
   if (!options.fixedAgentId && agentId) params.set("agent", agentId);
   if (filters.channelKind) params.set("channel", filters.channelKind);
