@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generatedBy": "scripts/refresh-route-contracts.ts",
-  "routeCount": 376,
+  "routeCount": 377,
   "routes": [
     "DELETE /api/admin/invoices/:id",
     "DELETE /api/admin/leads/:id",
@@ -200,6 +200,7 @@
     "GET /v1/content/posts/:id",
     "GET /v1/content/posts/:id/activity",
     "GET /v1/health",
+    "GET /v1/identities/:issuer/:subject/organisations",
     "GET /v1/inbox/conversations",
     "GET /v1/inbox/conversations/:id/messages",
     "GET /v1/metrics",
