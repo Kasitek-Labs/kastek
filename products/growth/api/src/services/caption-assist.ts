@@ -6,6 +6,19 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { CoreContext } from "../context.js";
 import { ApiError } from "../error.js";
+import {
+  captionBillingClient,
+  captionBillingConfig,
+  normalizeCaptionOperationKey,
+  parseCaptionProviderUsage,
+  releaseCaptionGeneration,
+  reserveCaptionGeneration,
+  settleCaptionGeneration,
+  type CaptionBillingLog,
+  type CaptionBillingReceipt,
+  type CaptionProviderUsage,
+  type CaptionReservation,
+} from "./caption-billing.js";
 import { readContentMediaBytes } from "./social/media.js";
 
 const run = promisify(execFile);
@@ -343,7 +356,7 @@ async function generateWithModel(
   orgId: string,
   request: CaptionAssistRequest,
   config: CaptionAssistConfig,
-): Promise<CaptionAssistDraft[]> {
+): Promise<{ drafts: CaptionAssistDraft[]; usage: CaptionProviderUsage }> {
   const images = await imageParts(context, orgId, request);
   const user = [
     `Mode: ${request.mode ?? "base"}`,
@@ -367,6 +380,13 @@ async function generateWithModel(
   ]
     .filter(Boolean)
     .join("\n");
+  const openRouter = (() => {
+    try {
+      return new URL(config.url).hostname.endsWith("openrouter.ai");
+    } catch {
+      return false;
+    }
+  })();
   let response: Response;
   try {
     response = await fetch(`${config.url}/chat/completions`, {
@@ -381,6 +401,7 @@ async function generateWithModel(
         model: config.model,
         temperature: 0.7,
         max_tokens: request.mode === "tailor" ? 1800 : 700,
+        ...(openRouter ? { usage: { include: true } } : {}),
         messages: [
           { role: "system", content: systemPrompt(request) },
           {
@@ -405,13 +426,21 @@ async function generateWithModel(
     );
   }
   const payload = (await response.json().catch(() => null)) as
-    | { choices?: Array<{ message?: { content?: unknown } }> }
+    | {
+        choices?: Array<{ message?: { content?: unknown } }>;
+        usage?: unknown;
+        model?: unknown;
+      }
     | null;
   const content = payload?.choices?.[0]?.message?.content;
   if (typeof content !== "string" || !content.trim())
     throw new ApiError(502, "caption_assist_invalid", "Caption assistant returned no caption");
+  const usage = parseCaptionProviderUsage(payload);
   if (request.mode !== "tailor") {
-    return [{ caption: content.trim().slice(0, MAX_CAPTION) }];
+    return {
+      drafts: [{ caption: content.trim().slice(0, MAX_CAPTION) }],
+      usage,
+    };
   }
   try {
     const parsed = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, "")) as {
@@ -438,30 +467,66 @@ async function generateWithModel(
         limit: account?.captionLimit ?? limitFor(account?.platform ?? "", account?.format),
       }];
     });
-    if (drafts.length) return drafts;
+    if (drafts.length) return { drafts, usage };
   } catch {
     // Fall through to the deterministic form below.
   }
-  return localCaptionDrafts(request);
+  return { drafts: localCaptionDrafts(request), usage };
 }
 
 export async function generateCaptionDrafts(
   context: CoreContext,
   orgId: string,
   input: unknown,
-): Promise<{ captions: CaptionAssistDraft[]; provider: "model" | "local" }> {
+  options: { operationKey?: string; log?: CaptionBillingLog } = {},
+): Promise<{
+  captions: CaptionAssistDraft[];
+  provider: "model" | "local";
+  billing?: CaptionBillingReceipt;
+}> {
   const request = parseRequest(input);
+  const operationKey =
+    options.operationKey === undefined
+      ? undefined
+      : normalizeCaptionOperationKey(options.operationKey);
   const config = captionAssistConfig(context.config.env);
   if (!config) return { captions: localCaptionDrafts(request), provider: "local" };
+  const billingClient = captionBillingClient(context.config.env);
+  let reservation: CaptionReservation | null = null;
+  if (billingClient) {
+    const billingConfig = captionBillingConfig(context.config.env);
+    reservation = await reserveCaptionGeneration({
+      client: billingClient,
+      orgId,
+      operationKey,
+      config: billingConfig,
+      mode: request.mode ?? "base",
+      model: config.model,
+      log: options.log,
+    });
+  }
+  let outcome: { drafts: CaptionAssistDraft[]; usage: CaptionProviderUsage };
   try {
-    return {
-      captions: await generateWithModel(context, orgId, request, config),
-      provider: "model",
-    };
+    outcome = await generateWithModel(context, orgId, request, config);
   } catch (error) {
+    if (reservation) {
+      await releaseCaptionGeneration(
+        reservation,
+        error instanceof ApiError ? error.code : "provider_failed",
+        options.log,
+      );
+    }
     if (context.config.environment === "production") throw error;
     return { captions: localCaptionDrafts(request), provider: "local" };
   }
+  if (!reservation)
+    return { captions: outcome.drafts, provider: "model" };
+  const billing = await settleCaptionGeneration(
+    reservation,
+    outcome.usage,
+    options.log,
+  );
+  return { captions: outcome.drafts, provider: "model", billing };
 }
 
 export async function transcribeCaptionDirection(
@@ -469,6 +534,9 @@ export async function transcribeCaptionDirection(
   bytes: Buffer,
   mimeType: string,
 ): Promise<string> {
+  // Transcription funding is unresolved: existing policy documents the old
+  // audio path as retired and leaves credit treatment open. Keep remote and
+  // local transcription separate and unmetered until the owner decides.
   if (!bytes.length) throw new ApiError(400, "bad_request", "Record a direction first");
   const remoteUrl = context.config.env.CAPTION_ASSIST_TRANSCRIBE_URL?.trim();
   const apiKey = context.config.env.CAPTION_ASSIST_TRANSCRIBE_API_KEY?.trim();

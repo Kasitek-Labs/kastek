@@ -27,6 +27,13 @@ function body(request: FastifyRequest): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function idempotencyKey(request: FastifyRequest): string | undefined {
+  const value = request.headers["idempotency-key"];
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
 export function registerCaptionAssistRoutes(
   app: FastifyInstance,
   context: CoreContext,
@@ -34,17 +41,33 @@ export function registerCaptionAssistRoutes(
   app.post("/api/caption-assist/generate", async request => {
     const { orgId } = await scope(request, context);
     const input = body(request);
-    const result = await generateCaptionDrafts(context, orgId, input);
+    const result = await generateCaptionDrafts(context, orgId, input, {
+      operationKey: idempotencyKey(request),
+      log: request.log,
+    });
     request.log.info(
       {
         event: "caption_assist.generated",
+        orgId,
         mode: input.mode === "tailor" ? "tailor" : "base",
         provider: result.provider,
         captions: result.captions.length,
+        billing: result.billing
+          ? {
+              reference: result.billing.reference,
+              reservationId: result.billing.reservationId,
+              providerCostMicroUsd: result.billing.providerCostMicroUsd,
+              billedMicroUsd: result.billing.billedMicroUsd,
+              chargedMicroUsd: result.billing.chargedMicroUsd,
+              shortfallMicroUsd: result.billing.shortfallMicroUsd,
+              markupBps: result.billing.markupBps,
+              costSource: result.billing.costSource,
+            }
+          : null,
       },
       "Caption assistant generated captions",
     );
-    return result;
+    return { captions: result.captions, provider: result.provider };
   });
 
   app.post("/api/caption-assist/transcribe", async request => {
