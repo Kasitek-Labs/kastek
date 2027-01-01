@@ -208,6 +208,11 @@ export interface CloudInferenceModelSummary {
   };
 }
 
+export interface CloudSearchStatus {
+  configured: boolean;
+  endpoint: string;
+}
+
 export interface CloudInferenceBillingStatus {
   configured: boolean;
   linked: boolean;
@@ -233,6 +238,7 @@ export interface CloudInferenceStatus {
   lastRequest: CloudInferenceRequestSummary | null;
   error: { code: string; message: string } | null;
   billing?: CloudInferenceBillingStatus;
+  search?: CloudSearchStatus;
 }
 
 export interface CloudBillingOrganization {

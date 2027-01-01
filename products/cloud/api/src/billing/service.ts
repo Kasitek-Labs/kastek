@@ -110,5 +110,39 @@ export function creditAvailableMicroUsd(snapshot: BillingEntitlementSnapshot): b
 }
 
 export function canUseManagedWebSearch(snapshot: BillingEntitlementSnapshot): boolean {
-  return snapshot.features["agents.feature.web_search"] === true;
+  // Paid features remain available during the seven-day grace period, while
+  // expired/read-only states lose managed search even though plan flags remain
+  // in the signed snapshot.
+  return (
+    isPaidPlanSnapshot(snapshot) &&
+    snapshot.features["agents.feature.web_search"] === true
+  );
+}
+
+export interface ManagedSearchQuota {
+  limit: number | null;
+  used: number;
+  exceeded: boolean;
+}
+
+/**
+ * Reads the catalog's monthly search limit (`limit.web_search_monthly`) and
+ * the `web_search` meter usage. `null` means unlimited; `0` explicitly denies
+ * every search; any positive limit denies once used reaches the limit.
+ */
+export function managedSearchQuota(snapshot: BillingEntitlementSnapshot): ManagedSearchQuota {
+  const rawLimit = snapshot.limits["limit.web_search_monthly"];
+  let limit: number | null = null;
+  if (rawLimit !== null && rawLimit !== undefined) {
+    const parsed = typeof rawLimit === "number" ? rawLimit : Number(String(rawLimit).trim());
+    limit = Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : 0;
+  }
+  const rawUsed = snapshot.meters.web_search?.used;
+  const parsedUsed = rawUsed === undefined || rawUsed === null ? 0 : Number(rawUsed);
+  const used = Number.isFinite(parsedUsed) && parsedUsed > 0 ? Math.trunc(parsedUsed) : 0;
+  return {
+    limit,
+    used,
+    exceeded: limit !== null && used >= limit,
+  };
 }

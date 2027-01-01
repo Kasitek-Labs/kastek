@@ -254,6 +254,17 @@ export function UsagePage({ serverId }: { serverId?: string }) {
   );
   const webSearchMeter = billing?.meters.web_search ?? null;
   const webSearchIncluded = billing?.features["agents.feature.web_search"] === true;
+  const webSearchMonthlyLimitRaw = billing?.limits["limit.web_search_monthly"];
+  const webSearchMonthlyLimit =
+    webSearchMonthlyLimitRaw === null || webSearchMonthlyLimitRaw === undefined
+      ? null
+      : Number(webSearchMonthlyLimitRaw);
+  const webSearchLimitLabel =
+    webSearchMonthlyLimit !== null &&
+    Number.isFinite(webSearchMonthlyLimit) &&
+    webSearchMonthlyLimit >= 0
+      ? `${webSearchMeter?.used ?? "0"} / ${webSearchMonthlyLimit} this month`
+      : "Included";
   const breakdown = billing ? readBreakdown(billing) : null;
   const ledger = billing ? readLedger(billing) : [];
   const legacyMetrics = legacyUsage?.metrics ?? [];
@@ -448,11 +459,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                       {isFreePlan ? "Free + starter credits" : "Paid catalog"}
                     </DescriptionListItem>
                     <DescriptionListItem term="Web search">
-                      {webSearchIncluded
-                        ? webSearchMeter?.limit && Number(webSearchMeter.limit) > 0
-                          ? `${webSearchMeter.used} / ${webSearchMeter.limit} this month`
-                          : "Included"
-                        : "Not included"}
+                      {webSearchIncluded ? webSearchLimitLabel : "Not included"}
                     </DescriptionListItem>
                   </DescriptionList>
 

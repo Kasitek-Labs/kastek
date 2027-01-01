@@ -10,6 +10,7 @@ import {
   billingHttpError,
   canUseManagedWebSearch,
   loadWorkspaceBilling,
+  managedSearchQuota,
 } from "../billing/service.js";
 import { authenticateInferenceGrant } from "../inference/grant-auth.js";
 import { applyMarkupMicroUsd } from "../inference/model-catalog.js";
@@ -262,16 +263,10 @@ export function registerSearchRoutes(
         { details: { feature: "agents.feature.web_search", requiredPlan: "kasitek-starter" } },
       );
     }
-    const monthlyLimit = snapshot.meters.web_search?.limit;
-    const monthlyUsed = snapshot.meters.web_search?.used;
-    if (
-      monthlyLimit != null &&
-      Number(monthlyLimit) > 0 &&
-      monthlyUsed != null &&
-      Number(monthlyUsed) >= Number(monthlyLimit)
-    ) {
+    const quota = managedSearchQuota(snapshot);
+    if (quota.exceeded) {
       throw new CloudHttpError(429, "SEARCH_QUOTA_EXCEEDED", "Monthly managed web search limit reached", {
-        details: { used: monthlyUsed, limit: monthlyLimit },
+        details: { used: quota.used, limit: quota.limit },
       });
     }
 

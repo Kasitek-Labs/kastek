@@ -75,7 +75,7 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | `agents.feature.assignment` | agents | — | ✓ | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
 | `agents.feature.analytics` | agents | — | — | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
 | `agents.feature.branding` | agents | — | — | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
-| `agents.feature.web_search` | agents | — | ✓ | ✓ | ✓ | Enforced in Cloud `POST /v1/search` via `canUseManagedWebSearch`; requires billing. Monthly limit bug below. |
+| `agents.feature.web_search` | agents | — | ✓ | ✓ | ✓ | Enforced in Cloud `POST /v1/search` via `canUseManagedWebSearch`; requires billing and paid/trialing/grace access (grace retains paid features; expired/read-only loses search). |
 | `agency.feature.agents` | agency | ✓ | ✓ | ✓ | ✓ | Checked in `assertAgencyBillingAccess`, but that helper has no caller in Agency API routes; only workspace limit and usage outbox are wired. Gap for 5.8. |
 | `agency.feature.client_portal` | agency | ✓ | ✓ | ✓ | ✓ | No runtime route guard found in Agency API. Gap for 5.8. |
 | `agency.feature.white_label` | agency | — | — | ✓ | ✓ | No runtime route guard found; partner branding route exists. Gap for 5.8. |
@@ -95,7 +95,7 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | `limit.agent_count` | agents | 1 | 3 | 10 | 25 | none | No Nexus API route checks agent count. Gap 5.1. |
 | `limit.agent_channels` | agents | 1 | 2 | 5 | 10 | none | No Nexus API route checks channel count. Gap 5.1. |
 | `limit.crawl_pages` | agents | 0 | 100 | 500 | 2,000 | monthly | No crawler/admission check found in this repository. Gap 5.1. |
-| `limit.web_search_monthly` | agents | 0 | 250 | 1,000 | 3,000 | monthly | Cloud search reads `snapshot.meters.web_search?.limit`, but the snapshot maps meter limits from `limit.web_search` while plans publish `limit.web_search_monthly`; the limit is therefore null and monthly search count is not enforced. Also Cloud treats `Number(limit) > 0` as the only guarded case, so 0 would mean no check. Gap 5.2/2.6. |
+| `limit.web_search_monthly` | agents | 0 | 250 | 1,000 | 3,000 | monthly | Cloud search reads the exact catalog key `limit.web_search_monthly` with explicit `null` unlimited, `0` deny and positive `used >= limit` denial. Atomic shared monthly count admission across concurrent requests remains the shared 2.6/5.3 dependency (no second Cloud counter store). |
 | `limit.agency_workspaces` | agency | 1 | 2 | 5 | 20 | none | Enforced in `assertAgencyWorkspaceLimit` when `AGENCY_BILLING_ENFORCEMENT=true`; partner business creation calls it. Enforcement is off by default. Staff seat counting and client portal exclusions not implemented. Gap 5.8. |
 | `limit.agency_agent_commands` | agency | 1,000 | 25,000 | 100,000 | 500,000 | monthly | `assertAgencyBillingAccess` checks the `agency_agent_commands` meter limit, but the helper has no route caller; `recordAgencyAgentCommand` writes an outbox row only when called. Gap 5.8. |
 | `limit.spectra.max_cases_per_run` | spectra | 25 | 100 | 250 | 500 | none | Core maps `limit.spectra.max_cases_per_run` into workspace limits; Spectra store enforces on run/suite creation. Good base; enforcement at worker/target boundary in 5.7. |
@@ -110,7 +110,7 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | `agent_ai_cost` | agents | 1 micro-USD per micro-USD | Cloud inference reserves/settles wallet for free-credit/paid tiers with `CLOUD_INFERENCE_MARKUP_BPS` (default 1500 = 15%). Free-tier models use the free provider key without wallet settlement. Settlement failure is logged but not durably retried (5.3). |
 | `agent_web_search_cost` | agents | 1 micro-USD per micro-USD | Cloud search reserves `CLOUD_SEARCH_BASE_COST_MICRO_USD` with markup and settles on success; failure logs without durable retry (5.3). |
 | `agent_tokens` | agents | 0 | Analytics meter; no Cloud settlement event found in this repository. Gap 5.3. |
-| `web_search` | agents | 0 | Cloud search records one usage event after settlement; not atomic with settlement (5.3). |
+| `web_search` | agents | 0 | Cloud search records one usage event after settlement; count admission and settlement durability remain 2.6/5.3 shared work. |
 | `growth_ai_cost` | growth | 1 micro-USD per micro-USD | Current managed captions use Billing reservations and this meter. No current Agent Server settled-usage consumer was found. Durable recovery and measured pricing remain under review in 5.4. Owner requires 15% markup; old zero-markup docs are superseded. |
 | `growth_agent_tokens` | growth | 0 | Defined analytics meter; no current Agent Server usage-feed writer was found. Verify active callers before claiming token reporting. |
 | `campaign_recipients` | growth | 0 | Usage event per accepted campaign recipient; count limit is separate. |

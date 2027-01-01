@@ -34,6 +34,10 @@ import type {
   InferencePolicyRecord,
 } from "./types.js";
 import { authenticateInferenceGrant } from "./grant-auth.js";
+import {
+  createWorkspaceInferenceGrant,
+  publicInferenceGrant,
+} from "./grants.js";
 import { managedInferenceConstraints } from "./constraints.js";
 import {
   catalogPricingConfig,
@@ -52,7 +56,6 @@ import {
   estimateResponseOutputChars,
   estimateTokens,
   extractActualModel,
-  generateInferenceGrantToken,
   mapUpstreamStatus,
   parseUpstreamCostUsd,
   parseUpstreamUsage,
@@ -98,27 +101,6 @@ export function effectivePolicyView(
       requestsPerMinute: effective.requestsPerMinute,
       maxConcurrent: effective.maxConcurrent,
     },
-  };
-}
-
-function grantStatus(grant: InferenceGrantRecord, now = Date.now()): CloudInferenceGrant["status"] {
-  if (grant.revokedAt) return "revoked";
-  if (Date.parse(grant.expiresAt) <= now) return "expired";
-  return "active";
-}
-
-export function publicInferenceGrant(grant: InferenceGrantRecord, now = Date.now()): CloudInferenceGrant {
-  return {
-    id: grant.id,
-    workspaceId: grant.workspaceId,
-    label: grant.label,
-    tokenPrefix: grant.tokenPrefix,
-    scope: grant.scope,
-    status: grantStatus(grant, now),
-    createdAt: grant.createdAt,
-    expiresAt: grant.expiresAt,
-    lastUsedAt: grant.lastUsedAt,
-    revokedAt: grant.revokedAt,
   };
 }
 
@@ -224,6 +206,10 @@ async function buildStatus(
     grants: grants.map((grant) => publicInferenceGrant(grant, now.getTime())),
     lastRequest: recent[0] ?? null,
     error,
+    search: {
+      configured: Boolean(config.search.enabled && config.search.provider && config.search.apiKey),
+      endpoint: `${config.inference.publicUrl}/v1/search`,
+    },
     ...(billing ? { billing } : {}),
   };
 }
@@ -368,39 +354,18 @@ export function registerInferenceRoutes(
       const workspace = await requireWorkspace(store, account.id, workspaceId);
       requireWorkspaceManager(workspace.role);
       const input = createGrantSchema.parse(request.body ?? {});
-      const now = new Date();
-      const existing = await store.listInferenceGrants(workspaceId);
-      const activeCount = existing.filter((grant) => grantStatus(grant, now.getTime()) === "active").length;
-      if (activeCount >= inferenceConfig.maxGrantsPerWorkspace) {
-        throw new CloudHttpError(
-          409,
-          "GRANT_LIMIT_REACHED",
-          `at most ${inferenceConfig.maxGrantsPerWorkspace} active inference grants are allowed per workspace`,
-        );
-      }
-      const ttlDays = Math.min(input.expiresInDays ?? inferenceConfig.grantTtlDays, inferenceConfig.grantTtlDays);
-      const expiresAt = new Date(now.getTime() + ttlDays * 86_400_000).toISOString();
       const label = input.label ?? "Nexus inference";
-      const generated = generateInferenceGrantToken();
-      const grant = await store.createInferenceGrant({
-        workspaceId,
-        label,
-        tokenHash: generated.tokenHash,
-        tokenPrefix: generated.tokenPrefix,
-        createdByAccountId: account.id,
-        expiresAt,
-      });
-      await store.recordAudit({
+      const created = await createWorkspaceInferenceGrant({
+        store,
+        config,
         workspaceId,
         accountId: account.id,
-        action: "inference.grant.create",
-        targetType: "inference_grant",
-        targetId: grant.id,
-        metadata: { label, tokenPrefix: grant.tokenPrefix, expiresAt },
+        label,
+        ...(input.expiresInDays !== undefined ? { expiresInDays: input.expiresInDays } : {}),
       });
       reply.header("cache-control", "no-store");
       reply.code(201);
-      return { grant: publicInferenceGrant(grant, now.getTime()), token: generated.token };
+      return { grant: publicInferenceGrant(created.grant), token: created.token };
     },
   );
 
