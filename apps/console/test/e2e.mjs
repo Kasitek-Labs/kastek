@@ -408,6 +408,13 @@ async function startLiveFixture() {
       subject: 'sub-newcomer',
       memberships: [],
     },
+    partner: {
+      id: 'u_partner',
+      name: 'Vessel Partner',
+      email: 'partner@kasitek.test',
+      subject: 'sub-partner',
+      memberships: [{ orgId: 'agency_partner:prt_1', role: 'OWNER' }],
+    },
   }
   const orgs = {
     'org-a': {
@@ -543,6 +550,41 @@ async function startLiveFixture() {
         { product: 'growth', name: 'Ripple', status: 'included_unclaimed', tenants: [] },
         { product: 'agents', name: 'Nexus', status: 'included_unclaimed', tenants: [] },
         { product: 'agency', name: 'Vessel', status: 'included_unclaimed', tenants: [] },
+        { product: 'spectra', name: 'Spectra', status: 'included_unclaimed', tenants: [] },
+      ],
+    },
+    'agency_partner:prt_1': {
+      id: 'agency_partner:prt_1',
+      kind: 'agency_partner',
+      name: 'Sandbox Vessel Partner',
+      slug: 'sandbox-vessel-partner',
+      ownerId: 'u_partner',
+      members: [],
+      invitations: [],
+      planKey: 'kasitek-free',
+      planName: 'Free',
+      subscriptionId: 'sub_partner',
+      provider: null,
+      cancelAtPeriodEnd: false,
+      scheduledPlanKey: null,
+      scheduledPlanName: null,
+      invoices: [],
+      wallet: {
+        balance: '1000000',
+        available: '1000000',
+        reserved: '0',
+        frozen: '0',
+        expiringAvailable: '1000000',
+        purchasedAvailable: '0',
+      },
+      meters: [
+        { key: 'agency_agent_commands', product: 'agency', name: 'agency_agent_commands', used: 0, limit: 100 },
+      ],
+      spendCaps: [],
+      activations: [
+        { product: 'growth', name: 'Ripple', status: 'included_unclaimed', tenants: [] },
+        { product: 'agents', name: 'Nexus', status: 'included_unclaimed', tenants: [] },
+        { product: 'agency', name: 'Vessel', status: 'active', tenants: [{ tenantId: 'agency_partner:prt_1', role: 'payer', status: 'active' }] },
         { product: 'spectra', name: 'Spectra', status: 'included_unclaimed', tenants: [] },
       ],
     },
@@ -799,7 +841,13 @@ async function startLiveFixture() {
         .map((membership) => {
           const org = state.orgs[membership.orgId]
           if (!org) return null
-          return { ...org, role: membership.role, members: undefined, invitations: undefined }
+          return {
+            ...org,
+            kind: org.kind === 'agency_partner' ? 'agency_partner' : 'core',
+            role: membership.role,
+            members: undefined,
+            invitations: undefined,
+          }
         })
         .filter(Boolean)
       return send(200, { orgs: memberships, activeOrgId: memberships[0]?.id ?? null })
@@ -1306,6 +1354,94 @@ async function verifyLiveJourney(consolePort) {
       await page.getByRole('link', { name: 'Return to product' }).getAttribute('href'),
       returnDestination,
     )
+
+    // Vessel partner manages its own payer context through the same Console flow.
+    fixture.setUser('partner')
+    const partnerContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+    const partnerPage = await partnerContext.newPage()
+    const partnerErrors = collectErrors(partnerPage)
+    try {
+      const vesselReturn = 'https://vessel.kasitek.co.za/agency/overview'
+      await partnerPage.goto(consoleUrl, { waitUntil: 'load' })
+      await partnerPage.getByTestId('gate-sign-in').waitFor()
+      await partnerPage.getByRole('button', { name: 'Sign in' }).click()
+      await partnerPage.getByRole('heading', { level: 1, name: 'Products & access' }).waitFor({ timeout: 15000 })
+      await partnerPage.goto(
+        `${consoleUrl}?org=agency_partner%3Aprt_1&return=${encodeURIComponent(vesselReturn)}`,
+        { waitUntil: 'load' },
+      )
+      await partnerPage.getByRole('heading', { level: 1, name: 'Products & access' }).waitFor({ timeout: 15000 })
+      assert.match(await partnerPage.locator('#org').innerText(), /Sandbox Vessel Partner/)
+      assert.match(await partnerPage.locator('section[data-product="vessel"]').innerText(), /Active/)
+      assert.equal(await partnerPage.getByRole('link', { name: 'Return to product' }).getAttribute('href'), vesselReturn)
+      // Partner context hides Core organisation administration pages.
+      assert.equal(await partnerPage.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'General', exact: true }).count(), 0)
+      assert.equal(await partnerPage.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Members', exact: true }).count(), 0)
+      assert.equal(await partnerPage.getByRole('button', { name: /Invite member/ }).count(), 0)
+      await partnerPage.locator('#org').click()
+      const partnerPopup = partnerPage.locator('#popup[aria-label="Organisation"]')
+      await partnerPopup.waitFor()
+      assert.match(await partnerPopup.innerText(), /Sandbox Vessel Partner[\s\S]*Vessel partner/)
+      assert.equal(await partnerPopup.getByRole('menuitem', { name: /Manage organisation/ }).count(), 0)
+      await partnerPage.keyboard.press('Escape')
+
+      // Upgrade the partner subscription through checkout return verification.
+      await partnerPage.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Subscriptions', exact: true }).click()
+      await partnerPage.getByRole('heading', { level: 1, name: 'Subscriptions' }).waitFor()
+      await partnerPage.locator('article[data-plan="kasitek-pro"] button.plan-cta').click()
+      await partnerPage.waitForURL(
+        (url) => url.origin === new URL(consoleUrl).origin && url.searchParams.get('payment') === 'complete' && Boolean(url.searchParams.get('reference')),
+        { timeout: 15000 },
+      )
+      await partnerPage.getByRole('heading', { level: 1, name: 'Subscriptions' }).waitFor()
+      await partnerPage.waitForFunction(() => document.querySelector('.billing-current')?.textContent?.includes('Pro'), null, { timeout: 15000 })
+      await partnerPage.getByRole('button', { name: 'Cancel plan' }).click()
+      await partnerPage.getByText('Cancels at period end').waitFor()
+      await partnerPage.getByRole('button', { name: 'Reactivate' }).click()
+      await partnerPage.waitForFunction(() => !document.querySelector('.billing-current')?.textContent?.includes('Cancels at period end'), null, { timeout: 10000 })
+
+      // Spend cap write and pack checkout stay inside the partner context.
+      await partnerPage.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Usage', exact: true }).click()
+      await partnerPage.getByRole('heading', { level: 1, name: 'Usage' }).waitFor()
+      await partnerPage.locator('.cap-form input[type="number"]').fill('25')
+      await partnerPage.getByRole('button', { name: 'Save cap' }).click()
+      await partnerPage.getByText('Spend cap saved').waitFor()
+      await partnerPage.locator('.cap-list').getByText(/Vessel[\s\S]*All workspaces/).waitFor({ timeout: 10000 })
+      assert.match(await partnerPage.locator('.cap-list').innerText(), /Vessel[\s\S]*All workspaces/)
+      await partnerPage.getByRole('button', { name: 'Buy credits' }).click()
+      const packDialog = partnerPage.getByRole('dialog', { name: 'Buy AI credits' })
+      await packDialog.waitFor()
+      await packDialog.getByRole('button', { name: 'Buy' }).click()
+      await partnerPage.waitForURL(
+        (url) => url.origin === new URL(consoleUrl).origin && url.searchParams.get('reference') === 'pack_ref',
+        { timeout: 15000 },
+      )
+      await partnerPage.getByRole('heading', { level: 1, name: 'Usage' }).waitFor()
+
+      // Invoices expose linked credit notes, PDF download and authorized resend.
+      await partnerPage.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Invoices', exact: true }).click()
+      await partnerPage.getByRole('heading', { level: 1, name: 'Invoices' }).waitFor()
+      await partnerPage.getByRole('button', { name: 'KS-2027-000002' }).click()
+      const partnerInvoice = partnerPage.getByRole('dialog', { name: 'KS-2027-000002' })
+      await partnerInvoice.waitFor()
+      assert.equal(
+        await partnerInvoice.getByTestId('invoice-credit-notes').count() > 0,
+        true,
+      )
+      const partnerDownload = partnerPage.waitForEvent('download')
+      await partnerInvoice.getByRole('button', { name: 'Download PDF' }).click()
+      const partnerFile = await partnerDownload
+      assert.equal(partnerFile.suggestedFilename(), 'KS-2027-000002.pdf')
+      const resendsBefore = fixture.state.resends
+      await partnerInvoice.getByRole('button', { name: 'Resend invoice' }).click()
+      await partnerPage.getByText('Invoice email queued').waitFor()
+      assert.equal(fixture.state.resends, resendsBefore + 1)
+      await partnerInvoice.getByRole('button', { name: 'Close invoice' }).click()
+      await partnerInvoice.waitFor({ state: 'detached' })
+      assert.deepEqual(partnerErrors, [])
+    } finally {
+      await partnerContext.close()
+    }
 
     // Ordinary member sees read-only billing and can still read/download invoices.
     await context.close()

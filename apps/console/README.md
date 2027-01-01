@@ -46,6 +46,12 @@ eligible plans show `Buy credits`, while plans without it show an `Upgrade plan`
 Subscriptions. Payment-method management opens the Paystack hosted subscription management link
 when the subscription has a Paystack subscription code.
 
+Verified Vessel partner payer contexts appear in the same organization chooser as Core
+organizations when Core returns them from Agency's verified issuer/subject lookup. Selecting the
+partner context uses the normal Subscriptions, Usage and Invoices screens, hides Core-only
+organization administration, never creates a Core organization, and keeps the safe return link to
+Vessel. Portal users cannot act as payers and unrelated same-email identities are denied.
+
 Product destinations are configured with `VITE_CONSOLE_<PRODUCT>_URL`. Invalid or unsafe
 overrides fall back to the documented default URL.
 

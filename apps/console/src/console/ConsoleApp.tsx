@@ -145,6 +145,7 @@ interface ConsoleAppProps {
   banner?: ConsoleBanner | null
   onRetry?: () => void
   returnTo?: string | null
+  payerContext?: boolean
 }
 
 type PopupType = 'products' | 'org' | null
@@ -305,6 +306,7 @@ export function ConsoleApp({
   banner = null,
   onRetry,
   returnTo = null,
+  payerContext = false,
 }: ConsoleAppProps) {
   const [page, setPage] = React.useState<Page>(
     () => pageFromHash(typeof window === 'undefined' ? '' : window.location.hash) ?? 'Products & access',
@@ -316,6 +318,18 @@ export function ConsoleApp({
   const [dialog, setDialog] = React.useState<DialogState>(null)
   const [toasts, setToasts] = React.useState<ToastItem[]>([])
   const toastSequence = React.useRef(0)
+  const visibleNavGroups = React.useMemo(() => {
+    if (!payerContext) return NAV_GROUPS
+    const allowed = new Set<Page>(['Products & access', 'Subscriptions', 'Usage', 'Invoices'])
+    return NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => allowed.has(item.label)),
+    })).filter((group) => group.items.length > 0)
+  }, [payerContext])
+  const visibleSearchPages = React.useMemo(
+    () => visibleNavGroups.flatMap((group) => group.items),
+    [visibleNavGroups],
+  )
 
   const owner =
     viewer ??
@@ -368,6 +382,13 @@ export function ConsoleApp({
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
+
+  // A checkout return can update the hash while this component is still
+  // mounting; reconcile on render so the destination is not lost.
+  React.useEffect(() => {
+    const target = pageFromHash(window.location.hash)
+    if (target && target !== page) setPage(target)
+  })
 
   React.useEffect(() => {
     if (!popup) return
@@ -977,7 +998,7 @@ export function ConsoleApp({
             </button>
           </header>
           <nav aria-label="Console">
-            {NAV_GROUPS.map((group) => (
+            {visibleNavGroups.map((group) => (
               <React.Fragment key={group.label}>
                 <div className="group">{group.label}</div>
                 {group.items.map((item) => {
@@ -1059,7 +1080,15 @@ export function ConsoleApp({
                     <LogoMark />
                     <span>
                       {org.name}
-                      <small>{org.role === 'OWNER' ? 'Owner' : org.role === 'ADMIN' ? 'Admin' : 'Member'}</small>
+                      <small>
+                        {org.kind === 'agency_partner'
+                          ? 'Vessel partner'
+                          : org.role === 'OWNER'
+                            ? 'Owner'
+                            : org.role === 'ADMIN'
+                              ? 'Admin'
+                              : 'Member'}
+                      </small>
                     </span>
                     <i aria-hidden="true" />
                     {org.id === activeOrgId ? <Check aria-hidden="true" /> : null}
@@ -1073,17 +1102,19 @@ export function ConsoleApp({
                   <Check aria-hidden="true" />
                 </button>
               )}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setPopup(null)
-                  navigate('General')
-                }}
-              >
-                <Settings aria-hidden="true" />
-                Manage organisation
-              </button>
+              {!payerContext ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setPopup(null)
+                    navigate('General')
+                  }}
+                >
+                  <Settings aria-hidden="true" />
+                  Manage organisation
+                </button>
+              ) : null}
               <button
                 type="button"
                 role="menuitem"
@@ -1137,7 +1168,8 @@ export function ConsoleApp({
             <div className="row title">
               <h1>{page}</h1>
               <i aria-hidden="true" />
-              {(page === 'Products & access' || page === 'Members') &&
+              {!payerContext &&
+              (page === 'Products & access' || page === 'Members') &&
               (!live || canManage) ? (
                 <button
                   type="button"
@@ -1206,7 +1238,7 @@ export function ConsoleApp({
       ) : null}
       {dialog?.kind === 'search' ? (
         <SearchDialog
-          pages={SEARCH_PAGES}
+          pages={visibleSearchPages}
           onClose={() => setDialog(null)}
           onSelect={(label) => {
             setDialog(null)

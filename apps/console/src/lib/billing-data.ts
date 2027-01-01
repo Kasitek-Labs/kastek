@@ -162,6 +162,7 @@ export interface OrganizationMembership {
   name: string
   slug: string
   role: 'OWNER' | 'ADMIN' | 'MEMBER'
+  kind?: 'core' | 'agency_partner'
 }
 
 export interface OrganizationMember {
@@ -786,6 +787,7 @@ export function createConsoleApiClient(apiUrl: string, token: string) {
           name: String(org.name ?? 'Organisation'),
           slug: String(org.slug ?? ''),
           role,
+          kind: org.kind === 'agency_partner' ? 'agency_partner' : 'core',
         }
       })
       return { orgs, activeOrgId: payload.activeOrgId ?? null }

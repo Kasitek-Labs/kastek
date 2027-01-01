@@ -213,6 +213,7 @@ export function LiveConsole({
     const sequence = ++requestSequence.current
     const membership = orgs.find((org) => org.id === activeOrgId)
     const canManage = membership?.role === 'OWNER' || membership?.role === 'ADMIN'
+    const partnerContext = membership?.kind === 'agency_partner'
     const switchingOrganization = loadedOrgRef.current !== activeOrgId
     if (switchingOrganization) {
       setBilling(null)
@@ -221,7 +222,14 @@ export function LiveConsole({
     }
     setLoadError(null)
     void Promise.all([
-      client.loadOrganization(activeOrgId, canManage),
+      partnerContext
+        ? Promise.resolve({
+            orgName: membership?.name ?? 'Vessel partner',
+            members: [],
+            invitations: [],
+            errors: {},
+          })
+        : client.loadOrganization(activeOrgId, canManage),
       client.loadBillingHub(activeOrgId, membership?.name ?? 'Organisation'),
     ])
       .then(([organization, hub]) => {
@@ -303,6 +311,7 @@ export function LiveConsole({
   const reloadOrganization = React.useCallback(async () => {
     if (!client || !activeOrgId) return
     const membership = orgs.find((org) => org.id === activeOrgId)
+    if (membership?.kind === 'agency_partner') return
     const canManage = membership?.role === 'OWNER' || membership?.role === 'ADMIN'
     const next = await client.loadOrganization(activeOrgId, canManage)
     setOrgData(next)
@@ -791,6 +800,7 @@ export function LiveConsole({
       banner={banner}
       onRetry={refresh}
       returnTo={returnTo}
+      payerContext={membership?.kind === 'agency_partner'}
     />
   )
 }
