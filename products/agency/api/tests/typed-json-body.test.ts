@@ -2,11 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { createAdminAuthority, ADMIN_AUTHORITY_HEADER } from '@kasitek-labs/server-support/admin-authority';
 import { readConfig } from '../src/config.js';
 import { buildApp } from '../src/app.js';
 import { routes } from '../src/routes.js';
 
 test('registered DTO schemas reject duplicate fields before effects; Value bodies keep last value', async () => {
+ const adminSecret='agency-admin-service-secret-at-least-32-bytes';
+ const adminPath='/api/admin/workspaces/workspace/api-keys';
+ const adminHeaders=(body:string)=>({
+  'content-type':'application/json',
+  [ADMIN_AUTHORITY_HEADER]:createAdminAuthority({
+   secret:adminSecret,audience:'agency',actor:{id:'owner-fixture',role:'owner'},
+   method:'POST',path:adminPath,body,
+  }),
+ });
  let effects=0;
  let savedScopes:unknown;
  const dtoSchemas=new Map<string,Record<string,unknown>>();
@@ -18,9 +28,10 @@ test('registered DTO schemas reject duplicate fields before effects; Value bodie
   for(const method of methods)dtoSchemas.set(`${method} ${route.url}`,schema as Record<string,unknown>);
  });
  const app=await buildApp({
-  config:readConfig({TENANT_DATABASE_URL:'postgres://unused',TENANT_SERVER_ENVIRONMENT:'test',LOG_LEVEL:'silent'}),
+  config:readConfig({TENANT_DATABASE_URL:'postgres://unused',TENANT_SERVER_ENVIRONMENT:'test',KASITEK_ADMIN_SERVICE_SECRET:adminSecret,LOG_LEVEL:'silent'}),
   pool:{async query(sql:string,values?:unknown[]){
    if(sql.includes('SELECT id FROM workspaces'))return {rows:[{id:'workspace'}]};
+   if(sql.includes('admin_service_assertion_nonces'))return {rows:sql.includes('RETURNING nonce')?[{nonce:'fixture'}]:[]};
    if(sql.includes('INSERT INTO workspace_api_keys')){savedScopes=JSON.parse(String(values?.[5]));return {rows:[]};}
    throw Error('unexpected database query in DTO test');
   }} as unknown as Pool,
@@ -49,8 +60,9 @@ test('registered DTO schemas reject duplicate fields before effects; Value bodie
   const repeatedRootScopes=await app.inject({method:'POST',url:'/api/admin/workspaces/workspace/api-keys',headers:{'content-type':'application/json'},payload:'{"label":"fixture","scopes":{"value":"first"},"scopes":{"value":"last"}}'});
   assert.equal(repeatedRootScopes.statusCode,400);
   assert.match(repeatedRootScopes.body,/duplicate field `scopes`/);
-  const repeatedValueKey=await app.inject({method:'POST',url:'/api/admin/workspaces/workspace/api-keys',headers:{'content-type':'application/json'},payload:'{"label":"fixture","scopes":{"value":"first","value":"last"}}'});
-  assert.equal(repeatedValueKey.statusCode,201);
+  const repeatedValueKeyPayload='{"label":"fixture","scopes":{"value":"first","value":"last"}}';
+  const repeatedValueKey=await app.inject({method:'POST',url:adminPath,headers:adminHeaders(repeatedValueKeyPayload),payload:repeatedValueKeyPayload});
+  assert.equal(repeatedValueKey.statusCode,201,repeatedValueKey.body);
   assert.deepEqual(repeatedValueKey.json().apiKey.scopes,{value:'last'});
   assert.deepEqual(savedScopes,{value:'last'});
 
@@ -70,6 +82,10 @@ test('registered DTO schemas reject duplicate fields before effects; Value bodie
    assert.ok(duplicateDto.body.includes(field),routeKey);
    checked++;
   }
-  assert.equal(checked,22);
+  const expectedChecked = [...dtoSchemas.values()].filter(
+   (schema) => schema.properties && typeof schema.properties === 'object' && Object.keys(schema.properties).length > 0,
+  ).length;
+  assert.ok(expectedChecked >= 22);
+  assert.equal(checked, expectedChecked);
  } finally {await app.close();}
 });
