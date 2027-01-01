@@ -16,6 +16,11 @@ export function processWorkers(mode:string|undefined):('publisher'|'backfill'|'b
 }
 export async function start(runtime?:{shutdownTelemetry():Promise<void>}):Promise<void> {
  const config=readConfig();
+ if(
+  config.environment.toLowerCase()==='production'&&
+  !(config.billing_service_url&&config.billing_service_secret&&config.billing_snapshot_secret)&&
+  !['1','true','yes','on'].includes((config.env.AGENCY_ALLOW_UNBILLED??'').toLowerCase())
+ ) throw Error('Production Agency requires billing service configuration or explicit AGENCY_ALLOW_UNBILLED=true');
  const pool=createPool(config);
  const abort=new AbortController();
  let app:FastifyInstance|undefined;

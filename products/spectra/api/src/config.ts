@@ -208,6 +208,22 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, 
     };
   }
   const isProduction = parsed.NODE_ENV === "production";
+  const billingValues = [
+    environment.BILLING_SERVICE_URL?.trim(),
+    environment.BILLING_SERVICE_SECRET?.trim(),
+    environment.BILLING_SNAPSHOT_SECRET?.trim(),
+  ];
+  const billingConfigured = billingValues.every(Boolean);
+  if (billingValues.some(Boolean) && !billingConfigured) {
+    throw new Error("BILLING_SERVICE_URL, BILLING_SERVICE_SECRET and BILLING_SNAPSHOT_SECRET must be set together");
+  }
+  if (
+    isProduction &&
+    !billingConfigured &&
+    environment.SPECTRA_ALLOW_UNBILLED?.trim().toLowerCase() !== "true"
+  ) {
+    throw new Error("Production Spectra requires billing service configuration or explicit SPECTRA_ALLOW_UNBILLED=true");
+  }
   return {
     nodeEnv: parsed.NODE_ENV,
     host: parsed.HOST,

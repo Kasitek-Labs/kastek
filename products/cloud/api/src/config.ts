@@ -22,6 +22,7 @@ const configurationSchema = z.object({
   CLOUD_BILLING_SNAPSHOT_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
   CLOUD_PUBLIC_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CLOUD_INFERENCE_ENABLED: z.enum(["true", "false"]).default("true"),
+  CLOUD_INFERENCE_ALLOW_UNBILLED: z.enum(["true", "false"]).optional(),
   CLOUD_OPENROUTER_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CLOUD_INFERENCE_OPENROUTER_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
@@ -265,6 +266,55 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
   };
   const searchProvider = parsed.CLOUD_SEARCH_PROVIDER ?? null;
   const searchApiKey = parsed.CLOUD_SEARCH_API_KEY ?? null;
+  const freeCreditModels = modelAllowlist(
+    parsed.CLOUD_INFERENCE_FREE_CREDIT_MODELS,
+    "CLOUD_INFERENCE_FREE_CREDIT_MODELS",
+  );
+  const paidModels = modelAllowlist(
+    parsed.CLOUD_INFERENCE_PAID_MODELS,
+    "CLOUD_INFERENCE_PAID_MODELS",
+  );
+  const billingConfigured = Boolean(
+    parsed.CLOUD_BILLING_SERVICE_URL &&
+    parsed.CLOUD_BILLING_SERVICE_SECRET &&
+    parsed.CLOUD_BILLING_SNAPSHOT_SECRET,
+  );
+  const billingValues = [
+    parsed.CLOUD_BILLING_SERVICE_URL,
+    parsed.CLOUD_BILLING_SERVICE_SECRET,
+    parsed.CLOUD_BILLING_SNAPSHOT_SECRET,
+  ];
+  if (billingValues.some(Boolean) && !billingConfigured) {
+    throw new Error(
+      "CLOUD_BILLING_SERVICE_URL, CLOUD_BILLING_SERVICE_SECRET and CLOUD_BILLING_SNAPSHOT_SECRET must be set together",
+    );
+  }
+  if (Boolean(searchProvider) !== Boolean(searchApiKey)) {
+    throw new Error("CLOUD_SEARCH_PROVIDER and CLOUD_SEARCH_API_KEY must be set together");
+  }
+  if (searchProvider && searchApiKey && !billingConfigured) {
+    throw new Error("Managed web search requires billing service configuration");
+  }
+  if (parsed.CLOUD_INFERENCE_ENABLED === "true") {
+    const paidRequested =
+      Boolean(parsed.CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY) ||
+      freeCreditModels.length > 0 ||
+      paidModels.length > 0;
+    if (paidRequested && !billingConfigured) {
+      throw new Error(
+        "Managed paid or free-credit inference requires billing service configuration",
+      );
+    }
+    if (
+      openRouterApiKey &&
+      !billingConfigured &&
+      parsed.CLOUD_INFERENCE_ALLOW_UNBILLED !== "true"
+    ) {
+      throw new Error(
+        "Unbilled managed inference requires explicit CLOUD_INFERENCE_ALLOW_UNBILLED=true",
+      );
+    }
+  }
   for (const key of ["dailyRequestLimit", "dailyTokenLimit", "requestsPerMinute", "maxConcurrent"] as const) {
     if (workspaceDefaults[key] > workspaceMax[key]) {
       throw new Error(`CLOUD_INFERENCE workspace default ${key} cannot exceed the configured per-workspace max`);
@@ -287,11 +337,7 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
     tokenPreviousPublicKeys: parsed.CLOUD_TOKEN_PREVIOUS_PUBLIC_KEYS ?? null,
     publicUrl,
     billing: {
-      configured: Boolean(
-        parsed.CLOUD_BILLING_SERVICE_URL &&
-        parsed.CLOUD_BILLING_SERVICE_SECRET &&
-        parsed.CLOUD_BILLING_SNAPSHOT_SECRET,
-      ),
+      configured: billingConfigured,
       serviceUrl: parsed.CLOUD_BILLING_SERVICE_URL ?? null,
       serviceSecret: parsed.CLOUD_BILLING_SERVICE_SECRET ?? null,
       snapshotSecret: parsed.CLOUD_BILLING_SNAPSHOT_SECRET ?? null,
@@ -301,14 +347,8 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
       openRouterApiKey,
       paidOpenRouterApiKey: parsed.CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY ?? null,
       markupBps: parsed.CLOUD_INFERENCE_MARKUP_BPS,
-      freeCreditModels: modelAllowlist(
-        parsed.CLOUD_INFERENCE_FREE_CREDIT_MODELS,
-        "CLOUD_INFERENCE_FREE_CREDIT_MODELS",
-      ),
-      paidModels: modelAllowlist(
-        parsed.CLOUD_INFERENCE_PAID_MODELS,
-        "CLOUD_INFERENCE_PAID_MODELS",
-      ),
+      freeCreditModels,
+      paidModels,
       freeCreditMaxInputMicroUsdPerM:
         parsed.CLOUD_INFERENCE_FREE_CREDIT_MAX_INPUT_MICRO_USD_PER_M,
       freeCreditMaxOutputMicroUsdPerM:

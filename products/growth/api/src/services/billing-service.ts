@@ -34,7 +34,11 @@ export function billingServiceConfig(
   const url = env.BILLING_SERVICE_URL?.trim().replace(/\/+$/, "");
   const secret = env.BILLING_SERVICE_SECRET?.trim();
   const snapshotSecret = env.BILLING_SNAPSHOT_SECRET?.trim();
-  if (!url || !secret || !snapshotSecret) return null;
+  if (!url && !secret && !snapshotSecret) return null;
+  if (!url || !secret || !snapshotSecret)
+    throw new Error(
+      "BILLING_SERVICE_URL, BILLING_SERVICE_SECRET and BILLING_SNAPSHOT_SECRET must be set together",
+    );
   if (Buffer.byteLength(secret) < 32 || Buffer.byteLength(snapshotSecret) < 32)
     throw new Error("Billing service secrets require at least 32 bytes");
   return {

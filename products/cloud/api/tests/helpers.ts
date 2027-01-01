@@ -20,6 +20,7 @@ export function testConfig(
     CLOUD_ORY_CLIENT_SECRET: TEST_CLIENT_SECRET,
     CLOUD_ORY_REDIRECT_URI: "http://localhost:4160/api/auth/callback",
     CLOUD_SESSION_SECRET: TEST_SESSION_SECRET,
+    CLOUD_INFERENCE_ALLOW_UNBILLED: "true",
     ...overrides,
   });
 }
