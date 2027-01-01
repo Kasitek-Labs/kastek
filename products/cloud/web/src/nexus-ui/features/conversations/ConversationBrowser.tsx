@@ -670,7 +670,9 @@ export function ConversationBrowser({
                 {detail?.needsReview ? (
                   <div className="conv-attention-banner">
                     <Icon name="CircleAlert" size={13} aria-hidden="true" />
-                    Needs review — newer customer activity has arrived since it was last reviewed.
+                    {detail.reviewedAt
+                      ? "Needs review — newer customer activity has arrived since it was last reviewed."
+                      : "Needs review — this conversation has customer activity that hasn't been reviewed yet."}
                   </div>
                 ) : null}
                 {messagesError ? (

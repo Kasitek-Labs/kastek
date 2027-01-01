@@ -1007,5 +1007,8 @@
     .kt-design .conv-browser[data-selected="true"][data-details="open"] .conv-detail-pane { display: flex; }
     .kt-design .conv-browser[data-selected="false"] .conv-list-pane { display: flex; }
     .kt-design .conv-msg { max-width: 88%; }
+    .kt-design .conv-thread-head { flex-wrap: wrap; }
+    .kt-design .conv-thread-title { flex: 1 1 150px; }
+    .kt-design .conv-thread-actions { flex: 1 1 100%; justify-content: flex-start; }
   }
 }

@@ -14,6 +14,7 @@ import {
   parseConversationFilters,
 } from "../src/nexus-ui/features/conversationsApi.ts";
 import { WORKSPACE_NAV_GROUPS, workspaceRouteTitle } from "../src/nexus-ui/workspaceNav.tsx";
+import { nexusNavigation } from "../src/app/navigation.ts";
 
 test("conversation filters default to the last seven active days and round-trip through the route", () => {
   const defaults = parseConversationFilters(new URLSearchParams(""));
@@ -43,7 +44,7 @@ test("conversation filters default to the last seven active days and round-trip 
   const roundTripped = parseConversationFilters(new URLSearchParams(query));
   assert.deepEqual(roundTripped, parsed);
   assert.equal(new URLSearchParams(query).get("conversation"), "cc_1");
-  assert.equal(new URLSearchParams(query).get("view"), "all");
+  assert.equal(new URLSearchParams(query).get("tab"), "all");
 
   const fixed = parseConversationFilters(
     new URLSearchParams("agent=someone-else&channel=website"),
@@ -123,6 +124,13 @@ test("workspace navigation exposes Conversations and routes the agent tab", () =
   assert.equal(conversations.match("/conversations/all"), true);
   assert.equal(conversations.match("/agents/agent_1/conversations"), false);
   assert.equal(workspaceRouteTitle("/conversations"), "Conversations");
+
+  const hostedItems = nexusNavigation("", () => {}, { path: "/conversations", go: () => {} }).flatMap(
+    (group) => group.items,
+  );
+  const hostedConversations = hostedItems.find((item) => item.id === "conversations");
+  assert.ok(hostedConversations, "hosted workspace navigation must expose Conversations");
+  assert.equal(hostedConversations.active, true);
 
   const routes = readFileSync(new URL("../src/nexus-ui/routes.tsx", import.meta.url), "utf8");
   assert.match(routes, /ConversationsScreen/);

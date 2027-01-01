@@ -73,12 +73,12 @@ export function ConversationsScreen({
     : "/conversations";
   const queryString = route.includes("?") ? route.slice(route.indexOf("?") + 1) : "";
   const routeSearch = useMemo(() => new URLSearchParams(queryString), [queryString]);
-  const view: ConversationView = routeSearch.get("view") === "all" ? "all" : "overview";
+  const view: ConversationView = routeSearch.get("tab") === "all" ? "all" : "overview";
   const selectedId = routeSearch.get("conversation");
   const filterKey = useMemo(() => {
     const params = new URLSearchParams(queryString);
     params.delete("conversation");
-    params.delete("view");
+    params.delete("tab");
     return params.toString();
   }, [queryString]);
   const filters = useMemo(

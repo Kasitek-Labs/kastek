@@ -293,7 +293,7 @@ export function conversationFilterQuery(
   options: { fixedAgentId?: string; tab?: string; conversationId?: string; includeArchived?: boolean } = {},
 ): string {
   const params = new URLSearchParams();
-  if (options.tab && options.tab !== "overview") params.set("view", options.tab);
+  if (options.tab && options.tab !== "overview") params.set("tab", options.tab);
   if (options.conversationId) params.set("conversation", options.conversationId);
   const agentId = options.fixedAgentId ?? filters.agentId;
   if (!options.fixedAgentId && agentId) params.set("agent", agentId);
