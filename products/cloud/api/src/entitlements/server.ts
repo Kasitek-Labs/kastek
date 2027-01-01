@@ -183,6 +183,13 @@ export function registerPairedEntitlementRoutes(
         verified.workspaceId,
         { config, forceFresh: true },
       );
+      if (snapshot.product !== "agents" || snapshot.tenantId !== verified.workspaceId) {
+        throw new CloudHttpError(
+          503,
+          "BILLING_SNAPSHOT_INVALID",
+          "Billing snapshot does not match the paired Nexus workspace",
+        );
+      }
       return {
         configured: true,
         managed: true,

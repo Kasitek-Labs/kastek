@@ -516,7 +516,7 @@ export function buildEnrollmentCommands(input: {
   const serverFlag = input.expectedServerUrl ? ` --server-url ${shellArg(input.expectedServerUrl)}` : "";
   const issuerArg = shellArg(input.issuer);
   return {
-    env: `NEXUS_ENROLL_TOKEN=${input.token}`,
+    env: `NEXUS_ENROLL_TOKEN=${input.token}\nKASITEK_ENTITLEMENTS_URL=${issuerArg}`,
     cli: `printf '%s\\n' "$NEXUS_ENROLL_TOKEN" | AGENTS_API_URL=http://127.0.0.1:3100 AGENTS_ADMIN_API_KEY="$ADMIN_KEY" pnpm pairing enroll --cloud-issuer ${issuerArg} ${permFlag} --token-stdin${serverFlag}`,
     docker: `printf '%s\\n' "$NEXUS_ENROLL_TOKEN" | docker exec -i -e NEXUS_ENROLL_TOKEN -e AGENTS_API_URL=http://127.0.0.1:3100 -e AGENTS_ADMIN_API_KEY="$ADMIN_KEY" <container-name> node /app/dist/apps/api/src/pairing-cli.js enroll --cloud-issuer ${issuerArg} ${permFlag} --token-stdin${serverFlag}`,
   };

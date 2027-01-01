@@ -1064,7 +1064,10 @@ test("proxy enrollment lifecycle runs end-to-end without storing plaintext token
     assert.equal(new URLSearchParams(browserApproval.hash.slice(1)).get("cloudIssuer"), cloud);
     assert.ok(!created.approvalUrl.includes(created.token));
     assert.ok(!created.browserApproval.url.split("#")[0]!.includes(created.token));
-    assert.equal(created.commands.env, `NEXUS_ENROLL_TOKEN=${created.token}`);
+    assert.equal(
+      created.commands.env,
+      `NEXUS_ENROLL_TOKEN=${created.token}\nKASITEK_ENTITLEMENTS_URL=${cloud}`,
+    );
     assert.ok(!created.commands.docker.includes(created.token), "docker command must not leak plaintext token");
     assert.ok(!created.commands.cli.includes(created.token), "cli command must not leak plaintext token");
     assert.ok(created.commands.docker.includes("NEXUS_ENROLL_TOKEN"));

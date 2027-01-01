@@ -6,7 +6,11 @@ Nexus Cloud resolves the canonical Billing payer for a workspace and exposes
 the verified, signed product snapshot to both authenticated workspace users and
 paired Agent Servers. The Agent Server uses the snapshot to enforce agent,
 channel, branding and execution limits; Cloud keeps ownership of payer identity,
-billing lifecycle and shared seat admission.
+billing lifecycle and shared seat admission. Cloud's real Billing client verifies
+the Billing snapshot signature before Cloud returns it. The Agent Server validates
+the returned JSON identity and freshness but does not independently verify the
+Billing signature token; it trusts the response from the Cloud origin it calls
+over HTTPS (loopback HTTP is limited to local development).
 
 ## User entitlement response
 
@@ -46,9 +50,17 @@ being returned.
 
 Valid requests return `{ configured: true, managed: true, workspaceId,
 snapshot, token }`; without billing configured they return `configured: false`.
-Invalid, expired, mismatched-pairing, wrong-product or wrong-key assertions are
-rejected (`401`/`403`). Billing/link failures propagate rather than returning a
-fabricated entitlement snapshot.
+An Agent Server with `KASITEK_ENTITLEMENTS_URL` configured treats
+`configured: false` as `503 ENTITLEMENTS_NOT_CONFIGURED` and fails closed. Cloud
+also rejects a returned snapshot whose product is not `agents` or whose tenantId
+does not match the paired workspace. Invalid, expired, mismatched-pairing,
+wrong-product or wrong-key assertions are rejected (`401`/`403`). Billing/link
+failures propagate rather than returning a fabricated entitlement snapshot.
+
+Host enrollment commands now include `KASITEK_ENTITLEMENTS_URL=<Cloud issuer>`
+alongside `NEXUS_ENROLL_TOKEN` so a provisioned Agent Server has the required
+managed entitlement gate; the Agent Server scopes enforcement per paired tenant
+and validates snapshot `product: "agents"`, freshness and the paired workspace.
 
 ## Shared seat admission
 
@@ -72,4 +84,7 @@ Managed web search provisioning/revocation and settlement (`POST /v1/search`,
 credits, counts and durable intents) keep their existing behavior. Agent Server
 capability gaps (human handoff inbox, assignment, inbox analytics and website
 crawling) are documented in the Agent Server operations documentation and the
-subscription catalog matrix rather than implemented in Cloud.
+subscription catalog matrix rather than implemented in Cloud. The commercial
+catalog still lists those capabilities as implemented/hard-limit offers, which
+conflicts with their absence; that conflict is reported for owner decision rather
+than invented in code.

@@ -218,6 +218,7 @@ test(
           PUBLIC_BASE_URL: agentUrl,
           SECRETS_KEY: AGENT_SECRETS_KEY,
           KASITEK_SEARCH_URL: `${cloudUrl}/v1/search`,
+          KASITEK_ENTITLEMENTS_URL: cloudUrl,
           RATE_LIMIT_PER_MINUTE: "100000",
         },
         stdio: ["ignore", "pipe", "pipe"],
