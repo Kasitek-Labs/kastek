@@ -462,7 +462,13 @@ if (skip) {
         await page.getByText("Free", { exact: true }).first().waitFor();
         const managePlan = page.getByRole("link", { name: "Manage plan →" });
         await managePlan.waitFor();
-        assert.match((await managePlan.getAttribute("href")) ?? "", /#subscriptions$/);
+        const standaloneManageHref = new URL((await managePlan.getAttribute("href")) ?? "");
+        assert.equal(standaloneManageHref.hash, "#subscriptions");
+        assert.equal(standaloneManageHref.searchParams.get("org"), null);
+        assert.equal(
+          standaloneManageHref.searchParams.get("return"),
+          `${fixtureOrigin}/tests/fixtures/billing/index.html`,
+        );
         assert.equal(await page.getByRole("button", { name: "Upgrade", exact: true }).count(), 0);
         assert.equal(await page.getByRole("button", { name: "Cancel plan", exact: true }).count(), 0);
 
@@ -527,6 +533,15 @@ if (skip) {
         assert.equal(
           await page.getByRole("button", { name: "Link organization", exact: true }).count(),
           0,
+        );
+        const linkedManageHref = new URL(
+          (await page.getByRole("link", { name: "Manage plan →" }).getAttribute("href")) ?? "",
+        );
+        assert.equal(linkedManageHref.hash, "#subscriptions");
+        assert.equal(linkedManageHref.searchParams.get("org"), "org_a");
+        assert.equal(
+          linkedManageHref.searchParams.get("return"),
+          `${fixtureOrigin}/tests/fixtures/billing/index.html`,
         );
         const fixtureState = await (
           await fetch(`${apiBaseUrl}/__fixture/organization-state`)
