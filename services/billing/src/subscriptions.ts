@@ -164,8 +164,20 @@ export async function activateCheckout(
   verification: VerifiedTransaction,
 ): Promise<ActivationResult> {
   if (!verification.successful) conflict("Payment was not successful");
-  if (verification.reference !== checkout.reference)
+  if (verification.reference !== checkout.reference) {
+    await recordIssue(pool, {
+      billingAccountId: checkout.billing_account_id,
+      provider: provider.name,
+      resourceType: "checkout",
+      resourceId: checkout.reference,
+      issueType: "reference_mismatch",
+      details: {
+        expectedReference: checkout.reference,
+        receivedReference: verification.reference,
+      },
+    });
     conflict("Payment reference did not match the checkout");
+  }
   const expectedAmount = BigInt(checkout.expected_amount_minor);
   if (
     verification.amountMinor == null ||
@@ -370,6 +382,7 @@ export async function activateCheckout(
         provider: provider.name,
         providerInvoiceId: null,
         providerTransactionId: verification.providerTransactionId ?? current.reference,
+        providerReference: current.reference,
         status: "paid",
         metadata: { checkoutReference: current.reference },
       },
@@ -552,6 +565,7 @@ async function activateCreditPackCheckout(
         provider: provider.name,
         providerInvoiceId: null,
         providerTransactionId: verification.providerTransactionId ?? current.reference,
+        providerReference: current.reference,
         status: "paid",
         metadata: {
           checkoutReference: current.reference,
@@ -1667,14 +1681,46 @@ export async function processRecurringCharge(
   provider: BillingProvider,
   event: Extract<ProviderEvent, { kind: "charge_succeeded" }>,
 ): Promise<boolean> {
-  if (!event.subscriptionId) return false;
+  if (!event.subscriptionId) {
+    await recordIssue(pool, {
+      billingAccountId: null,
+      provider: provider.name,
+      resourceType: "payment",
+      resourceId: event.reference,
+      issueType: "unmatched_charge",
+      details: {
+        reference: event.reference,
+        transactionId: event.transactionId,
+        invoiceId: event.invoiceId,
+        amountMinor: optionalWire(event.amountMinor),
+        currency: event.currency,
+      },
+    });
+    return false;
+  }
   const subscription = await pool.query<SubscriptionRow>(
     `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
       WHERE provider=$1 AND provider_subscription_id=$2
       ORDER BY created_at DESC LIMIT 1`,
     [provider.name, event.subscriptionId],
   );
-  if (!subscription.rows[0]) return false;
+  if (!subscription.rows[0]) {
+    await recordIssue(pool, {
+      billingAccountId: null,
+      provider: provider.name,
+      resourceType: "subscription",
+      resourceId: event.subscriptionId,
+      issueType: "unmatched_subscription_charge",
+      details: {
+        reference: event.reference,
+        transactionId: event.transactionId,
+        invoiceId: event.invoiceId,
+        amountMinor: optionalWire(event.amountMinor),
+        currency: event.currency,
+      },
+    });
+    return false;
+  }
   const current = subscription.rows[0];
   const plan = await getPlanVersionById(pool, current.plan_version_id);
   const expected = planGross(plan);
@@ -1835,6 +1881,7 @@ export async function processRecurringCharge(
         provider: provider.name,
         providerInvoiceId: event.invoiceId,
         providerTransactionId: event.transactionId ?? event.reference,
+        providerReference: event.reference,
         status: "paid",
         metadata: { recurring: true, reference: event.reference },
       },
@@ -2045,15 +2092,22 @@ export async function processProviderEvent(
         pool,
         provider.name,
         event.subscriptionId,
+        "subscription.not_renew",
       );
     case "subscription_disabled":
       return applyProviderCancellation(
         pool,
         provider.name,
         event.subscriptionId,
+        "subscription.disable",
       );
     case "invoice_payment_failed":
-      return applyPaymentFailure(pool, provider.name, event.subscriptionId);
+      return applyPaymentFailure(
+        pool,
+        provider.name,
+        event.subscriptionId,
+        "invoice.payment_failed",
+      );
     case "refund_processed":
       return processRefund(pool, provider, event);
     case "dispute_opened":
@@ -2071,6 +2125,7 @@ async function applyProviderCancellation(
   pool: Pool,
   providerName: string,
   providerSubscriptionId: string,
+  eventType: string,
 ): Promise<boolean> {
   const found = await pool.query<{ id: string; billing_account_id: string }>(
     `SELECT id, billing_account_id FROM billing.subscriptions
@@ -2078,7 +2133,17 @@ async function applyProviderCancellation(
       ORDER BY created_at DESC LIMIT 1`,
     [providerName, providerSubscriptionId],
   );
-  if (!found.rows[0]) return false;
+  if (!found.rows[0]) {
+    await recordIssue(pool, {
+      billingAccountId: null,
+      provider: providerName,
+      resourceType: "subscription",
+      resourceId: providerSubscriptionId,
+      issueType: "unmatched_subscription_event",
+      details: { event: eventType, subscriptionCode: providerSubscriptionId },
+    });
+    return false;
+  }
   return transaction(pool, async (client) => {
     await lockSubscriptionLifecycleTx(client, found.rows[0]!.billing_account_id);
     const locked = await client.query<SubscriptionRow>(
@@ -2120,6 +2185,7 @@ async function applyPaymentFailure(
   pool: Pool,
   providerName: string,
   providerSubscriptionId: string,
+  eventType: string,
 ): Promise<boolean> {
   const found = await pool.query<{ id: string; billing_account_id: string }>(
     `SELECT id, billing_account_id FROM billing.subscriptions
@@ -2127,7 +2193,17 @@ async function applyPaymentFailure(
       ORDER BY created_at DESC LIMIT 1`,
     [providerName, providerSubscriptionId],
   );
-  if (!found.rows[0]) return false;
+  if (!found.rows[0]) {
+    await recordIssue(pool, {
+      billingAccountId: null,
+      provider: providerName,
+      resourceType: "subscription",
+      resourceId: providerSubscriptionId,
+      issueType: "unmatched_subscription_event",
+      details: { event: eventType, subscriptionCode: providerSubscriptionId },
+    });
+    return false;
+  }
   return transaction(pool, async (client) => {
     await lockSubscriptionLifecycleTx(client, found.rows[0]!.billing_account_id);
     const locked = await client.query<SubscriptionRow>(
@@ -2333,6 +2409,7 @@ export async function reconcileSubscription(
             provider: provider.name,
             providerInvoiceId: verified.providerInvoiceId,
             providerTransactionId: `${provider.name}-renewal:${verifiedStart.toISOString()}`,
+            providerReference: verified.providerInvoiceId,
             status: "paid",
             metadata: {
               recurring: true,

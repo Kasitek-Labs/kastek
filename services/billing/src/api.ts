@@ -1203,7 +1203,9 @@ export async function buildApi(
          FROM billing.accounts a
          LEFT JOIN billing.credit_accounts c ON c.billing_account_id=a.id
          LEFT JOIN billing.account_links l ON l.billing_account_id=a.id
-        WHERE ($1::text IS NULL OR a.name ILIKE '%' || $1 || '%' OR a.billing_email ILIKE '%' || $1 || '%'
+        WHERE ($1::text IS NULL OR a.id ILIKE '%' || $1 || '%'
+               OR a.name ILIKE '%' || $1 || '%' OR a.billing_email ILIKE '%' || $1 || '%'
+               OR a.payer_organization_id ILIKE '%' || $1 || '%'
                OR EXISTS (SELECT 1 FROM billing.account_links q
                            WHERE q.billing_account_id=a.id AND q.tenant_id ILIKE '%' || $1 || '%'))
           AND ($2::text IS NULL OR EXISTS (
@@ -1437,10 +1439,51 @@ export async function buildApi(
   app.get("/admin/accounts/:id/credits", async (request) => {
     await adminRequest(request as RawBodyRequest, "admin:read");
     const accountId = text((request.params as { id: string }).id, "Account id", 120);
-    const account = await getAccountById(pool, accountId);
+    await getAccountById(pool, accountId);
+    const grants = await pool.query(
+      `SELECT g.id, g.source, g.amount::text, g.remaining::text,
+              g.starts_at, g.ends_at, g.reference, g.metadata->>'reason' AS reason
+         FROM billing.credit_grants g
+         JOIN billing.credit_accounts c ON c.id=g.account_id
+        WHERE c.billing_account_id=$1
+        ORDER BY g.created_at DESC LIMIT 100`,
+      [accountId],
+    );
     return {
       credits: await getCreditSummary(pool, accountId),
+      grants: grants.rows.map((row) => ({
+        id: row.id,
+        source: row.source,
+        amount: Number(row.amount),
+        remainingAmount: Number(row.remaining),
+        startsAt: row.starts_at,
+        endsAt: row.ends_at,
+        reason: row.reason,
+        reference: row.reference,
+      })),
       ledger: await listCreditLedger(pool, accountId, 500),
+    };
+  });
+
+  app.post("/admin/accounts/:id/credits/balance", async (request) => {
+    const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const accountId = text((request.params as { id: string }).id, "Account id", 120);
+    const account = await getAccountById(pool, accountId);
+    const result = await setCreditBalance(pool, {
+      billingAccountId: accountId,
+      product: parseProduct(body.product ?? "kasitek"),
+      targetBalance: bigValue(body.targetBalance, "Target balance", 0n),
+      reason: text(body.reason, "Adjustment reason", 500),
+      reference: optionalText(body.reference, 240),
+      actorId: actor.id,
+      idempotencyKey: text(body.idempotencyKey, "Adjustment idempotency key", 240),
+    });
+    await audit(pool, actor.id, "account.credits.balance", "billing_account", accountId, body);
+    return {
+      balance: result.balance.toString(),
+      adjustment: result.adjustment.toString(),
+      replayed: result.replayed,
+      currency: account.currency,
     };
   });
 

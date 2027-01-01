@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { BillingConfig } from "./config.js";
 import { paystackEventKey, type BillingProvider } from "./paystack.js";
 import { processProviderEvent, recordIssue } from "./subscriptions.js";
-import { jsonObject, optionalText } from "./util.js";
+import { HttpError, jsonObject, optionalText } from "./util.js";
 
 export async function recordWebhookEvent(
   pool: Pool,
@@ -44,6 +44,7 @@ export async function processStoredWebhook(
   eventKey: string,
   payload: unknown,
 ): Promise<boolean> {
+  const eventType = optionalText(jsonObject(payload).event) ?? "unknown";
   try {
     const event = provider.parseWebhook(payload);
     const processed = await processProviderEvent(pool, config, provider, event);
@@ -56,13 +57,45 @@ export async function processStoredWebhook(
     );
     return processed;
   } catch (error) {
-    await finishWebhookEvent(
-      pool,
-      provider.name,
-      eventKey,
-      "failed",
-      error instanceof Error ? error.message.slice(0, 1000) : "Webhook failed",
-    );
+    const message =
+      error instanceof Error ? error.message.slice(0, 1000) : "Webhook failed";
+    if (
+      error instanceof HttpError &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500
+    ) {
+      let quarantined = false;
+      try {
+        await recordIssue(pool, {
+          billingAccountId: null,
+          provider: provider.name,
+          resourceType: "webhook",
+          resourceId: eventKey,
+          issueType: "webhook_quarantined",
+          details: {
+            eventKey,
+            eventType,
+            statusCode: error.statusCode,
+            code: error.code,
+            reason: message.slice(0, 500),
+          },
+        });
+        quarantined = true;
+      } catch {
+        quarantined = false;
+      }
+      if (quarantined) {
+        await finishWebhookEvent(
+          pool,
+          provider.name,
+          eventKey,
+          "ignored",
+          `Quarantined: ${message}`.slice(0, 1000),
+        );
+        return false;
+      }
+    }
+    await finishWebhookEvent(pool, provider.name, eventKey, "failed", message);
     throw error;
   }
 }

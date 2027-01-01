@@ -35,6 +35,7 @@ export interface CreateInvoiceInput {
   provider: string | null;
   providerInvoiceId: string | null;
   providerTransactionId: string | null;
+  providerReference?: string | null;
   status: "draft" | "open" | "paid";
   metadata?: Record<string, unknown>;
 }
@@ -346,7 +347,10 @@ export async function createInvoiceTx(
       provider: input.provider,
       providerInvoiceId: input.providerInvoiceId,
       providerTransactionId: input.providerTransactionId,
-      reference: input.providerTransactionId ?? input.providerInvoiceId,
+      reference:
+        input.providerReference ??
+        input.providerTransactionId ??
+        input.providerInvoiceId,
     },
   };
   const id = `inv_${randomUUID()}`;

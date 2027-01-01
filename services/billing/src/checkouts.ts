@@ -14,7 +14,7 @@ import { getActivePlanVersion, resolveProviderPriceCode } from "./catalog.js";
 import { getCreditPack } from "./credit-packs.js";
 import { taxBreakdown } from "./money.js";
 import type { BillingProvider } from "./paystack.js";
-import { activateCheckout, checkoutForAccount } from "./subscriptions.js";
+import { activateCheckout, checkoutForAccount, recordIssue } from "./subscriptions.js";
 import { CHECKOUT_COLUMNS, type CheckoutRow } from "./types.js";
 import { bad, conflict, text } from "./util.js";
 
@@ -331,6 +331,20 @@ export async function verifyCheckout(
       kind: checkout.kind,
     };
   const verification = await provider.verifyTransaction(checkout.reference);
+  if (verification.reference !== checkout.reference) {
+    await recordIssue(pool, {
+      billingAccountId: account.id,
+      provider: provider.name,
+      resourceType: "checkout",
+      resourceId: checkout.reference,
+      issueType: "reference_mismatch",
+      details: {
+        expectedReference: checkout.reference,
+        receivedReference: verification.reference,
+      },
+    });
+    conflict("Payment reference did not match the checkout");
+  }
   if (!verification.successful)
     return {
       reference: checkout.reference,

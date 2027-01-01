@@ -494,7 +494,9 @@ export class PaystackProvider implements BillingProvider {
 
 export function paystackEventKey(value: unknown): string {
   const event = jsonObject(value);
-  const kind = optionalText(event.event) ?? bad("Paystack event type is missing");
+  const kind = optionalText(event.event);
+  if (!kind)
+    return `invalid:${createHash("sha512").update(JSON.stringify(value ?? null)).digest("hex")}`;
   const data = jsonObject(event.data);
   const identity =
     "id" in data

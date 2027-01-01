@@ -1,3 +1,5 @@
+import { bad } from "./util.js";
+
 export interface BillingIssuerConfig {
   name: string;
   addressLines: string[];
@@ -276,10 +278,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
 }
 
 export function assertReturnUrl(url: string, origins: string[]): string {
-  const parsed = new URL(url);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    bad("Checkout return URL is invalid");
+  }
   if (!["http:", "https:"].includes(parsed.protocol))
-    throw new Error("Checkout return URL must be HTTP(S)");
+    bad("Checkout return URL must be HTTP(S)");
   if (!origins.includes(parsed.origin))
-    throw new Error("Checkout return URL origin is not allowed");
+    bad("Checkout return URL origin is not allowed");
   return parsed.toString();
 }

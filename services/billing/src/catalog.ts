@@ -264,7 +264,9 @@ export async function upsertProviderPrice(
   const currency = text(input.currency, "Currency", 3).toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) bad("Currency is invalid");
   const externalPriceId = text(input.externalPriceId, "External price id", 200);
-  await getPlanVersionById(pool, input.planVersionId);
+  const version = await getPlanVersionById(pool, input.planVersionId);
+  if (provider === "paystack" && currency !== version.currency)
+    bad("A Paystack price mapping must use the plan version currency");
   const result = await pool.query<{
     provider: string;
     currency: string;
@@ -969,15 +971,32 @@ async function validatePublishableVersion(
     active: true,
     paystackPlanCode: version.paystack_plan_code,
   });
-  if (version.paystack_plan_code) {
+  const mappedPrices = await client.query<{ external_price_id: string; currency: string }>(
+    `SELECT external_price_id, currency FROM billing.plan_provider_prices
+      WHERE plan_version_id=$1 AND provider='paystack' AND active=true`,
+    [version.id],
+  );
+  for (const mapping of mappedPrices.rows) {
+    if (mapping.currency !== version.currency)
+      conflict("A Paystack price mapping must use the plan version currency");
+  }
+  const paystackCodes = new Set<string>();
+  if (version.paystack_plan_code) paystackCodes.add(version.paystack_plan_code);
+  for (const mapping of mappedPrices.rows) paystackCodes.add(mapping.external_price_id);
+  if (paystackCodes.size) {
     const mismatch = await client.query(
-      `SELECT 1 FROM billing.plan_versions
-        WHERE paystack_plan_code=$1 AND id<>$2
-          AND (amount_minor<>$3 OR currency<>$4 OR interval<>$5)
+      `SELECT 1
+         FROM billing.plan_versions ov
+         LEFT JOIN billing.plan_provider_prices pp
+           ON pp.plan_version_id=ov.id AND pp.provider='paystack' AND pp.active=true
+        WHERE ov.id<>$1
+          AND (ov.paystack_plan_code = ANY($2::text[])
+            OR pp.external_price_id = ANY($2::text[]))
+          AND (ov.amount_minor<>$3 OR ov.currency<>$4 OR ov.interval<>$5)
         LIMIT 1`,
       [
-        version.paystack_plan_code,
         version.id,
+        [...paystackCodes],
         version.amount_minor,
         version.currency,
         version.interval,
@@ -1012,12 +1031,15 @@ export async function publishPlanVersion(
 ): Promise<BillingPlanSummary> {
   return transaction(pool, async (client) => {
     const version = await getPlanVersionById(client, versionId, true);
-    if (version.status === "active")
+    if (version.status === "active") {
+      const prices = await loadProviderPricesMap(client, [versionId]);
       return planSummary(
         version,
         await getPlanEntitlements(client, versionId),
         await loadCapabilityMap(client),
+        prices.get(versionId) ?? [],
       );
+    }
     if (version.status === "retired") conflict("Retired plan versions cannot be published");
     const capabilities = await validatePublishableVersion(client, version);
     await client.query(
@@ -1037,10 +1059,12 @@ export async function publishPlanVersion(
       `UPDATE billing.plans SET status='active', updated_at=now() WHERE id=$1`,
       [version.plan_id],
     );
+    const prices = await loadProviderPricesMap(client, [versionId]);
     return planSummary(
       await getPlanVersionById(client, versionId),
       await getPlanEntitlements(client, versionId),
       capabilities,
+      prices.get(versionId) ?? [],
     );
   });
 }
@@ -1065,10 +1089,12 @@ export async function schedulePlanVersion(
         WHERE id=$1`,
       [versionId, effectiveFrom, actorId],
     );
+    const prices = await loadProviderPricesMap(client, [versionId]);
     return planSummary(
       await getPlanVersionById(client, versionId),
       await getPlanEntitlements(client, versionId),
       capabilities,
+      prices.get(versionId) ?? [],
     );
   });
 }
