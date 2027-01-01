@@ -189,6 +189,18 @@ test(
         ).rows[0].count,
         0,
       );
+      if (fixture) {
+        for (const allowed of [grace.jobId, paid.jobId]) {
+          const reservation = fixture.state.reservations.get(`social-publish:${allowed}`);
+          assert.equal(reservation?.status, "committed");
+        }
+        const usageCalls = fixture.state.requests.filter(
+          (request) =>
+            request.path === "/internal/usage" &&
+            request.body.meterKey === "social_publishes",
+        );
+        assert.equal(usageCalls.length, 0, "count admissions commit once without a second usage event");
+      }
       assert.ok(logs.some((entry) => entry.event === "queue.item.completed"));
     } finally {
       await db.close();
@@ -232,6 +244,14 @@ test(
         "provider_confirmed",
       );
       assert.equal((await getSocialPost(db.pool, "paid-org", postId))!.status, "PROCESSING");
+      if (fixture) {
+        const pending = fixture.state.reservations.get(`social-publish:${jobId}`);
+        assert.equal(
+          pending?.status,
+          "pending",
+          "ambiguous provider success keeps its count hold for reconciliation",
+        );
+      }
 
       await db.pool.query(
         'DROP TRIGGER fail_social_usage_outbox ON "BillingUsageOutbox"; DROP FUNCTION fail_social_usage_outbox();',
@@ -243,6 +263,21 @@ test(
         (await db.pool.query('SELECT COUNT(*)::int AS count FROM "BillingUsageOutbox" WHERE "idempotencyKey"=$1', [`social-publish:${jobId}`])).rows[0].count,
         1,
       );
+      if (fixture) {
+        assert.equal(
+          fixture.state.reservations.get(`social-publish:${jobId}`)?.status,
+          "committed",
+        );
+        assert.equal(
+          fixture.state.requests.filter(
+            (request) =>
+              request.path === "/internal/counts/release" &&
+              request.body.idempotencyKey === `social-publish:${jobId}`,
+          ).length,
+          0,
+          "ambiguous outcome is never blindly released or retried",
+        );
+      }
       job = (await getSocialPost(db.pool, "paid-org", postId))!.publishJobs[0]!;
       assert.equal(job.status, "PUBLISHED");
       assert.equal(job.external_post_id, "provider-confirmed-tx");
@@ -266,6 +301,89 @@ test(
       assert.equal(calls.count, 1);
       assert.equal(
         (await db.pool.query('SELECT COUNT(*)::int AS count FROM "BillingUsageOutbox" WHERE "idempotencyKey"=$1', [`social-publish:${jobId}`])).rows[0].count,
+        1,
+      );
+      if (fixture) {
+        const outboxMetadata = (
+          await db.pool.query(
+            'SELECT metadata FROM "BillingUsageOutbox" WHERE "idempotencyKey"=$1',
+            [`social-publish:${jobId}`],
+          )
+        ).rows[0].metadata as Record<string, unknown>;
+        assert.equal(outboxMetadata.billingCountAdmission, true);
+        assert.equal(outboxMetadata.countReservationKey, `social-publish:${jobId}`);
+        assert.equal(
+          fixture.state.requests.filter(
+            (request) =>
+              request.path === "/internal/counts/commit" &&
+              request.body.idempotencyKey === `social-publish:${jobId}`,
+          ).length,
+          1,
+          "outbox commit intent is delivered idempotently once",
+        );
+      }
+    } finally {
+      await db.close();
+    }
+  },
+);
+
+test(
+  "definitive provider failure releases the count hold and retry admits with a new attempt key",
+  { skip: !database, timeout: 30000 },
+  async () => {
+    if (!fixture) return;
+    const { db, config } = await fixtureDatabase("social_count_retry");
+    try {
+      const { postId, jobId } = await queuedPost(db.pool, "paid-org", "retry");
+      let calls = 0;
+      const failureFetch: typeof fetch = async () => {
+        calls++;
+        return new Response(
+          JSON.stringify({ detail: "provider rejected the post" }),
+          { status: 400 },
+        );
+      };
+      await processDueSocialPublishJobs(db.pool, 10, {
+        config,
+        fetch: failureFetch,
+      });
+      assert.equal(calls, 1);
+      const failed = (await getSocialPost(db.pool, "paid-org", postId))!.publishJobs[0]!;
+      assert.equal(failed.status, "FAILED");
+      assert.notEqual(failed.metadata?._kasitek_outcome, "UNKNOWN");
+      assert.equal(
+        fixture.state.reservations.get(`social-publish:${jobId}`)?.status,
+        "released",
+      );
+      assert.equal(
+        (await db.pool.query('SELECT COUNT(*)::int AS count FROM "BillingUsageOutbox"')).rows[0].count,
+        0,
+      );
+
+      await db.pool.query(
+        `UPDATE "SocialPublishJob" SET status='QUEUED',"scheduledFor"=NOW()-INTERVAL '1 minute',"errorMessage"=NULL WHERE id=$1`,
+        [jobId],
+      );
+      await processDueSocialPublishJobs(db.pool, 10, {
+        config,
+        fetch: publishFetch({ count: 0 }, "retry-confirmed"),
+      });
+      assert.equal(calls, 1);
+      const published = (await getSocialPost(db.pool, "paid-org", postId))!.publishJobs[0]!;
+      assert.equal(published.status, "PUBLISHED");
+      assert.equal(published.external_post_id, "retry-confirmed");
+      assert.equal(
+        fixture.state.reservations.get(`social-publish:${jobId}:attempt:2`)?.status,
+        "committed",
+      );
+      assert.equal(
+        fixture.state.requests.filter(
+          (request) =>
+            request.path === "/internal/counts/commit" &&
+            request.body.idempotencyKey ===
+              `social-publish:${jobId}:attempt:2`,
+        ).length,
         1,
       );
     } finally {

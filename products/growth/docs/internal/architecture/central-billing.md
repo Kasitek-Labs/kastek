@@ -269,6 +269,24 @@ text cursor so a row is not replayed by millisecond truncation. Growth writes ea
 managed inference settles `agent_ai_cost` directly through the billing product authority; the
 former standalone Agents `billing_usage_forwarded` path is retired.
 
+Hard monthly counts such as `social_publishes`, `campaign_recipients` and `web_search`
+use `billing.count_reservations` through the signed count admission endpoints. Admission
+takes a stable operation id (`idempotencyKey`), optional stable usage key
+(`usageIdempotencyKey`, defaults to the operation id), product authority, tenant, meter and
+optional workspace scope. Under an advisory lock scoped to the meter capability, Billing
+sums committed usage events and pending reservations for the capability's reset period
+(`monthly`, `daily` or `none`) and admits only if the requested quantity fits. A published
+limit of `0` denies positive quantity; a missing or null limit is unlimited. Pending holds
+belong to their admission period: a fresh month ignores old holds, and a delayed
+confirmation records its usage event in the original period. Commit is idempotent and
+inserts one usage event under `usageIdempotencyKey`; release is idempotent and cannot
+undo a commit. Ambiguous outcomes stay pending for reconciliation instead of being
+released. Ripple scheduled social and WhatsApp workers reserve before provider I/O,
+commit state and a durable `BillingUsageOutbox` count intent in one transaction, and let
+the worker deliver the commit intent instead of also posting a separate `/internal/usage`
+event. Definitive provider failure releases the hold; retries use a new admission attempt
+id while preserving the business usage key.
+
 Usage events are idempotent and debit the account ledger. Products record local usage and forward
 it through a durable outbox where available; the billing service is the settlement authority.
 Growth commits social publication state and its `social_publishes` outbox intent in the same
@@ -348,6 +366,9 @@ Product-facing:
 | `GET` or `POST /internal/entitlements` | Return the signed entitlement snapshot. |
 | `POST /internal/usage` | Record idempotent product usage and debit AI usage. |
 | `GET /internal/usage` | Current-month meter totals and recent events. |
+| `POST /internal/counts/reserve` | Atomically reserve whole count units against a published hard-limit meter for its current reset period. |
+| `POST /internal/counts/commit` | Commit a pending count reservation once and write its usage event. |
+| `POST /internal/counts/release` | Release a pending count reservation after a definitive failure. |
 | `GET /internal/plans?currency=ZAR` | Active public plans for the authenticated product, filtered by currency. |
 | `GET /internal/plans/:planKey?currency=ZAR` | Current plan version and customer-visible entitlements. |
 | `POST /internal/checkout` | Create a Paystack checkout using the account payer identity. |
@@ -503,7 +524,9 @@ BILLING_SERVICE_TIMEOUT_MS=3000
 ```
 
 Without them, Growth billing routes return `503 service_unavailable`; they do not fall back to a
-local provider. Growth records usage in `BillingUsageOutbox` and the worker forwards it to billing.
+local provider. Growth records usage in `BillingUsageOutbox` and the worker forwards it to billing;
+rows marked as count admissions commit their Billing count reservation rather than creating a
+second usage event.
 Growth no longer registers a Paystack webhook.
 
 ## Operating the service

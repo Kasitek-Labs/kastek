@@ -87,10 +87,56 @@ function snapshot(product: string, tenantId: string): BillingEntitlementSnapshot
 
 export async function startBillingFixture(): Promise<{
   url: string;
+  state: {
+    reservations: Map<
+      string,
+      {
+        id: string;
+        status: "pending" | "committed" | "released";
+        tenantId: string;
+        meterKey: string;
+        quantity: string;
+        usageKey: string;
+      }
+    >;
+    requests: Array<{
+      method: string;
+      path: string;
+      body: Record<string, unknown>;
+    }>;
+  };
   close(): Promise<void>;
 }> {
-  const server: Server = createServer((request, response) => {
+  const countReservations = new Map<
+    string,
+    {
+      id: string;
+      status: "pending" | "committed" | "released";
+      tenantId: string;
+      meterKey: string;
+      quantity: string;
+      usageKey: string;
+    }
+  >();
+  const requests: Array<{
+    method: string;
+    path: string;
+    body: Record<string, unknown>;
+  }> = [];
+  const server: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
+    const chunks: Buffer[] = [];
+    if (request.method !== "GET" && request.method !== "HEAD")
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const rawBody = chunks.length ? Buffer.concat(chunks).toString("utf8") : "";
+    const body = rawBody
+      ? (JSON.parse(rawBody) as Record<string, unknown>)
+      : {};
+    requests.push({
+      method: request.method ?? "",
+      path: url.pathname,
+      body,
+    });
     const send = (value: unknown) => {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify(value));
@@ -102,6 +148,133 @@ export async function startBillingFixture(): Promise<{
       return send({
         snapshot: value,
         token: billingSnapshotToken(value, TEST_SNAPSHOT_SECRET),
+      });
+    }
+    if (url.pathname === "/internal/counts/reserve") {
+      const tenantId = String(body.tenantId ?? "org");
+      const meterKey = String(body.meterKey ?? "");
+      const quantity = String(body.quantity ?? "1");
+      const idempotencyKey = String(body.idempotencyKey ?? "");
+      const value = snapshot("growth", tenantId);
+      const meter = value.meters[meterKey];
+      if (
+        meter?.limit != null &&
+        Number(meter.used) + Number(quantity) > Number(meter.limit)
+      )
+        return send({
+          admitted: false,
+          replayed: false,
+          reservationId: null,
+          status: null,
+          meterKey,
+          quantity,
+          limit: String(meter.limit),
+          used: String(meter.used),
+          pending: "0",
+          remaining: "0",
+          periodStart: new Date().toISOString(),
+          periodEnd: null,
+          rejectionReason: "limit_exceeded",
+        });
+      const existing = countReservations.get(idempotencyKey);
+      if (existing)
+        return send({
+          admitted:
+            existing.status === "pending" || existing.status === "committed",
+          replayed: true,
+          reservationId: existing.id,
+          status: existing.status,
+          meterKey: existing.meterKey,
+          quantity: existing.quantity,
+          limit: null,
+          used: "0",
+          pending: "0",
+          remaining: null,
+          periodStart: new Date().toISOString(),
+          periodEnd: null,
+          rejectionReason: null,
+        });
+      const reservation = {
+        id: `cnt_fixture_${countReservations.size + 1}`,
+        status: "pending" as const,
+        tenantId,
+        meterKey,
+        quantity,
+        usageKey: String(body.usageIdempotencyKey ?? idempotencyKey),
+      };
+      countReservations.set(idempotencyKey, reservation);
+      return send({
+        admitted: true,
+        replayed: false,
+        reservationId: reservation.id,
+        status: reservation.status,
+        meterKey,
+        quantity,
+        limit: null,
+        used: "0",
+        pending: quantity,
+        remaining: null,
+        periodStart: new Date().toISOString(),
+        periodEnd: null,
+        rejectionReason: null,
+      });
+    }
+    if (url.pathname === "/internal/counts/commit") {
+      const idempotencyKey = String(body.idempotencyKey ?? "");
+      const existing = countReservations.get(idempotencyKey);
+      if (!existing)
+        return send({
+          committed: true,
+          replayed: false,
+          reservationId: idempotencyKey,
+          status: "committed",
+          meterKey: String(body.meterKey ?? ""),
+          quantity: String(body.quantity ?? "1"),
+          usageEventId: `use_fixture_${idempotencyKey}`,
+          usageIdempotencyKey: idempotencyKey,
+          limit: null,
+          used: "0",
+          pending: "0",
+          remaining: null,
+          periodStart: new Date().toISOString(),
+          periodEnd: null,
+        });
+      const replayed = existing.status === "committed";
+      existing.status = "committed";
+      return send({
+        committed: true,
+        replayed,
+        reservationId: existing.id,
+        status: "committed",
+        meterKey: existing.meterKey,
+        quantity: existing.quantity,
+        usageEventId: `use_fixture_${existing.id}`,
+        usageIdempotencyKey: existing.usageKey,
+        limit: null,
+        used: existing.quantity,
+        pending: "0",
+        remaining: null,
+        periodStart: new Date().toISOString(),
+        periodEnd: null,
+      });
+    }
+    if (url.pathname === "/internal/counts/release") {
+      const idempotencyKey = String(body.idempotencyKey ?? "");
+      const existing = countReservations.get(idempotencyKey);
+      if (!existing)
+        return send({
+          released: true,
+          replayed: true,
+          reservationId: idempotencyKey,
+          status: "released",
+        });
+      const replayed = existing.status === "released";
+      if (existing.status === "pending") existing.status = "released";
+      return send({
+        released: true,
+        replayed,
+        reservationId: existing.id,
+        status: existing.status,
       });
     }
     if (url.pathname === "/internal/accounts/ensure")
@@ -245,6 +418,7 @@ export async function startBillingFixture(): Promise<{
     throw new Error("Billing fixture failed to listen");
   return {
     url: `http://127.0.0.1:${address.port}`,
+    state: { reservations: countReservations, requests },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

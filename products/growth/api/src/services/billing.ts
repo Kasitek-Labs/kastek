@@ -7,10 +7,13 @@ import type {
 import { ApiError } from "../error.js";
 import {
   billingServiceConfig,
+  commitServiceCount,
   ensureBillingAccount,
   getBillingSnapshot,
   invalidateBillingSnapshot,
   recordServiceUsage,
+  releaseServiceCount,
+  reserveServiceCount,
   serviceAccount,
   serviceInvoices,
   type BillingServiceConfig,
@@ -182,6 +185,95 @@ export async function requireMeterAvailable(
     );
 }
 
+export const BILLING_COUNT_ADMISSION_KEY = "billingCountAdmission";
+export const BILLING_COUNT_RESERVATION_KEY = "countReservationKey";
+
+export function countAdmissionMetadata(
+  metadata: Record<string, unknown>,
+  reservationKey: string | null | undefined,
+): Record<string, unknown> {
+  if (!reservationKey) return metadata;
+  return {
+    ...metadata,
+    [BILLING_COUNT_ADMISSION_KEY]: true,
+    [BILLING_COUNT_RESERVATION_KEY]: reservationKey,
+  };
+}
+
+/** Reserve one atomic monthly count unit before provider I/O. */
+export async function reserveMeterCount(
+  _pool: Pool,
+  orgId: string,
+  key: string,
+  quantity: number,
+  input: {
+    reservationKey: string;
+    usageKey: string;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<{
+  admitted: boolean;
+  replayed: boolean;
+  reservationId: string | null;
+  status: string | null;
+  limit: string | null;
+  used: string;
+  pending: string;
+  remaining: string | null;
+} | null> {
+  if (!billingEnforcementEnabled()) return null;
+  const result = await reserveServiceCount(serviceConfig(), {
+    orgId,
+    meterKey: key,
+    quantity: String(quantity),
+    workspaceId: orgId,
+    reference: input.reservationKey,
+    idempotencyKey: input.reservationKey,
+    usageIdempotencyKey: input.usageKey,
+    metadata: input.metadata,
+  });
+  if (!result.admitted)
+    throw new ApiError(
+      403,
+      "forbidden",
+      `The ${key} monthly limit for this workspace has been reached`,
+    );
+  return result;
+}
+
+/** Best-effort release of a definitively failed count admission. */
+export async function releaseMeterCount(
+  _pool: Pool | null,
+  orgId: string,
+  key: string,
+  reservationKey: string,
+  reason: string,
+  log?: { error(fields: Record<string, unknown>, message?: string): void },
+): Promise<void> {
+  if (!billingEnforcementEnabled()) return;
+  try {
+    await releaseServiceCount(serviceConfig(), {
+      orgId,
+      meterKey: key,
+      workspaceId: orgId,
+      idempotencyKey: reservationKey,
+      reason,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return;
+    log?.error(
+      {
+        event: "operation.failed",
+        operation: "billing_count.release",
+        org_id: orgId,
+        meter_key: key,
+        error_type: error instanceof Error ? error.name : "unknown",
+      },
+      "count reservation release failed",
+    );
+  }
+}
+
 /** Insert an idempotent usage intent using the caller's connection or transaction. */
 export async function recordMeterUsageTx(
   db: Pool | PoolClient,
@@ -285,15 +377,36 @@ export async function forwardUsageRow(
   row: UsageOutboxRow,
 ): Promise<void> {
   try {
-    await recordServiceUsage(config, {
-      orgId: row.orgId,
-      meterKey: row.meterKey,
-      quantity: row.quantity,
-      sourceType: row.sourceType,
-      sourceId: row.sourceId,
-      idempotencyKey: row.idempotencyKey,
-      metadata: row.metadata,
-    });
+    const reservationKey =
+      typeof row.metadata?.[BILLING_COUNT_RESERVATION_KEY] === "string"
+        ? (row.metadata[BILLING_COUNT_RESERVATION_KEY] as string)
+        : null;
+    if (
+      row.metadata?.[BILLING_COUNT_ADMISSION_KEY] === true ||
+      reservationKey !== null
+    ) {
+      await commitServiceCount(config, {
+        orgId: row.orgId,
+        meterKey: row.meterKey,
+        quantity: String(row.quantity),
+        idempotencyKey: reservationKey ?? row.idempotencyKey,
+        workspaceId:
+          typeof row.metadata?.workspaceId === "string"
+            ? row.metadata.workspaceId
+            : row.orgId,
+        metadata: row.metadata,
+      });
+    } else {
+      await recordServiceUsage(config, {
+        orgId: row.orgId,
+        meterKey: row.meterKey,
+        quantity: row.quantity,
+        sourceType: row.sourceType,
+        sourceId: row.sourceId,
+        idempotencyKey: row.idempotencyKey,
+        metadata: row.metadata,
+      });
+    }
     await pool.query(
       `UPDATE "BillingUsageOutbox"
           SET "deliveredAt"=NOW(), "lastError"=NULL, "attempts"="attempts"+1, "updatedAt"=NOW()

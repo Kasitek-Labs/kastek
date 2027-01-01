@@ -2,6 +2,9 @@ import type { Pool } from "pg";
 import type {
   BillingCheckoutResult,
   BillingCheckoutVerification,
+  BillingCountAdmissionResult,
+  BillingCountCommitResult,
+  BillingCountReleaseResult,
   BillingEntitlementSnapshot,
   BillingInvoicePdf,
   BillingInvoiceResendResult,
@@ -462,6 +465,80 @@ export async function recordServiceUsage(
       sourceId: input.sourceId,
       idempotencyKey: input.idempotencyKey,
       metadata: input.metadata,
+    }),
+  );
+}
+
+export async function reserveServiceCount(
+  config: BillingServiceConfig,
+  input: {
+    orgId: string;
+    meterKey: string;
+    quantity: string;
+    workspaceId?: string | null;
+    reference?: string | null;
+    idempotencyKey: string;
+    usageIdempotencyKey?: string;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<BillingCountAdmissionResult> {
+  return json<BillingCountAdmissionResult>(
+    await request(config, "growth", "POST", "/internal/counts/reserve", {
+      product: "growth",
+      tenantId: input.orgId,
+      meterKey: input.meterKey,
+      quantity: input.quantity,
+      workspaceId: input.workspaceId ?? input.orgId,
+      reference: input.reference ?? null,
+      idempotencyKey: input.idempotencyKey,
+      usageIdempotencyKey: input.usageIdempotencyKey,
+      metadata: input.metadata,
+    }),
+  );
+}
+
+export async function commitServiceCount(
+  config: BillingServiceConfig,
+  input: {
+    orgId: string;
+    meterKey: string;
+    quantity: string;
+    idempotencyKey: string;
+    workspaceId?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<BillingCountCommitResult> {
+  return json<BillingCountCommitResult>(
+    await request(config, "growth", "POST", "/internal/counts/commit", {
+      product: "growth",
+      tenantId: input.orgId,
+      meterKey: input.meterKey,
+      quantity: input.quantity,
+      workspaceId: input.workspaceId ?? input.orgId,
+      idempotencyKey: input.idempotencyKey,
+      metadata: input.metadata,
+    }),
+  );
+}
+
+export async function releaseServiceCount(
+  config: BillingServiceConfig,
+  input: {
+    orgId: string;
+    meterKey: string;
+    idempotencyKey: string;
+    workspaceId?: string | null;
+    reason?: string | null;
+  },
+): Promise<BillingCountReleaseResult> {
+  return json<BillingCountReleaseResult>(
+    await request(config, "growth", "POST", "/internal/counts/release", {
+      product: "growth",
+      tenantId: input.orgId,
+      meterKey: input.meterKey,
+      workspaceId: input.workspaceId ?? input.orgId,
+      idempotencyKey: input.idempotencyKey,
+      reason: input.reason ?? null,
     }),
   );
 }

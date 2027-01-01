@@ -72,25 +72,44 @@ function readPublishAmbiguity(
   return value as unknown as PublishAmbiguity;
 }
 const socialPublishUsageKey = (jobId: string) => `social-publish:${jobId}`;
+function socialCountAttempt(metadata: Record<string, unknown> | null): number {
+  const raw = metadata?._kasitek_count_attempt;
+  const value = typeof raw === "number" ? raw : Number(raw ?? 0);
+  return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+}
+function socialCountReservationKey(jobId: string, attempt: number): string {
+  const usageKey = socialPublishUsageKey(jobId);
+  return attempt <= 1 ? usageKey : `${usageKey}:attempt:${attempt}`;
+}
+function socialCountReservationKeyFromMetadata(
+  metadata: Record<string, unknown> | null,
+): string | null {
+  const raw = metadata?._kasitek_count_reservation_key;
+  return typeof raw === "string" && raw.trim() ? raw : null;
+}
 function socialPublishUsageMetadata(
   orgId: string,
   jobId: string,
   platform: string,
   provider: string | null,
   externalPostId: string | null,
+  reservationKey: string | null = null,
 ): Record<string, unknown> {
-  return {
-    product: "growth",
-    orgId,
-    workspaceId: orgId,
-    source: "social_publish_job",
-    jobId,
-    platform,
-    provider,
-    externalPostId,
-    fundingSource: "managed",
-    chargeOwner: "growth",
-  };
+  return countAdmissionMetadata(
+    {
+      product: "growth",
+      orgId,
+      workspaceId: orgId,
+      source: "social_publish_job",
+      jobId,
+      platform,
+      provider,
+      externalPostId,
+      fundingSource: "managed",
+      chargeOwner: "growth",
+    },
+    reservationKey,
+  );
 }
 async function finalizeSocialPublish(
   pool: Pool,
@@ -130,7 +149,14 @@ async function finalizeSocialPublish(
       "social_publish_job",
       job.id,
       usageKey,
-      socialPublishUsageMetadata(org, job.id, job.platform, provider, external),
+      socialPublishUsageMetadata(
+        org,
+        job.id,
+        job.platform,
+        provider,
+        external,
+        socialCountReservationKeyFromMetadata(job.job_metadata),
+      ),
     );
   });
   await forwardRecordedMeterUsage(pool, usageKey, options.log);
@@ -204,6 +230,7 @@ async function ensurePublishedUsage(
         job.platform,
         provider,
         job.external_post_id,
+        socialCountReservationKeyFromMetadata(job.job_metadata),
       ),
     );
   } catch (error) {
@@ -398,11 +425,13 @@ import * as bluesky from "../../integrations/bluesky-oauth.js";
 import { syncOrgConnections } from "../connections.js";
 import {
   billingEnforcementEnabled,
+  countAdmissionMetadata,
   forwardRecordedMeterUsage,
   recordMeterUsage,
   recordMeterUsageTx,
+  releaseMeterCount,
   requireCapability,
-  requireMeterAvailable,
+  reserveMeterCount,
 } from "../billing.js";
 import { publicMediaUrl, readContentMediaBytes } from "./media.js";
 import * as providers from "./provider-publishing.js";
@@ -637,12 +666,69 @@ export async function executeSocialPublishJob(
     provider: string,
     published: string;
   let admittedAccount: Awaited<ReturnType<typeof assertSocialPublicationAccount>>;
+  let countReservationKey: string | null = null;
+  let countReservationAttempted = false;
   try {
-    if (billingEnforcementEnabled())
-      await requireMeterAvailable(pool, org, "social_publishes", 1, true);
     await assertDelegatedSocialAuthority({ pool, config }, org, job.user_id, job.job_metadata);
     admittedAccount = await assertSocialPublicationAccount(pool, org, job.channel_connection_id, job.platform, job.job_metadata);
+    if (billingEnforcementEnabled()) {
+      const attempt = socialCountAttempt(job.job_metadata) + 1;
+      countReservationKey = socialCountReservationKey(job.id, attempt);
+      const previousKey =
+        attempt > 1 ? socialCountReservationKey(job.id, attempt - 1) : null;
+      await pool.query(
+        `UPDATE "SocialPublishJob"
+            SET metadata=COALESCE(metadata,'{}'::jsonb)||$2::jsonb, "updatedAt"=NOW()
+          WHERE id=$1`,
+        [
+          job.id,
+          canonicalJson({
+            _kasitek_count_attempt: attempt,
+            _kasitek_count_reservation_key: countReservationKey,
+          }),
+        ],
+      );
+      job.job_metadata = {
+        ...(job.job_metadata ?? {}),
+        _kasitek_count_attempt: attempt,
+        _kasitek_count_reservation_key: countReservationKey,
+      };
+      if (previousKey)
+        await releaseMeterCount(
+          pool,
+          org,
+          "social_publishes",
+          previousKey,
+          "retry_previous_attempt",
+          options.log,
+        );
+      countReservationAttempted = true;
+      await reserveMeterCount(pool, org, "social_publishes", 1, {
+        reservationKey: countReservationKey,
+        usageKey: socialPublishUsageKey(job.id),
+        metadata: socialPublishUsageMetadata(
+          org,
+          job.id,
+          job.platform,
+          null,
+          null,
+        ),
+      });
+    }
   } catch (error) {
+    if (
+      countReservationAttempted &&
+      countReservationKey &&
+      !(error instanceof ApiError && error.status === 403)
+    )
+      await releaseMeterCount(
+        pool,
+        org,
+        "social_publishes",
+        countReservationKey,
+        "pre_provider_failure",
+        options.log,
+      );
     await markJobFailed(pool, job.id, job.post_id, error instanceof Error ? error.message : String(error), null);
     throw error;
   }
@@ -966,13 +1052,27 @@ export async function executeSocialPublishJob(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error),
       detail = message.split(": ").at(-1)!;
-    await markJobFailed(
-      pool,
-      job.id,
-      job.post_id,
-      detail,
-      external !== null || isIndeterminatePublishError(error) ? "UNKNOWN" : null,
-    );
+    const ambiguous =
+      external !== null || isIndeterminatePublishError(error);
+    try {
+      await markJobFailed(
+        pool,
+        job.id,
+        job.post_id,
+        detail,
+        ambiguous ? "UNKNOWN" : null,
+      );
+    } finally {
+      if (!ambiguous && countReservationAttempted && countReservationKey)
+        await releaseMeterCount(
+          pool,
+          org,
+          "social_publishes",
+          countReservationKey,
+          "provider_failure",
+          options.log,
+        );
+    }
     throw error;
   }
   if (provider === "tiktok") {
@@ -1424,6 +1524,7 @@ interface TiktokJob {
   id: string;
   org_id: string;
   external_post_id: string | null;
+  metadata: Record<string, unknown> | null;
 }
 const nowRfc3339 = () =>
   new Date()
@@ -1467,7 +1568,7 @@ async function processTiktokWebhookEvent(
         typeof content?.reason === "string"
           ? content.reason
           : "TikTok rejected the post";
-      return transaction(pool, async (tx) => {
+      const failed = await transaction(pool, async (tx) => {
         const updated = (
           await tx.query(SQL.fail_tiktok_job_from_webhook[0], [
             job.id,
@@ -1486,6 +1587,16 @@ async function processTiktokWebhookEvent(
         await refreshSocialPostPublishState(tx, updated.postId);
         return true;
       });
+      const reservationKey = socialCountReservationKeyFromMetadata(job.metadata);
+      if (failed && reservationKey)
+        await releaseMeterCount(
+          pool,
+          job.org_id,
+          "social_publishes",
+          reservationKey,
+          "provider_failed",
+        );
+      return failed;
     }
     const publicId =
       typeof content?.post_id === "string" ? content.post_id : null;
@@ -1524,6 +1635,7 @@ async function processTiktokWebhookEvent(
           "TIKTOK",
           "tiktok",
           publicId ?? job.external_post_id,
+          socialCountReservationKeyFromMetadata(job.metadata),
         ),
       );
       return true;
@@ -1581,6 +1693,7 @@ interface PendingTiktok {
   org_id: string;
   channel_connection_id: string;
   publish_id: string;
+  metadata: Record<string, unknown> | null;
 }
 export async function reconcileTiktokPublishJobs(
   pool: Pool,
@@ -1683,6 +1796,7 @@ export async function reconcileTiktokPublishJobs(
             "TIKTOK",
             "tiktok",
             external,
+            socialCountReservationKeyFromMetadata(job.metadata),
           ),
         );
         return true;
@@ -1700,6 +1814,15 @@ export async function reconcileTiktokPublishJobs(
           : "TikTok rejected the post",
         null,
       );
+      const reservationKey = socialCountReservationKeyFromMetadata(job.metadata);
+      if (reservationKey)
+        await releaseMeterCount(
+          pool,
+          job.org_id,
+          "social_publishes",
+          reservationKey,
+          "provider_failed",
+        );
       count++;
     }
   }
