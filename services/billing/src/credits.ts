@@ -30,6 +30,37 @@ export interface CreditDebitResult {
   ledgerId: string | null;
 }
 
+interface LockedCreditAccount {
+  id: string;
+  balance: bigint;
+  reserved: bigint;
+}
+
+// Every wallet mutation takes the account-scoped advisory lock before locking
+// rows. This gives grants, debits, reservations, settlement, expiry and
+// revocation one consistent lock order: account lock -> account row ->
+// grant/reservation rows. Operation idempotency-key advisory locks are always
+// acquired before the account lock.
+async function lockCreditAccountTx(
+  client: PoolClient,
+  accountId: string,
+): Promise<LockedCreditAccount> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    `credit-account:${accountId}`,
+  ]);
+  const locked = await client.query<{ id: string; balance: string; reserved_balance: string }>(
+    `SELECT id, balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
+    [accountId],
+  );
+  if (!locked.rows[0]) missing("Credit account not found");
+  return {
+    id: locked.rows[0].id,
+    balance: BigInt(locked.rows[0].balance),
+    reserved: BigInt(locked.rows[0].reserved_balance),
+  };
+}
+
 export async function ensureCreditAccountTx(
   client: PoolClient,
   billingAccountId: string,
@@ -69,33 +100,45 @@ export async function grantCreditsTx(
 ): Promise<{ grantId: string; ledgerId: string; balance: bigint; replayed: boolean }> {
   if (input.amount <= 0n) bad("Credit amount must be positive");
   const key = text(input.idempotencyKey, "Credit idempotency key", 240);
-  const account = await ensureCreditAccountTx(client, input.billingAccountId);
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
     `credit:${key}`,
   ]);
-  await client.query(
-    `SELECT id FROM billing.credit_grants WHERE idempotency_key=$1 FOR UPDATE`,
-    [key],
-  );
-  const existing = await client.query<{ id: string; amount: string }>(
-    `SELECT id, amount::text FROM billing.credit_grants WHERE idempotency_key=$1`,
+  const account = await ensureCreditAccountTx(client, input.billingAccountId);
+  const locked = await lockCreditAccountTx(client, account.id);
+  const existing = await client.query<{
+    id: string;
+    account_id: string;
+    product_key: string;
+    source: string;
+    amount: string;
+  }>(
+    `SELECT id, account_id, product_key, source, amount::text
+       FROM billing.credit_grants WHERE idempotency_key=$1`,
     [key],
   );
   if (existing.rows[0]) {
-    const ledger = await client.query<{ id: string }>(
-      `SELECT id FROM billing.credit_ledger WHERE idempotency_key=$1`,
+    const grant = existing.rows[0];
+    if (
+      grant.account_id !== account.id ||
+      grant.product_key !== input.product ||
+      grant.source !== input.source ||
+      BigInt(grant.amount) !== input.amount
+    )
+      conflict("Credit grant idempotency key is already used with different grant details");
+    const ledger = await client.query<{ id: string; balance_after: string }>(
+      `SELECT id, balance_after::text FROM billing.credit_ledger WHERE idempotency_key=$1`,
       [`grant:${key}`],
     );
     return {
-      grantId: existing.rows[0].id,
+      grantId: grant.id,
       ledgerId: ledger.rows[0]?.id ?? "",
-      balance: account.balance,
+      balance: ledger.rows[0] ? BigInt(ledger.rows[0].balance_after) : locked.balance,
       replayed: true,
     };
   }
   const grantId = `crg_${randomUUID()}`;
   const ledgerId = `crl_${randomUUID()}`;
-  const balance = account.balance + input.amount;
+  const balance = locked.balance + input.amount;
   await client.query(
     `INSERT INTO billing.credit_grants(
        id, account_id, product_key, source, amount, remaining,
@@ -155,16 +198,137 @@ export async function grantCredits(
   });
 }
 
+interface CreditDebitInput {
+  billingAccountId: string;
+  product: BillingProduct;
+  amount: bigint;
+  reference: string;
+  idempotencyKey: string;
+  metadata?: Record<string, unknown>;
+}
+
+// Requires the account-scoped advisory lock to already be held by this
+// transaction.
+async function debitCreditsLockedTx(
+  client: PoolClient,
+  accountId: string,
+  input: CreditDebitInput,
+): Promise<CreditDebitResult> {
+  const existingLedger = await client.query<{
+    id: string;
+    account_id: string;
+    product_key: string;
+    amount: string;
+    balance_after: string;
+    metadata: Record<string, unknown> | null;
+  }>(
+    `SELECT id, account_id, product_key, amount::text, balance_after::text, metadata
+       FROM billing.credit_ledger WHERE idempotency_key=$1`,
+    [`debit:${input.idempotencyKey}`],
+  );
+  if (existingLedger.rows[0]) {
+    const row = existingLedger.rows[0];
+    if (row.account_id !== accountId || row.product_key !== input.product)
+      conflict("Debit idempotency key is already used for another account or product");
+    const metadata = row.metadata ?? {};
+    if (
+      metadata.requestedMicroUsd != null &&
+      BigInt(String(metadata.requestedMicroUsd)) !== input.amount
+    )
+      conflict("Debit idempotency key is already used with another amount");
+    const charged = -BigInt(row.amount);
+    const shortfall =
+      metadata.shortfall != null
+        ? BigInt(String(metadata.shortfall))
+        : input.amount > charged
+          ? input.amount - charged
+          : 0n;
+    return {
+      charged,
+      shortfall,
+      balance: BigInt(row.balance_after),
+      ledgerId: row.id,
+    };
+  }
+  const current = await client.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text FROM billing.credit_accounts WHERE id=$1`,
+    [accountId],
+  );
+  const balance = BigInt(current.rows[0]!.balance);
+  const reserved = BigInt(current.rows[0]!.reserved_balance);
+  const available = balance - reserved > 0n ? balance - reserved : 0n;
+  const charged = input.amount < available ? input.amount : available;
+  const shortfall = input.amount - charged;
+
+  const allocations: Array<{ grantId: string; amount: string }> = [];
+  if (charged > 0n) {
+    let remaining = charged;
+    const grants = await client.query<{ id: string; remaining: string; ends_at: string | null }>(
+      `SELECT id, remaining::text, ends_at::text
+         FROM billing.credit_grants
+        WHERE account_id=$1 AND remaining>0
+          AND starts_at<=now() AND (ends_at IS NULL OR ends_at>now())
+        ORDER BY
+          CASE source
+            WHEN 'PROMOTION' THEN 1
+            WHEN 'TRIAL' THEN 2
+            WHEN 'PLAN' THEN 3
+            WHEN 'PURCHASE' THEN 5
+            ELSE 4
+          END,
+          ends_at NULLS LAST,
+          starts_at,
+          created_at
+        FOR UPDATE`,
+      [accountId],
+    );
+    for (const grant of grants.rows) {
+      if (remaining === 0n) break;
+      const grantRemaining = BigInt(grant.remaining);
+      const take = grantRemaining < remaining ? grantRemaining : remaining;
+      if (take === 0n) continue;
+      await client.query(
+        `UPDATE billing.credit_grants SET remaining=remaining-$2 WHERE id=$1`,
+        [grant.id, take.toString()],
+      );
+      allocations.push({ grantId: grant.id, amount: take.toString() });
+      remaining -= take;
+    }
+  }
+  const remainingAfter = balance - charged;
+  const ledgerId = `crl_${randomUUID()}`;
+  if (charged > 0n)
+    await client.query(
+      `UPDATE billing.credit_accounts SET balance=$2, updated_at=now() WHERE id=$1`,
+      [accountId, remainingAfter.toString()],
+    );
+  await client.query(
+    `INSERT INTO billing.credit_ledger(
+       id, account_id, product_key, type, amount, balance_after,
+       reference, idempotency_key, metadata
+     ) VALUES($1,$2,$3,'debit',$4,$5,$6,$7,$8)`,
+    [
+      ledgerId,
+      accountId,
+      input.product,
+      (-charged).toString(),
+      remainingAfter.toString(),
+      input.reference,
+      `debit:${input.idempotencyKey}`,
+      JSON.stringify({
+        ...input.metadata,
+        requestedMicroUsd: input.amount.toString(),
+        allocations,
+        shortfall: shortfall.toString(),
+      }),
+    ],
+  );
+  return { charged, shortfall, balance: remainingAfter, ledgerId };
+}
+
 export async function debitCreditsTx(
   client: PoolClient,
-  input: {
-    billingAccountId: string;
-    product: BillingProduct;
-    amount: bigint;
-    reference: string;
-    idempotencyKey: string;
-    metadata?: Record<string, unknown>;
-  },
+  input: CreditDebitInput,
 ): Promise<CreditDebitResult> {
   if (input.amount < 0n) bad("Credit debit cannot be negative");
   if (input.amount === 0n)
@@ -174,82 +338,12 @@ export async function debitCreditsTx(
       balance: (await ensureCreditAccountTx(client, input.billingAccountId)).balance,
       ledgerId: null,
     };
-  const account = await ensureCreditAccountTx(client, input.billingAccountId);
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-    `credit-account:${account.id}`,
+    `credit-debit:${input.idempotencyKey}`,
   ]);
-  await client.query(
-    `SELECT id FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-    [account.id],
-  );
-  const current = await client.query<{ balance: string; reserved_balance: string }>(
-    `SELECT balance::text, reserved_balance::text FROM billing.credit_accounts WHERE id=$1`,
-    [account.id],
-  );
-  const balance = BigInt(current.rows[0]!.balance);
-  const reserved = BigInt(current.rows[0]!.reserved_balance);
-  const available = balance - reserved > 0n ? balance - reserved : 0n;
-  const charged = input.amount < available ? input.amount : available;
-  const shortfall = input.amount - charged;
-  if (charged === 0n)
-    return { charged, shortfall, balance, ledgerId: null };
-
-  let remaining = charged;
-  const grants = await client.query<{ id: string; remaining: string; ends_at: string | null }>(
-    `SELECT id, remaining::text, ends_at::text
-       FROM billing.credit_grants
-      WHERE account_id=$1 AND remaining>0
-        AND starts_at<=now() AND (ends_at IS NULL OR ends_at>now())
-      ORDER BY
-        CASE source
-          WHEN 'PROMOTION' THEN 1
-          WHEN 'TRIAL' THEN 2
-          WHEN 'PLAN' THEN 3
-          WHEN 'PURCHASE' THEN 5
-          ELSE 4
-        END,
-        ends_at NULLS LAST,
-        starts_at,
-        created_at
-      FOR UPDATE`,
-    [account.id],
-  );
-  const allocations: Array<{ grantId: string; amount: string }> = [];
-  for (const grant of grants.rows) {
-    if (remaining === 0n) break;
-    const grantRemaining = BigInt(grant.remaining);
-    const take = grantRemaining < remaining ? grantRemaining : remaining;
-    if (take === 0n) continue;
-    await client.query(
-      `UPDATE billing.credit_grants SET remaining=remaining-$2 WHERE id=$1`,
-      [grant.id, take.toString()],
-    );
-    allocations.push({ grantId: grant.id, amount: take.toString() });
-    remaining -= take;
-  }
-  const remainingAfter = balance - charged;
-  const ledgerId = `crl_${randomUUID()}`;
-  await client.query(
-    `UPDATE billing.credit_accounts SET balance=$2, updated_at=now() WHERE id=$1`,
-    [account.id, remainingAfter.toString()],
-  );
-  await client.query(
-    `INSERT INTO billing.credit_ledger(
-       id, account_id, product_key, type, amount, balance_after,
-       reference, idempotency_key, metadata
-     ) VALUES($1,$2,$3,'debit',$4,$5,$6,$7,$8)`,
-    [
-      ledgerId,
-      account.id,
-      input.product,
-      (-charged).toString(),
-      remainingAfter.toString(),
-      input.reference,
-      `debit:${input.idempotencyKey}`,
-      JSON.stringify({ ...input.metadata, allocations, shortfall: shortfall.toString() }),
-    ],
-  );
-  return { charged, shortfall, balance: remainingAfter, ledgerId };
+  const account = await ensureCreditAccountTx(client, input.billingAccountId);
+  const locked = await lockCreditAccountTx(client, account.id);
+  return debitCreditsLockedTx(client, locked.id, input);
 }
 
 export async function getCreditSummary(
@@ -346,28 +440,40 @@ function decimalToMicros(value: string): bigint {
 
 export async function expireCreditGrants(pool: Pool, limit = 100): Promise<number> {
   return transaction(pool, async (client) => {
-    const grants = await client.query<{
-      id: string;
-      account_id: string;
-      product_key: string;
-      remaining: string;
-    }>(
-      `SELECT id, account_id, product_key, remaining::text
+    const candidates = await client.query<{ id: string; account_id: string }>(
+      `SELECT id, account_id
          FROM billing.credit_grants
         WHERE remaining>0 AND ends_at IS NOT NULL AND ends_at<=now()
-        ORDER BY ends_at LIMIT $1 FOR UPDATE SKIP LOCKED`,
+        ORDER BY ends_at LIMIT $1`,
       [Math.min(500, Math.max(1, limit))],
     );
+    // Lock accounts in a deterministic order so concurrent sweeps cannot
+    // deadlock, then re-check each grant under the account lock.
+    const ordered = [...candidates.rows].sort((a, b) =>
+      a.account_id === b.account_id
+        ? a.id.localeCompare(b.id)
+        : a.account_id.localeCompare(b.account_id),
+    );
     let expired = 0;
-    for (const grant of grants.rows) {
+    for (const candidate of ordered) {
+      const locked = await lockCreditAccountTx(client, candidate.account_id);
+      const grantResult = await client.query<{
+        id: string;
+        account_id: string;
+        product_key: string;
+        remaining: string;
+      }>(
+        `SELECT id, account_id, product_key, remaining::text
+           FROM billing.credit_grants
+          WHERE id=$1 AND remaining>0 AND ends_at IS NOT NULL AND ends_at<=now()
+          FOR UPDATE`,
+        [candidate.id],
+      );
+      const grant = grantResult.rows[0];
+      if (!grant) continue;
       const amount = BigInt(grant.remaining);
       if (amount <= 0n) continue;
-      const account = await client.query<{ balance: string }>(
-        `SELECT balance::text FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-        [grant.account_id],
-      );
-      const balance = BigInt(account.rows[0]!.balance);
-      const after = balance - amount;
+      const after = locked.balance - amount;
       await client.query(
         `UPDATE billing.credit_grants SET remaining=0 WHERE id=$1`,
         [grant.id],
@@ -412,6 +518,7 @@ export async function revokeUnspentPlanCreditsTx(
   reason: string,
 ): Promise<bigint> {
   const account = await ensureCreditAccountTx(client, billingAccountId);
+  const locked = await lockCreditAccountTx(client, account.id);
   const grants = await client.query<{ id: string; remaining: string }>(
     `SELECT id, remaining::text FROM billing.credit_grants
       WHERE account_id=$1 AND product_key=$2 AND source='PLAN' AND remaining>0
@@ -420,6 +527,7 @@ export async function revokeUnspentPlanCreditsTx(
     [account.id, product, subscriptionId],
   );
   let revoked = 0n;
+  let balance = locked.balance;
   for (const grant of grants.rows) {
     const amount = BigInt(grant.remaining);
     if (amount <= 0n) continue;
@@ -428,14 +536,10 @@ export async function revokeUnspentPlanCreditsTx(
       `UPDATE billing.credit_grants SET remaining=0 WHERE id=$1`,
       [grant.id],
     );
-    const current = await client.query<{ balance: string }>(
-      `SELECT balance::text FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-      [account.id],
-    );
-    const after = BigInt(current.rows[0]!.balance) - amount;
+    balance -= amount;
     await client.query(
       `UPDATE billing.credit_accounts SET balance=$2, updated_at=now() WHERE id=$1`,
-      [account.id, after.toString()],
+      [account.id, balance.toString()],
     );
     await client.query(
       `INSERT INTO billing.credit_ledger(
@@ -447,7 +551,7 @@ export async function revokeUnspentPlanCreditsTx(
         product,
         grant.id,
         (-amount).toString(),
-        after.toString(),
+        balance.toString(),
         `revoke:${grant.id}`,
         `revoke:${grant.id}`,
         JSON.stringify({ reason, subscriptionId }),
@@ -482,6 +586,15 @@ export async function revokeCreditGrant(
   idempotencyKey: string,
 ): Promise<{ revoked: bigint; balance: bigint }> {
   return transaction(pool, async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `credit-revoke:${idempotencyKey}`,
+    ]);
+    const found = await client.query<{ account_id: string }>(
+      `SELECT account_id FROM billing.credit_grants WHERE id=$1`,
+      [grantId],
+    );
+    if (!found.rows[0]) missing("Credit grant not found");
+    const locked = await lockCreditAccountTx(client, found.rows[0].account_id);
     const grant = await client.query<{
       id: string;
       account_id: string;
@@ -496,41 +609,46 @@ export async function revokeCreditGrant(
       [grantId],
     );
     if (!grant.rows[0]) missing("Credit grant not found");
-    const amount = BigInt(grant.rows[0].remaining);
-    if (amount <= 0n)
+    const row = grant.rows[0];
+    const existing = await client.query<{
+      id: string;
+      account_id: string;
+      grant_id: string | null;
+      amount: string;
+      balance_after: string;
+    }>(
+      `SELECT id, account_id, grant_id, amount::text, balance_after::text
+         FROM billing.credit_ledger WHERE idempotency_key=$1`,
+      [`revoke:${idempotencyKey}`],
+    );
+    if (existing.rows[0]) {
+      const prior = existing.rows[0];
+      if (prior.account_id !== row.account_id || prior.grant_id !== grantId)
+        conflict("Revocation idempotency key is already used for another grant");
       return {
-        revoked: 0n,
-        balance: BigInt(
-          (
-            await client.query<{ balance: string }>(
-              `SELECT balance::text FROM billing.credit_accounts WHERE id=$1`,
-              [grant.rows[0].account_id],
-            )
-          ).rows[0]!.balance,
-        ),
+        revoked: -BigInt(prior.amount),
+        balance: BigInt(prior.balance_after),
       };
+    }
+    const amount = BigInt(row.remaining);
+    if (amount <= 0n) return { revoked: 0n, balance: locked.balance };
     await client.query(`UPDATE billing.credit_grants SET remaining=0 WHERE id=$1`, [
       grantId,
     ]);
-    const account = await client.query<{ balance: string }>(
-      `SELECT balance::text FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-      [grant.rows[0].account_id],
-    );
-    const after = BigInt(account.rows[0]!.balance) - amount;
+    const after = locked.balance - amount;
     await client.query(
       `UPDATE billing.credit_accounts SET balance=$2, updated_at=now() WHERE id=$1`,
-      [grant.rows[0].account_id, after.toString()],
+      [row.account_id, after.toString()],
     );
     await client.query(
       `INSERT INTO billing.credit_ledger(
          id, account_id, product_key, grant_id, type, amount, balance_after,
          reference, idempotency_key, metadata
-       ) VALUES($1,$2,$3,$4,'adjustment',$5,$6,$7,$8,$9)
-       ON CONFLICT (idempotency_key) DO NOTHING`,
+       ) VALUES($1,$2,$3,$4,'adjustment',$5,$6,$7,$8,$9)`,
       [
         `crl_${randomUUID()}`,
-        grant.rows[0].account_id,
-        grant.rows[0].product_key,
+        row.account_id,
+        row.product_key,
         grantId,
         (-amount).toString(),
         after.toString(),
@@ -543,7 +661,7 @@ export async function revokeCreditGrant(
       `UPDATE billing.accounts
           SET entitlements_revision=entitlements_revision+1, updated_at=now()
         WHERE id=$1`,
-      [grant.rows[0].billing_account_id],
+      [row.billing_account_id],
     );
     return { revoked: amount, balance: after };
   });
@@ -563,30 +681,36 @@ export async function setCreditBalance(
 ): Promise<{ balance: bigint; adjustment: bigint; replayed: boolean }> {
   if (input.targetBalance < 0n) bad("Credit balance cannot be negative");
   return transaction(pool, async (client) => {
-    const account = await ensureCreditAccountTx(client, input.billingAccountId);
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `credit-balance:${input.idempotencyKey}`,
     ]);
-    const existing = await client.query<{ amount: string; balance_after: string }>(
-      `SELECT amount::text, balance_after::text FROM billing.credit_ledger
-        WHERE idempotency_key=$1`,
+    const account = await ensureCreditAccountTx(client, input.billingAccountId);
+    const locked = await lockCreditAccountTx(client, account.id);
+    const existing = await client.query<{
+      account_id: string;
+      product_key: string;
+      amount: string;
+      balance_after: string;
+    }>(
+      `SELECT account_id, product_key, amount::text, balance_after::text
+         FROM billing.credit_ledger WHERE idempotency_key=$1`,
       [`balance:${input.idempotencyKey}`],
     );
-    if (existing.rows[0])
+    if (existing.rows[0]) {
+      const prior = existing.rows[0];
+      if (
+        prior.account_id !== account.id ||
+        prior.product_key !== input.product ||
+        BigInt(prior.balance_after) !== input.targetBalance
+      )
+        conflict("Balance adjustment idempotency key is already used with different details");
       return {
-        balance: BigInt(existing.rows[0].balance_after),
-        adjustment: BigInt(existing.rows[0].amount),
+        balance: BigInt(prior.balance_after),
+        adjustment: BigInt(prior.amount),
         replayed: true,
       };
-    await client.query(
-      `SELECT balance::text FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-      [account.id],
-    );
-    const current = await client.query<{ balance: string }>(
-      `SELECT balance::text FROM billing.credit_accounts WHERE id=$1`,
-      [account.id],
-    );
-    const balance = BigInt(current.rows[0]!.balance);
+    }
+    const balance = locked.balance;
     const adjustment = input.targetBalance - balance;
     if (adjustment !== 0n)
       await client.query(
@@ -634,10 +758,11 @@ interface ReservationRow {
   settled_micro_usd: string;
   status: "reserved" | "settled" | "released" | "expired";
   expires_at: Date;
+  metadata: Record<string, unknown> | null;
 }
 
 const RESERVATION_COLUMNS = `id, account_id, product_key, workspace_id, reference, idempotency_key,
-  reserved_micro_usd::text, settled_micro_usd::text, status, expires_at`;
+  reserved_micro_usd::text, settled_micro_usd::text, status, expires_at, metadata`;
 
 export interface ReserveCreditsInput {
   billingAccountId: string;
@@ -807,6 +932,7 @@ export async function reserveCredits(
       `credit-reservation:${idempotencyKey}`,
     ]);
     const account = await ensureCreditAccountTx(client, input.billingAccountId);
+    const locked = await lockCreditAccountTx(client, account.id);
     const existing = await client.query<ReservationRow>(
       `SELECT ${RESERVATION_COLUMNS} FROM billing.credit_reservations
         WHERE idempotency_key=$1`,
@@ -818,6 +944,8 @@ export async function reserveCredits(
         conflict("Reservation idempotency key is already used for another account or product");
       if (BigInt(reservation.reserved_micro_usd) !== amount)
         conflict("Reservation idempotency key is already used with another amount");
+      if (reservation.workspace_id !== workspaceId)
+        conflict("Reservation idempotency key is already used for another workspace");
       const summary = await getCreditSummary(client, input.billingAccountId);
       return {
         reserved: reservation.status === "reserved" || reservation.status === "settled",
@@ -830,16 +958,8 @@ export async function reserveCredits(
         rejectionReason: null,
       };
     }
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      `credit-account:${account.id}`,
-    ]);
-    const locked = await client.query<{ balance: string; reserved_balance: string }>(
-      `SELECT balance::text, reserved_balance::text
-         FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-      [account.id],
-    );
-    const balance = BigInt(locked.rows[0]!.balance);
-    const reserved = BigInt(locked.rows[0]!.reserved_balance);
+    const balance = locked.balance;
+    const reserved = locked.reserved;
     const available = balance - reserved > 0n ? balance - reserved : 0n;
 
     const caps = await client.query<{
@@ -951,6 +1071,7 @@ export async function settleCreditReservation(
   const meterKey = optionalText(input.meterKey, 120);
   return transaction(pool, async (client) => {
     const account = await ensureCreditAccountTx(client, input.billingAccountId);
+    const locked = await lockCreditAccountTx(client, account.id);
     const reservation = await client.query<ReservationRow>(
       `SELECT ${RESERVATION_COLUMNS} FROM billing.credit_reservations
         WHERE id=$1 FOR UPDATE`,
@@ -960,38 +1081,60 @@ export async function settleCreditReservation(
     if (!row || row.account_id !== account.id || row.product_key !== input.product)
       missing("Credit reservation not found");
     if (row.status === "settled") {
-      const existingLedger = await client.query<{ id: string }>(
-        `SELECT id FROM billing.credit_ledger WHERE idempotency_key=$1`,
+      if (BigInt(row.settled_micro_usd) !== actual)
+        conflict("Credit reservation was already settled with a different amount");
+      const metadata = row.metadata ?? {};
+      const existingLedger = await client.query<{
+        id: string;
+        amount: string;
+        balance_after: string;
+      }>(
+        `SELECT id, amount::text, balance_after::text
+           FROM billing.credit_ledger WHERE idempotency_key=$1`,
         [`debit:reservation:${row.id}`],
       );
+      const ledger = existingLedger.rows[0];
+      const charged =
+        metadata.chargedMicroUsd != null
+          ? BigInt(String(metadata.chargedMicroUsd))
+          : ledger
+            ? -BigInt(ledger.amount)
+            : 0n;
+      const shortfall =
+        metadata.shortfallMicroUsd != null
+          ? BigInt(String(metadata.shortfallMicroUsd))
+          : BigInt(row.settled_micro_usd) > charged
+            ? BigInt(row.settled_micro_usd) - charged
+            : 0n;
       const summary = await getCreditSummary(client, input.billingAccountId);
       return {
         settled: true,
         replayed: true,
         reservationId: row.id,
         status: "settled" as const,
-        chargedMicroUsd: row.settled_micro_usd,
-        shortfallMicroUsd: "0",
-        balance: summary.balance,
-        ledgerId: existingLedger.rows[0]?.id ?? null,
+        chargedMicroUsd: wire(charged),
+        shortfallMicroUsd: wire(shortfall),
+        balance:
+          metadata.balanceAfterMicroUsd != null
+            ? String(metadata.balanceAfterMicroUsd)
+            : (ledger?.balance_after ?? summary.balance),
+        ledgerId:
+          typeof metadata.ledgerId === "string"
+            ? metadata.ledgerId
+            : (ledger?.id ?? null),
       };
     }
     if (row.status !== "reserved")
       conflict(`Credit reservation is ${row.status} and cannot be settled`);
     const reservedAmount = BigInt(row.reserved_micro_usd);
-    const locked = await client.query<{ reserved_balance: string }>(
-      `SELECT reserved_balance::text FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-      [account.id],
-    );
-    const reservedBalance = BigInt(locked.rows[0]!.reserved_balance);
-    const nextReserved = reservedBalance > reservedAmount ? reservedBalance - reservedAmount : 0n;
+    const nextReserved = locked.reserved > reservedAmount ? locked.reserved - reservedAmount : 0n;
     await client.query(
       `UPDATE billing.credit_accounts
           SET reserved_balance=$2, updated_at=now()
         WHERE id=$1`,
       [account.id, nextReserved.toString()],
     );
-    const debit = await debitCreditsTx(client, {
+    const debit = await debitCreditsLockedTx(client, account.id, {
       billingAccountId: input.billingAccountId,
       product: input.product,
       amount: actual,
@@ -1013,6 +1156,8 @@ export async function settleCreditReservation(
           reference,
           chargedMicroUsd: debit.charged.toString(),
           shortfallMicroUsd: debit.shortfall.toString(),
+          ledgerId: debit.ledgerId,
+          balanceAfterMicroUsd: debit.balance.toString(),
         }),
       ],
     );
@@ -1047,7 +1192,6 @@ export async function settleCreditReservation(
         WHERE id=$1`,
       [input.billingAccountId],
     );
-    const summary = await getCreditSummary(client, input.billingAccountId);
     return {
       settled: true,
       replayed: false,
@@ -1055,7 +1199,7 @@ export async function settleCreditReservation(
       status: "settled" as const,
       chargedMicroUsd: wire(debit.charged),
       shortfallMicroUsd: wire(debit.shortfall),
-      balance: summary.balance,
+      balance: wire(debit.balance),
       ledgerId: debit.ledgerId,
     };
   });
@@ -1072,6 +1216,7 @@ export async function releaseCreditReservation(
   const reason = optionalText(input.reason, 240);
   return transaction(pool, async (client) => {
     const account = await ensureCreditAccountTx(client, input.billingAccountId);
+    const locked = await lockCreditAccountTx(client, account.id);
     const reservation = await client.query<ReservationRow>(
       `SELECT ${RESERVATION_COLUMNS} FROM billing.credit_reservations
         WHERE id=$1 FOR UPDATE`,
@@ -1084,12 +1229,7 @@ export async function releaseCreditReservation(
     if (row.status !== "reserved")
       conflict(`Credit reservation is ${row.status} and cannot be released`);
     const amount = BigInt(row.reserved_micro_usd);
-    const locked = await client.query<{ reserved_balance: string }>(
-      `SELECT reserved_balance::text FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-      [account.id],
-    );
-    const reservedBalance = BigInt(locked.rows[0]!.reserved_balance);
-    const nextReserved = reservedBalance > amount ? reservedBalance - amount : 0n;
+    const nextReserved = locked.reserved > amount ? locked.reserved - amount : 0n;
     await client.query(
       `UPDATE billing.credit_accounts
           SET reserved_balance=$2, updated_at=now()
@@ -1112,32 +1252,38 @@ export async function releaseCreditReservation(
  */
 export async function expireCreditReservations(pool: Pool, limit = 100): Promise<number> {
   return transaction(pool, async (client) => {
-    const rows = await client.query<{
-      id: string;
-      account_id: string;
-      reserved_micro_usd: string;
-    }>(
-      `SELECT id, account_id, reserved_micro_usd::text
+    const candidates = await client.query<{ id: string; account_id: string }>(
+      `SELECT id, account_id
          FROM billing.credit_reservations
         WHERE status='reserved' AND expires_at<=now()
         ORDER BY expires_at
-        LIMIT $1 FOR UPDATE SKIP LOCKED`,
+        LIMIT $1`,
       [Math.min(500, Math.max(1, limit))],
     );
+    const ordered = [...candidates.rows].sort((a, b) =>
+      a.account_id === b.account_id
+        ? a.id.localeCompare(b.id)
+        : a.account_id.localeCompare(b.account_id),
+    );
     let expired = 0;
-    for (const row of rows.rows) {
-      const amount = BigInt(row.reserved_micro_usd);
-      const locked = await client.query<{ reserved_balance: string }>(
-        `SELECT reserved_balance::text FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-        [row.account_id],
+    for (const candidate of ordered) {
+      const locked = await lockCreditAccountTx(client, candidate.account_id);
+      const rowResult = await client.query<{ id: string; reserved_micro_usd: string }>(
+        `SELECT id, reserved_micro_usd::text
+           FROM billing.credit_reservations
+          WHERE id=$1 AND status='reserved' AND expires_at<=now()
+          FOR UPDATE`,
+        [candidate.id],
       );
-      const reservedBalance = BigInt(locked.rows[0]!.reserved_balance);
-      const nextReserved = reservedBalance > amount ? reservedBalance - amount : 0n;
+      const row = rowResult.rows[0];
+      if (!row) continue;
+      const amount = BigInt(row.reserved_micro_usd);
+      const nextReserved = locked.reserved > amount ? locked.reserved - amount : 0n;
       await client.query(
         `UPDATE billing.credit_accounts
             SET reserved_balance=$2, updated_at=now()
           WHERE id=$1`,
-        [row.account_id, nextReserved.toString()],
+        [candidate.account_id, nextReserved.toString()],
       );
       await client.query(
         `UPDATE billing.credit_reservations
@@ -1164,6 +1310,7 @@ export async function revokeUnspentPurchaseCreditsTx(
   reason: string,
 ): Promise<{ granted: bigint; revoked: bigint }> {
   const account = await ensureCreditAccountTx(client, billingAccountId);
+  const locked = await lockCreditAccountTx(client, account.id);
   const grants = await client.query<{ id: string; amount: string; remaining: string }>(
     `SELECT id, amount::text, remaining::text
        FROM billing.credit_grants
@@ -1174,6 +1321,7 @@ export async function revokeUnspentPurchaseCreditsTx(
   );
   let granted = 0n;
   let revoked = 0n;
+  let balance = locked.balance;
   for (const grant of grants.rows) {
     const amount = BigInt(grant.amount);
     const remaining = BigInt(grant.remaining);
@@ -1181,14 +1329,10 @@ export async function revokeUnspentPurchaseCreditsTx(
     if (remaining <= 0n) continue;
     revoked += remaining;
     await client.query(`UPDATE billing.credit_grants SET remaining=0 WHERE id=$1`, [grant.id]);
-    const current = await client.query<{ balance: string }>(
-      `SELECT balance::text FROM billing.credit_accounts WHERE id=$1 FOR UPDATE`,
-      [account.id],
-    );
-    const after = BigInt(current.rows[0]!.balance) - remaining;
+    balance -= remaining;
     await client.query(
       `UPDATE billing.credit_accounts SET balance=$2, updated_at=now() WHERE id=$1`,
-      [account.id, after.toString()],
+      [account.id, balance.toString()],
     );
     await client.query(
       `INSERT INTO billing.credit_ledger(
@@ -1202,7 +1346,7 @@ export async function revokeUnspentPurchaseCreditsTx(
         product,
         grant.id,
         (-remaining).toString(),
-        after.toString(),
+        balance.toString(),
         `revoke:${grant.id}`,
         `revoke:${grant.id}`,
         JSON.stringify({ reason, reference }),

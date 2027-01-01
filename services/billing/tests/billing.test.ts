@@ -13,7 +13,13 @@ import { createAdminAuthority } from "@kasitek-labs/server-support/admin-authori
 import { buildApi } from "../src/api.js";
 import { activateDueScheduledPlanVersions } from "../src/catalog.js";
 import { loadConfig, type BillingConfig } from "../src/config.js";
-import { expireCreditReservations } from "../src/credits.js";
+import {
+  debitCreditsTx,
+  expireCreditReservations,
+  grantCreditsTx,
+  reserveCredits,
+  settleCreditReservation,
+} from "../src/credits.js";
 import { createPool } from "../src/db.js";
 import { migrate } from "../src/migrate-main.js";
 import { seed } from "../src/seed-main.js";
@@ -274,6 +280,26 @@ async function ensureOrg(input: {
   });
   assert.equal(res.statusCode, 200, res.body);
   return (res.json() as { accountId: string }).accountId;
+}
+
+async function waitForAdvisoryWait(pid: number): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const result = await pool.query<{ waiting: boolean }>(
+      `SELECT EXISTS(
+         SELECT 1 FROM pg_locks
+          WHERE pid=$1 AND NOT granted AND locktype='advisory'
+       ) AS waiting`,
+      [pid],
+    );
+    if (result.rows[0]?.waiting) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("Timed out waiting for competing transaction to block on wallet lock");
+}
+
+async function releaseClient(client: pg.PoolClient, committed: boolean): Promise<void> {
+  if (!committed) await client.query("ROLLBACK").catch(() => {});
+  client.release();
 }
 
 async function publishSeededPaidPlans(): Promise<void> {
@@ -657,6 +683,349 @@ test("20 concurrent reservations against $5 wallet cannot overdraw, settle idemp
   );
   assert.equal(after.rows[0]!.balance, "4600000");
   assert.equal(after.rows[0]!.reserved_balance, "0");
+});
+
+test("concurrent distinct grants preserve every credit under synchronized overlap", { skip }, async () => {
+  const tenantId = `ag_grants_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Grant Race Org",
+    email: `grant-race-${randomUUID()}@kasitek.test`,
+  });
+  const keyA = `race-grant-a-${accountId}`;
+  const keyB = `race-grant-b-${accountId}`;
+  const blocker = await pool.connect();
+  const clientA = await pool.connect();
+  const clientB = await pool.connect();
+  let unlocked = false;
+  let committedA = false;
+  let committedB = false;
+  let pendingA: ReturnType<typeof grantCreditsTx> | null = null;
+  let grantAResult: Awaited<ReturnType<typeof grantCreditsTx>> | null = null;
+  try {
+    await blocker.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [`credit:${keyA}`]);
+    const pidA = (await clientA.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+    await clientA.query("BEGIN");
+    pendingA = grantCreditsTx(clientA, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      source: "PROMOTION",
+      amount: 1_000_000n,
+      idempotencyKey: keyA,
+    });
+    await waitForAdvisoryWait(pidA);
+    await clientB.query("BEGIN");
+    const grantB = await grantCreditsTx(clientB, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      source: "PROMOTION",
+      amount: 1_000_000n,
+      idempotencyKey: keyB,
+    });
+    assert.equal(grantB.replayed, false);
+    await clientB.query("COMMIT");
+    committedB = true;
+    await blocker.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`credit:${keyA}`]);
+    unlocked = true;
+    grantAResult = await pendingA;
+    pendingA = null;
+    assert.equal(grantAResult.replayed, false);
+    await clientA.query("COMMIT");
+    committedA = true;
+  } finally {
+    if (!unlocked)
+      await blocker
+        .query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`credit:${keyA}`])
+        .catch(() => {});
+    if (pendingA) await pendingA.catch(() => {});
+    await releaseClient(clientA, committedA);
+    await releaseClient(clientB, committedB);
+    blocker.release();
+  }
+  assert.ok(grantAResult);
+  const account = await pool.query<{ balance: string }>(
+    `SELECT balance::text FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "3000000");
+  const grants = await pool.query<{ remaining: string; count: string }>(
+    `SELECT COALESCE(SUM(remaining),0)::text AS remaining, count(*)::text AS count
+       FROM billing.credit_grants
+      WHERE account_id=(SELECT id FROM billing.credit_accounts WHERE billing_account_id=$1)`,
+    [accountId],
+  );
+  assert.equal(grants.rows[0]!.remaining, "3000000");
+  assert.equal(grants.rows[0]!.count, "3");
+
+  const replayClient = await pool.connect();
+  let replayed: Awaited<ReturnType<typeof grantCreditsTx>> | null = null;
+  let replayCommitted = false;
+  try {
+    await replayClient.query("BEGIN");
+    replayed = await grantCreditsTx(replayClient, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      source: "PROMOTION",
+      amount: 1_000_000n,
+      idempotencyKey: keyA,
+    });
+    await replayClient.query("COMMIT");
+    replayCommitted = true;
+  } finally {
+    await releaseClient(replayClient, replayCommitted);
+  }
+  assert.equal(replayed!.replayed, true);
+  assert.equal(replayed!.grantId, grantAResult.grantId);
+  assert.equal(replayed!.balance, 3_000_000n);
+
+  const mismatchClient = await pool.connect();
+  try {
+    await mismatchClient.query("BEGIN");
+    await assert.rejects(
+      () =>
+        grantCreditsTx(mismatchClient, {
+          billingAccountId: accountId,
+          product: "kasitek",
+          source: "PROMOTION",
+          amount: 2_000_000n,
+          idempotencyKey: keyA,
+        }),
+      /different grant details/,
+    );
+  } finally {
+    await releaseClient(mismatchClient, false);
+  }
+});
+
+test("grant racing debit does not lose either effect and debit replay is stable", { skip }, async () => {
+  const tenantId = `ag_grant_debit_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Grant Debit Race Org",
+    email: `grant-debit-race-${randomUUID()}@kasitek.test`,
+  });
+  const grantKey = `race-grant-debit-${accountId}`;
+  const debitKey = `race-debit-${accountId}`;
+  const blocker = await pool.connect();
+  const clientA = await pool.connect();
+  const clientB = await pool.connect();
+  let unlocked = false;
+  let committedA = false;
+  let committedB = false;
+  let pendingA: ReturnType<typeof grantCreditsTx> | null = null;
+  let grantAResult: Awaited<ReturnType<typeof grantCreditsTx>> | null = null;
+  let debitResult: Awaited<ReturnType<typeof debitCreditsTx>> | null = null;
+  try {
+    await blocker.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [`credit:${grantKey}`]);
+    const pidA = (await clientA.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+    await clientA.query("BEGIN");
+    pendingA = grantCreditsTx(clientA, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      source: "PROMOTION",
+      amount: 1_000_000n,
+      idempotencyKey: grantKey,
+    });
+    await waitForAdvisoryWait(pidA);
+    await clientB.query("BEGIN");
+    debitResult = await debitCreditsTx(clientB, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      amount: 500_000n,
+      reference: "grant-debit-race",
+      idempotencyKey: debitKey,
+    });
+    assert.equal(debitResult.charged, 500_000n);
+    assert.equal(debitResult.shortfall, 0n);
+    assert.equal(debitResult.balance, 500_000n);
+    await clientB.query("COMMIT");
+    committedB = true;
+    await blocker.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`credit:${grantKey}`]);
+    unlocked = true;
+    grantAResult = await pendingA;
+    pendingA = null;
+    assert.equal(grantAResult.replayed, false);
+    await clientA.query("COMMIT");
+    committedA = true;
+  } finally {
+    if (!unlocked)
+      await blocker
+        .query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`credit:${grantKey}`])
+        .catch(() => {});
+    if (pendingA) await pendingA.catch(() => {});
+    await releaseClient(clientA, committedA);
+    await releaseClient(clientB, committedB);
+    blocker.release();
+  }
+  assert.ok(grantAResult);
+  assert.ok(debitResult);
+  const account = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "1500000");
+  assert.equal(account.rows[0]!.reserved_balance, "0");
+  const grants = await pool.query<{ remaining: string }>(
+    `SELECT COALESCE(SUM(remaining),0)::text AS remaining
+       FROM billing.credit_grants
+      WHERE account_id=(SELECT id FROM billing.credit_accounts WHERE billing_account_id=$1)`,
+    [accountId],
+  );
+  assert.equal(grants.rows[0]!.remaining, "1500000");
+
+  const replayClient = await pool.connect();
+  let replayed: Awaited<ReturnType<typeof debitCreditsTx>> | null = null;
+  let replayCommitted = false;
+  try {
+    await replayClient.query("BEGIN");
+    replayed = await debitCreditsTx(replayClient, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      amount: 500_000n,
+      reference: "grant-debit-race",
+      idempotencyKey: debitKey,
+    });
+    await replayClient.query("COMMIT");
+    replayCommitted = true;
+  } finally {
+    await releaseClient(replayClient, replayCommitted);
+  }
+  assert.equal(replayed!.charged, 500_000n);
+  assert.equal(replayed!.shortfall, 0n);
+  assert.equal(replayed!.balance, 500_000n);
+  assert.equal(replayed!.ledgerId, debitResult.ledgerId);
+
+  const mismatchClient = await pool.connect();
+  try {
+    await mismatchClient.query("BEGIN");
+    await assert.rejects(
+      () =>
+        debitCreditsTx(mismatchClient, {
+          billingAccountId: accountId,
+          product: "kasitek",
+          amount: 600_000n,
+          reference: "grant-debit-race",
+          idempotencyKey: debitKey,
+        }),
+      /another amount/,
+    );
+  } finally {
+    await releaseClient(mismatchClient, false);
+  }
+});
+
+test("settlement replay preserves original charged amount, shortfall and ledger reference", { skip }, async () => {
+  const tenantId = `ag_settle_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Settlement Replay Org",
+    email: `settle-replay-${randomUUID()}@kasitek.test`,
+  });
+  const addGrant = await adminRequest("POST", `/admin/accounts/${accountId}/credits/grant`, {
+    product: "kasitek",
+    source: "PURCHASE",
+    amount: "2000000",
+    idempotencyKey: `settle-add-${accountId}`,
+  });
+  assert.equal(addGrant.statusCode, 200, addGrant.body);
+  const reserved = await reserveCredits(pool, {
+    billingAccountId: accountId,
+    product: "agents",
+    amountMicroUsd: 1_000_000n,
+    idempotencyKey: `settle-res-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  assert.equal(reserved.reserved, true);
+  const reservationId = reserved.reservationId!;
+
+  const debitClient = await pool.connect();
+  let debitCommitted = false;
+  try {
+    await debitClient.query("BEGIN");
+    const competing = await debitCreditsTx(debitClient, {
+      billingAccountId: accountId,
+      product: "agents",
+      amount: 2_000_000n,
+      reference: "competing-debit",
+      idempotencyKey: `settle-debit-${accountId}`,
+    });
+    assert.equal(competing.charged, 2_000_000n);
+    assert.equal(competing.shortfall, 0n);
+    await debitClient.query("COMMIT");
+    debitCommitted = true;
+  } finally {
+    await releaseClient(debitClient, debitCommitted);
+  }
+
+  const settleInput = {
+    billingAccountId: accountId,
+    product: "agents" as const,
+    tenantId,
+    reservationId,
+    actualMicroUsd: 2_000_000n,
+    meterKey: "agent_ai_cost",
+    reference: "settle-replay",
+  };
+  const first = await settleCreditReservation(pool, settleInput);
+  assert.equal(first.replayed, false);
+  assert.equal(first.chargedMicroUsd, "1000000");
+  assert.equal(first.shortfallMicroUsd, "1000000");
+  assert.equal(first.balance, "0");
+  assert.ok(first.ledgerId);
+
+  const replay = await settleCreditReservation(pool, settleInput);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.chargedMicroUsd, "1000000");
+  assert.equal(replay.shortfallMicroUsd, "1000000");
+  assert.equal(replay.balance, first.balance);
+  assert.equal(replay.ledgerId, first.ledgerId);
+
+  await assert.rejects(
+    () => settleCreditReservation(pool, { ...settleInput, actualMicroUsd: 3_000_000n }),
+    /different amount/,
+  );
+
+  const ledger = await pool.query<{ amount: string }>(
+    `SELECT amount::text FROM billing.credit_ledger WHERE idempotency_key=$1`,
+    [`debit:reservation:${reservationId}`],
+  );
+  assert.equal(ledger.rowCount, 1);
+  assert.equal(ledger.rows[0]!.amount, "-1000000");
+  const usage = await pool.query<{ credits_charged: string; credit_ledger_id: string }>(
+    `SELECT credits_charged::text, credit_ledger_id
+       FROM billing.usage_events
+      WHERE source_type='credit_reservation' AND source_id=$1`,
+    [reservationId],
+  );
+  assert.equal(usage.rowCount, 1);
+  assert.equal(usage.rows[0]!.credits_charged, "1000000");
+  assert.equal(usage.rows[0]!.credit_ledger_id, first.ledgerId);
+  const reservation = await pool.query<{
+    status: string;
+    settled_micro_usd: string;
+    metadata: Record<string, unknown>;
+  }>(
+    `SELECT status, settled_micro_usd::text, metadata
+       FROM billing.credit_reservations WHERE id=$1`,
+    [reservationId],
+  );
+  assert.equal(reservation.rows[0]!.status, "settled");
+  assert.equal(reservation.rows[0]!.settled_micro_usd, "2000000");
+  assert.equal(reservation.rows[0]!.metadata.chargedMicroUsd, "1000000");
+  assert.equal(reservation.rows[0]!.metadata.shortfallMicroUsd, "1000000");
+  assert.equal(reservation.rows[0]!.metadata.ledgerId, first.ledgerId);
+  assert.equal(reservation.rows[0]!.metadata.balanceAfterMicroUsd, "0");
+  const account = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "0");
+  assert.equal(account.rows[0]!.reserved_balance, "0");
 });
 
 test("Paystack upgrade, scheduled downgrade, failed payment grace, and zero-VAT invoice lifecycle", { skip }, async () => {
