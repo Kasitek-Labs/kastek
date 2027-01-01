@@ -17,6 +17,7 @@ to support later packages without rewriting current product docs.
 | `infra/subscription-sandbox/scripts/webhook-tunnel.sh` | Dedicated ephemeral Cloudflare quick tunnel for the sandbox webhook route (no token, no DNS, no existing named tunnel). |
 | `infra/subscription-sandbox/scripts/paystack-webhook-endpoint.mjs` | Manages only the sandbox Paystack test webhook endpoint through the test-mode Webhook Endpoints API. |
 | `infra/subscription-sandbox/scripts/verify-paystack-readiness.mjs` | Redacted Paystack test-mode readiness report for 1.2/7.4/7.5. |
+| `infra/subscription-sandbox/scripts/verify-hosted-journey.mjs` | Read-only verification of the completed hosted test-mode journey (checkouts, invoices, wallet grants, webhooks, mail, refund) written as redacted runtime evidence. |
 | `infra/subscription-sandbox/scripts/paystack-test-mailbox.mjs` | Records the owner-controlled receipt mailbox and adds it to the local mail bridge allowlist. |
 | `docs/operations/subscription-sandbox/paystack-test-mode-readiness.md` | Current test-mode readiness evidence, prepared HTTPS URL, dashboard steps, test cards and owner actions. |
 | `infra/subscription-sandbox/scripts/verify-identity.mjs` | Real browser signup, captured-mail verification, Console OIDC sign-in and provider backchannel logout check with probe cleanup. |
@@ -60,6 +61,10 @@ Runtime files live in `kastek/.runtime/subscription-sandbox/` (ignored by git):
   `verify-paystack-readiness.mjs`; mode `0600`.
 - `controlled-mailbox.json` and `paystack-email-probe.json`: owner-controlled
   receipt mailbox state and provider email-domain probe result; mode `0600`.
+- `hosted-journey-state.json`, `hosted-journey-evidence.json` and
+  `hosted-owner-credentials.json` / `hosted-owner-oidc-user.json`: isolated
+  hosted-journey identifiers, redacted verification evidence and local-only
+  owner session material; mode `0600`, never committed.
 
 Never commit `.runtime/` files or copy live credentials into this sandbox.
 
@@ -507,10 +512,13 @@ dashboard steps and owner actions are recorded in
 `WHK_755958b7` was created for the current sandbox route and a Paystack-signed
 `ping` was delivered over public HTTPS and stored by sandbox Billing
 (`event_type=ping`, `status=ignored`). That is a genuine signed delivery but
-not a payment event. Hosted purchases, duplicate payment webhooks, receipt
-email and refunds remain pending the owner steps listed in the readiness
-document. Never point the public webhook at production, switch to a live key,
-or send synthetic events to the shared dev deployment.
+not a payment event. The hosted subscription and credit-pack purchases,
+genuine `charge.success` deliveries, closed-browser fulfillment, duplicate
+replay, cancellation and provider refund API call were executed on 2027-01-01
+and are recorded in
+[`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md). Never
+point the public webhook at production, switch to a live key, or send
+synthetic events to the shared dev deployment.
 
 ## Synthetic fixtures (1.5)
 

@@ -332,6 +332,7 @@ const values = {
   AUTH_RESEND_KEY: env.AUTH_RESEND_KEY,
   IDENTITY_EMAIL_SECRET: env.IDENTITY_EMAIL_SECRET,
   BILLING_SERVICE_URL: env.BILLING_SERVICE_URL,
+  BILLING_SERVICE_TIMEOUT_MS: env.BILLING_SERVICE_TIMEOUT_MS || "15000",
   BILLING_SERVICE_SECRET: env.BILLING_SERVICE_SECRET,
   BILLING_SNAPSHOT_SECRET: env.BILLING_SNAPSHOT_SECRET,
   KASITEK_ADMIN_SERVICE_SECRET: env.KASITEK_ADMIN_SERVICE_SECRET,
@@ -627,6 +628,10 @@ case "${1:-help}" in
     shift
     exec node "$SCRIPT_DIR/scripts/verify-paystack-readiness.mjs" "$@"
     ;;
+  hosted-journey-check)
+    use_node24
+    node "$SCRIPT_DIR/scripts/verify-hosted-journey.mjs"
+    ;;
   paystack-test-mailbox)
     use_node24
     shift
@@ -731,6 +736,7 @@ Usage: $0 <command>
                          Manage only the sandbox Paystack test webhook endpoint
   paystack-readiness [--probe-email]
                          Write the redacted Paystack test-mode readiness report
+  hosted-journey-check   Verify completed hosted journey evidence (read-only, redacted)
   paystack-test-mailbox --email ADDRESS
                          Record the owner-controlled receipt mailbox and allowlist it for local capture
   start-billing-api      Start Billing API on the sandbox port (default 4510)

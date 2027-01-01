@@ -139,16 +139,21 @@ infra/subscription-sandbox/sandbox.sh reset
   search, caption, grader and publish responses in package tests; locally
   signed `sandbox.sh webhook-test` deliveries are signature/duplicate checks
   only, not genuine Paystack deliveries.
-- **Blocked owner actions for hosted payments (7.4/7.5):** owner-controlled
-  receipt mailbox and temporary isolation of the shared dev test webhook
-  (`WHK_9839f174`) / dashboard test webhook URL, plus any Paystack dashboard
-  challenge. Until those exist, do not claim hosted purchase, hosted receipt
-  or refund acceptance; use the exact steps in
-  [paystack-test-mode-readiness.md](paystack-test-mode-readiness.md) and run
-  `sandbox.sh paystack-readiness`. The current prepared ephemeral URL is
-  `sandbox.sh webhook-tunnel url` (at this record
-  `https://champions-dome-award-buying.trycloudflare.com/webhooks/paystack`;
-  restarting the tunnel changes it).
+- **Hosted test-mode journey (7.4/7.5, executed 2027-01-01):** the
+  owner-controlled receipt mailbox is recorded in ignored `0600` runtime state
+  and the mail bridge was restarted. With explicit owner authorization the
+  shared dev test endpoint `WHK_9839f174` was paused via the Paystack test API
+  for the hosted window, the legacy dashboard Test Webhook URL was left
+  unchanged, and a sandbox-only `WHK_755958b7` endpoint plus ephemeral
+  quick tunnel received the genuine HTTPS events. Hosted Starter and credit-pack
+  purchases, closed-browser fulfillment, duplicate replay, refund (including
+  `refund.processed`), Paystack management link and period-end cancellation were
+  verified. `WHK_9839f174` was restored enabled and the sandbox endpoint/tunnel
+  were removed; see
+  [paystack-test-mode-readiness.md](paystack-test-mode-readiness.md) for the
+  evidence and run `sandbox.sh hosted-journey-check`. Owner Gmail readback of
+  the Paystack receipts remains the only manual follow-up; the legacy dashboard
+  endpoint was not changed or deleted.
 
 ## 8.2 Production setup and rollback
 
