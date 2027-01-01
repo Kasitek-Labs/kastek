@@ -31,27 +31,22 @@ docker_cli() {
 
 generate_env() {
   use_node24
-  local test_key
-  test_key=$(node - "$ROOT/services/billing/.env" <<'NODE'
-const fs = require("fs");
-const file = process.argv[2];
-if (!fs.existsSync(file)) process.exit(0);
-for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
-  const match = /^\s*PAYSTACK_TEST_SECRET_KEY\s*=\s*(.*)$/.exec(line);
-  if (!match) continue;
-  let value = match[1].trim();
-  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-    value = value.slice(1, -1);
-  }
-  if (value.startsWith("sk_test_")) process.stdout.write(value);
-  break;
-}
-NODE
-)
-  node - "$ENV_FILE" "$SCRIPT_DIR/env.example" "$ROOT/.runtime/subscription-sandbox/databases.env" "$test_key" <<'NODE'
+  node - "$ENV_FILE" "$SCRIPT_DIR/env.example" "$ROOT/.runtime/subscription-sandbox/databases.env" "$ROOT/services/billing/.env" <<'NODE'
 const fs = require("fs");
 const crypto = require("crypto");
-const [target, templatePath, dbEnvPath, testKey] = process.argv.slice(2);
+const [target, templatePath, dbEnvPath, sourceEnvPath] = process.argv.slice(2);
+// Read the key in-process so it never appears in process arguments.
+let testKey = "";
+if (fs.existsSync(sourceEnvPath)) {
+  for (const line of fs.readFileSync(sourceEnvPath, "utf8").split(/\r?\n/)) {
+    const match = /^\s*PAYSTACK_TEST_SECRET_KEY\s*=\s*(.*)$/.exec(line);
+    if (!match) continue;
+    let value = match[1].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    if (value.startsWith("sk_test_")) testKey = value;
+    break;
+  }
+}
 const template = fs.readFileSync(templatePath, "utf8");
 const dbEnv = fs.existsSync(dbEnvPath) ? fs.readFileSync(dbEnvPath, "utf8") : "";
 const dbValues = {};
