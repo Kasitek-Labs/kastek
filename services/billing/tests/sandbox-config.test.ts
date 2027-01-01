@@ -101,5 +101,26 @@ test("sandbox mail delivery stays on the local capture endpoint", () => {
     RESEND_FROM_EMAIL: "KasiTek Sandbox <sandbox@kasitek.test>",
   });
   assert.equal(config.mail?.endpoint, "http://127.0.0.1:4500/emails");
+  assert.equal(config.mail?.leaseSeconds, 60);
   assert.equal(config.issuer.name, "KasiTek");
+});
+
+test("notification delivery lease configuration is bounded", () => {
+  const env = {
+    ...base,
+    AUTH_RESEND_KEY: "local-key",
+    RESEND_API_URL: "http://127.0.0.1:4500/emails",
+  };
+  assert.equal(
+    loadConfig({ ...env, BILLING_NOTIFICATION_LEASE_SECONDS: "120" }).mail?.leaseSeconds,
+    120,
+  );
+  assert.throws(
+    () => loadConfig({ ...env, BILLING_NOTIFICATION_LEASE_SECONDS: "9" }),
+    /BILLING_NOTIFICATION_LEASE_SECONDS is out of range/,
+  );
+  assert.throws(
+    () => loadConfig({ ...env, BILLING_NOTIFICATION_LEASE_SECONDS: "3601" }),
+    /BILLING_NOTIFICATION_LEASE_SECONDS is out of range/,
+  );
 });

@@ -177,8 +177,12 @@ Mailpit runs on `127.0.0.1:8025`. The bridge on port 4500 accepts:
 
 - `POST /internal/identity/email` — Ory Kratos HTTP courier payloads, guarded by
   `x-identity-email-secret` (matches the local Kratos config secret).
-- `POST /emails` — Resend-shaped payloads for Growth identity email
-  (`RESEND_API_URL=http://127.0.0.1:4500/emails`).
+- `POST /emails` — Resend-shaped payloads for Growth identity email and
+  Billing customer notices (`RESEND_API_URL=http://127.0.0.1:4500/emails`).
+  Accepted deliveries are deduplicated by the `Idempotency-Key` header using a
+  bounded state file (`MAIL_BRIDGE_DEDUP_FILE`, default
+  `.runtime/subscription-sandbox/mail-dedup.json` under `sandbox.sh`; 24h TTL
+  and 1,000 entries by default). Failed upstream attempts are not cached.
 - `POST /api/v1/send` — Mailpit-shaped application mail
   (`LOCAL_MAILPIT_URL=http://127.0.0.1:4500`).
 - `GET /api/v1/messages`, `GET /api/v1/message/:id`, `DELETE /api/v1/messages`
@@ -250,7 +254,7 @@ normal Ory signup. Remove probe identities after manual tests.
   code verified the identity, and Kratos `sessions/whoami` returned the verified
   synthetic probe email; recovery flow produced a captured code email; external
   recipient POST returned 403. Probe identity was deleted after the check.
-- Focused tests: mail bridge `node --test` 4/4; Billing sandbox config tests 4/4;
+- Focused tests: mail bridge `node --test` 6/6; Billing sandbox config tests 5/5;
   Cloud config validation, Growth billing config, Agency billing config and
   Spectra billing config tests pass.
 - Fixtures: Growth shows org A with OWNER/ADMIN/MEMBER and org B; Agency shows

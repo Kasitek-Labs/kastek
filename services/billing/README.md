@@ -208,7 +208,8 @@ limits, current-month meter usage, credit balance, revision, and expiry. It is s
 ## Invoices and customer notifications
 
 Migration `012_invoice_snapshots_and_notifications.sql` adds an immutable JSON snapshot to each
-invoice and a durable notification outbox.
+invoice and a durable notification outbox. Migration `015_notification_delivery_lease.sql` adds the
+per-notice worker claim lease columns and claimable index.
 
 - Each invoice captures issuer details (`BILLING_ISSUER_NAME`, pipe-separated
   `BILLING_ISSUER_ADDRESS`, `BILLING_ISSUER_TAX_ID`, `BILLING_ISSUER_EMAIL`,
@@ -227,12 +228,22 @@ invoice and a durable notification outbox.
   `RESEND_FROM_EMAIL`); sandbox mode rejects non-loopback mail endpoints. Delivery failure never
   rolls back payment or duplicates financial state. Retries use backoff, and terminal failures
   remain visible through the admin notification endpoints.
+- Workers atomically claim due notices with `FOR UPDATE SKIP LOCKED` and a per-notice lease
+  (`BILLING_NOTIFICATION_LEASE_SECONDS`, default 60). Simultaneous workers never deliver the same
+  pending notice; a crashed worker's expired lease is reclaimed on a later pass. Admin retry
+  clears the claim and resets attempts.
+- Delivery attempts send `Idempotency-Key: <notification id>` at the provider HTTP boundary. This
+  is at-least-once delivery with provider-side deduplication after an ambiguous acceptance, not a
+  universal exactly-once guarantee: Resend supports `Idempotency-Key`, and the local capture bridge
+  persists a bounded `Idempotency-Key` dedup set (24h TTL, 1,000 entries by default) for accepted
+  `POST /emails` requests. A configured provider that ignores the header may duplicate a notice if
+  it accepted the message but the response or database acknowledgement was lost.
 - Events: invoice receipt for initial purchase, credit pack and renewal; trial expiry; renewal
-  failure and recovery; cancellation; reactivation; scheduled and applied plan change; refund;
-  low and exhausted AI balance. Links open `BILLING_APP_URL` (defaults to the first return
-  origin), an authenticated billing surface. Messages contain no API keys or internal secrets.
-  A payment-method-update template exists, but no self-serve payment-method update flow triggers
-  it in this release.
+  failure and recovery; cancellation; reactivation; scheduled, applied and canceled (undone)
+  plan change; refund; low and exhausted AI balance. Links open `BILLING_APP_URL` (defaults to the
+  first return origin), an authenticated billing surface. Messages contain no API keys or internal
+  secrets. A payment-method-update template exists, but no legitimate provider event or self-serve
+  hosted payment-method update flow triggers it in this release.
 - Paystack sends its own successful-charge receipt and failed-payment notices to the billing
   email when those emails are enabled in the Paystack dashboard. The application suppresses a
   separate generic "payment received" or renewal-success notice: it sends one invoice receipt per
@@ -240,8 +251,9 @@ invoice and a durable notification outbox.
   deduplicated by event key and recipient. The owner controls provider payment-attempt mail in
   Paystack and should expect application billing notices in the local Mailpit inbox in sandbox.
 - Configuration: `BILLING_LOW_BALANCE_MICRO_USD` (default `1000000`, $1) controls the low-balance
-  threshold, and `BILLING_NOTIFICATION_MAX_ATTEMPTS` (default `8`) controls when a pending notice
-  becomes visibly failed.
+  threshold, `BILLING_NOTIFICATION_MAX_ATTEMPTS` (default `8`) controls when a pending notice
+  becomes visibly failed, and `BILLING_NOTIFICATION_LEASE_SECONDS` (default `60`) bounds a worker
+  claim before another worker may reclaim it after a crash.
 
 ## Tests
 
@@ -257,9 +269,14 @@ validation, invalid webhook signatures, credit-pack checkout/webhook activation 
 reconciliation, starter-credit idempotency and promo cap, concurrent reservation races,
 settlement shortfall clamping, release and expiry sweeping. `tests/invoice-mail.test.ts` adds
 immutable invoice snapshots, historical tax retention, PDF rendering, signed lookup/download/resend
-authorization, cross-tenant and revoked-link denial, mail-capture receipts, outage retry and
-lifecycle notice deduplication. It uses local fake Paystack and mail HTTP servers; no real payment
-or external email is made.
+authorization, cross-tenant and revoked-link denial, mail-capture receipts, outage retry, lifecycle
+notice deduplication, atomic concurrent worker claims, acceptance-before-ack idempotency with the
+local capture bridge, crashed lease recovery, visible terminal failures and scheduled-downgrade
+undo notices. `products/growth/api/tests/billing-invoice-routes.test.ts` exercises the actual Growth
+invoice routes with real session/membership checks, member read versus admin/owner resend, and
+cross-organization denial. The mail bridge tests cover persisted bounded `Idempotency-Key`
+deduplication. These tests use local fake Paystack, mail and capture servers; no real payment or
+external email is made.
 
 The seeded paid Nexus plans under the `agents` product key (`agents-starter`, etc.) start as
 drafts without Paystack plan codes. Publish them with `apply:plans` and

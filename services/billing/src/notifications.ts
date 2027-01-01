@@ -295,19 +295,25 @@ export function renderNotification(
       subject =
         action === "applied"
           ? `Your KasiTek plan changed to ${to || "a new plan"}`
-          : `Your KasiTek plan change is scheduled`;
+          : action === "canceled"
+            ? "Your scheduled KasiTek plan change was canceled"
+            : `Your KasiTek plan change is scheduled`;
       lines = [
         from && to
-          ? `Plan change: ${from} to ${to}.`
+          ? action === "canceled"
+            ? `Scheduled plan change from ${from} to ${to} was canceled.`
+            : `Plan change: ${from} to ${to}.`
           : to
             ? `Target plan: ${to}.`
             : "Your KasiTek plan has changed.",
         dateValue(payload, "effectiveAt")
-          ? `Effective date: ${dateValue(payload, "effectiveAt")}`
+          ? `${action === "canceled" ? "Scheduled effective date" : "Effective date"}: ${dateValue(payload, "effectiveAt")}`
           : "",
-        textValue(payload, "fallbackPlanName")
-          ? `Your organization moves to ${textValue(payload, "fallbackPlanName")} until the target plan is paid.`
-          : "",
+        action === "canceled"
+          ? "Your current plan continues to renew."
+          : textValue(payload, "fallbackPlanName")
+            ? `Your organization moves to ${textValue(payload, "fallbackPlanName")} until the target plan is paid.`
+            : "",
         money(payload, "amountDueMinor") && textValue(payload, "amountDueMinor") !== "0"
           ? `Amount due: ${money(payload, "amountDueMinor")}`
           : "",
@@ -405,7 +411,8 @@ export async function retryNotification(
   const result = await pool.query<NotificationRow>(
     `UPDATE billing.notifications
         SET status='pending', attempts=0, next_attempt_at=now(),
-            last_error=NULL, updated_at=now()
+            last_error=NULL, updated_at=now(),
+            claim_token=NULL, claim_expires_at=NULL
       WHERE id=$1 AND status IN ('failed','pending')
       RETURNING ${NOTIFICATION_COLUMNS}`,
     [notificationId],
@@ -430,17 +437,26 @@ export async function processNotificationOutbox(
   const limit = Math.min(500, Math.max(1, options.limit ?? 100));
   if (!config.mail) return { sent: 0, failed: 0, attempted: 0 };
   const mail = config.mail;
-  const rows = await pool.query<NotificationRow>(
-    `SELECT ${NOTIFICATION_COLUMNS}
-       FROM billing.notifications
-      WHERE status='pending' AND next_attempt_at <= $1
-      ORDER BY next_attempt_at, created_at, id
-      LIMIT $2`,
-    [now, limit],
+  const claimToken = `ntc_${randomUUID()}`;
+  const claimExpiresAt = new Date(now.getTime() + mail.leaseSeconds * 1000);
+  const claimed = await pool.query<NotificationRow & { claim_token: string }>(
+    `UPDATE billing.notifications
+        SET claim_token=$1, claim_expires_at=$2, updated_at=$3
+      WHERE id IN (
+        SELECT id
+          FROM billing.notifications
+         WHERE status='pending' AND next_attempt_at <= $3
+           AND (claim_expires_at IS NULL OR claim_expires_at <= $3)
+         ORDER BY next_attempt_at, created_at, id
+         LIMIT $4
+         FOR UPDATE SKIP LOCKED
+      )
+     RETURNING ${NOTIFICATION_COLUMNS}, claim_token`,
+    [claimToken, claimExpiresAt, now, limit],
   );
   let sent = 0;
   let failed = 0;
-  for (const row of rows.rows) {
+  for (const row of claimed.rows) {
     try {
       const rendered = renderNotification(row, mail.appUrl);
       let response: Response;
@@ -450,6 +466,7 @@ export async function processNotificationOutbox(
           headers: {
             authorization: `Bearer ${mail.apiKey}`,
             "content-type": "application/json",
+            "idempotency-key": row.id,
           },
           body: JSON.stringify({
             from: mail.from,
@@ -472,25 +489,27 @@ export async function processNotificationOutbox(
         | null;
       const providerMessageId =
         typeof body?.id === "string" ? body.id.slice(0, 200) : null;
-      await pool.query(
+      const ack = await pool.query(
         `UPDATE billing.notifications
             SET status='sent', attempts=attempts+1, sent_at=$2, updated_at=$2,
-                last_error=NULL, provider_message_id=$3
-          WHERE id=$1 AND status='pending'`,
-        [row.id, now, providerMessageId],
+                last_error=NULL, provider_message_id=$3,
+                claim_token=NULL, claim_expires_at=NULL
+          WHERE id=$1 AND status='pending' AND claim_token=$4`,
+        [row.id, now, providerMessageId, row.claim_token],
       );
-      sent++;
+      if (ack.rowCount) sent++;
     } catch (error) {
       const attempts = row.attempts + 1;
       const status =
         attempts >= mail.maxAttempts ? "failed" : "pending";
       const delaySeconds = Math.min(3600, 2 ** Math.min(attempts, 10));
       const nextAttemptAt = new Date(now.getTime() + delaySeconds * 1000);
-      await pool.query(
+      const ack = await pool.query(
         `UPDATE billing.notifications
             SET status=$2, attempts=$3, next_attempt_at=$4,
-                last_error=$5, updated_at=$6
-          WHERE id=$1 AND status='pending'`,
+                last_error=$5, updated_at=$6,
+                claim_token=NULL, claim_expires_at=NULL
+          WHERE id=$1 AND status='pending' AND claim_token=$7`,
         [
           row.id,
           status,
@@ -498,12 +517,13 @@ export async function processNotificationOutbox(
           nextAttemptAt,
           mailErrorCode(error),
           now,
+          row.claim_token,
         ],
       );
-      failed++;
+      if (ack.rowCount) failed++;
     }
   }
-  return { sent, failed, attempted: rows.rowCount ?? 0 };
+  return { sent, failed, attempted: claimed.rowCount ?? 0 };
 }
 
 /**

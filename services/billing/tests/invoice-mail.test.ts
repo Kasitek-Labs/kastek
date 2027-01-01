@@ -1,6 +1,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import pg from "pg";
 import type { FastifyInstance } from "fastify";
@@ -23,6 +26,7 @@ import { debitCreditsTx, grantCredits } from "../src/credits.js";
 import { renderInvoicePdf } from "../src/invoice-pdf.js";
 import {
   enqueueBalanceNotifications,
+  enqueueNotificationTx,
   processNotificationOutbox,
   type NotificationRow,
 } from "../src/notifications.js";
@@ -214,9 +218,20 @@ class FakePaystack {
 class FakeMail {
   server!: Server;
   url!: string;
-  requests: Array<{ authorization: string; body: Record<string, unknown> }> = [];
-  deliveries: Array<{ authorization: string; body: Record<string, unknown> }> = [];
+  requests: Array<{
+    authorization: string;
+    body: Record<string, unknown>;
+    idempotencyKey: string | undefined;
+  }> = [];
+  deliveries: Array<{
+    authorization: string;
+    body: Record<string, unknown>;
+    idempotencyKey: string | undefined;
+  }> = [];
   failuresRemaining = 0;
+  acceptThenDropRemaining = 0;
+  delayMs = 0;
+  private acceptedByKey = new Map<string, string>();
 
   async start(): Promise<void> {
     this.server = createServer((request, response) => void this.handle(request, response));
@@ -234,6 +249,9 @@ class FakeMail {
     this.requests = [];
     this.deliveries = [];
     this.failuresRemaining = 0;
+    this.acceptThenDropRemaining = 0;
+    this.delayMs = 0;
+    this.acceptedByKey.clear();
   }
 
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -252,17 +270,35 @@ class FakeMail {
       return;
     }
     const authorization = String(request.headers.authorization ?? "");
-    const record = { authorization, body };
+    const idempotencyKey =
+      typeof request.headers["idempotency-key"] === "string"
+        ? request.headers["idempotency-key"]
+        : undefined;
+    const record = { authorization, body, idempotencyKey };
     this.requests.push(record);
+    if (this.delayMs > 0)
+      await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     if (this.failuresRemaining > 0) {
       this.failuresRemaining--;
       response.writeHead(503, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: "capture outage" }));
       return;
     }
+    if (idempotencyKey && this.acceptedByKey.has(idempotencyKey)) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ id: this.acceptedByKey.get(idempotencyKey) }));
+      return;
+    }
     this.deliveries.push(record);
+    const id = `local-capture-${this.deliveries.length}`;
+    if (idempotencyKey) this.acceptedByKey.set(idempotencyKey, id);
+    if (this.acceptThenDropRemaining > 0) {
+      this.acceptThenDropRemaining--;
+      response.destroy();
+      return;
+    }
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ id: `local-capture-${this.deliveries.length}` }));
+    response.end(JSON.stringify({ id }));
   }
 }
 
@@ -467,6 +503,29 @@ async function notifications(accountId: string, kind?: string): Promise<Notifica
 
 async function deliver(now = new Date(Date.now() + 1000)) {
   return processNotificationOutbox(pool, config, { now, limit: 200 });
+}
+
+async function enqueueTestNotification(
+  accountId: string,
+  payload: Record<string, unknown> = {},
+): Promise<string> {
+  const result = await enqueueNotificationTx(pool, {
+    billingAccountId: accountId,
+    eventKey: `test:${randomUUID()}`,
+    kind: "invoice_receipt",
+    payload: {
+      invoiceNumber: "KS-2027-000099",
+      description: "Starter",
+      totalMinor: "49900",
+      subtotalMinor: "49900",
+      taxMinor: "0",
+      taxRateBps: "0",
+      currency: "ZAR",
+      ...payload,
+    },
+  });
+  assert.ok(result);
+  return result.id;
 }
 
 function textOf(delivery: { body: Record<string, unknown> }): string {
@@ -1229,4 +1288,333 @@ test("cancel, reactivate, downgrade, refund and low/exhausted balance notices in
   assert.ok(textOf(exhaustedDelivery).includes("$0.00"));
   assert.ok(textOf(exhaustedDelivery).includes("notice=exhausted_balance"));
   assert.ok(textOf(exhaustedDelivery).includes("topup=1"));
+});
+
+test("concurrent outbox workers claim one notice and send one outbound attempt", { skip }, async () => {
+  await pool.query("DELETE FROM billing.notifications");
+  mail.reset();
+  mail.delayMs = 80;
+  const tenantId = `race_${randomUUID()}`;
+  const email = `race-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Race Mail Org", email });
+  const notificationId = await enqueueTestNotification(accountId);
+  const now = new Date(Date.now() + 1_000);
+  const [first, second] = await Promise.all([
+    processNotificationOutbox(pool, config, { now, limit: 10 }),
+    processNotificationOutbox(pool, config, { now, limit: 10 }),
+  ]);
+  assert.equal(first.attempted + second.attempted, 1);
+  assert.equal(first.sent + second.sent, 1);
+  assert.equal(first.failed + second.failed, 0);
+  assert.equal(mail.requests.length, 1);
+  assert.equal(mail.deliveries.length, 1);
+  assert.equal(mail.requests[0]!.idempotencyKey, notificationId);
+  const row = (await notifications(accountId, "invoice_receipt")).find(
+    (item) => item.id === notificationId,
+  )!;
+  assert.equal(row.status, "sent");
+  assert.equal(row.attempts, 1);
+});
+
+test("accepted delivery with a lost acknowledgement retries with the same idempotency key and captures one message", { skip }, async () => {
+  await pool.query("DELETE FROM billing.notifications");
+  mail.reset();
+  const tenantId = `ack_${randomUUID()}`;
+  const email = `ack-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Ack Mail Org", email });
+  const notificationId = await enqueueTestNotification(accountId);
+  mail.acceptThenDropRemaining = 1;
+  const now = new Date(Date.now() + 1_000);
+  const first = await processNotificationOutbox(pool, config, { now, limit: 10 });
+  assert.equal(first.failed, 1);
+  let row = (await notifications(accountId, "invoice_receipt")).find(
+    (item) => item.id === notificationId,
+  )!;
+  assert.equal(row.status, "pending");
+  assert.equal(row.attempts, 1);
+  assert.equal(row.last_error, "mail_request_failed");
+  assert.equal(mail.requests.length, 1);
+  assert.equal(mail.deliveries.length, 1);
+  assert.equal(mail.requests[0]!.idempotencyKey, notificationId);
+
+  const second = await processNotificationOutbox(pool, config, {
+    now: new Date(now.getTime() + 5_000),
+    limit: 10,
+  });
+  assert.equal(second.sent, 1);
+  row = (await notifications(accountId, "invoice_receipt")).find(
+    (item) => item.id === notificationId,
+  )!;
+  assert.equal(row.status, "sent");
+  assert.equal(row.attempts, 2);
+  assert.equal(row.provider_message_id, "local-capture-1");
+  assert.equal(mail.requests.length, 2);
+  assert.equal(mail.deliveries.length, 1);
+  assert.deepEqual(
+    mail.requests.map((item) => item.idempotencyKey),
+    [notificationId, notificationId],
+  );
+});
+
+test("local capture bridge persists idempotency across a retried notification after lost ack", { skip }, async () => {
+  await pool.query("DELETE FROM billing.notifications");
+  mail.reset();
+  const forwarded: Array<Record<string, unknown>> = [];
+  const mailpit = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname === "/api/v1/send") {
+      forwarded.push(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ ID: `msg_${forwarded.length}` }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise<void>((resolve) => mailpit.listen(0, "127.0.0.1", resolve));
+  const mailpitAddress = mailpit.address();
+  if (!mailpitAddress || typeof mailpitAddress === "string")
+    throw new Error("Fake Mailpit failed");
+  const mailpitUrl = `http://127.0.0.1:${mailpitAddress.port}`;
+  const directory = mkdtempSync(join(tmpdir(), "billing-capture-bridge-"));
+  const dedupFile = join(directory, "dedup.json");
+  const { createMailBridgeServer } = await import(
+    "../../../infra/subscription-sandbox/mail-capture/server.mjs"
+  );
+  const startBridge = async () => {
+    const server = createMailBridgeServer({
+      MAILPIT_URL: mailpitUrl,
+      MAIL_ALLOWED_DOMAINS: "kasitek.test",
+      MAIL_BRIDGE_DEDUP_FILE: dedupFile,
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Bridge failed");
+    return { server, url: `http://127.0.0.1:${address.port}` };
+  };
+  let bridge = await startBridge();
+  try {
+    const tenantId = `bridge_${randomUUID()}`;
+    const email = `bridge-${randomUUID()}@kasitek.test`;
+    const accountId = await ensureOrg({ tenantId, name: "Bridge Mail Org", email });
+    const notificationId = await enqueueTestNotification(accountId);
+    const now = new Date(Date.now() + 1_000);
+    const bridgeConfig = {
+      ...config,
+      mail: { ...config.mail!, endpoint: `${bridge.url}/emails` },
+    };
+    const first = await processNotificationOutbox(pool, bridgeConfig, { now, limit: 10 });
+    assert.equal(first.sent, 1);
+    assert.equal(forwarded.length, 1);
+    let row = (await notifications(accountId, "invoice_receipt")).find(
+      (item) => item.id === notificationId,
+    )!;
+    assert.equal(row.status, "sent");
+    const providerMessageId = row.provider_message_id;
+    assert.ok(providerMessageId);
+
+    // Simulate the database acknowledgement being lost after the bridge accepted
+    // and delivered the message.
+    await pool.query(
+      `UPDATE billing.notifications
+          SET status='pending', attempts=0, sent_at=NULL,
+              provider_message_id=NULL, last_error=NULL,
+              next_attempt_at=$2, claim_token=NULL, claim_expires_at=NULL
+        WHERE id=$1`,
+      [notificationId, now],
+    );
+    await new Promise<void>((resolve) => bridge.server.close(() => resolve()));
+    bridge = await startBridge();
+    bridgeConfig.mail.endpoint = `${bridge.url}/emails`;
+
+    const retry = await processNotificationOutbox(pool, bridgeConfig, {
+      now: new Date(now.getTime() + 5_000),
+      limit: 10,
+    });
+    assert.equal(retry.sent, 1);
+    assert.equal(forwarded.length, 1);
+    row = (await notifications(accountId, "invoice_receipt")).find(
+      (item) => item.id === notificationId,
+    )!;
+    assert.equal(row.status, "sent");
+    assert.equal(row.provider_message_id, providerMessageId);
+  } finally {
+    await new Promise<void>((resolve) => bridge.server.close(() => resolve()));
+    await new Promise<void>((resolve) => mailpit.close(() => resolve()));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("expired worker lease is reclaimed after a crashed worker without concurrent delivery", { skip }, async () => {
+  await pool.query("DELETE FROM billing.notifications");
+  mail.reset();
+  const tenantId = `lease_${randomUUID()}`;
+  const email = `lease-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Lease Mail Org", email });
+  const notificationId = await enqueueTestNotification(accountId);
+  const now = new Date(Date.now() + 1_000);
+  await pool.query(
+    `UPDATE billing.notifications
+        SET claim_token='crashed-worker', claim_expires_at=$3, updated_at=$2
+      WHERE id=$1`,
+    [notificationId, now, new Date(now.getTime() + 60_000)],
+  );
+  const leased = await processNotificationOutbox(pool, config, {
+    now: new Date(now.getTime() + 1_000),
+    limit: 10,
+  });
+  assert.equal(leased.attempted, 0);
+  assert.equal(mail.requests.length, 0);
+
+  const recovered = await processNotificationOutbox(pool, config, {
+    now: new Date(now.getTime() + 61_000),
+    limit: 10,
+  });
+  assert.equal(recovered.sent, 1);
+  assert.equal(mail.requests.length, 1);
+  assert.equal(mail.requests[0]!.idempotencyKey, notificationId);
+  const row = (await notifications(accountId, "invoice_receipt")).find(
+    (item) => item.id === notificationId,
+  )!;
+  assert.equal(row.status, "sent");
+  assert.equal(row.attempts, 1);
+  const claim = await pool.query<{ claim_token: string | null; claim_expires_at: Date | null }>(
+    `SELECT claim_token, claim_expires_at FROM billing.notifications WHERE id=$1`,
+    [notificationId],
+  );
+  assert.equal(claim.rows[0]!.claim_token, null);
+  assert.equal(claim.rows[0]!.claim_expires_at, null);
+});
+
+test("terminal notification failures stay visible, stop retrying and can be retried by an operator", { skip }, async () => {
+  await pool.query("DELETE FROM billing.notifications");
+  mail.reset();
+  const tenantId = `terminal_${randomUUID()}`;
+  const email = `terminal-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Terminal Mail Org", email });
+  const notificationId = await enqueueTestNotification(accountId);
+  mail.failuresRemaining = 20;
+  let now = new Date(Date.now() + 1_000);
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const result = await processNotificationOutbox(pool, config, { now, limit: 10 });
+    assert.equal(result.failed, 1);
+    const row = (await notifications(accountId, "invoice_receipt")).find(
+      (item) => item.id === notificationId,
+    )!;
+    assert.equal(row.attempts, attempt);
+    if (attempt < 4) {
+      assert.equal(row.status, "pending");
+      now = new Date(now.getTime() + 4 * 3_600_000);
+    } else {
+      assert.equal(row.status, "failed");
+      assert.equal(row.last_error, "mail_http_503");
+      assert.equal(row.sent_at, null);
+    }
+  }
+  const terminalRequests = mail.requests.length;
+  const noMore = await processNotificationOutbox(pool, config, {
+    now: new Date(now.getTime() + 86_400_000),
+    limit: 10,
+  });
+  assert.equal(noMore.attempted, 0);
+  assert.equal(mail.requests.length, terminalRequests);
+
+  const adminPath = `/admin/notifications?status=failed&accountId=${encodeURIComponent(accountId)}`;
+  const adminList = await adminRequest("GET", adminPath);
+  assert.equal(adminList.statusCode, 200, adminList.body);
+  const listed = (adminList.json() as {
+    notifications: Array<{
+      id: string;
+      status: string;
+      attempts: number;
+      lastError: string | null;
+    }>;
+  }).notifications;
+  assert.ok(
+    listed.some(
+      (row) =>
+        row.id === notificationId &&
+        row.status === "failed" &&
+        row.attempts === 4 &&
+        row.lastError === "mail_http_503",
+    ),
+  );
+
+  mail.failuresRemaining = 0;
+  const retry = await adminRequest(
+    "POST",
+    `/admin/notifications/${notificationId}/retry`,
+    {},
+  );
+  assert.equal(retry.statusCode, 200, retry.body);
+  const retried = (retry.json() as { notification: { status: string; attempts: number } }).notification;
+  assert.equal(retried.status, "pending");
+  assert.equal(retried.attempts, 0);
+  const delivered = await processNotificationOutbox(pool, config, {
+    now: new Date(now.getTime() + 86_400_000 + 1_000),
+    limit: 10,
+  });
+  assert.equal(delivered.sent, 1);
+  const row = (await notifications(accountId, "invoice_receipt")).find(
+    (item) => item.id === notificationId,
+  )!;
+  assert.equal(row.status, "sent");
+  assert.equal(row.attempts, 1);
+  assert.equal(mail.deliveries.length, 1);
+});
+
+test("undoing a scheduled downgrade emits one canceled plan-change notice with the effective date", { skip }, async () => {
+  await pool.query("DELETE FROM billing.notifications");
+  mail.reset();
+  const tenantId = `undo_${randomUUID()}`;
+  const email = `undo-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Undo Mail Org", email });
+  const checkout = await startCheckout(tenantId, "kasitek-starter", email);
+  await deliver(new Date(Date.now() + 1_000));
+  const scheduled = await productRequest(
+    "growth",
+    "POST",
+    `/internal/subscriptions/${checkout.subscriptionId}/schedule-downgrade`,
+    { tenantId, planKey: "kasitek-free" },
+  );
+  assert.equal(scheduled.statusCode, 200, scheduled.body);
+  assert.equal((await notifications(accountId, "plan_change")).length, 1);
+  await deliver(new Date(Date.now() + 2_000));
+
+  const undo = await productRequest(
+    "growth",
+    "POST",
+    `/internal/subscriptions/${checkout.subscriptionId}/cancel-downgrade`,
+    { tenantId },
+  );
+  assert.equal(undo.statusCode, 200, undo.body);
+  const planNotices = await notifications(accountId, "plan_change");
+  assert.equal(planNotices.length, 2);
+  const canceled = planNotices.find((item) => item.payload.action === "canceled");
+  assert.ok(canceled);
+  assert.equal(canceled.payload.fromPlanName, "Starter");
+  assert.equal(canceled.payload.toPlanName, "Free");
+  assert.ok(canceled.payload.effectiveAt);
+  await deliver(new Date(Date.now() + 3_000));
+  const undoDelivery = mail.deliveries.find((item) =>
+    String(item.body.subject).includes("plan change was canceled"),
+  )!;
+  assert.ok(undoDelivery);
+  assert.match(String(undoDelivery.body.subject), /scheduled KasiTek plan change was canceled/);
+  const undoText = textOf(undoDelivery);
+  assert.ok(undoText.includes("Starter"));
+  assert.ok(undoText.includes("Free"));
+  assert.ok(undoText.includes("Scheduled effective date:"));
+  assert.ok(undoText.includes("notice=plan_canceled"));
+
+  const repeat = await productRequest(
+    "growth",
+    "POST",
+    `/internal/subscriptions/${checkout.subscriptionId}/cancel-downgrade`,
+    { tenantId },
+  );
+  assert.equal(repeat.statusCode, 200, repeat.body);
+  assert.equal((await notifications(accountId, "plan_change")).length, 2);
 });

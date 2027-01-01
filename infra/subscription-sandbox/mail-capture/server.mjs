@@ -18,8 +18,16 @@
  */
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 const DEFAULT_ALLOWED_DOMAINS = ["kasitek.test", "example.test", "local.test"];
+
+function positiveInteger(value, fallback) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 function parseList(value) {
   return String(value ?? "")
@@ -141,6 +149,71 @@ export function createMailBridgeServer(environment = process.env) {
     identityEmailSecret:
       environment.IDENTITY_EMAIL_SECRET ?? "development-identity-email-secret",
     timeoutMs: Number(environment.MAIL_BRIDGE_TIMEOUT_MS ?? 5000),
+    dedupFile:
+      environment.MAIL_BRIDGE_DEDUP_FILE?.trim() ||
+      join(tmpdir(), "kasitek-mail-capture-dedup.json"),
+    dedupTtlMs: positiveInteger(environment.MAIL_BRIDGE_DEDUP_TTL_MS, 86_400_000),
+    dedupMaxEntries: positiveInteger(environment.MAIL_BRIDGE_DEDUP_MAX_ENTRIES, 1000),
+  };
+
+  // Resend-shaped accepted deliveries are deduplicated by Idempotency-Key.
+  // The bounded map is persisted so an accepted delivery survives a bridge
+  // restart and a retried billing attempt does not forward a second message.
+  const dedup = new Map();
+  const inFlight = new Map();
+  const pruneDedup = (now = Date.now()) => {
+    for (const [key, entry] of dedup) {
+      if (entry.expiresAt <= now) dedup.delete(key);
+    }
+  };
+  try {
+    if (existsSync(options.dedupFile)) {
+      const state = JSON.parse(readFileSync(options.dedupFile, "utf8"));
+      const entries =
+        state && typeof state === "object" && state.entries && typeof state.entries === "object"
+          ? state.entries
+          : {};
+      for (const [key, value] of Object.entries(entries)) {
+        if (!key || key.length > 256) continue;
+        const id = typeof value?.id === "string" ? value.id : null;
+        const expiresAt = Number(value?.expiresAt);
+        if (!id || !Number.isFinite(expiresAt)) continue;
+        dedup.set(key, { id, expiresAt });
+      }
+      pruneDedup();
+    }
+  } catch {
+    // Ignore an unreadable state file; delivery still works with in-memory dedup.
+  }
+  const persistDedup = () => {
+    try {
+      mkdirSync(dirname(options.dedupFile), { recursive: true });
+      const temp = `${options.dedupFile}.${process.pid}.tmp`;
+      writeFileSync(temp, JSON.stringify({ version: 1, entries: Object.fromEntries(dedup) }), {
+        mode: 0o600,
+      });
+      renameSync(temp, options.dedupFile);
+    } catch {
+      // The delivery was already accepted; keep in-memory dedup for this process.
+    }
+  };
+  const storeDedup = (key, id) => {
+    const now = Date.now();
+    pruneDedup(now);
+    while (dedup.size >= options.dedupMaxEntries) {
+      let oldestKey = null;
+      let oldestExpiry = Infinity;
+      for (const [entryKey, entry] of dedup) {
+        if (entry.expiresAt < oldestExpiry) {
+          oldestExpiry = entry.expiresAt;
+          oldestKey = entryKey;
+        }
+      }
+      if (!oldestKey) break;
+      dedup.delete(oldestKey);
+    }
+    dedup.set(key, { id, expiresAt: now + options.dedupTtlMs });
+    persistDedup();
   };
 
   const rejectRecipients = (recipients) => {
@@ -172,13 +245,45 @@ export function createMailBridgeServer(environment = process.env) {
           return sendJson(response, 403, { error: "Recipient is not allowed in the test mail capture" });
         }
         const from = parseAddress(body.from ?? "KasiTek Sandbox <sandbox@kasitek.test>");
-        const result = await forwardToMailpit(options, {
+        const payload = {
           From: from,
           To: to,
           Subject: String(body.subject ?? ""),
           Text: String(body.text ?? ""),
           HTML: String(body.html ?? ""),
-        });
+        };
+        const rawKey = request.headers["idempotency-key"];
+        const idempotencyKey =
+          typeof rawKey === "string" && rawKey.trim() && rawKey.trim().length <= 256
+            ? rawKey.trim()
+            : null;
+        if (idempotencyKey) {
+          pruneDedup();
+          const cached = dedup.get(idempotencyKey);
+          if (cached) return sendJson(response, 200, { id: cached.id });
+          let pending = inFlight.get(idempotencyKey);
+          if (!pending) {
+            pending = (async () => {
+              try {
+                const result = await forwardToMailpit(options, payload);
+                if (result.status < 200 || result.status >= 300) return { ok: false };
+                const id = `local-capture-${Date.now()}`;
+                storeDedup(idempotencyKey, id);
+                return { ok: true, id };
+              } catch {
+                return { ok: false };
+              }
+            })();
+            inFlight.set(idempotencyKey, pending);
+            void pending.finally(() => {
+              if (inFlight.get(idempotencyKey) === pending) inFlight.delete(idempotencyKey);
+            });
+          }
+          const result = await pending;
+          if (!result.ok) return sendJson(response, 502, { error: "Mailpit delivery failed" });
+          return sendJson(response, 200, { id: result.id });
+        }
+        const result = await forwardToMailpit(options, payload);
         if (result.status < 200 || result.status >= 300) {
           return sendJson(response, 502, { error: "Mailpit delivery failed" });
         }

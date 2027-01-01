@@ -1316,6 +1316,11 @@ export async function cancelScheduledDowngrade(
         !["active", "past_due", "grace"].includes(locked.status)
       )
         conflict("Scheduled downgrade is no longer active");
+      const currentPlan = await planNotificationDetails(client, locked.plan_version_id);
+      const targetPlan = await planNotificationDetails(
+        client,
+        locked.scheduled_plan_version_id,
+      );
       await client.query(
         `UPDATE billing.subscriptions
             SET scheduled_plan_version_id=NULL,
@@ -1327,6 +1332,18 @@ export async function cancelScheduledDowngrade(
           WHERE id=$1 AND billing_account_id=$2`,
         [subscriptionId, accountId, nextProviderSubId],
       );
+      await enqueueNotificationTx(client, {
+        billingAccountId: accountId,
+        eventKey: `subscription:${locked.id}:plan_change:canceled:${locked.scheduled_plan_version_id}:${locked.current_period_end?.toISOString() ?? "period_end"}`,
+        kind: "plan_change",
+        payload: {
+          action: "canceled",
+          fromPlanName: currentPlan?.name ?? null,
+          toPlanName: targetPlan?.name ?? null,
+          effectiveAt: locked.current_period_end?.toISOString() ?? null,
+          currency: targetPlan?.currency ?? currentPlan?.currency ?? null,
+        },
+      });
       await bumpEntitlementRevision(client, accountId);
     });
   } catch (error) {

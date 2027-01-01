@@ -13,7 +13,8 @@ Use the billing service admin API and database:
 - `/admin/tenants/:product/:tenantId/credits` (AI usage balance)
 - `/admin/reconciliation-issues`
 - `/admin/notifications` (pending, sent and failed customer notices) and
-  `/admin/notifications/:id/retry`
+  `/admin/notifications/:id/retry` (clears the worker claim and resets attempts; provider
+  idempotency key suppresses duplicate delivery only when the configured provider honors it)
 - `/admin/audit`
 
 Identify the billing account, tenant link, checkout reference, subscription, and provider

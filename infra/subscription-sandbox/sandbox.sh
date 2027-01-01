@@ -165,6 +165,9 @@ start_mail() {
       MAIL_BRIDGE_PORT="${MAIL_BRIDGE_PORT:-4500}" \
       MAIL_ALLOWED_DOMAINS="${MAIL_ALLOWED_DOMAINS:-kasitek.test,example.test,local.test}" \
       MAIL_ALLOWED_RECIPIENTS="${MAIL_ALLOWED_RECIPIENTS:-}" \
+      MAIL_BRIDGE_DEDUP_FILE="${MAIL_BRIDGE_DEDUP_FILE:-$RUNTIME_DIR/mail-dedup.json}" \
+      MAIL_BRIDGE_DEDUP_TTL_MS="${MAIL_BRIDGE_DEDUP_TTL_MS:-86400000}" \
+      MAIL_BRIDGE_DEDUP_MAX_ENTRIES="${MAIL_BRIDGE_DEDUP_MAX_ENTRIES:-1000}" \
       IDENTITY_EMAIL_SECRET="${IDENTITY_EMAIL_SECRET:-development-identity-email-secret}" \
       node "$MAIL_SERVER" </dev/null ) >>"$RUNTIME_DIR/mail-bridge.log" 2>&1 &
     echo $! > "$RUNTIME_DIR/mail-bridge.pid"

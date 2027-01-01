@@ -12,6 +12,8 @@ export interface BillingMailConfig {
   from: string;
   appUrl: string;
   maxAttempts: number;
+  /** How long a worker holds a claimed notification before another worker may reclaim it. */
+  leaseSeconds: number;
 }
 
 export interface BillingConfig {
@@ -183,6 +185,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
         1,
         50,
         "BILLING_NOTIFICATION_MAX_ATTEMPTS",
+      ),
+      leaseSeconds: integer(
+        env.BILLING_NOTIFICATION_LEASE_SECONDS,
+        60,
+        10,
+        3600,
+        "BILLING_NOTIFICATION_LEASE_SECONDS",
       ),
     };
   }

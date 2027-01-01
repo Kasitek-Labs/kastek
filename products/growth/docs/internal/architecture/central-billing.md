@@ -146,24 +146,34 @@ The separate Admin custom-invoice source is not joined or imported.
 Customer notices are durable rows in `billing.notifications`, uniquely keyed by event key,
 recipient and channel, and inserted in the same transaction as the financial effect. The worker
 delivers them through the existing Resend-shaped mail endpoint (`RESEND_API_URL`,
-`AUTH_RESEND_KEY`, `RESEND_FROM_EMAIL`); sandbox mode refuses non-loopback endpoints. Delivery
-failure is retried with backoff and never rolls back a payment or duplicates an invoice, grant or
-credit. `BILLING_LOW_BALANCE_MICRO_USD` sets the low-balance threshold and
+`AUTH_RESEND_KEY`, `RESEND_FROM_EMAIL`); sandbox mode refuses non-loopback endpoints. Workers
+atomically claim due rows with `FOR UPDATE SKIP LOCKED` and a per-notice lease
+(`BILLING_NOTIFICATION_LEASE_SECONDS`, default 60), so simultaneous workers do not send the same
+pending notice and an expired lease from a crashed worker is reclaimed. Delivery failure is retried
+with backoff and never rolls back a payment or duplicates an invoice, grant or credit.
+`BILLING_LOW_BALANCE_MICRO_USD` sets the low-balance threshold and
 `BILLING_NOTIFICATION_MAX_ATTEMPTS` sets the terminal failure point. Failed notices remain visible
 through `GET /admin/notifications` and can be retried with `POST /admin/notifications/:id/retry`.
 
+Delivery attempts send `Idempotency-Key: <notification id>` at the provider HTTP boundary. The
+delivery contract is at-least-once with provider-side deduplication after an ambiguous acceptance,
+not universal exactly-once mail: Resend honors `Idempotency-Key`, and the local capture bridge
+persists a bounded dedup set for accepted `POST /emails` requests. A provider that ignores the
+header can duplicate a notice when it accepted the message but the response or database
+acknowledgement was lost. Configure a compatible provider before relying on duplicate suppression.
+
 Application notices cover invoice receipts (initial purchase, credit pack, renewal), trial expiry,
-renewal failure and recovery, cancellation, reactivation, scheduled/applied plan change, refund,
-and low/exhausted AI balance. Links open the authenticated billing surface at `BILLING_APP_URL`
-and messages contain no credentials or internal secrets.
+renewal failure and recovery, cancellation, reactivation, scheduled/applied/canceled (undone) plan
+change, refund, and low/exhausted AI balance. Links open the authenticated billing surface at
+`BILLING_APP_URL` and messages contain no credentials or internal secrets.
 
 | Event | Paystack provider email | Application notice |
 | --- | --- | --- |
 | Successful payment | Paystack receipt when enabled in the Paystack dashboard | One invoice receipt per invoice (no separate generic payment notice) |
 | Renewal payment failure | Paystack failure notice when enabled | One renewal failure notice per grace deadline |
 | Renewal recovery | Paystack receipt for the recovered charge | One invoice receipt plus one recovery notice |
-| Trial expiry, plan change, cancel/reactivate, refund, low/exhausted balance | None | Application notice to the billing contact |
-| Payment-method update | Provider-managed where supported | Template exists; no self-serve flow triggers it in this release |
+| Trial expiry, plan change or downgrade undo, cancel/reactivate, refund, low/exhausted balance | None | Application notice to the billing contact |
+| Payment-method update | Provider-managed where supported | Template exists; no legitimate provider webhook or self-serve hosted payment-method update flow triggers it in this release |
 
 Duplicate webhook, callback and reconciliation processing is deduplicated by event key and
 recipient. In sandbox, owner verification should use the local Mailpit inbox; Paystack-originated
@@ -571,11 +581,11 @@ credit grants, and transitions expired trials and grace periods. Agency usage ou
 | Owner | Platform engineering (billing package 4.1, 4.3, 4.4). |
 | Risk | Standard: financial document immutability, PII in billing email, and mail delivery retries; no commercial lifecycle rule changed. |
 | Affected surfaces | Billing migration 012, Billing API/worker, Growth invoice routes, shared contracts/BillingClient, sandbox env example. Console UI (4.2) remains later work. |
-| Migration | `012_invoice_snapshots_and_notifications.sql` adds invoice snapshots, immutable triggers and `billing.notifications`; backfills existing invoices once. Additive and non-destructive. |
+| Migration | `012_invoice_snapshots_and_notifications.sql` adds invoice snapshots, immutable triggers and `billing.notifications`; backfills existing invoices once. `015_notification_delivery_lease.sql` adds the worker claim lease columns and index. Additive and non-destructive. |
 | Rollout | Apply migration with normal Billing release, configure issuer fields and `BILLING_APP_URL`, keep sandbox mail on the local bridge, and verify one receipt in Mailpit. |
 | Rollback | Stop worker notice delivery by removing mail configuration; invoice snapshots remain readable. Reverting triggers/columns requires a forward migration; do not drop historical snapshots. |
 | Analytics | Not applicable; no analytics event contract added. |
 | Logs | Structured worker counts only; notice failures store bounded error codes (`mail_http_*`, `mail_timeout`, `mail_request_failed`) and never log message bodies, recipients or secrets. |
-| Documentation | This page, `services/billing/README.md`, `billing-support.md`, feature map and sandbox env example. |
-| Validation | Billing typecheck, 51 Billing tests including `invoice-mail.test.ts`, Growth typecheck, internal-docs verification, and real local Mailpit delivery evidence. |
-| Open limitations | Payment-method update has a template but no self-serve trigger; invoice links point to the authenticated billing surface without embedding tokens; SMTP acceptance is not confirmed delivery; Console invoice UI and browser journey remain 4.2/7.5. |
+| Documentation | This page, `services/billing/README.md`, `billing-support.md`, feature map, sandbox env example and sandbox operations README. |
+| Validation | Billing typecheck, Billing PostgreSQL suite including concurrent claim, acceptance-before-ack idempotency, crashed lease recovery, terminal failure visibility and downgrade undo notices; Growth full route authorization test; local capture bridge dedup tests; internal-docs verification; real local Mailpit delivery evidence. |
+| Open limitations | Payment-method update has a template but no legitimate provider event or hosted self-serve flow to trigger it; invoice links point to the authenticated billing surface without embedding tokens; SMTP acceptance is not confirmed delivery; universal exactly-once mail requires a provider honoring `Idempotency-Key`; Console invoice UI and browser journey remain 4.2/7.5. |
