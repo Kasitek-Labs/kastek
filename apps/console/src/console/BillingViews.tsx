@@ -45,6 +45,14 @@ export function SubscriptionsView({
     null
   const subscription = billing.subscription
   const isPaid = Boolean(currentPlan && currentPlan.amountMinor > 0)
+  const scheduledPlan = subscription?.scheduledPlanKey
+    ? (sortedPlans.find((plan) => plan.key === subscription.scheduledPlanKey) ?? null)
+    : null
+  const scheduledPaymentRequired = Boolean(scheduledPlan && scheduledPlan.amountMinor > 0)
+  const scheduledDue = Boolean(
+    subscription?.currentPeriodEnd &&
+      new Date(subscription.currentPeriodEnd).getTime() <= Date.now(),
+  )
 
   async function run(key: string, fn: () => Promise<void>, successMessage: string) {
     setBusy(key)
@@ -63,10 +71,14 @@ export function SubscriptionsView({
     if (!currentPlan || plan.key === currentPlan.key) return
     const isDowngrade = plan.amountMinor < currentPlan.amountMinor && Boolean(subscription?.id)
     if (isDowngrade && subscription) {
+      const amount = formatZarMinor(plan.grossAmountMinor, plan.currency)
+      const effective = formatDate(subscription.currentPeriodEnd)
       void run(
         plan.key,
         () => actions.scheduleDowngrade(subscription.id, plan.key),
-        `Scheduled move to ${plan.name} at period end`,
+        plan.amountMinor > 0
+          ? `Scheduled ${plan.name} for ${effective} · ${amount} due`
+          : `Scheduled move to ${plan.name} at period end`,
       )
       return
     }
@@ -105,7 +117,11 @@ export function SubscriptionsView({
             </div>
             <p className="muted" style={{ marginTop: 6 }}>
               {subscription?.scheduledPlanName
-                ? `Scheduled to move to ${subscription.scheduledPlanName} on ${formatDate(subscription.currentPeriodEnd)}.`
+                ? scheduledPaymentRequired && scheduledPlan
+                  ? scheduledDue
+                    ? `Payment of ${formatZarMinor(scheduledPlan.grossAmountMinor, scheduledPlan.currency)} required to activate ${scheduledPlan.name}.`
+                    : `Scheduled to move to ${subscription.scheduledPlanName} on ${formatDate(subscription.currentPeriodEnd)} · ${formatZarMinor(scheduledPlan.grossAmountMinor, scheduledPlan.currency)} due at checkout.`
+                  : `Scheduled to move to ${subscription.scheduledPlanName} on ${formatDate(subscription.currentPeriodEnd)}.`
                 : subscription?.cancelAtPeriodEnd
                   ? `Paid features stay active until ${formatDate(subscription.currentPeriodEnd)}.`
                   : subscription?.currentPeriodEnd
@@ -114,6 +130,22 @@ export function SubscriptionsView({
             </p>
           </div>
           <div className="billing-current-actions">
+            {subscription?.scheduledPlanKey && scheduledPaymentRequired && scheduledDue && scheduledPlan ? (
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run(
+                    'complete-downgrade',
+                    () => actions.checkoutPlan(scheduledPlan.key),
+                    `Opening checkout for ${scheduledPlan.name}`,
+                  )
+                }
+              >
+                Complete payment
+              </button>
+            ) : null}
             {subscription?.scheduledPlanKey ? (
               <button
                 type="button"

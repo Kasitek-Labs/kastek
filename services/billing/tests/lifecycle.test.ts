@@ -402,10 +402,11 @@ async function activeSubscription(accountId: string) {
     current_period_end: Date | null;
     grace_ends_at: Date | null;
     provider_subscription_id: string | null;
+    scheduled_plan_version_id: string | null;
   }>(
     `SELECT s.id, s.status, p.key AS plan_key, s.cancel_at_period_end,
             s.current_period_start, s.current_period_end, s.grace_ends_at,
-            s.provider_subscription_id
+            s.provider_subscription_id, s.scheduled_plan_version_id
        FROM billing.subscriptions s
        JOIN billing.plan_versions v ON v.id=s.plan_version_id
        JOIN billing.plans p ON p.id=v.plan_id
@@ -969,7 +970,7 @@ test("renewal failure grants grace, preserves deadline, recovers once, expires a
   const payerOrganizationId = `core_org_${randomUUID()}`;
   const email = `grace-${randomUUID()}@kasitek.test`;
   const tenantId = `ag_${randomUUID()}`;
-  await ensureOrg({
+  const accountId = await ensureOrg({
     product: "agents",
     tenantId,
     name: "Grace Org",
@@ -991,7 +992,15 @@ test("renewal failure grants grace, preserves deadline, recovers once, expires a
   const firstDeadline = sub.grace_ends_at.toISOString();
   let snap = await snapshot(tenantId);
   assert.equal(snap.access, "grace");
+  assert.equal(snap.plan?.key, "kasitek-starter");
+  assert.equal(snap.features["agents.feature.manage"], true);
+  assert.equal(snap.features["agents.feature.handoff"], true);
+  assert.equal(snap.limits["limit.agent_count"], 3);
   assert.equal(snap.subscription?.graceEndsAt, firstDeadline);
+  assert.deepEqual(await grantStats(accountId), [
+    { source: "PLAN", count: "1", amount: "10000000", remaining: "10000000" },
+    { source: "PROMOTION", count: "1", amount: "1000000", remaining: "1000000" },
+  ]);
 
   const duplicateFailure = await sendWebhook({
     ...failPayload,
@@ -1000,6 +1009,10 @@ test("renewal failure grants grace, preserves deadline, recovers once, expires a
   assert.equal(duplicateFailure.statusCode, 200, duplicateFailure.body);
   sub = await subscriptionRow(checkout.subscriptionId);
   assert.equal(sub.grace_ends_at?.toISOString(), firstDeadline);
+  assert.deepEqual(await grantStats(accountId), [
+    { source: "PLAN", count: "1", amount: "10000000", remaining: "10000000" },
+    { source: "PROMOTION", count: "1", amount: "1000000", remaining: "1000000" },
+  ]);
 
   // Recovery on an already invoiced period clears grace without another invoice or grant.
   const recoverPayload = {
@@ -1232,10 +1245,27 @@ test("scheduled downgrade undo and period-end apply keep one active subscription
     { tenantId, planKey: "kasitek-starter" },
   );
   assert.equal(schedule.statusCode, 200, schedule.body);
+  const scheduled = schedule.json() as {
+    scheduled: boolean;
+    planKey: string;
+    planName: string;
+    effectiveAt: string;
+    amountDueMinor: string;
+    currency: string;
+    requiresPayment: boolean;
+  };
+  assert.equal(scheduled.scheduled, true);
+  assert.equal(scheduled.planKey, "kasitek-starter");
+  assert.equal(scheduled.planName, "Starter");
+  assert.equal(scheduled.amountDueMinor, "49900");
+  assert.equal(scheduled.currency, "ZAR");
+  assert.equal(scheduled.requiresPayment, true);
+  assert.ok(scheduled.effectiveAt);
   assert.ok(paystack.disabled.includes(providerSub));
   let sub = await subscriptionRow(checkout.subscriptionId);
   assert.ok(sub.scheduled_plan_version_id);
   assert.equal(sub.cancel_at_period_end, true);
+  assert.equal(sub.current_period_end?.toISOString(), scheduled.effectiveAt);
   let snap = await snapshot(tenantId);
   assert.equal(snap.subscription?.scheduledPlanKey, "kasitek-starter");
   assert.equal(snap.access, "active");
@@ -1273,7 +1303,9 @@ test("scheduled downgrade undo and period-end apply keep one active subscription
   snap = await snapshot(tenantId);
   assert.equal(snap.plan?.key, "kasitek-pro");
 
-  // Scheduling again and applying at period end switches plans once with one active subscription.
+  // Scheduling a paid downgrade again at period end preserves the earned paid
+  // term, then falls back to Free without charging, invoicing or granting the
+  // target paid plan until a fresh checkout payment is verified.
   const scheduleAgain = await productRequest(
     "agents",
     "POST",
@@ -1281,7 +1313,12 @@ test("scheduled downgrade undo and period-end apply keep one active subscription
     { tenantId, planKey: "kasitek-starter" },
   );
   assert.equal(scheduleAgain.statusCode, 200, scheduleAgain.body);
+  const oldEnd = (await subscriptionRow(checkout.subscriptionId)).current_period_end!;
+  const createdBeforeApply = paystack.createdSubscriptions.length;
   assert.equal(await applyDueScheduledDowngrades(pool, config), 1);
+  const oldAfter = await subscriptionRow(checkout.subscriptionId);
+  assert.equal(oldAfter.status, "canceled");
+  assert.equal(oldAfter.scheduled_plan_version_id, null);
   const activeRows = await pool.query<{ count: string; id: string }>(
     `SELECT COUNT(*)::text AS count, MIN(id) AS id
        FROM billing.subscriptions
@@ -1292,14 +1329,27 @@ test("scheduled downgrade undo and period-end apply keep one active subscription
   assert.equal(activeRows.rows[0]!.count, "1");
   assert.notEqual(activeRows.rows[0]!.id, checkout.subscriptionId);
   const active = await activeSubscription(accountId);
-  assert.equal(active?.plan_key, "kasitek-starter");
+  assert.equal(active?.plan_key, "kasitek-free");
+  assert.equal(active?.status, "active");
+  assert.equal(active?.provider_subscription_id, null);
+  assert.ok(active?.scheduled_plan_version_id);
+  assert.equal(active?.current_period_end?.getTime(), oldEnd.getTime());
   const newSubId = active!.id;
-  assert.equal((await planGrants(newSubId)).length, 1);
+  assert.equal((await planGrants(newSubId)).length, 0);
+  assert.equal((await invoiceRows(newSubId)).length, 0);
+  assert.equal((await invoiceRows(checkout.subscriptionId)).length, 1);
   grants = await grantStats(accountId);
   assert.deepEqual(grants, [
-    { source: "PLAN", count: "2", amount: "35000000", remaining: "10000000" },
+    { source: "PLAN", count: "1", amount: "25000000", remaining: "0" },
     { source: "PROMOTION", count: "1", amount: "1000000", remaining: "1000000" },
   ]);
+  assert.equal(paystack.createdSubscriptions.length, createdBeforeApply);
+  assert.equal(await applyDueScheduledDowngrades(pool, config), 0);
+  snap = await snapshot(tenantId);
+  assert.equal(snap.access, "active");
+  assert.equal(snap.plan?.key, "kasitek-free");
+  assert.equal(snap.subscription?.scheduledPlanKey, "kasitek-starter");
+  assert.equal(snap.credits.balance, "1000000");
 
   // Downgrade to Free at period end does not mint a second starter allowance.
   const freeTenant = `ag_${randomUUID()}`;
@@ -1335,4 +1385,254 @@ test("scheduled downgrade undo and period-end apply keep one active subscription
   assert.equal(freeSnap.access, "active");
   assert.equal(freeSnap.plan?.key, "kasitek-free");
   assert.equal(freeSnap.credits.balance, "1000000");
+});
+
+test("paid downgrade waits for fresh verified checkout across abandon, delayed webhook, callback replay and duplicate events", { skip }, async () => {
+  const payerOrganizationId = `core_org_${randomUUID()}`;
+  const email = `paid-down-${randomUUID()}@kasitek.test`;
+  const tenantId = `ag_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Paid Downgrade Org",
+    email,
+    payerOrganizationId,
+  });
+  const checkout = await startCheckout(tenantId, "kasitek-pro", email);
+  const providerSub = `SUB_${checkout.reference}`;
+  await pool.query(
+    `UPDATE billing.subscriptions
+        SET current_period_start='2026-12-01T00:00:00.000Z',
+            current_period_end='2026-12-31T00:00:00.000Z'
+      WHERE id=$1`,
+    [checkout.subscriptionId],
+  );
+
+  const createdBefore = paystack.createdSubscriptions.length;
+  const schedule = await productRequest(
+    "agents",
+    "POST",
+    `/internal/subscriptions/${checkout.subscriptionId}/schedule-downgrade`,
+    { tenantId, planKey: "kasitek-starter" },
+  );
+  assert.equal(schedule.statusCode, 200, schedule.body);
+  const scheduled = schedule.json() as {
+    planKey: string;
+    effectiveAt: string;
+    amountDueMinor: string;
+    currency: string;
+    requiresPayment: boolean;
+  };
+  assert.equal(scheduled.planKey, "kasitek-starter");
+  assert.equal(scheduled.effectiveAt, "2026-12-31T00:00:00.000Z");
+  assert.equal(scheduled.amountDueMinor, "49900");
+  assert.equal(scheduled.currency, "ZAR");
+  assert.equal(scheduled.requiresPayment, true);
+  assert.ok(paystack.disabled.includes(providerSub));
+  assert.equal(paystack.createdSubscriptions.length, createdBefore);
+  let snap = await snapshot(tenantId);
+  assert.equal(snap.plan?.key, "kasitek-pro");
+  assert.equal(snap.subscription?.scheduledPlanKey, "kasitek-starter");
+  assert.equal(snap.credits.balance, "26000000");
+
+  assert.equal(await applyDueScheduledDowngrades(pool, config), 1);
+  const oldAfter = await subscriptionRow(checkout.subscriptionId);
+  assert.equal(oldAfter.status, "canceled");
+  assert.equal(oldAfter.scheduled_plan_version_id, null);
+  const fallback = await activeSubscription(accountId);
+  assert.ok(fallback);
+  assert.equal(fallback!.plan_key, "kasitek-free");
+  assert.equal(fallback!.status, "active");
+  assert.equal(fallback!.provider_subscription_id, null);
+  assert.ok(fallback!.scheduled_plan_version_id);
+  assert.equal(fallback!.current_period_end?.toISOString(), "2026-12-31T00:00:00.000Z");
+  assert.equal((await planGrants(fallback!.id)).length, 0);
+  assert.equal((await invoiceRows(fallback!.id)).length, 0);
+  assert.equal((await invoiceRows(checkout.subscriptionId)).length, 1);
+  assert.deepEqual(await grantStats(accountId), [
+    { source: "PLAN", count: "1", amount: "25000000", remaining: "0" },
+    { source: "PROMOTION", count: "1", amount: "1000000", remaining: "1000000" },
+  ]);
+
+  // An abandoned fresh checkout leaves the account on Free with the pending
+  // intent and no paid period, allowance or invoice.
+  const abandon = await productRequest("agents", "POST", "/internal/checkout", {
+    tenantId,
+    planKey: "kasitek-starter",
+    email,
+    idempotencyKey: `down-abandon-${randomUUID()}`,
+    returnUrl: "https://app.kasitek.test/billing",
+  });
+  assert.equal(abandon.statusCode, 200, abandon.body);
+  const abandonReference = (abandon.json() as { reference: string }).reference;
+  paystack.transactions.get(abandonReference)!.status = "failed";
+  const abandoned = await productRequest(
+    "agents",
+    "POST",
+    `/internal/checkout/${abandonReference}/verify`,
+    { tenantId },
+  );
+  assert.equal(abandoned.statusCode, 200, abandoned.body);
+  assert.equal((abandoned.json() as { status: string }).status, "pending");
+  const stillFallback = await activeSubscription(accountId);
+  assert.equal(stillFallback?.id, fallback!.id);
+  assert.equal(stillFallback?.plan_key, "kasitek-free");
+  assert.equal((await invoiceRows(fallback!.id)).length, 0);
+  assert.equal((await planGrants(fallback!.id)).length, 0);
+
+  // A new checkout completes through a delayed signed webhook before the
+  // browser callback arrives.
+  const fresh = await productRequest("agents", "POST", "/internal/checkout", {
+    tenantId,
+    planKey: "kasitek-starter",
+    email,
+    idempotencyKey: `down-fresh-${randomUUID()}`,
+    returnUrl: "https://app.kasitek.test/billing",
+  });
+  assert.equal(fresh.statusCode, 200, fresh.body);
+  const freshReference = (fresh.json() as { reference: string }).reference;
+  const freshProviderSub = `SUB_${freshReference}`;
+  const payload = {
+    event: "charge.success",
+    data: {
+      id: 960001,
+      status: "success",
+      reference: freshReference,
+      amount: 49900,
+      currency: "ZAR",
+      subscription_code: freshProviderSub,
+      invoice_code: `INV_DOWN_${freshReference}`,
+      customer: { customer_code: "CUS_TEST", id: 987654 },
+    },
+  };
+  const webhook = await sendWebhook(payload);
+  assert.equal(webhook.statusCode, 200, webhook.body);
+  assert.equal((webhook.json() as { processed: boolean }).processed, true);
+  const activeRows = await pool.query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count FROM billing.subscriptions
+      WHERE billing_account_id=$1
+        AND status IN ('trialing','active','past_due','grace')`,
+    [accountId],
+  );
+  assert.equal(activeRows.rows[0]!.count, "1");
+  const active = await activeSubscription(accountId);
+  assert.ok(active);
+  assert.notEqual(active!.id, fallback!.id);
+  assert.equal(active!.plan_key, "kasitek-starter");
+  assert.equal(active!.status, "active");
+  assert.equal(active!.scheduled_plan_version_id, null);
+  assert.equal(active!.provider_subscription_id, freshProviderSub);
+  assert.equal((await subscriptionRow(fallback!.id)).status, "canceled");
+  assert.equal((await subscriptionRow(fallback!.id)).scheduled_plan_version_id, null);
+  assert.equal(paystack.subscriptions.get(freshProviderSub)?.planCode, "PLN_KASITEK_STARTER");
+  assert.ok(paystack.disabled.includes(providerSub));
+  assert.equal(paystack.disabled.includes(freshProviderSub), false);
+  assert.equal(paystack.createdSubscriptions.length, createdBefore);
+  const freshInvoices = await invoiceRows(active!.id);
+  assert.equal(freshInvoices.length, 1);
+  assert.equal(freshInvoices[0]!.status, "paid");
+  assert.equal(freshInvoices[0]!.total_minor, "49900");
+  const freshGrants = await planGrants(active!.id);
+  assert.equal(freshGrants.length, 1);
+  assert.equal(freshGrants[0]!.amount, "10000000");
+  assert.equal((await planGrants(checkout.subscriptionId))[0]!.remaining, "0");
+  assert.deepEqual(await grantStats(accountId), [
+    { source: "PLAN", count: "2", amount: "35000000", remaining: "10000000" },
+    { source: "PROMOTION", count: "1", amount: "1000000", remaining: "1000000" },
+  ]);
+  snap = await snapshot(tenantId);
+  assert.equal(snap.access, "active");
+  assert.equal(snap.plan?.key, "kasitek-starter");
+  assert.equal(snap.subscription?.scheduledPlanKey, null);
+  assert.equal(snap.credits.balance, "11000000");
+
+  // Duplicate delivery and a second event for the same charge stay inert.
+  const duplicate = await sendWebhook(payload);
+  assert.equal(duplicate.statusCode, 200, duplicate.body);
+  assert.equal((duplicate.json() as { duplicate: boolean }).duplicate, true);
+  const sameCharge = await sendWebhook({
+    ...payload,
+    data: { ...payload.data, id: 960002 },
+  });
+  assert.equal(sameCharge.statusCode, 200, sameCharge.body);
+  assert.equal((sameCharge.json() as { processed: boolean }).processed, true);
+  // A delayed browser callback after the webhook also stays inert.
+  const callback = await productRequest(
+    "agents",
+    "POST",
+    `/internal/checkout/${freshReference}/verify`,
+    { tenantId },
+  );
+  assert.equal(callback.statusCode, 200, callback.body);
+  const callbackBody = callback.json() as {
+    status: string;
+    subscriptionId: string;
+    invoiceId: string;
+  };
+  assert.equal(callbackBody.status, "completed");
+  assert.equal(callbackBody.subscriptionId, active!.id);
+  assert.equal((await invoiceRows(active!.id)).length, 1);
+  assert.equal((await planGrants(active!.id)).length, 1);
+  assert.deepEqual(await grantStats(accountId), [
+    { source: "PLAN", count: "2", amount: "35000000", remaining: "10000000" },
+    { source: "PROMOTION", count: "1", amount: "1000000", remaining: "1000000" },
+  ]);
+});
+
+test("pending paid downgrade intent can be canceled after the boundary without granting a paid plan", { skip }, async () => {
+  const payerOrganizationId = `core_org_${randomUUID()}`;
+  const email = `pending-undo-${randomUUID()}@kasitek.test`;
+  const tenantId = `ag_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Pending Undo Org",
+    email,
+    payerOrganizationId,
+  });
+  const checkout = await startCheckout(tenantId, "kasitek-pro", email);
+  await pool.query(
+    `UPDATE billing.subscriptions
+        SET current_period_start='2026-12-01T00:00:00.000Z',
+            current_period_end='2026-12-31T00:00:00.000Z'
+      WHERE id=$1`,
+    [checkout.subscriptionId],
+  );
+  const schedule = await productRequest(
+    "agents",
+    "POST",
+    `/internal/subscriptions/${checkout.subscriptionId}/schedule-downgrade`,
+    { tenantId, planKey: "kasitek-starter" },
+  );
+  assert.equal(schedule.statusCode, 200, schedule.body);
+  assert.equal(await applyDueScheduledDowngrades(pool, config), 1);
+  const fallback = await activeSubscription(accountId);
+  assert.ok(fallback);
+  assert.equal(fallback!.plan_key, "kasitek-free");
+  assert.ok(fallback!.scheduled_plan_version_id);
+
+  const undo = await productRequest(
+    "agents",
+    "POST",
+    `/internal/subscriptions/${fallback!.id}/cancel-downgrade`,
+    { tenantId },
+  );
+  assert.equal(undo.statusCode, 200, undo.body);
+  const after = await activeSubscription(accountId);
+  assert.equal(after?.id, fallback!.id);
+  assert.equal(after?.plan_key, "kasitek-free");
+  assert.equal(after?.scheduled_plan_version_id, null);
+  assert.equal(after?.cancel_at_period_end, false);
+  assert.equal(after?.current_period_end, null);
+  assert.equal((await planGrants(fallback!.id)).length, 0);
+  assert.equal((await invoiceRows(fallback!.id)).length, 0);
+  assert.deepEqual(await grantStats(accountId), [
+    { source: "PLAN", count: "1", amount: "25000000", remaining: "0" },
+    { source: "PROMOTION", count: "1", amount: "1000000", remaining: "1000000" },
+  ]);
+  const snap = await snapshot(tenantId);
+  assert.equal(snap.access, "active");
+  assert.equal(snap.plan?.key, "kasitek-free");
+  assert.equal(snap.subscription?.scheduledPlanKey, null);
+  assert.equal(snap.credits.balance, "1000000");
 });

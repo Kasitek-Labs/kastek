@@ -535,10 +535,13 @@ export async function accountSummary(
   const subscriptions = await pool.query(
     `SELECT s.id, s.product_key, p.key AS plan_key, p.name AS plan_name,
             v.version, s.status, s.current_period_start, s.current_period_end,
-            s.trial_ends_at, s.grace_ends_at, s.cancel_at_period_end, s.provider
+            s.trial_ends_at, s.grace_ends_at, s.cancel_at_period_end, s.provider,
+            sp.key AS scheduled_plan_key, sp.name AS scheduled_plan_name
        FROM billing.subscriptions s
        JOIN billing.plan_versions v ON v.id=s.plan_version_id
        JOIN billing.plans p ON p.id=v.plan_id
+       LEFT JOIN billing.plan_versions sv ON sv.id=s.scheduled_plan_version_id
+       LEFT JOIN billing.plans sp ON sp.id=sv.plan_id
       WHERE s.billing_account_id=$1 ORDER BY s.created_at DESC`,
     [accountId],
   );
@@ -574,6 +577,8 @@ export async function accountSummary(
       graceEndsAt: row.grace_ends_at,
       cancelAtPeriodEnd: row.cancel_at_period_end,
       provider: row.provider,
+      scheduledPlanKey: row.scheduled_plan_key ?? null,
+      scheduledPlanName: row.scheduled_plan_name ?? null,
     })),
     invoices: await listInvoices(pool, accountId),
     issues: issues.rows.map((row) => ({

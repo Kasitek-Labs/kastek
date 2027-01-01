@@ -475,11 +475,23 @@ export class BillingClient {
     tenantId: string,
     subscriptionId: string,
     planKey: string,
-  ): Promise<{ scheduled: boolean; planKey: string; effectiveAt: string | null }> {
+  ): Promise<{
+    scheduled: boolean;
+    planKey: string;
+    planName?: string;
+    effectiveAt: string | null;
+    amountDueMinor?: string;
+    currency?: string;
+    requiresPayment?: boolean;
+  }> {
     const result = await this.json<{
       scheduled: boolean;
       planKey: string;
+      planName?: string;
       effectiveAt: string | null;
+      amountDueMinor?: string;
+      currency?: string;
+      requiresPayment?: boolean;
     }>(
       await this.request(
         "POST",

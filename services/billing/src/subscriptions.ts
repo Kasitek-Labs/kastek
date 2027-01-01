@@ -621,6 +621,7 @@ async function assignPlanTx(
     trialDays?: number;
     periodStart?: Date;
     periodEnd?: Date;
+    scheduledPlanVersionId?: string | null;
     reason: string;
   },
 ): Promise<SubscriptionRow> {
@@ -639,7 +640,8 @@ async function assignPlanTx(
       : addMonth(start));
   const canceled = await client.query<{ id: string }>(
     `UPDATE billing.subscriptions
-        SET status='canceled', canceled_at=now(), cancel_at_period_end=false, updated_at=now()
+        SET status='canceled', canceled_at=now(), cancel_at_period_end=false,
+            scheduled_plan_version_id=NULL, updated_at=now()
       WHERE billing_account_id=$1 AND product_key=$2
         AND status IN ('trialing','active','past_due','grace')
       RETURNING id`,
@@ -656,14 +658,15 @@ async function assignPlanTx(
   const subscriptionId = `sub_${randomUUID()}`;
   const result = await client.query<SubscriptionRow>(
     `INSERT INTO billing.subscriptions(
-       id, billing_account_id, plan_version_id, product_key, status,
-       current_period_start, current_period_end, trial_ends_at
-     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+       id, billing_account_id, plan_version_id, scheduled_plan_version_id,
+       product_key, status, current_period_start, current_period_end, trial_ends_at
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
      RETURNING ${SUBSCRIPTION_COLUMNS}`,
     [
       subscriptionId,
       input.accountId,
       plan.id,
+      input.scheduledPlanVersionId ?? null,
       plan.product_key,
       status,
       start,
@@ -1078,7 +1081,15 @@ export async function scheduleDowngrade(
   accountId: string,
   subscriptionId: string,
   targetPlanKey: string,
-): Promise<{ scheduled: boolean; planKey: string; effectiveAt: string | null }> {
+): Promise<{
+  scheduled: boolean;
+  planKey: string;
+  planName: string;
+  effectiveAt: string | null;
+  amountDueMinor: string;
+  currency: string;
+  requiresPayment: boolean;
+}> {
   const { subscription, targetPlan } = await transaction(pool, async (client) => {
     await lockSubscriptionLifecycleTx(client, accountId);
     const result = await client.query<SubscriptionRow>(
@@ -1148,10 +1159,15 @@ export async function scheduleDowngrade(
     return locked.current_period_end?.toISOString() ?? null;
   });
 
+  const targetPaid = BigInt(targetPlan.amount_minor) > 0n;
   return {
     scheduled: true,
     planKey: targetPlan.plan_key,
+    planName: targetPlan.plan_name,
     effectiveAt,
+    amountDueMinor: planGross(targetPlan).toString(),
+    currency: targetPlan.currency,
+    requiresPayment: targetPaid,
   };
 }
 
@@ -1212,6 +1228,8 @@ export async function cancelScheduledDowngrade(
         `UPDATE billing.subscriptions
             SET scheduled_plan_version_id=NULL,
                 cancel_at_period_end=false,
+                current_period_start=CASE WHEN provider_subscription_id IS NULL THEN NULL ELSE current_period_start END,
+                current_period_end=CASE WHEN provider_subscription_id IS NULL THEN NULL ELSE current_period_end END,
                 provider_subscription_id=COALESCE($3, provider_subscription_id),
                 updated_at=now()
           WHERE id=$1 AND billing_account_id=$2`,
@@ -1247,16 +1265,20 @@ export async function cancelScheduledDowngrade(
 
 export async function applyDueScheduledDowngrades(
   pool: Pool,
-  _config: BillingConfig,
+  config: BillingConfig,
   limit = 100,
 ): Promise<number> {
   const due = await pool.query<{ id: string; billing_account_id: string }>(
-    `SELECT id, billing_account_id FROM billing.subscriptions
-      WHERE scheduled_plan_version_id IS NOT NULL
-        AND current_period_end IS NOT NULL
-        AND current_period_end <= now()
-        AND status IN ('active', 'past_due', 'grace')
-      ORDER BY current_period_end
+    `SELECT s.id, s.billing_account_id
+       FROM billing.subscriptions s
+       JOIN billing.plan_versions cv ON cv.id=s.plan_version_id
+       JOIN billing.plan_versions tv ON tv.id=s.scheduled_plan_version_id
+      WHERE s.scheduled_plan_version_id IS NOT NULL
+        AND s.current_period_end IS NOT NULL
+        AND s.current_period_end <= now()
+        AND s.status IN ('active', 'past_due', 'grace')
+        AND NOT (cv.amount_minor <= 0 AND tv.amount_minor > 0)
+      ORDER BY s.current_period_end
       LIMIT $1`,
     [Math.min(500, Math.max(1, limit))],
   );
@@ -1279,6 +1301,54 @@ export async function applyDueScheduledDowngrades(
         )
           return false;
         const targetPlan = await getPlanVersionById(client, sub.scheduled_plan_version_id);
+        const currentPlan = await getPlanVersionById(client, sub.plan_version_id);
+        const targetIsPaid = BigInt(targetPlan.amount_minor) > 0n;
+        if (targetIsPaid) {
+          if (BigInt(currentPlan.amount_minor) <= 0n) return false;
+          // Paystack has no safe per-subscription in-place plan change API.
+          // End the earned paid term and fall back to Free while preserving the
+          // scheduled target and effective date; paid access and credits for the
+          // target plan are granted only after a fresh verified checkout.
+          if (!config.freePlanKey) {
+            await client.query(
+              `UPDATE billing.subscriptions
+                  SET status='canceled', canceled_at=now(), cancel_at_period_end=false,
+                      updated_at=now()
+                WHERE id=$1`,
+              [sub.id],
+            );
+            await revokeUnspentPlanCreditsTx(
+              client,
+              sub.billing_account_id,
+              sub.product_key,
+              sub.id,
+              "Scheduled downgrade pending payment",
+            );
+            await recordIssue(client, {
+              billingAccountId: sub.billing_account_id,
+              provider: sub.provider ?? "paystack",
+              resourceType: "subscription",
+              resourceId: sub.id,
+              issueType: "scheduled_downgrade_payment_required",
+              details: {
+                targetPlanKey: targetPlan.plan_key,
+                effectiveAt: sub.current_period_end.toISOString(),
+              },
+            });
+            await bumpEntitlementRevision(client, sub.billing_account_id);
+            return true;
+          }
+          await assignPlanTx(client, {
+            accountId: sub.billing_account_id,
+            planKey: config.freePlanKey,
+            status: "active",
+            periodStart: sub.current_period_end,
+            periodEnd: sub.current_period_end,
+            scheduledPlanVersionId: targetPlan.id,
+            reason: "Scheduled downgrade pending payment",
+          });
+          return true;
+        }
         await client.query(
           `UPDATE billing.subscriptions
               SET status='canceled', canceled_at=now(), cancel_at_period_end=false,
@@ -1295,27 +1365,13 @@ export async function applyDueScheduledDowngrades(
         );
         const newSubId = `sub_${randomUUID()}`;
         const periodStart = sub.current_period_end;
-        const isPaid = BigInt(targetPlan.amount_minor) > 0n;
-        const periodEnd = isPaid ? addMonth(periodStart) : null;
         await client.query(
           `INSERT INTO billing.subscriptions(
              id, billing_account_id, plan_version_id, product_key, status,
              provider, current_period_start, current_period_end, cancel_at_period_end
-           ) VALUES($1,$2,$3,'kasitek','active',NULL,$4,$5,false)`,
-          [newSubId, sub.billing_account_id, targetPlan.id, periodStart, periodEnd],
+           ) VALUES($1,$2,$3,'kasitek','active',NULL,$4,NULL,false)`,
+          [newSubId, sub.billing_account_id, targetPlan.id, periodStart],
         );
-        if (isPaid && periodEnd) {
-          await grantPlanCredits(
-            client,
-            sub.billing_account_id,
-            "kasitek",
-            targetPlan,
-            newSubId,
-            periodStart,
-            periodEnd,
-            `plan:${newSubId}:${periodStart.toISOString()}`,
-          );
-        }
         await bumpEntitlementRevision(client, sub.billing_account_id);
         return true;
       });

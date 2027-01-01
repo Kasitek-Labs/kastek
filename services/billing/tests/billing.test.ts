@@ -1944,8 +1944,8 @@ test("Paystack upgrade, scheduled downgrade, failed payment grace, and zero-VAT 
     ((await productRequest("agents", "GET", `/internal/entitlements?product=agents&tenantId=${encodeURIComponent(tenantId)}`)).json() as { token: string }).token,
     SNAPSHOT_SECRET,
   );
-  assert.equal(afterDown.plan?.key, "kasitek-starter");
-  assert.equal(afterDown.subscription?.scheduledPlanKey, null);
+  assert.equal(afterDown.plan?.key, "kasitek-free");
+  assert.equal(afterDown.subscription?.scheduledPlanKey, "kasitek-starter");
 
   // Failed payment webhook -> past_due / grace
   const chk3 = await productRequest("agents", "POST", "/internal/checkout", {
