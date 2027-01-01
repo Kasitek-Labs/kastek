@@ -649,4 +649,17 @@ export class BillingClient {
       ),
     );
   }
+
+  async subscriptionManageLink(
+    tenantId: string,
+    subscriptionId: string,
+  ): Promise<{ link: string; subscriptionId: string; provider: string }> {
+    return this.json<{ link: string; subscriptionId: string; provider: string }>(
+      await this.request(
+        "POST",
+        `/internal/subscriptions/${encodeURIComponent(subscriptionId)}/manage-link`,
+        { tenantId, product: this.config.product },
+      ),
+    );
+  }
 }
