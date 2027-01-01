@@ -1,0 +1,54 @@
+# Focused remaining acceptance audit (2026-01-01)
+
+Scope audited after the latest landed commits: **1.1, 1.3, 1.5, 3.5, 3.6,
+4.3, 4.4, 7.6, 8.1, 8.2**. This is an evidence matrix, not root-plan checkbox
+completion. Reused package evidence is referenced rather than rerun unless new
+work justified it. No push, deploy, production migration or child task was
+started by this audit.
+
+## Status matrix
+
+| ID | Status | What now exists / evidence | Essential gap or unverified |
+| --- | --- | --- | --- |
+| **1.1** | Partial — commands and minimal health verified | `README.md` documents Node 24, disposable PostgreSQL `5433`, start/migrate/seed/reset and product overrides. Actual health on 2027-01-01: Billing `4510` `/health/live` + `/health/ready` 200 and worker process active; Mailpit `8025/api/v1/info` 200; bridge `4500/health` 200; Kratos `4433/health/ready`, Hydra `4445/health/ready`, bridge, auth UI `4456` 200; Core `4000/api/auth/me` 401; Console `5180` 200; Nexus Cloud `4160/health` 200; Agency `8090/health` 200; Agent Server `4301/health` 200; Spectra API started with `SPECTRA_STORE=postgres` on disposable `kasitek_subscription_spectra`, migrations applied, worker disabled and no provider keys, `4180/health` 200 `{"status":"ok","service":"spectra-api","maintenanceMode":"off"}`. | Full integrated hosted journey (7.4/7.5) is not runnable until owner mailbox/webhook isolation. Production Console OIDC CORS is still absent from the production template (recorded in owner runbook). Product start commands are documented rather than all left running continuously. |
+| **1.3** | Partial — fail-closed config exists; owner inputs explicit | Startup validation/fail-closed checks are covered by existing Billing `sandbox-config.test.ts` and product config suites (reused). Sandbox template/runtime keep managed inference disabled (`CLOUD_INFERENCE_ENABLED=false`, `CLOUD_INFERENCE_ALLOW_UNBILLED=false`, empty search provider/key; Spectra grader unset). Owner-provided inputs are now explicitly listed in README and `owner-runbook.md`: Cloud OpenRouter keys/allowlists, search provider/key, Spectra managed grader values, Resend and per-product billing secrets. No silent paid/unmetered fallback. | Actual managed model/search provider calls are not verified in sandbox because the owner-supplied provider keys are absent. Grant issuance/rotation evidence remains the 5.2/5.3 package (real Billing/Postgres evidence) and was not rerun. |
+| **1.5** | Accepted for fixtures | Existing `sandbox.sh fixtures` run and Console onboarding check (`/tmp/opencode/console-onboarding-trial.json`) confirm `owner-a@kasitek.test` / `org_sbx_a` OWNER with ADMIN/MEMBER fixtures, independent `org_sbx_b`, Vessel partner/client fixtures, and cross-organization 403 denials. Primary customer remains normal Ory signup, not seeded. | None for synthetic fixture requirement; manual/hosted customer remains phase 7. |
+| **3.5** | Partial — deterministic flows verified; provider confirmation limitation documented | Existing `lifecycle.test.ts` covers upgrade/downgrade schedule + undo, cancel/period-end, resubscription and single active charge; `refunds-disputes` and integrated acceptance cover paid downgrade/recovery. Console's "Manage payment method" calls Paystack hosted subscription management link (`/internal/subscriptions/:id/manage-link`); architecture/support docs and owner runbook state that payment-method change confirmation is provider-owned because no verified Paystack payment-method-update webhook event exists in this release. No fake event was introduced. | Hosted real upgrade/downgrade and hosted payment-method management journey remain unverified (part of 7.4/7.5). Commercial acceptance of an app-confirmed payment-method-update notice cannot be met without a provider-verified update event; report this as provider-owned/open rather than claiming completion. |
+| **3.6** | Partial — lifecycle/mail logic verified; hosted journey blocked | Existing `lifecycle.test.ts` (10/10) covers renewal success, month-end boundaries, duplicate/replay, failure grace deadline retention, recovery, expiry and late recovery; `invoice-mail.test.ts` covers renewal failure/recovery notices and links; integrated acceptance 7.3 covers worker renewal, plan expiry, downgrade, replay and pack duplicate delivery. No new source failure appeared, so these were reused. | Hosted real renewal, hosted failure/grace/expiry/recovery via genuine Paystack events remain blocked by owner mailbox + shared dev test webhook isolation. Not claimed as real hosted acceptance. |
+| **4.3** | Partial — application notices covered; provider receipt/method notice gaps explicit | Existing `invoice-mail.test.ts` 11/11 suite covers receipts (purchase, pack, renewal), trial expiry, renewal failure/recovery, cancel/reactivate, plan change/undo, refund, low/exhausted balance, dedupe, durable retries and visible failures. New real local capture check confirms invitation email capture/link, and real Ory recovery mail capture. Payment method notice template remains untriggered by design (no verified provider event); Paystack receipts are provider-sent and cannot be captured by Mailpit. | Hosted Paystack receipt delivery/readback requires owner-controlled mailbox (owner action pending); commercial `payment_method_updated` notice is blocked by lack of verified provider event and is documented as provider-owned. No fake notice/event added. |
+| **4.4** | Partial — app mail and real identity-link cases demonstrated | New `sandbox.sh identity-links-check` (`/tmp/opencode/identity-links-verify.json`, completed `true`, 2027-01-01) against real local Ory/Core/Console/Mailpit verified: captured recovery code + password reset + login with new password; expired verification link shows `Link expired` / `This verification link has expired` after real Kratos flow lookup rejection; captured organization invitation link targets local app (`http://127.0.0.1:5180/invite/...`), token accepted through Core `POST /api/invitations/:token/accept` (200), membership appears as MEMBER, probe membership released (200) and probe identities removed. Existing `invoice-mail.test.ts` already covers signed invoice lookup/PDF/resend protection, cross-tenant/revoked links, mail outage/retry and payment surviving email failure (reused, not rerun). | Genuine Paystack-originated receipt mailbox readback remains owner-blocked (hosted 7.4). All other listed benign mail/identity cases are demonstrated or covered by existing passing evidence. |
+| **7.6** | Partial — visibility sufficient, release checks reused | Existing evidence: Admin Workspace billing exposes reconciliation issues/resolve, notices pending/failed/sent + retry, audit; Billing `/admin/metrics` exposes open issues and failed/pending notices; structured logs include Billing worker `queue.item.started`/`queue.item.completed`/`queue.item.failed`, API `request.failed`, webhook `webhook.failed`, Cloud settlement `cloud.settlement_failed`/`cloud.settlement_worker_failed`/`cloud.settlement_recovered`, and Spectra `reconciliation_required` state. No new failure-visibility control was necessary. Release identity recorded in owner runbook (kastek `0.9.11` base `ca3c23e27`, agents `5f6ceed`, runtime `915290a`); retry/rollback instructions are in the runbook. | No product source/shared contracts changed in this focused work, so final repo-wide typechecks/builds were not rerun; existing package/coordinator results are reused. Only sandbox ops scripts/env/docs changed; script syntax, real local stack runs and minimal service health were verified. Full release deployment checks remain part of owner-gated production rollout. |
+| **8.1** | Partial — walkthrough ready; hosted steps pending owner actions | `owner-runbook.md` gives local URLs/commands, accounts, signup/verify/invite/Console/trial/checkout flow, official Paystack test cards, expected invoice/wallet/access checks, reset, and explicit real vs simulated vs blocked labels. Current prepared ephemeral test webhook URL is discoverable via `sandbox.sh webhook-tunnel url` (recorded value at audit time: `https://champions-dome-award-buying.trycloudflare.com/webhooks/paystack`; `WHK_755958b7`; `WHK_9839f174` untouched). | Hosted walkthrough requires owner receipt mailbox and temporary shared-dev test webhook isolation; those are pending owner actions from `paystack-test-mode-readiness.md`. |
+| **8.2** | Partial — production checklist documented; owner inputs pending | `owner-runbook.md` lists real production URLs, required live env/secrets names, live plan codes/matrix, webhook/signing and return URLs, production Ory CORS follow-up, product/env/provider inputs, first live payment/invoice/event checks and rollback; canonical production steps are in `billing-production-rollout.md`. | Owner must supply live Paystack key/account approval, live plan codes, production secrets/Resend/provider keys, dashboard/webhook and CORS changes, and approve production deployment. No live credential, production migration or deploy performed. |
+
+## Focused verification added in this audit
+
+- **Trial policy (1.3/3.2 evidence):** sandbox template and ignored runtime env now
+  set the existing singular `BILLING_TRIAL_PLAN_KEY=kasitek-pro` (14 days, no
+  new offer). Extended real
+  `verify-console-onboarding.mjs` run (`/tmp/opencode/console-onboarding-trial.json`)
+  through standard Core API created a fresh account, observed
+  `GET /api/billing/trial` -> `eligible: true`, `planKey: kasitek-pro`,
+  `days: 14`, `POST /api/billing/trial` -> `status: 200`, subscription
+  `trialing`, second `GET` -> `trial_active`, duplicate `POST` -> `409`.
+  No SQL date manipulation was used. Billing migration `018_seat_membership_revisions.sql`
+  was applied normally to the disposable sandbox database (no reset).
+- **Identity/mail links (4.4):** new real stack script
+  `verify-identity-links.mjs` + `sandbox.sh identity-links-check`; all checks
+  passed and probes cleaned up.
+- **Minimal full-stack health (1.1):** health endpoints above plus Spectra
+  migration/startup health on its disposable sandbox DB with worker disabled
+  and no provider keys; no external provider spend.
+- **Release checks reuse (7.6):** no shared product source changed in this
+  audit; package results remain valid. Ops script syntax (`node --check`,
+  `bash -n`) passed.
+
+## Explicitly not claimed
+
+- No genuine hosted Paystack payment, receipt, refund, hosted payment-method
+  update, hosted downgrade or hosted renewal was exercised (7.4/7.5 remain
+  owner-input blocked).
+- No production deployment, live credential, live plan code, production
+  migration, push or page/plan checkbox was performed.
+- Missing managed provider keys are reported as owner inputs; no spend or
+  silent unbilled managed call was simulated as a provider success.

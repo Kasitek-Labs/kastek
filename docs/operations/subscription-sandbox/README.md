@@ -22,8 +22,11 @@ to support later packages without rewriting current product docs.
 | `infra/subscription-sandbox/scripts/verify-identity.mjs` | Real browser signup, captured-mail verification, Console OIDC sign-in and provider backchannel logout check with probe cleanup. |
 | `infra/subscription-sandbox/scripts/verify-console-onboarding.mjs` | Real fixture-owner HTTP/browser billing read check plus new-user signup, first-organisation creation via Core seat admission, Console billing reads and cross-organisation denial with probe cleanup. |
 | `infra/subscription-sandbox/scripts/verify-console-financials.mjs` | Isolated Billing/Growth databases on `127.0.0.1:55432` with local fake Paystack, signed refund/dispute events, real Core billing routes and Console browser verification of linked credit notes and frozen balance. |
+| `infra/subscription-sandbox/scripts/verify-identity-links.mjs` | Real local Ory/Mailpit/Core check for captured recovery code, expired verification link and captured organization invitation + acceptance with probe cleanup. |
 | `infra/subscription-sandbox/scripts/seed-fixtures.mjs` | Synthetic organizations A/B and Vessel partner/client fixtures. |
 | `docs/operations/subscription-sandbox/catalog-matrix.md` | Published catalog to enforcement matrix, policy decisions and gaps. |
+| `docs/operations/subscription-sandbox/remaining-acceptance.md` | Focused remaining-ID acceptance matrix and essential gaps (1.1/1.3/1.5, 3.5/3.6, 4.3/4.4, 7.6, 8.1/8.2). |
+| `docs/operations/subscription-sandbox/owner-runbook.md` | Concise owner walkthrough (8.1), production setup steps and rollback (8.2). |
 
 Runtime files live in `kastek/.runtime/subscription-sandbox/` (ignored by git):
 
@@ -179,7 +182,13 @@ infra/subscription-sandbox/sandbox.sh start-core
 infra/subscription-sandbox/sandbox.sh start-console
 infra/subscription-sandbox/sandbox.sh health-identity
 infra/subscription-sandbox/sandbox.sh identity-check
+infra/subscription-sandbox/sandbox.sh identity-links-check
 ```
+
+`identity-links-check` runs the real local expired-verification-link,
+recovery-code/password-reset and captured organization-invitation checks over
+the running stack and removes only its probe rows. Verified 2027-01-01 with
+completed `true`; output is statuses only.
 
 `start-core` generates `.runtime/subscription-sandbox/core.env` with
 sandbox-only values, disables background workers and launches Growth Core with
@@ -274,6 +283,101 @@ configuration:
   operation.
 - Billing sandbox mode rejects `PAYSTACK_MODE=live`, live keys and non-`sk_test_`
   keys.
+
+### Full-stack startup and health (1.1)
+
+Start only the products needed for the current package. Source the sandbox env
+and use explicit sandbox overrides; do not load interactive `.env` provider
+credentials for a sandbox process. The minimum local stack for billing/mail
+checks is Billing API/worker, Ory, Mailpit/bridge, Growth Core and Console
+(`sandbox.sh start`, `start-identity`, `register-identity-clients`,
+`start-core`, `start-console`, `health`, `health-identity`). For full-stack
+integrated checks also start the product APIs and Agent Server against the
+disposable `kasitek_subscription_*` databases:
+
+```sh
+# Nexus Cloud API (default port 4160; use sandbox DB and billing env)
+cd products/cloud/api
+env NODE_ENV=development HOST=127.0.0.1 PORT=4160 CLOUD_STORE=postgres \
+  CLOUD_DATABASE_URL="$NEXUS_SANDBOX_DATABASE_URL" \
+  CLOUD_BILLING_SERVICE_URL="$CLOUD_BILLING_SERVICE_URL" \
+  CLOUD_BILLING_SERVICE_SECRET="$CLOUD_BILLING_SERVICE_SECRET" \
+  CLOUD_BILLING_SNAPSHOT_SECRET="$CLOUD_BILLING_SNAPSHOT_SECRET" \
+  CLOUD_ORY_ISSUER=http://localhost:4444 CLOUD_ORY_CLIENT_ID=nexus \
+  CLOUD_ORY_CLIENT_SECRET=<local nexus Ory client secret> \
+  CLOUD_ORY_REDIRECT_URI=http://localhost:3160/api/auth/callback \
+  node --import tsx src/composition/server.ts
+# health: curl http://127.0.0.1:4160/health
+
+# Spectra API + embedded worker disabled for a health-only check (default port 4180)
+cd products/spectra/api
+env NODE_ENV=development HOST=127.0.0.1 PORT=4180 SPECTRA_STORE=postgres \
+  SPECTRA_DATABASE_URL="$SPECTRA_SANDBOX_DATABASE_URL" \
+  SPECTRA_FRONTEND_URL=http://localhost:3180 \
+  SPECTRA_SECRET_KEY=<64-hex sandbox-only key> \
+  SPECTRA_SESSION_SECRET=<32+ char sandbox-only secret> \
+  SPECTRA_ORY_ISSUER=http://localhost:4444 SPECTRA_ORY_CLIENT_ID=spectra \
+  SPECTRA_ORY_CLIENT_SECRET=<local spectra Ory client secret> \
+  SPECTRA_ORY_REDIRECT_URI=http://localhost:4180/api/auth/callback \
+  SPECTRA_PAIRING_ISSUER=http://localhost:3180 SPECTRA_EMBED_WORKER=false \
+  BILLING_SERVICE_URL=http://127.0.0.1:4510 \
+  BILLING_SERVICE_SECRET="$BILLING_SERVICE_SECRET" \
+  BILLING_SNAPSHOT_SECRET="$BILLING_SNAPSHOT_SECRET" \
+  node --import tsx src/composition/migrate.ts
+# repeat with node --import tsx src/composition/server.ts
+# health: curl http://127.0.0.1:4180/health
+
+# Vessel/Agency API (port 8090): use the sandbox agency DB and billing/Core
+# bridge env overrides with the existing product command above
+cd products/agency/api
+env KASITEK_TENANTS_DATABASE_URL="$AGENCY_SANDBOX_DATABASE_URL" \
+  TENANT_SERVER_PORT=8090 BILLING_SERVICE_URL="$BILLING_SERVICE_URL" \
+  BILLING_SERVICE_SECRET="$BILLING_SERVICE_SECRET" \
+  BILLING_SNAPSHOT_SECRET="$BILLING_SNAPSHOT_SECRET" \
+  pnpm --filter @kasitek/agency-tenants dev
+# health: curl http://127.0.0.1:8090/health
+
+# Agent Server (Nexus paired; default port 3100 unless local env overrides it)
+# Use the existing agents checkout env against a disposable Agent Server
+# DATABASE_URL; do not point it at shared data.
+cd /home/enoch/aworkspace/kasitek-labs/agents
+env KASITEK_INFERENCE_URL=http://127.0.0.1:4160/v1/inference \
+  KASITEK_SEARCH_URL=http://127.0.0.1:4160/v1/search \
+  KASITEK_ENTITLEMENTS_URL=http://127.0.0.1:4160 \
+  pnpm dev:api
+# health: curl http://127.0.0.1:<PORT>/health
+```
+
+Verified on 2027-01-01 with no external provider spend: Billing
+`4510/health/live` and `/health/ready` 200; Mailpit `8025/api/v1/info` 200;
+mail bridge `4500/health` 200; Kratos/Hydra/bridge/auth UI ready; Core
+`4000/api/auth/me` 401; Console `5180/` 200; Nexus Cloud `4160/health` 200;
+Agency `8090/health` 200; Agent Server `4301/health` 200 (local env port);
+Spectra migrated its disposable sandbox DB and returned `4180/health` 200
+`{"status":"ok","service":"spectra-api","maintenanceMode":"off"}` with
+`SPECTRA_EMBED_WORKER=false` and no managed grader/provider keys.
+
+Managed provider keys are explicit owner inputs and are intentionally absent
+from the sandbox template. Until the owner supplies them, paid/free-credit
+managed model calls and managed search stay disabled and fail closed
+(`CLOUD_INFERENCE_ALLOW_UNBILLED=false`); do not invent keys or silently rely
+on unbilled calls. Required owner inputs for a managed sandbox/product check:
+
+- Nexus: `CLOUD_OPENROUTER_API_KEY` (free models), optional
+  `CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY` with allowlisted
+  `CLOUD_INFERENCE_FREE_CREDIT_MODELS` / `CLOUD_INFERENCE_PAID_MODELS`,
+  `CLOUD_INFERENCE_ENABLED=true`.
+- Managed search: `CLOUD_SEARCH_PROVIDER=tavily|brave|exa` and
+  `CLOUD_SEARCH_API_KEY`.
+- Spectra managed grader: all of `SPECTRA_MANAGED_GRADER_API_URL`,
+  `SPECTRA_MANAGED_GRADER_API_KEY`, `SPECTRA_MANAGED_GRADER_MODEL` and input/
+  output micro-USD rates; leave unset to keep managed grader disabled.
+- Ripple/managed providers and mail: Ripple provider credentials plus Resend
+  `AUTH_RESEND_KEY`/`RESEND_FROM_EMAIL` (sandbox uses only the local capture
+  bridge, never external Resend).
+- Billing per-product secrets: `BILLING_SERVICE_SECRET` and
+  `BILLING_SNAPSHOT_SECRET` (already generated locally for sandbox; production
+  values must be owner-provisioned secrets).
 
 ## Local mail capture (1.4)
 
@@ -407,6 +511,16 @@ the complete public snapshot unchanged, and sandbox-unlimited-grant-only abort.
 No populated target was migrated; upgrading a populated target still requires an
 explicit preserving migration and rehearsal.
 
+## Focused remaining audit and owner runbook
+
+The 2026-01-01 remaining-ID audit is recorded in
+[`remaining-acceptance.md`](remaining-acceptance.md) with per-ID evidence and
+essential gaps (hosted Paystack mailbox/webhook isolation, provider-owned
+payment-method confirmation, owner-managed provider keys). The concise manual
+walkthrough, production setup and rollback checklist is in
+[`owner-runbook.md`](owner-runbook.md). No root-plan checkbox is marked by
+those records.
+
 ## Package 1 verification evidence
 
 Labels: **real** means the local Ory/Hydra/Mailpit/Core/Console HTTP and browser
@@ -447,7 +561,18 @@ data/keys seeded by scripts or route tests.
   created its first organization through Core `POST /api/orgs` with seat
   admission, loaded the Owner role and all billing routes 200 with frozen balance
   fields, and received 403 for cross-organization reads and writes against
-  `org_sbx_a`. Probe identity, organization and Core rows were removed.
+  `org_sbx_a`. Probe identity, organization and Core rows were removed. The
+  same run (`/tmp/opencode/console-onboarding-trial.json`) exercised the
+  documented unified sandbox trial policy through `GET`/`POST /api/billing/trial`:
+  eligible `true`, plan `kasitek-pro`, 14 days, start 200 `trialing`, then
+  `trial_active` and duplicate start 409, with no SQL date changes.
+- **real** Identity/mail link checks (`sandbox.sh identity-links-check`,
+  `/tmp/opencode/identity-links-verify.json`): captured recovery code reset the
+  password and new-password sign-in succeeded; expired verification flow showed
+  `Link expired` / `This verification link has expired`; captured organization
+  invitation linked to `http://127.0.0.1:5180/invite/...`, token acceptance
+  returned 200 and membership `MEMBER`, with membership release 200 and probe
+  identity/Core row cleanup.
 - **real/isolated** Console financials (`verify-console-financials.mjs`):
   disposable Billing and Growth databases on `127.0.0.1:55432`, real Billing
   migrations/seed and a local fake Paystack provider processed two credit-pack
@@ -502,12 +627,10 @@ data/keys seeded by scripts or route tests.
 - Trial configuration: the lifecycle reads the singular `BILLING_TRIAL_PLAN_KEY`
   (one unified trial plan, duration `BILLING_TRIAL_DAYS`, default 14); the older
   plural `BILLING_FREE_PLANS_JSON` and `BILLING_TRIAL_PLANS_JSON` names are not read.
-  The sandbox env template/runtime currently leaves the singular key unset, so live
-  sandbox `GET /internal/trials/eligibility` returns `eligible: false` with
-  `reason: "not_configured"` (verified against the disposable sandbox database).
-  To exercise the existing published trial policy, configure
-  `BILLING_TRIAL_PLAN_KEY=kasitek-pro` as documented in the production/test-mode
-  runbooks; this uses the existing Pro offer and adds no new commercial offer.
+  The sandbox template and ignored runtime env now set
+  `BILLING_TRIAL_PLAN_KEY=kasitek-pro` per the existing documented policy (no new
+  offer). Verified through standard Core `GET`/`POST /api/billing/trial`: eligible,
+  started `trialing`, then `trial_active` / duplicate 409.
 - Live credentials, production deployment, real payments and external email are
   out of scope and were not touched.
 
