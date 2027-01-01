@@ -41,7 +41,7 @@ export function LabsLanding() {
               <article key={p.slug}>
                 <Link href={"/products/" + p.slug}>
                   <Image
-                    src={"/labs-landing/" + p.slug + ".svg"}
+                    src={p.image}
                     unoptimized
                     width={420}
                     height={300}

@@ -11,9 +11,10 @@ export function SiteFooter() {
           <div className={styles.footCols}>
             <nav className={styles.footCol} aria-label="Products">
               <h3>Products</h3>
-              <Link href="/products/growth">Growth</Link>
-              <Link href="/products/agents">Agents</Link>
-              <Link href="/products/agencies">Agencies</Link>
+              <Link href="/products/ripple">Ripple</Link>
+              <Link href="/products/nexus">Nexus</Link>
+              <Link href="/products/vessel">Vessel</Link>
+              <Link href="/products/spectra">Spectra</Link>
             </nav>
             <nav className={styles.footCol} aria-label="Company">
               <h3>Company</h3>

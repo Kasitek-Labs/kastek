@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" font-family="Arial, Helvetica, sans-serif" aria-hidden="true">
+<defs>
+<linearGradient id="na-bg" x2=".9" y2="1">
+<stop stop-color="#25272b"/>
+<stop offset="1" stop-color="#111214"/>
+</linearGradient>
+<pattern id="na-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+<circle cx="10" cy="10" r="1" fill="#6f7178" opacity=".38"/>
+</pattern>
+<filter id="na-shadow" x="-30%" y="-30%" width="160%" height="175%">
+<feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".32"/>
+</filter>
+</defs>
+<rect width="1280" height="800" fill="url(#na-bg)"/>
+<rect width="1280" height="800" fill="url(#na-dots)"/>
+<g filter="url(#na-shadow)">
+<rect x="128" y="154" width="300" height="112" fill="#2b2d33" stroke="#454852" stroke-width="2" rx="14"/>
+<g transform="translate(160 182) scale(.28)">
+<path fill="#ae68fa" fill-rule="evenodd" transform="translate(3 3)" d="M0 22C0 0 32 -10 43 14C61 68 119 68 137 14C148 -10 180 0 180 22C180 34 173 41 163 45C111 63 111 117 163 135C188 144 184 180 158 180C146 180 140 173 136 163C119 112 61 112 44 163C40 173 34 180 22 180C-4 180 -8 144 17 135C69 117 69 63 17 45C7 41 0 34 0 22Z"/>
+</g>
+<text x="234" y="204" font-size="25" fill="#fff" font-weight="600">Nexus workspace</text>
+<text x="234" y="234" font-size="17" fill="#a8abb5">Control plane</text>
+</g>
+<path d="M428 210H528 M528 210V354 M528 210V540 M528 354H638 M528 540H638" fill="none" stroke="#6b6f7a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<g filter="url(#na-shadow)">
+<rect x="638" y="284" width="410" height="140" fill="#f5f4f8" rx="14"/>
+<circle cx="682" cy="354" r="20" fill="#e8d9fb"/>
+<circle cx="682" cy="354" r="8" fill="#8c4ad6"/>
+<text x="720" y="342" font-size="23" fill="#1f2025" font-weight="600">Agent Server</text>
+<text x="720" y="371" font-size="17" fill="#666872">Health check passed · v1 API</text>
+</g>
+<g filter="url(#na-shadow)">
+<rect x="638" y="470" width="410" height="140" fill="#2b2d33" stroke="#454852" stroke-width="2" rx="14"/>
+<text x="676" y="514" font-size="18" fill="#a8abb5">Agents on this server</text>
+<rect x="676" y="538" width="150" height="42" fill="#383b43" rx="21"/>
+<circle cx="698" cy="559" r="5" fill="#ae68fa"/>
+<text x="714" y="565" font-size="16" fill="#fff">Support</text>
+<rect x="840" y="538" width="150" height="42" fill="#383b43" rx="21"/>
+<circle cx="862" cy="559" r="5" fill="#6fd4a8"/>
+<text x="878" y="565" font-size="16" fill="#fff">Research</text>
+</g>
+<g filter="url(#na-shadow)">
+<rect x="638" y="138" width="410" height="112" fill="#2b2d33" stroke="#454852" stroke-width="2" rx="14"/>
+<text x="676" y="180" font-size="18" fill="#a8abb5">Connection</text>
+<text x="676" y="215" font-size="20" fill="#fff">Connected · credentials encrypted</text>
+</g>
+<text x="128" y="704" font-size="29" fill="#fff" font-weight="600">Agents</text>
+<text x="128" y="742" font-size="19" fill="#a8abb5">Connect an Agent Server, confirm health and open its agents.</text>
+</svg>
