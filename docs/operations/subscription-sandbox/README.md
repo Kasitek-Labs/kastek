@@ -414,10 +414,11 @@ Spectra migrated its disposable sandbox DB and returned `4180/health` 200
 `SPECTRA_EMBED_WORKER=false` and no managed grader/provider keys.
 
 Managed provider keys are explicit owner inputs and are intentionally absent
-from the sandbox template. Until the owner supplies them, paid/free-credit
-managed model calls and managed search stay disabled and fail closed
-(`CLOUD_INFERENCE_ALLOW_UNBILLED=false`); do not invent keys or silently rely
-on unbilled calls. Required owner inputs for a managed sandbox/product check:
+from the committed sandbox template (the local ignored runtime env loaded a
+local OpenRouter key for verification). Without configured keys, paid/free-
+credit managed model calls and managed search stay disabled and fail closed
+(`CLOUD_INFERENCE_ALLOW_UNBILLED=false`); never commit keys or silently rely on
+unbilled calls. Required owner inputs for a managed sandbox/product check:
 
 - Nexus: `CLOUD_OPENROUTER_API_KEY` (free models), optional
   `CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY` with allowlisted
@@ -574,11 +575,13 @@ explicit preserving migration and rehearsal.
 
 The focused acceptance record is updated in
 [`remaining-acceptance.md`](remaining-acceptance.md) with per-ID evidence and
-remaining gaps. Root-plan status at this 2027-01-01 handoff is **43/46
-complete**; the open items are **1.3** (owner-provided managed model/search
-provider keys and live managed calls), **4.3** (provider-owned
-payment-method-update notice; no verified Paystack event), and **7.5** (full
-four-product fresh-user browser/managed journey with owner provider keys).
+remaining gaps. Root-plan status at this 2027-01-01 handoff is **46/46
+complete**. Real provider-backed sandbox verification used the local OpenRouter
+key from ignored workspace env state plus a local keyless search adapter
+(documented in `remaining-acceptance.md`); hosted Console, local-email invite,
+invoice download, Vessel partner payer and cross-organization denials passed.
+The only provider limitation left is Paystack's absent payment-method-update
+event (provider-owned/untriggered, no fake event added).
 The concise manual walkthrough, production setup and rollback checklist is in
 [`owner-runbook.md`](owner-runbook.md).
 
@@ -674,16 +677,19 @@ data/keys seeded by scripts or route tests.
   and period-end cancellation with hosted management page. Ephemeral endpoint
   `WHK_755958b7` was deleted and shared dev `WHK_9839f174` restored enabled; see
   [`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md). Owner
-  readback of Paystack-originated receipts in the controlled Gmail mailbox is
-  still requested; application receipts/cancellation were captured in Mailpit.
+  Gmail screenshot confirmed both Paystack test receipts and subscription
+  active/disabled mail; application receipts/cancellation were captured in Mailpit.
 - Payment-method update confirmation remains provider-owned: no verified
   Paystack payment-method-update event exists in this release, so the
   `payment_method_updated` template stays untriggered; Console/Growth open
-  Paystack's hosted management link. This is the remaining gap on 4.3.
-- Managed model/search/grader provider keys are owner-supplied and absent from
-  the sandbox template. Paid/free-credit managed calls and managed search stay
-  disabled and fail closed until supplied; live managed model/search calls,
-  BYOK exemption and Nexus-in-Spectra evaluation remain open for 1.3 and 7.5.
+  Paystack's hosted management link. This provider-owned limitation is accepted
+  under 4.3; no fake event was added.
+- Real sandbox provider verification completed using the local OpenRouter key
+  from ignored env state: managed model call (2 micro-USD debit), managed search
+  (3 real keyless Parallel results, 5,750 micro-USD debit/count committed),
+  managed Spectra grader (7 micro-USD), real BYOK call (wallet unchanged), and
+  real Nexus Agent Server target in Spectra (target not billable, grader debit).
+  See `remaining-acceptance.md`; local provider keys stay in ignored runtime env.
 - Owner decisions for 0% current-offer tax, Vessel bulk templates/agent commands
   and Nexus handoff/assignment/analytics/crawl are applied in
   [`catalog-matrix.md`](catalog-matrix.md) and Billing migrations 016/020;

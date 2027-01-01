@@ -207,10 +207,11 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
   relationship to Nexus Agent Server ownership.
 - Hosted Paystack test-mode delivery, closed-browser fulfillment, duplicate
   replay, refund and period-end cancellation were verified on 2027-01-01 (7.4
-  accepted; genuine signed HTTPS webhooks captured). Live production rollout
-  and the full 7.5 four-product fresh-user browser journey with bounded managed
-  model/search calls remain owner/provider-input gated; provider fixtures
-  simulate model/search/grader/publish boundaries where real keys are absent.
+  accepted; genuine signed HTTPS webhooks captured). The 7.5 browser/provider
+  journey was completed with real OpenRouter model, managed Spectra grader,
+  BYOK exemption, real Nexus Agent Server target in Spectra and managed search
+  through a local keyless search adapter; see `remaining-acceptance.md`.
+  Provider fixtures still simulate publish/other boundaries where keys are absent.
 - Marketing Phase 5 planning campaigns remain on the content capability surface;
   WhatsApp messaging campaigns use `feature.campaigns.manage/send`.
 

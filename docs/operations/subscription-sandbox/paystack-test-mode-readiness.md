@@ -157,11 +157,11 @@ needs owner takeover; do not put card data, tokens or secrets in chat.
   cancellation links point at `http://127.0.0.1:5180/billing?...`; the first
   receipt was sent before the `BILLING_APP_URL` sandbox fix and retains
   `http://localhost:3000/billing?...` in its captured body.
-- **Owner Gmail readback pending:** the agent's browser profile had no Gmail
-  session and there is no Gmail API access. After the real test payments,
-  request owner readback of the Paystack test receipts for `R499` (Starter)
-  and `R249` (`$10` AI credits) sent to `<owner-controlled-mailbox>`; do not
-  inspect unrelated mail.
+- **Owner Gmail readback confirmed:** the owner-provided Gmail screenshot on
+  2027-01-01 showed the Paystack test-mode receipts for `R499.00`
+  (`ks_5b9d…6789`) and `R249.00` (`ks_15cc…ac9a`), the KasiTek Starter active
+  subscription message and the later subscription-disabled message for
+  `<owner-controlled-mailbox>`. No further mailbox readback is required.
 
 ## Executed hosted journey results (7.4/7.5, 2027-01-01)
 
@@ -268,11 +268,13 @@ Output is written to ignored `.runtime/subscription-sandbox/hosted-journey-evide
 
 ### Remaining owner follow-up
 
-- Read back the Paystack test receipt email(s) in the owner Gmail mailbox
-  (`<owner-controlled-mailbox>`) after the real test payments. Do not forward
-  card data or secrets.
+- Paystack test receipt readback was confirmed by the owner-provided Gmail
+  screenshot on 2027-01-01 (Starter `R499`, pack `R249`, subscription active
+  and disabled messages). No mailbox readback remains.
 - No hosted-payment code or provider blocker remains for the tested sandbox
   path; the ordinary test-mode refund completed and was reconciled by Billing.
+- Provider-owned payment-method-update confirmation remains untriggered because
+  Paystack exposes no verified event; no fake event was added.
 
 ## Commands
 

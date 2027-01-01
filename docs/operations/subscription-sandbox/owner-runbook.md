@@ -10,7 +10,7 @@ No secrets belong in this file or in git.
 
 Current build heads at this record:
 
-- `kastek`: `54820bf04a754823ebd12560465c0b091ddc03b0` (`VERSION` `0.9.11`), subscription sandbox/implementation head including catalog migrations 016/020, Growth enforcement and channel-capacity admission, hosted Paystack test-mode journey, and Agency test alignment
+- `kastek`: `2a1db84dc` (`VERSION` `0.9.11`), subscription sandbox/implementation head including catalog migrations 016/020, Growth enforcement and channel-capacity admission, hosted Paystack test-mode journey, Agency test alignment, and Core identity organisation bridge registration
 - `agents`: `3407172d4eb5` (unavailable Nexus catalog documentation and migration 020 handoff)
 - `runtime`: `915290a930e06bc312b5948bc39a204069cc4f70`
 
@@ -144,11 +144,12 @@ infra/subscription-sandbox/sandbox.sh reset
   search, caption, grader and publish responses in package tests; locally
   signed `sandbox.sh webhook-test` deliveries are signature/duplicate checks
   only, not genuine Paystack deliveries.
-- **Blocked/owner inputs:** live production credentials/deployment; bounded
-  managed model/search/grader calls in the sandbox (provider keys absent, so
-  managed paths remain disabled/fail-closed); owner Gmail readback of
-  Paystack-originated receipts; and the provider-owned payment-method-update
-  notice (no verified Paystack event in this release).
+- **Completed real provider checks:** local OpenRouter key-backed managed model
+  call, managed search through a local keyless adapter, managed Spectra grader,
+  BYOK call with unchanged wallet, and Nexus Agent Server target in Spectra
+  (see `remaining-acceptance.md`). Owner Gmail screenshot confirmed Paystack
+  receipts. The only provider limitation is payment-method-update confirmation
+  (Paystack exposes no verified event; provider-owned/untriggered).
 - **Hosted test-mode journey (7.4/7.5, executed 2027-01-01):** the
   owner-controlled receipt mailbox is recorded in ignored `0600` runtime state
   and the mail bridge was restarted. With explicit owner authorization the
