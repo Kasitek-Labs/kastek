@@ -93,6 +93,14 @@
   text-decoration: none;
 }
 
+.page .btn {
+  color: white;
+}
+
+.page .btn:hover {
+  text-decoration: none;
+}
+
 .header .headerBtn {
   background: transparent;
   color: inherit;
