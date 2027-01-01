@@ -1636,3 +1636,58 @@ test("pending paid downgrade intent can be canceled after the boundary without g
   assert.equal(snap.subscription?.scheduledPlanKey, null);
   assert.equal(snap.credits.balance, "1000000");
 });
+
+test("scheduled paid downgrade does not cut short an active payment-failure grace window", { skip }, async () => {
+  const payerOrganizationId = `core_org_${randomUUID()}`;
+  const email = `down-grace-${randomUUID()}@kasitek.test`;
+  const tenantId = `ag_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Downgrade Grace Org",
+    email,
+    payerOrganizationId,
+  });
+  const checkout = await startCheckout(tenantId, "kasitek-pro", email);
+  const providerSub = `SUB_${checkout.reference}`;
+  await pool.query(
+    `UPDATE billing.subscriptions
+        SET current_period_start='2026-12-01T00:00:00.000Z',
+            current_period_end='2026-12-31T00:00:00.000Z'
+      WHERE id=$1`,
+    [checkout.subscriptionId],
+  );
+  const schedule = await productRequest(
+    "agents",
+    "POST",
+    `/internal/subscriptions/${checkout.subscriptionId}/schedule-downgrade`,
+    { tenantId, planKey: "kasitek-starter" },
+  );
+  assert.equal(schedule.statusCode, 200, schedule.body);
+  const failed = await sendWebhook({
+    event: "invoice.payment_failed",
+    data: { id: 970001, subscription_code: providerSub },
+  });
+  assert.equal(failed.statusCode, 200, failed.body);
+  assert.equal(await applyDueScheduledDowngrades(pool, config), 0);
+  let snap = await snapshot(tenantId);
+  assert.equal(snap.access, "grace");
+  assert.equal(snap.plan?.key, "kasitek-pro");
+  assert.equal(snap.features["agents.feature.branding"], true);
+  assert.equal(snap.subscription?.scheduledPlanKey, "kasitek-starter");
+  assert.deepEqual(await grantStats(accountId), [
+    { source: "PLAN", count: "1", amount: "25000000", remaining: "25000000" },
+    { source: "PROMOTION", count: "1", amount: "1000000", remaining: "1000000" },
+  ]);
+
+  await pool.query(
+    `UPDATE billing.subscriptions SET grace_ends_at = now() - interval '1 second' WHERE id=$1`,
+    [checkout.subscriptionId],
+  );
+  const expired = await expireTrialsAndGrace(pool, config);
+  assert.equal(expired.graceExpired, 1);
+  assert.equal(await applyDueScheduledDowngrades(pool, config), 0);
+  snap = await snapshot(tenantId);
+  assert.equal(snap.access, "none");
+  assert.equal((await subscriptionRow(checkout.subscriptionId)).status, "canceled");
+});

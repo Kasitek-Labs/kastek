@@ -1277,6 +1277,7 @@ export async function applyDueScheduledDowngrades(
         AND s.current_period_end IS NOT NULL
         AND s.current_period_end <= now()
         AND s.status IN ('active', 'past_due', 'grace')
+        AND (s.grace_ends_at IS NULL OR s.grace_ends_at <= now())
         AND NOT (cv.amount_minor <= 0 AND tv.amount_minor > 0)
       ORDER BY s.current_period_end
       LIMIT $1`,
@@ -1297,7 +1298,8 @@ export async function applyDueScheduledDowngrades(
           !sub.scheduled_plan_version_id ||
           !sub.current_period_end ||
           sub.current_period_end > new Date() ||
-          !["active", "past_due", "grace"].includes(sub.status)
+          !["active", "past_due", "grace"].includes(sub.status) ||
+          (sub.grace_ends_at != null && sub.grace_ends_at > new Date())
         )
           return false;
         const targetPlan = await getPlanVersionById(client, sub.scheduled_plan_version_id);
