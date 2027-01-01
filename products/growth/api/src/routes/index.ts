@@ -9,6 +9,7 @@ import { registerAdminReportingRoutes } from "./admin-reporting.js";
 import { registerAnalyticsRoutes } from "./analytics.js";
 import { registerAuthRoutes } from "./auth.js";
 import { registerBillingRoutes } from "./billing.js";
+import { registerConsoleAuthRoutes } from "./console-auth.js";
 import { registerBookingRoutes } from "./bookings.js";
 import { registerCaptionAssistRoutes } from "./caption-assist.js";
 import { registerCommunicationsRoutes } from "./communications.js";
@@ -86,6 +87,7 @@ export async function defaultRegisterWhatsappCallbacks(
 
 export const IDENTITY_ROUTES: RouteRegistrar[] = [
   registerAuthRoutes,
+  registerConsoleAuthRoutes,
   registerProfileRoutes,
   registerOrganizationRoutes,
   registerIdentityEmailRoutes,

@@ -173,7 +173,7 @@ change, refund, and low/exhausted AI balance. Links open the authenticated billi
 | Renewal payment failure | Paystack failure notice when enabled | One renewal failure notice per grace deadline |
 | Renewal recovery | Paystack receipt for the recovered charge | One invoice receipt plus one recovery notice |
 | Trial expiry, plan change or downgrade undo, cancel/reactivate, refund, low/exhausted balance | None | Application notice to the billing contact |
-| Payment-method update | Provider-managed where supported | Template exists; no legitimate provider webhook or self-serve hosted payment-method update flow triggers it in this release |
+| Payment-method update | Provider-managed where supported | Hosted Paystack subscription management link opens for the customer; template remains untriggered because Paystack exposes no verifiable payment-method-updated webhook in this release |
 
 Duplicate webhook, callback and reconciliation processing is deduplicated by event key and
 recipient. In sandbox, owner verification should use the local Mailpit inbox; Paystack-originated
@@ -417,6 +417,7 @@ Product-facing:
 | `POST /internal/checkout/:reference/verify` | Verify and activate a checkout. |
 | `POST /internal/subscriptions/:id/cancel` | Disable renewal at Paystack and keep access to period end. |
 | `POST /internal/subscriptions/:id/reactivate` | Re-enable renewal when Paystack still permits it. |
+| `POST /internal/subscriptions/:id/manage-link` | Generate the official Paystack hosted subscription management link for a Paystack-backed subscription. No notification is emitted. |
 | `GET /internal/account` | Account, links, subscriptions, invoices, open issues, and AI usage. |
 | `GET /internal/invoices` | All invoices, including recurring invoices. |
 | `GET /internal/invoices/:id` | Immutable invoice detail including issuer, payer, address, tax identifiers and payment reference. |
@@ -427,8 +428,12 @@ Product-facing:
 Product routes reuse these signed calls: Growth exposes `GET /api/billing/invoices/:id`,
 `GET /api/billing/invoices/:id/pdf` and owner/admin-only `POST /api/billing/invoices/:id/resend`
 through its existing organization membership session. The shared `BillingClient` also exposes
-`invoice`, `invoicePdf` and `resendInvoice` for other products. Console UI integration is tracked
-under 4.2.
+`invoice`, `invoicePdf` and `resendInvoice` for other products. Core also exposes
+`GET /api/billing/console-summary` for the authenticated Console, aggregating product usage
+meters from active product links, and owner/admin-only
+`POST /api/billing/subscriptions/:id/manage-link` backed by the Billing manage-link endpoint.
+Console checkout, verification, subscription changes and spend-cap writes require the verified
+Core organization owner/admin role; ordinary members retain read and invoice PDF access.
 
 Public webhook: `POST /webhooks/paystack` with the raw body and `x-paystack-signature`.
 The service handles `charge.success`, `subscription.create`, `subscription.not_renew`,
@@ -464,13 +469,20 @@ available for support operations.
 ## Product billing surfaces
 
 - Growth shows plan pricing, AI usage, invoices, trial start, checkout, and renewal controls.
+- Console shows real Core organization memberships, roles and invitations, billing plan
+  comparison, checkout verification, top-ups, cancellation/recovery, spend caps, wallet split,
+  product-grouped usage, invoice detail/PDF/resend, and hosted Paystack payment-method management.
+  Unavailable sections show retryable errors; organization switches clear prior data.
 - Growth exposes `GET /api/public/plans` for the public `/pricing` page. It returns only active,
   customer-visible catalog plans and does not require a workspace session.
 - Nexus workspace billing shows the current plan, AI usage, plan prices, checkout, invoices, and
   open billing issues.
 - Agency Billing remains read-only while its paid plan stays draft.
 
-Agency plan changes and payment method updates are not self-serve in this release.
+Agency plan changes and payment method updates are not self-serve in this release. Growth and
+Console payment-method management uses the Paystack hosted subscription management link; no
+custom card form is rendered. The `payment_method_updated` notification template remains
+untriggered because no verified payment-method-update provider event is available (4.3 gap).
 
 ## Public catalog
 

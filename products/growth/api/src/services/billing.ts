@@ -3,6 +3,7 @@ import { createId } from "@paralleldrive/cuid2";
 import type {
   BillingEntitlementSnapshot,
   BillingInvoiceSummary,
+  BillingProduct,
 } from "@kasitek-labs/contracts";
 import { ApiError } from "../error.js";
 import {
@@ -15,6 +16,7 @@ import {
   releaseServiceCount,
   reserveServiceCount,
   serviceAccount,
+  serviceActivations,
   serviceInvoices,
   type BillingServiceConfig,
 } from "./billing-service.js";
@@ -568,6 +570,7 @@ export async function getBillingSummary(
           planName: String(item.planName ?? ""),
           subscriptionStatus: item.status ? String(item.status) : null,
           subscriptionId: String(item.id),
+          provider: item.provider ? String(item.provider) : null,
           currentPeriodStart: item.currentPeriodStart ?? null,
           currentPeriodEnd: item.currentPeriodEnd ?? null,
           trialEndsAt: item.trialEndsAt ?? null,
@@ -589,6 +592,7 @@ export async function getBillingSummary(
           planName: snapshot.plan?.name ?? null,
           subscriptionStatus: snapshot.subscription?.status ?? null,
           subscriptionId: snapshot.subscription?.id ?? null,
+          provider: snapshot.subscription?.provider ?? null,
           currentPeriodStart: snapshot.subscription?.currentPeriodStart ?? null,
           currentPeriodEnd: snapshot.subscription?.currentPeriodEnd ?? null,
           trialEndsAt: snapshot.subscription?.trialEndsAt ?? null,
@@ -602,6 +606,7 @@ export async function getBillingSummary(
   const invoiceItems = invoices.map((invoice) => {
     const product = invoice.lines[0]?.product ?? "kasitek";
     return {
+      id: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
       productName: productDefinitions[product]?.name ?? product,
       planName: invoicePlanName(invoice),
@@ -636,6 +641,86 @@ export async function getBillingSummary(
     manualGrants: [],
     payments,
     invoices: invoiceItems,
+  };
+}
+
+export async function getConsoleBillingSummary(
+  pool: Pool,
+  orgId: string,
+): Promise<Record<string, unknown>> {
+  const config = serviceConfig();
+  const summary = await getBillingSummary(pool, orgId);
+  const meters = new Map<
+    string,
+    { key: string; product: string; name: string; used: number; limit: number | null }
+  >();
+  const addMeter = (
+    product: string,
+    key: string,
+    used: number,
+    limit: number | null,
+  ) => {
+    const id = `${product}:${key}`;
+    const existing = meters.get(id);
+    if (existing) {
+      existing.used += used;
+      if (existing.limit == null && limit != null) existing.limit = limit;
+      return;
+    }
+    meters.set(id, { key, product, name: key, used, limit });
+  };
+  const growthMeters = Array.isArray(summary.meters)
+    ? (summary.meters as Array<Record<string, unknown>>)
+    : [];
+  for (const meter of growthMeters) {
+    addMeter(
+      "growth",
+      String(meter.key ?? ""),
+      numberValue(meter.used),
+      meter.limit == null ? null : numberValue(meter.limit),
+    );
+  }
+  const meterErrors: Array<{ product: string; message: string }> = [];
+  let activations: Array<Record<string, unknown>> = [];
+  try {
+    activations = await serviceActivations(config, orgId);
+  } catch {
+    meterErrors.push({ product: "products", message: "Product activations unavailable" });
+  }
+  for (const activation of activations) {
+    const product = String(activation.product ?? "");
+    if (!product || product === "growth" || activation.status !== "active") continue;
+    const tenants = Array.isArray(activation.tenants)
+      ? (activation.tenants as Array<Record<string, unknown>>)
+      : [];
+    for (const tenant of tenants) {
+      const tenantId = typeof tenant.tenantId === "string" ? tenant.tenantId : "";
+      if (!tenantId) continue;
+      try {
+        const snapshot = await getBillingSnapshot(
+          pool,
+          config,
+          tenantId,
+          false,
+          product as BillingProduct,
+        );
+        for (const [key, value] of Object.entries(snapshot.meters)) {
+          addMeter(
+            product,
+            key,
+            numberValue(value.used),
+            value.limit == null ? null : numberValue(value.limit),
+          );
+        }
+      } catch {
+        meterErrors.push({ product, message: "Product usage unavailable" });
+      }
+    }
+  }
+  return {
+    ...summary,
+    meters: [...meters.values()],
+    meterErrors,
   };
 }
 

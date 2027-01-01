@@ -73,9 +73,31 @@ local profile password/email-change endpoints are not registered. Product name, 
 phone editing remain product-local; login email changes happen in Ory and synchronize
 at the next successful login.
 
+### Console session bridge
+
+`apps/console` uses the public `kasitek-console-public` Ory client with PKCE and no secret. After
+the browser completes Ory authorization it posts the verified ID token to Core
+`POST /api/auth/console/session`. Core loads the Ory discovery/JWKS document, verifies the ID token
+signature, issuer, audience (`CONSOLE_OIDC_CLIENT_ID`, default `kasitek-console-public`), expiry and
+verified email, maps the issuer/subject through `ExternalIdentity` to an existing or newly
+provisioned `User`, and creates a Core `Session` row. The response contains a random Core session
+token used as a Bearer credential; Console does not rely on or send the Ripple `kasitek_session`
+cookie.
+
+Console-originated sessions store a `console:` marker in the session refresh-token column so Core
+does not try to refresh them through the Growth confidential client. They follow the same local
+expiry and seven-day idle rules, are deleted by `POST /api/auth/console/logout` using the Bearer
+token, and are removed by provider backchannel logout when the ID token carried a session id.
+Console requests may select an organization with `X-Kasitek-Org-Id`; `resolveActiveOrgId` verifies
+the membership in `OrganizationMember` and rejects a forged or foreign organization before any
+billing or organization read. `CONSOLE_FRONTEND_URL` allows the Console origin through Core CORS;
+local loopback origins remain allowed only in local development/test environments.
+
 ## Configuration and schema
 
 Required: `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`.
+Optional Console bridge: `CONSOLE_OIDC_CLIENT_ID` (defaults to `kasitek-console-public`) and
+`CONSOLE_FRONTEND_URL` (Console origin for CORS and checkout return URL validation).
 All-device logout requires private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL` values. Set `ORY_UI_URL` when the UI runs on a separate origin.
 `FRONTEND_URL` must identify the frontend origin. The provider requires exact callback and
 post-logout URLs and a reachable direct Core backchannel logout URL.

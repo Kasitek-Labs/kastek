@@ -6,6 +6,10 @@ export interface CoreConfig {
   frontendUrl: string;
   adminFrontendUrl: string;
   publicApiUrl: string;
+  /** Optional public Console origin allowed for the OIDC session bridge and API CORS. */
+  consoleFrontendUrl: string | null;
+  /** Public Ory client used by the Console browser sign-in flow. */
+  consoleOidcClientId: string;
   mediaStoragePath: string;
   env: Record<string, string | undefined>;
   rawEnv: Record<string, string | undefined>;
@@ -41,6 +45,8 @@ export function readConfig(source: Record<string, string | undefined> = process.
     adminFrontendUrl: env.ADMIN_FRONTEND_URL ?? (environment.toLowerCase() === 'production'
       ? 'https://admin.kasitek.co.za' : 'http://localhost:3001'),
     publicApiUrl: origin(env.KASITEK_CORE_PUBLIC_URL ?? 'http://localhost:4000', 'KASITEK_CORE_PUBLIC_URL'),
+    consoleFrontendUrl: env.CONSOLE_FRONTEND_URL ? origin(env.CONSOLE_FRONTEND_URL, 'CONSOLE_FRONTEND_URL') : null,
+    consoleOidcClientId: env.CONSOLE_OIDC_CLIENT_ID?.trim() || 'kasitek-console-public',
     mediaStoragePath: env.KASITEK_MEDIA_STORAGE_PATH ?? '.data/media',
     env,
     rawEnv: { ...source },
