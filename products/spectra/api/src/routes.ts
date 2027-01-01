@@ -58,6 +58,22 @@ import {
   suiteRequiresNativeAdmission,
 } from "./native/service.js";
 import { headerValue, requireWorkspace, type PrincipalResolver, type WorkspaceContext } from "./accounts/session.js";
+import {
+  cancelSpectraSeatAdmission,
+  compensateSpectraSeatAdmission,
+  enqueueSpectraInvitationAdmission,
+  enqueueSpectraInvitationRelease,
+  enqueueSpectraMemberAdmission,
+  enqueueSpectraMemberRelease,
+  ensureSpectraOwnerSeat,
+  processSpectraSeatOutbox,
+  reconcileSpectraSeats,
+  settleSpectraSeatAdmission,
+  spectraInvitationRef,
+  spectraMembershipBillingClient,
+  spectraMembershipRef,
+  spectraSeatFailure,
+} from "./accounts/membership-seats.js";
 import { createRunEvidence } from "./worker.js";
 import {
   sanitizeExecutionEvidence,
@@ -316,9 +332,18 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   };
 
   // ------------------------------------------------------------------ session
+  const ensurePersonalSeat = async (account: Awaited<ReturnType<PrincipalResolver>>) => {
+    const workspace = await store.ensurePersonalWorkspace(account.id);
+    const outcome = await ensureSpectraOwnerSeat(store, workspace.id, account, "owner");
+    if (outcome.state !== "admitted" && outcome.state !== "noop")
+      spectraSeatFailure(outcome);
+    if (spectraMembershipBillingClient())
+      await reconcileSpectraSeats(store).catch(() => undefined);
+    return workspace;
+  };
   app.get("/api/session", async (request) => {
     const account = await principalFor(request);
-    await store.ensurePersonalWorkspace(account.id);
+    await ensurePersonalSeat(account);
     const workspaces = await store.listWorkspaces(account.id);
     return { account, workspaces, authMode: "ory" };
   });
@@ -326,7 +351,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   // --------------------------------------------------------------- workspaces
   app.get("/api/workspaces", async (request) => {
     const account = await principalFor(request);
-    await store.ensurePersonalWorkspace(account.id);
+    await ensurePersonalSeat(account);
     return { workspaces: await store.listWorkspaces(account.id) };
   });
 
@@ -334,6 +359,16 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const account = await principalFor(request);
     const body = z.object({ name: z.string().trim().min(1).max(80) }).parse(request.body ?? {});
     const workspace = await store.createWorkspace(account.id, body.name);
+    const outcome = await ensureSpectraOwnerSeat(store, workspace.id, account, "owner");
+    if (outcome.state !== "admitted" && outcome.state !== "noop") {
+      const tenantId = await store.getBillingTenantId(workspace.id);
+      const ref = spectraMembershipRef(workspace.id, account.id);
+      await store.deleteWorkspace(workspace.id).catch(() => undefined);
+      if (outcome.state === "limit_exceeded")
+        await cancelSpectraSeatAdmission(store, tenantId, ref, "admission_rejected").catch(() => undefined);
+      else await compensateSpectraSeatAdmission(store, tenantId, ref, "admission_failed").catch(() => undefined);
+      spectraSeatFailure(outcome);
+    }
     await store.recordAudit({ workspaceId: workspace.id, accountId: account.id, action: "workspace.created", targetType: "workspace", targetId: workspace.id });
     return reply.code(201).send({ workspace });
   });
@@ -390,6 +425,19 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       invitedBy: ctx.account.id,
       expiresAt,
     });
+    if (spectraMembershipBillingClient()) {
+      const tenantId = await store.getBillingTenantId(workspaceId);
+      const ref = spectraInvitationRef(invitation.id);
+      await enqueueSpectraInvitationAdmission(store, { workspaceId, invitationId: invitation.id, role: invitation.role });
+      const outcome = await settleSpectraSeatAdmission(store, tenantId, ref);
+      if (outcome.state !== "admitted" && outcome.state !== "noop") {
+        await store.revokeInvitation(workspaceId, invitation.id).catch(() => false);
+        if (outcome.state === "limit_exceeded")
+          await cancelSpectraSeatAdmission(store, tenantId, ref, "admission_rejected").catch(() => undefined);
+        else await compensateSpectraSeatAdmission(store, tenantId, ref, "admission_failed").catch(() => undefined);
+        spectraSeatFailure(outcome);
+      }
+    }
     await audit(ctx, "invitation.created", "invitation", invitation.id, { email: body.email.toLowerCase(), role: body.role });
     return reply.code(201).send({ invitation, token });
   });
@@ -405,8 +453,15 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     const workspaceId = idParam(params.workspaceId, "Workspace");
     const invitationId = idParam(params.invitationId, "Invitation");
     const ctx = await isOwner(request, workspaceId);
+    const managed = spectraMembershipBillingClient() !== null;
+    const ref = spectraInvitationRef(invitationId);
+    if (managed) await enqueueSpectraInvitationRelease(store, workspaceId, invitationId, "invitation_revoked");
     const removed = await store.revokeInvitation(workspaceId, invitationId);
-    if (!removed) throw notFound("Invitation");
+    if (managed)
+      await processSpectraSeatOutbox(store, { membershipRef: ref }).catch(() => undefined);
+    if (!removed) {
+      throw notFound("Invitation");
+    }
     await audit(ctx, "invitation.revoked", "invitation", invitationId);
     return { ok: true };
   });
@@ -421,8 +476,34 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     if (invitation.email.toLowerCase() !== account.email.toLowerCase()) {
       throw forbidden("This invitation was issued for a different email address");
     }
+    const managed = spectraMembershipBillingClient() !== null;
+    const priorRole = await store.getMembership(invitation.workspaceId, account.id);
+    const tenantId = managed ? await store.getBillingTenantId(invitation.workspaceId) : invitation.workspaceId;
+    const memberRef = spectraMembershipRef(invitation.workspaceId, account.id);
     const accepted = await store.acceptInvitation(invitation.id, account.id);
     if (!accepted) throw conflict("INVITATION_NOT_ACCEPTABLE", "Invitation has expired or was already accepted");
+    if (managed && !priorRole) {
+      await enqueueSpectraMemberAdmission(store, {
+        workspaceId: invitation.workspaceId,
+        accountId: account.id,
+        role: invitation.role,
+        status: "active",
+        metadata: { invitationId: invitation.id },
+      });
+      const outcome = await settleSpectraSeatAdmission(store, tenantId, memberRef);
+      if (outcome.state !== "admitted" && outcome.state !== "noop") {
+        await store.rollbackAcceptedInvitation(invitation.id, account.id).catch(() => false);
+        await store.removeMember(invitation.workspaceId, account.id).catch(() => false);
+        if (outcome.state === "limit_exceeded")
+          await cancelSpectraSeatAdmission(store, tenantId, memberRef, "admission_rejected").catch(() => undefined);
+        else await compensateSpectraSeatAdmission(store, tenantId, memberRef, "admission_failed").catch(() => undefined);
+        spectraSeatFailure(outcome);
+      }
+    }
+    if (managed) {
+      await enqueueSpectraInvitationRelease(store, invitation.workspaceId, invitation.id, "invitation_accepted");
+      await processSpectraSeatOutbox(store, { membershipRef: spectraInvitationRef(invitation.id) }).catch(() => undefined);
+    }
     await store.recordAudit({
       workspaceId: invitation.workspaceId,
       accountId: account.id,
@@ -461,7 +542,15 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     if (membership === "owner" && (await store.countOwners(workspaceId)) <= 1) {
       throw conflict("LAST_OWNER", "A workspace must keep at least one owner");
     }
-    await store.removeMember(workspaceId, accountId);
+    const managed = spectraMembershipBillingClient() !== null;
+    const memberRef = spectraMembershipRef(workspaceId, accountId);
+    if (managed) await enqueueSpectraMemberRelease(store, workspaceId, accountId, "member_removed");
+    const removedMember = await store.removeMember(workspaceId, accountId);
+    if (managed)
+      await processSpectraSeatOutbox(store, { membershipRef: memberRef }).catch(() => undefined);
+    if (!removedMember) {
+      throw notFound("Member");
+    }
     const cancelled = await store.cancelRunsByCreator(workspaceId, accountId);
     await audit(ctx, "member.removed", "member", accountId, { cancelledRuns: cancelled });
     return { ok: true, cancelledRuns: cancelled };

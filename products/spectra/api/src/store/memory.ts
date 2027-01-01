@@ -50,6 +50,8 @@ import type {
   CoreMembershipInput,
   CreateArtifactInput,
   CreateInvitationInput,
+  SeatOutboxInput,
+  SeatOutboxRecord,
   SpectraStore,
 } from "./types.js";
 
@@ -84,6 +86,7 @@ export class MemorySpectraStore implements SpectraStore {
   private readonly workspaces = new Map<string, { id: string; name: string; slug: string; kind: "personal" | "team"; personalAccountId: string | null; limits: WorkspaceLimits; createdAt: string }>();
   private readonly members = new Map<string, { workspaceId: string; accountId: string; role: WorkspaceRole; createdAt: string }>();
   private readonly invitations = new Map<string, InvitationRecord & { tokenHash: string; invitedBy: string }>();
+  private readonly seatOutbox = new Map<string, SeatOutboxRecord>();
   private readonly secrets = new Map<string, { workspaceId: string; name: string; ciphertext: string; createdBy: string | null; createdAt: string; updatedAt: string }>();
   private readonly suites = new Map<string, SuiteRecord>();
   private readonly targets = new Map<string, TargetRecord>();
@@ -357,6 +360,145 @@ export class MemorySpectraStore implements SpectraStore {
     if (!invitation || invitation.workspaceId !== workspaceId || invitation.acceptedAt) return false;
     this.invitations.delete(invitationId);
     return true;
+  }
+
+  async listExpiredInvitations(limit = 200): Promise<InvitationRecord[]> {
+    const now = Date.now();
+    return [...this.invitations.values()]
+      .filter((invitation) => !invitation.acceptedAt && Date.parse(invitation.expiresAt) <= now)
+      .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))
+      .slice(0, Math.min(500, Math.max(1, limit)))
+      .map((invitation) => this.publicInvitation(invitation));
+  }
+
+  async rollbackAcceptedInvitation(invitationId: string, accountId: string): Promise<boolean> {
+    const invitation = this.invitations.get(invitationId);
+    if (!invitation || invitation.acceptedBy !== accountId) return false;
+    invitation.acceptedAt = null;
+    invitation.acceptedBy = null;
+    return true;
+  }
+
+  async deleteWorkspace(workspaceId: string): Promise<boolean> {
+    const existed = this.workspaces.delete(workspaceId);
+    for (const [key, member] of this.members) if (member.workspaceId === workspaceId) this.members.delete(key);
+    for (const [id, invitation] of this.invitations) if (invitation.workspaceId === workspaceId) this.invitations.delete(id);
+    return existed;
+  }
+
+  async enqueueSeatOutbox(input: SeatOutboxInput): Promise<void> {
+    const key = `${input.tenantId}:${input.membershipRef}`;
+    const existing = this.seatOutbox.get(key);
+    const timestamp = nowIso();
+    if (existing) {
+      existing.workspaceId = input.workspaceId;
+      existing.action = input.action;
+      existing.status = input.status;
+      existing.role = input.role ?? null;
+      existing.sourceType = input.sourceType;
+      existing.sourceId = input.sourceId;
+      existing.reason = input.reason ?? null;
+      existing.metadata = clone(input.metadata ?? {});
+      existing.revision += 1;
+      existing.attempts = 0;
+      existing.nextAttemptAt = timestamp;
+      existing.deliveredAt = null;
+      existing.lastError = null;
+      existing.updatedAt = timestamp;
+      return;
+    }
+    this.seatOutbox.set(key, {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      tenantId: input.tenantId,
+      membershipRef: input.membershipRef,
+      action: input.action,
+      status: input.status,
+      role: input.role ?? null,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      reason: input.reason ?? null,
+      metadata: clone(input.metadata ?? {}),
+      revision: 1,
+      attempts: 0,
+      nextAttemptAt: timestamp,
+      deliveredAt: null,
+      lastError: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+  }
+
+  async getSeatOutbox(tenantId: string, membershipRef: string): Promise<SeatOutboxRecord | null> {
+    const record = this.seatOutbox.get(`${tenantId}:${membershipRef}`);
+    return record ? clone(record) : null;
+  }
+
+  async listPendingSeatOutbox(limit = 100): Promise<SeatOutboxRecord[]> {
+    const now = nowIso();
+    return [...this.seatOutbox.values()]
+      .filter((record) => !record.deliveredAt && record.nextAttemptAt <= now)
+      .sort((a, b) => a.nextAttemptAt.localeCompare(b.nextAttemptAt) || a.createdAt.localeCompare(b.createdAt))
+      .slice(0, Math.min(500, Math.max(1, limit)))
+      .map((record) => clone(record));
+  }
+
+  async markSeatOutboxDelivered(id: string, revision: number): Promise<void> {
+    for (const record of this.seatOutbox.values()) {
+      if (record.id !== id || record.revision !== revision) continue;
+      record.deliveredAt = nowIso();
+      record.attempts += 1;
+      record.lastError = null;
+      record.updatedAt = record.deliveredAt;
+    }
+  }
+
+  async markSeatOutboxFailed(id: string, revision: number, error: string, delaySeconds: number): Promise<void> {
+    for (const record of this.seatOutbox.values()) {
+      if (record.id !== id || record.revision !== revision) continue;
+      record.attempts += 1;
+      record.lastError = error.slice(0, 1000);
+      record.nextAttemptAt = new Date(Date.now() + delaySeconds * 1000).toISOString();
+      record.updatedAt = nowIso();
+    }
+  }
+
+  async markSeatOutboxLimitExceeded(id: string, revision: number): Promise<void> {
+    for (const record of this.seatOutbox.values()) {
+      if (record.id !== id || record.revision !== revision) continue;
+      record.attempts += 1;
+      record.lastError = "limit_exceeded";
+      record.nextAttemptAt = new Date(Date.now() + 3600 * 1000).toISOString();
+      record.updatedAt = nowIso();
+    }
+  }
+
+  async convertSeatOutboxToRelease(id: string, revision: number, reason: string): Promise<SeatOutboxRecord | null> {
+    for (const record of this.seatOutbox.values()) {
+      if (record.id !== id || record.revision !== revision) continue;
+      record.action = "release";
+      record.reason = reason;
+      record.revision += 1;
+      record.attempts = 0;
+      record.nextAttemptAt = nowIso();
+      record.deliveredAt = null;
+      record.lastError = null;
+      record.updatedAt = record.nextAttemptAt;
+      return clone(record);
+    }
+    return null;
+  }
+
+  async cancelSeatOutbox(id: string, revision: number, reason: string): Promise<void> {
+    for (const record of this.seatOutbox.values()) {
+      if (record.id !== id || record.revision !== revision || record.deliveredAt) continue;
+      record.action = "release";
+      record.reason = reason;
+      record.revision += 1;
+      record.deliveredAt = nowIso();
+      record.lastError = reason;
+      record.updatedAt = record.deliveredAt;
+    }
   }
 
   private secretKey(workspaceId: string, name: string) {

@@ -47,6 +47,40 @@ export interface CreateInvitationInput {
   expiresAt: string;
 }
 
+export interface SeatOutboxInput {
+  workspaceId: string;
+  tenantId: string;
+  membershipRef: string;
+  action: "admit" | "release";
+  status: "active" | "pending";
+  role?: string | null;
+  sourceType: "member" | "invitation";
+  sourceId: string;
+  reason?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface SeatOutboxRecord {
+  id: string;
+  workspaceId: string;
+  tenantId: string;
+  membershipRef: string;
+  action: "admit" | "release";
+  status: "active" | "pending";
+  role: string | null;
+  sourceType: "member" | "invitation";
+  sourceId: string;
+  reason: string | null;
+  metadata: Record<string, unknown>;
+  revision: number;
+  attempts: number;
+  nextAttemptAt: string;
+  deliveredAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CoreMembershipInput {
   orgId: string;
   name: string;
@@ -113,6 +147,17 @@ export interface SpectraStore {
   getInvitationByTokenHash(tokenHash: string): Promise<InvitationRecord | null>;
   acceptInvitation(invitationId: string, accountId: string): Promise<boolean>;
   revokeInvitation(workspaceId: string, invitationId: string): Promise<boolean>;
+  listExpiredInvitations(limit?: number): Promise<InvitationRecord[]>;
+  rollbackAcceptedInvitation(invitationId: string, accountId: string): Promise<boolean>;
+  deleteWorkspace(workspaceId: string): Promise<boolean>;
+  enqueueSeatOutbox(input: SeatOutboxInput): Promise<void>;
+  getSeatOutbox(tenantId: string, membershipRef: string): Promise<SeatOutboxRecord | null>;
+  listPendingSeatOutbox(limit?: number): Promise<SeatOutboxRecord[]>;
+  markSeatOutboxDelivered(id: string, revision: number): Promise<void>;
+  markSeatOutboxFailed(id: string, revision: number, error: string, delaySeconds: number): Promise<void>;
+  markSeatOutboxLimitExceeded(id: string, revision: number): Promise<void>;
+  convertSeatOutboxToRelease(id: string, revision: number, reason: string): Promise<SeatOutboxRecord | null>;
+  cancelSeatOutbox(id: string, revision: number, reason: string): Promise<void>;
 
   setSecret(workspaceId: string, name: string, ciphertext: string, createdBy: string | null): Promise<SecretRecord>;
   listSecrets(workspaceId: string): Promise<SecretRecord[]>;

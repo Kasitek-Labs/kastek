@@ -52,6 +52,8 @@ import type {
   CoreMembershipInput,
   CreateArtifactInput,
   CreateInvitationInput,
+  SeatOutboxInput,
+  SeatOutboxRecord,
   SpectraStore,
 } from "./types.js";
 
@@ -129,6 +131,29 @@ function mapTarget(row: Row): TargetRecord {
     kind: row.kind,
     config: row.config as TargetConfig,
     sample: row.sample,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+function mapSeatOutbox(row: Row): SeatOutboxRecord {
+  return {
+    id: String(row.id),
+    workspaceId: String(row.workspace_id),
+    tenantId: String(row.tenant_id),
+    membershipRef: String(row.membership_ref),
+    action: row.action,
+    status: row.status,
+    role: row.role ?? null,
+    sourceType: row.source_type,
+    sourceId: String(row.source_id),
+    reason: row.reason ?? null,
+    metadata: (row.metadata ?? {}) as Record<string, unknown>,
+    revision: num(row.revision),
+    attempts: num(row.attempts),
+    nextAttemptAt: iso(row.next_attempt_at),
+    deliveredAt: isoOrNull(row.delivered_at),
+    lastError: row.last_error ?? null,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
@@ -811,6 +836,146 @@ export class PostgresSpectraStore implements SpectraStore {
       [workspaceId, invitationId],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async listExpiredInvitations(limit = 200): Promise<InvitationRecord[]> {
+    const result = await this.pool.query<Row>(
+      `SELECT * FROM spectra.workspace_invitations
+        WHERE accepted_at IS NULL AND expires_at <= now()
+        ORDER BY expires_at
+        LIMIT $1`,
+      [Math.min(500, Math.max(1, limit))],
+    );
+    return result.rows.map(mapInvitation);
+  }
+
+  async rollbackAcceptedInvitation(invitationId: string, accountId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `UPDATE spectra.workspace_invitations
+          SET accepted_at=NULL, accepted_by=NULL
+        WHERE id=$1 AND accepted_by=$2 AND accepted_at IS NOT NULL`,
+      [invitationId, accountId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async deleteWorkspace(workspaceId: string): Promise<boolean> {
+    const result = await this.pool.query("DELETE FROM spectra.workspaces WHERE id = $1", [workspaceId]);
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async enqueueSeatOutbox(input: SeatOutboxInput): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO spectra.membership_seat_outbox(
+         id, workspace_id, tenant_id, membership_ref, action, status, role,
+         source_type, source_id, reason, metadata, revision, attempts,
+         next_attempt_at, created_at, updated_at
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1,0,now(),now(),now())
+       ON CONFLICT (tenant_id, membership_ref) DO UPDATE SET
+         workspace_id=EXCLUDED.workspace_id,
+         action=EXCLUDED.action,
+         status=EXCLUDED.status,
+         role=EXCLUDED.role,
+         source_type=EXCLUDED.source_type,
+         source_id=EXCLUDED.source_id,
+         reason=EXCLUDED.reason,
+         metadata=EXCLUDED.metadata,
+         revision=spectra.membership_seat_outbox.revision+1,
+         attempts=0,
+         next_attempt_at=now(),
+         delivered_at=NULL,
+         last_error=NULL,
+         updated_at=now()`,
+      [
+        randomUUID(),
+        input.workspaceId,
+        input.tenantId,
+        input.membershipRef,
+        input.action,
+        input.status,
+        input.role ?? null,
+        input.sourceType,
+        input.sourceId,
+        input.reason ?? null,
+        JSON.stringify(input.metadata ?? {}),
+      ],
+    );
+  }
+
+  async getSeatOutbox(tenantId: string, membershipRef: string): Promise<SeatOutboxRecord | null> {
+    const row = (
+      await this.pool.query<Row>(
+        `SELECT * FROM spectra.membership_seat_outbox
+          WHERE tenant_id=$1 AND membership_ref=$2`,
+        [tenantId, membershipRef],
+      )
+    ).rows[0];
+    return row ? mapSeatOutbox(row) : null;
+  }
+
+  async listPendingSeatOutbox(limit = 100): Promise<SeatOutboxRecord[]> {
+    const result = await this.pool.query<Row>(
+      `SELECT * FROM spectra.membership_seat_outbox
+        WHERE delivered_at IS NULL AND next_attempt_at <= now()
+        ORDER BY next_attempt_at, created_at
+        LIMIT $1`,
+      [Math.min(500, Math.max(1, limit))],
+    );
+    return result.rows.map(mapSeatOutbox);
+  }
+
+  async markSeatOutboxDelivered(id: string, revision: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE spectra.membership_seat_outbox
+          SET delivered_at=now(), attempts=attempts+1, last_error=NULL, updated_at=now()
+        WHERE id=$1 AND revision=$2`,
+      [id, revision],
+    );
+  }
+
+  async markSeatOutboxFailed(id: string, revision: number, error: string, delaySeconds: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE spectra.membership_seat_outbox
+          SET attempts=attempts+1,
+              next_attempt_at=now()+($3::int * interval '1 second'),
+              last_error=$4, updated_at=now()
+        WHERE id=$1 AND revision=$2`,
+      [id, revision, Math.max(1, Math.round(delaySeconds)), error.slice(0, 1000)],
+    );
+  }
+
+  async markSeatOutboxLimitExceeded(id: string, revision: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE spectra.membership_seat_outbox
+          SET attempts=attempts+1, last_error='limit_exceeded',
+              next_attempt_at=now()+interval '1 hour', updated_at=now()
+        WHERE id=$1 AND revision=$2`,
+      [id, revision],
+    );
+  }
+
+  async convertSeatOutboxToRelease(id: string, revision: number, reason: string): Promise<SeatOutboxRecord | null> {
+    const row = (
+      await this.pool.query<Row>(
+        `UPDATE spectra.membership_seat_outbox
+            SET action='release', reason=$3, revision=revision+1, attempts=0,
+                next_attempt_at=now(), delivered_at=NULL, last_error=NULL, updated_at=now()
+          WHERE id=$1 AND revision=$2
+          RETURNING *`,
+        [id, revision, reason],
+      )
+    ).rows[0];
+    return row ? mapSeatOutbox(row) : null;
+  }
+
+  async cancelSeatOutbox(id: string, revision: number, reason: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE spectra.membership_seat_outbox
+          SET action='release', reason=$3, revision=revision+1,
+              delivered_at=now(), last_error=$3, updated_at=now()
+        WHERE id=$1 AND revision=$2 AND delivered_at IS NULL`,
+      [id, revision, reason],
+    );
   }
 
   async setSecret(workspaceId: string, name: string, ciphertext: string, createdBy: string | null): Promise<SecretRecord> {
