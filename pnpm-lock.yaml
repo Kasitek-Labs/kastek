@@ -2587,7 +2587,7 @@ packages:
     version: 0.2.0
 
   '@kasitek/evals-host@file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz':
-    resolution: {integrity: sha512-NKfEVHzuVMuQHvIT2e9DIN+Smdv5VPcZJziONU4knjGxrVtVSCPP3EYcFTnFLobP7k2P9sVK4dVfmCrxncEPoA==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
+    resolution: {integrity: sha512-3lL0Xe7y7ivki2XQHp4Qwxpaht0Kzmr/IYIaq7LkHL/R4l5khlsdbYoJ2+BUAm4DWP3LwlCaYaR47OHk3Ek4Uw==, tarball: file:products/spectra/vendor/kasitek-evals-host-0.2.0.tgz}
     version: 0.2.0
 
   '@kasitek/evals-targets@file:products/spectra/vendor/kasitek-evals-targets-0.2.0.tgz':
