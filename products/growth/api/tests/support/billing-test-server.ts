@@ -25,6 +25,7 @@ function snapshot(
   tenantId: string,
   featureOverrides?: Record<string, boolean>,
   accessOverride?: BillingEntitlementSnapshot["access"],
+  connectedChannelLimit?: number,
 ): BillingEntitlementSnapshot {
   const issuedAt = new Date();
   return {
@@ -70,7 +71,7 @@ function snapshot(
     ),
     limits: {
       "platform.limit.seats": 3,
-      "limit.connected_channels": 1,
+      "limit.connected_channels": connectedChannelLimit ?? 1,
       "limit.agent_deployments": 1_000_000,
       "limit.campaign_recipients": 1_000_000,
       "limit.social_publishes": 1_000_000,
@@ -115,6 +116,7 @@ export async function startBillingFixture(): Promise<{
       body: Record<string, unknown>;
     }>;
     accessOverrides: Map<string, BillingEntitlementSnapshot["access"]>;
+    channelLimits: Map<string, number>;
   };
   close(): Promise<void>;
 }> {
@@ -146,6 +148,7 @@ export async function startBillingFixture(): Promise<{
   }> = [];
   const featureOverrides = new Map<string, Record<string, boolean>>();
   const accessOverrides = new Map<string, BillingEntitlementSnapshot["access"]>();
+  const channelLimits = new Map<string, number>();
   const server: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const chunks: Buffer[] = [];
@@ -172,6 +175,7 @@ export async function startBillingFixture(): Promise<{
         tenantId,
         featureOverrides.get(tenantId),
         accessOverrides.get(tenantId),
+        channelLimits.get(tenantId),
       );
       return send({
         snapshot: value,
@@ -537,7 +541,13 @@ export async function startBillingFixture(): Promise<{
     throw new Error("Billing fixture failed to listen");
   return {
     url: `http://127.0.0.1:${address.port}`,
-    state: { reservations: countReservations, requests, featureOverrides, accessOverrides },
+    state: {
+      reservations: countReservations,
+      requests,
+      featureOverrides,
+      accessOverrides,
+      channelLimits,
+    },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
