@@ -273,6 +273,7 @@ export function registerBillingServiceRoutes(
         orgId: org,
         balance: numberValue(snapshot.credits.balance),
         reservedBalance: numberValue(snapshot.credits.reserved),
+        frozenBalance: numberValue(snapshot.credits.frozen),
         availableBalance: numberValue(snapshot.credits.available),
         grants,
         ledger,

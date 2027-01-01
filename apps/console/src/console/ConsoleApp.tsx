@@ -144,6 +144,7 @@ interface ConsoleAppProps {
   activeOrgId?: string | null
   banner?: ConsoleBanner | null
   onRetry?: () => void
+  returnTo?: string | null
 }
 
 type PopupType = 'products' | 'org' | null
@@ -303,6 +304,7 @@ export function ConsoleApp({
   activeOrgId = null,
   banner = null,
   onRetry,
+  returnTo = null,
 }: ConsoleAppProps) {
   const [page, setPage] = React.useState<Page>(
     () => pageFromHash(typeof window === 'undefined' ? '' : window.location.hash) ?? 'Products & access',
@@ -1101,6 +1103,16 @@ export function ConsoleApp({
             <ChevronRight aria-hidden="true" />
             <span className="muted">{groupForPage(page)}</span>
             <i aria-hidden="true" />
+            {returnTo ? (
+              <a
+                className="btn"
+                href={returnTo}
+                aria-label="Return to product"
+                rel="noreferrer"
+              >
+                Back
+              </a>
+            ) : null}
             {config.mode === 'demo' ? (
               <span className="demo-badge" data-testid="demo-badge">
                 <span className="demo-full">Local demo</span>

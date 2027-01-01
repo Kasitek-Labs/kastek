@@ -401,6 +401,13 @@ async function startLiveFixture() {
       subject: 'sub-member',
       memberships: [{ orgId: 'org-a', role: 'MEMBER' }],
     },
+    newcomer: {
+      id: 'u_newcomer',
+      name: 'New Customer',
+      email: 'new-customer@kasitek.test',
+      subject: 'sub-newcomer',
+      memberships: [],
+    },
   }
   const orgs = {
     'org-a': {
@@ -465,9 +472,33 @@ async function startLiveFixture() {
             billingAccountId: 'acct_a',
             payerOrganizationId: 'org-a',
           },
+          creditNotes: [
+            {
+              id: 'cn_a_1',
+              creditNoteNumber: 'CN-2027-000001',
+              invoiceId: 'inv_a',
+              kind: 'refund',
+              status: 'issued',
+              currency: 'ZAR',
+              subtotalMinor: '49900',
+              taxMinor: '0',
+              totalMinor: '49900',
+              reason: 'Refund processed',
+              provider: 'paystack',
+              providerReference: 'rf_fixture_1',
+              issuedAt: '2026-12-15T00:00:00.000Z',
+            },
+          ],
         },
       ],
-      wallet: { available: '27900000', reserved: '500000', expiringAvailable: '17900000', purchasedAvailable: '10000000' },
+      wallet: {
+        balance: '28400000',
+        available: '26900000',
+        reserved: '500000',
+        frozen: '1000000',
+        expiringAvailable: '16900000',
+        purchasedAvailable: '10000000',
+      },
       meters: [
         { key: 'social_publishes', product: 'growth', name: 'social_publishes', used: 2, limit: 50 },
         { key: 'web_search', product: 'agents', name: 'web_search', used: 3, limit: 250 },
@@ -498,7 +529,14 @@ async function startLiveFixture() {
       scheduledPlanKey: null,
       scheduledPlanName: null,
       invoices: [],
-      wallet: { available: '1000000', reserved: '0', expiringAvailable: '1000000', purchasedAvailable: '0' },
+      wallet: {
+        balance: '1000000',
+        available: '1000000',
+        reserved: '0',
+        frozen: '0',
+        expiringAvailable: '1000000',
+        purchasedAvailable: '0',
+      },
       meters: [],
       spendCaps: [],
       activations: [
@@ -584,6 +622,7 @@ async function startLiveFixture() {
     resends: 0,
     requests: [],
     orgs,
+    failNextOrgCreate: false,
   }
   let base = ''
   const signIdToken = (claims) => {
@@ -753,11 +792,69 @@ async function startLiveFixture() {
     if (url.pathname === '/api/orgs' && request.method === 'GET') {
       const user = tokenUser(request)
       if (!user) return send(401, { error: 'Unauthorized' })
-      const memberships = user.memberships.map((membership) => {
-        const org = state.orgs[membership.orgId]
-        return { ...org, role: membership.role, members: undefined, invitations: undefined }
-      })
+      const memberships = user.memberships
+        .map((membership) => {
+          const org = state.orgs[membership.orgId]
+          if (!org) return null
+          return { ...org, role: membership.role, members: undefined, invitations: undefined }
+        })
+        .filter(Boolean)
       return send(200, { orgs: memberships, activeOrgId: memberships[0]?.id ?? null })
+    }
+    if (url.pathname === '/api/orgs' && request.method === 'POST') {
+      const user = tokenUser(request)
+      if (!user) return send(401, { error: 'Unauthorized' })
+      if (state.failNextOrgCreate) {
+        state.failNextOrgCreate = false
+        return send(503, { error: 'Billing service is unavailable' })
+      }
+      const name = String(body.name ?? '').trim()
+      if (!name) return send(400, { error: 'Organisation name is required' })
+      const id = `org_new_${Object.keys(state.orgs).length + 1}`
+      const org = {
+        id,
+        name,
+        slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || id,
+        ownerId: user.id,
+        members: [
+          {
+            id: `m_${id}_1`,
+            orgId: id,
+            userId: user.id,
+            name: user.name,
+            email: user.email,
+            role: 'OWNER',
+          },
+        ],
+        invitations: [],
+        planKey: 'kasitek-free',
+        planName: 'Free',
+        subscriptionId: `sub_${id}`,
+        provider: null,
+        cancelAtPeriodEnd: false,
+        scheduledPlanKey: null,
+        scheduledPlanName: null,
+        invoices: [],
+        wallet: {
+          balance: '0',
+          available: '0',
+          reserved: '0',
+          frozen: '0',
+          expiringAvailable: '0',
+          purchasedAvailable: '0',
+        },
+        meters: [],
+        spendCaps: [],
+        activations: [
+          { product: 'growth', name: 'Ripple', status: 'included_unclaimed', tenants: [] },
+          { product: 'agents', name: 'Nexus', status: 'included_unclaimed', tenants: [] },
+          { product: 'agency', name: 'Vessel', status: 'included_unclaimed', tenants: [] },
+          { product: 'spectra', name: 'Spectra', status: 'included_unclaimed', tenants: [] },
+        ],
+      }
+      state.orgs[id] = org
+      user.memberships.push({ orgId: id, role: 'OWNER' })
+      return send(201, { org: { ...org, members: undefined, invitations: undefined } })
     }
     const orgMatch = /^\/api\/orgs\/([^/]+)(?:\/(members|invitations)(?:\/([^/]+))?)?$/.exec(url.pathname)
     if (orgMatch) {
@@ -852,14 +949,18 @@ async function startLiveFixture() {
       if (url.pathname === '/api/billing/credits' && request.method === 'GET') {
         return send(200, {
           credits: {
+            balance: org.wallet.balance,
             available: org.wallet.available,
             reserved: org.wallet.reserved,
+            frozen: org.wallet.frozen,
             expiringAvailable: org.wallet.expiringAvailable,
             purchasedAvailable: org.wallet.purchasedAvailable,
           },
           account: {
+            balance: Number(org.wallet.balance),
             availableBalance: Number(org.wallet.available),
             reservedBalance: Number(org.wallet.reserved),
+            frozenBalance: Number(org.wallet.frozen),
             grants: [],
           },
         })
@@ -1114,7 +1215,11 @@ async function verifyLiveJourney(consolePort) {
     // Usage: wallet split, meters by product and spend-cap write.
     await page.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Usage', exact: true }).click()
     await page.getByRole('heading', { level: 1, name: 'Usage' }).waitFor()
-    assert.match(await page.locator('#page').innerText(), /\$27\.90[\s\S]*\$17\.90[\s\S]*\$10\.00[\s\S]*\$0\.50/)
+    assert.match(
+      await page.getByTestId('wallet-equation').innerText(),
+      /\$28\.40 balance[\s\S]*\$0\.50 reserved[\s\S]*\$1\.00 frozen[\s\S]*\$26\.90 available/,
+    )
+    assert.match(await page.locator('#page').innerText(), /Balance[\s\S]*Reserved \(in flight\)[\s\S]*Frozen \(disputed\)[\s\S]*Available/)
     assert.match(await page.locator('#page').innerText(), /Ripple[\s\S]*Published content[\s\S]*Nexus[\s\S]*Managed web searches/i)
     await page.locator('.cap-form input[type="number"]').fill('25')
     await page.getByRole('button', { name: 'Save cap' }).click()
@@ -1131,6 +1236,12 @@ async function verifyLiveJourney(consolePort) {
     await invoiceDialog.waitFor()
     await invoiceDialog.getByText('ref_initial').waitFor()
     assert.match(await invoiceDialog.innerText(), /KasiTek[\s\S]*Sandbox Org A[\s\S]*Pro — one billing period[\s\S]*R\s*1\s*299/)
+    const creditNotes = invoiceDialog.getByTestId('invoice-credit-notes')
+    await creditNotes.waitFor()
+    assert.match(
+      await creditNotes.innerText(),
+      /CN-2027-000001[\s\S]*refund · issued[\s\S]*Refund processed[\s\S]*paystack · rf_fixture_1[\s\S]*R\s*499/,
+    )
     const downloadPromise = page.waitForEvent('download')
     await invoiceDialog.getByRole('button', { name: 'Download PDF' }).click()
     const download = await downloadPromise
@@ -1153,6 +1264,20 @@ async function verifyLiveJourney(consolePort) {
     assert.doesNotMatch(await page.locator('#page').innerText(), /KS-2027-000001/)
     await page.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Subscriptions', exact: true }).click()
     await page.waitForFunction(() => document.querySelector('.billing-current')?.textContent?.includes('Free'), null, { timeout: 15000 })
+    assert.match(page.url(), /[?&]org=org-b(?:[&#]|$)/)
+
+    // Product deep links preserve the selected organization and return destination.
+    const returnDestination = 'https://nexus.kasitek.co.za/usage?workspace=ws-a'
+    await page.goto(
+      `${consoleUrl}?org=org-b&return=${encodeURIComponent(returnDestination)}`,
+      { waitUntil: 'load' },
+    )
+    await page.getByRole('heading', { level: 1, name: 'Products & access' }).waitFor({ timeout: 15000 })
+    assert.match(await page.locator('#org').innerText(), /Sandbox Org B/)
+    assert.equal(
+      await page.getByRole('link', { name: 'Return to product' }).getAttribute('href'),
+      returnDestination,
+    )
 
     // Ordinary member sees read-only billing and can still read/download invoices.
     await context.close()
@@ -1191,6 +1316,40 @@ async function verifyLiveJourney(consolePort) {
       assert.deepEqual(memberErrors, [])
     } finally {
       await memberContext.close()
+    }
+
+    // A newly signed-up user with no organizations creates the first one.
+    fixture.setUser('newcomer')
+    const newcomerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const newcomerPage = await newcomerContext.newPage()
+    const newcomerErrors = collectErrors(newcomerPage)
+    try {
+      await newcomerPage.goto(consoleUrl, { waitUntil: 'load' })
+      await newcomerPage.getByTestId('gate-sign-in').waitFor()
+      await newcomerPage.getByRole('button', { name: 'Sign in' }).click()
+      await newcomerPage.getByTestId('onboarding-first-organisation').waitFor({ timeout: 15000 })
+      await newcomerPage.getByRole('heading', { level: 1, name: 'Create your organisation' }).waitFor()
+      assert.equal(await newcomerPage.getByText('Loading Console').count(), 0)
+      await newcomerPage.getByRole('button', { name: 'Create organisation' }).click()
+      await newcomerPage.getByText('Enter an organisation name').waitFor()
+      const orgInput = newcomerPage.getByLabel('Organisation name')
+      await orgInput.fill('Customer One')
+      fixture.state.failNextOrgCreate = true
+      await newcomerPage.getByRole('button', { name: 'Create organisation' }).click()
+      await newcomerPage.getByText('Billing service is unavailable').waitFor()
+      assert.equal(await orgInput.inputValue(), 'Customer One')
+      await newcomerPage.getByRole('button', { name: 'Try again' }).click()
+      await newcomerPage.getByRole('heading', { level: 1, name: 'Products & access' }).waitFor({ timeout: 15000 })
+      assert.match(await newcomerPage.locator('#org').innerText(), /Customer One/)
+      await newcomerPage.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Members', exact: true }).click()
+      await newcomerPage.getByRole('heading', { level: 1, name: 'Members' }).waitFor()
+      assert.match(await newcomerPage.locator('#page').innerText(), /New Customer[\s\S]*Owner/)
+      await newcomerPage.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Usage', exact: true }).click()
+      await newcomerPage.getByRole('heading', { level: 1, name: 'Usage' }).waitFor()
+      assert.match(await newcomerPage.getByTestId('wallet-equation').innerText(), /\$0\.00 balance[\s\S]*\$0\.00 available/)
+      assert.deepEqual(newcomerErrors, [])
+    } finally {
+      await newcomerContext.close()
     }
     assert.deepEqual(errors, [])
   } finally {

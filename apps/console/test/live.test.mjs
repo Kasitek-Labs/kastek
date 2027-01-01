@@ -5,6 +5,7 @@ import {
   createConsoleApiClient,
   exchangeConsoleSession,
   revokeConsoleSession,
+  validateOrganisationName,
 } from '../src/lib/billing-data.ts'
 
 function jsonResponse(value, status = 200) {
@@ -127,12 +128,20 @@ test('live client sends Bearer and verified organization headers without cookies
     if (path === '/api/billing/credits') {
       return jsonResponse({
         credits: {
+          balance: '28400000',
           available: '27900000',
           reserved: '500000',
+          frozen: '0',
           expiringAvailable: '17900000',
           purchasedAvailable: '10000000',
         },
-        account: { availableBalance: 27900000, reservedBalance: 500000, grants: [] },
+        account: {
+          balance: 28400000,
+          availableBalance: 27900000,
+          reservedBalance: 500000,
+          frozenBalance: 0,
+          grants: [],
+        },
       })
     }
     if (path === '/api/billing/credit-packs') return jsonResponse({ packs: [] })
@@ -155,8 +164,10 @@ test('live client sends Bearer and verified organization headers without cookies
     assert.equal(hub.orgId, 'org-a')
     assert.equal(hub.subscription?.provider, 'paystack')
     assert.equal(hub.invoices[0]?.id, 'inv_a')
+    assert.equal(hub.wallet.balanceMicroUsd, 28_400_000)
     assert.equal(hub.wallet.availableMicroUsd, 27_900_000)
     assert.equal(hub.wallet.reservedMicroUsd, 500_000)
+    assert.equal(hub.wallet.frozenMicroUsd, 0)
     assert.equal(hub.wallet.purchasedMicroUsd, 10_000_000)
     assert.equal(hub.wallet.expiringMicroUsd, 17_900_000)
     assert.equal(hub.meters.length, 2)
@@ -208,6 +219,23 @@ test('live client covers checkout verification, manage link, invoice PDF and res
           periodEnd: null,
           provider: 'paystack',
           paymentReference: 'ref_1',
+          creditNotes: [
+            {
+              id: 'cn_1',
+              creditNoteNumber: 'CN-2027-000001',
+              invoiceId: 'inv_a',
+              kind: 'refund',
+              status: 'issued',
+              currency: 'ZAR',
+              subtotalMinor: '24950',
+              taxMinor: '0',
+              totalMinor: '24950',
+              reason: 'Refund processed',
+              provider: 'paystack',
+              providerReference: 'rf_1',
+              issuedAt: '2027-01-02T00:00:00.000Z',
+            },
+          ],
           lines: [
             {
               id: 'line_1',
@@ -254,6 +282,11 @@ test('live client covers checkout verification, manage link, invoice PDF and res
     assert.equal(detail.invoiceNumber, 'KS-2027-000001')
     assert.equal(detail.paymentReference, 'ref_1')
     assert.equal(detail.lines[0]?.amountMinor, 129900)
+    assert.equal(detail.creditNotes.length, 1)
+    assert.equal(detail.creditNotes[0]?.creditNoteNumber, 'CN-2027-000001')
+    assert.equal(detail.creditNotes[0]?.kind, 'refund')
+    assert.equal(detail.creditNotes[0]?.totalMinor, 24950)
+    assert.equal(detail.creditNotes[0]?.providerReference, 'rf_1')
 
     const packCheckout = await client.checkoutCreditPack('org-a', 'kasitek-credits-10usd', 'http://127.0.0.1:5180/?payment=complete')
     assert.equal(packCheckout.authorizationUrl, 'https://paystack.test/checkout')
@@ -330,6 +363,71 @@ test('organization loading keeps partial data when one section fails', async () 
     assert.equal(result.members[0]?.role, 'OWNER')
     assert.deepEqual(result.invitations, [])
     assert.equal(result.errors.invitations, 'Admin or Owner role required')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('first organization onboarding validates names and maps frozen wallet balances', async () => {
+  assert.deepEqual(validateOrganisationName('Acme'), { ok: true, value: 'Acme' })
+  assert.equal(validateOrganisationName('').ok, false)
+  assert.equal(validateOrganisationName('   ').ok, false)
+  assert.equal(validateOrganisationName('!!!').ok, false)
+  assert.equal(validateOrganisationName('a'.repeat(81)).ok, false)
+  assert.equal(validateOrganisationName('a'.repeat(80)).ok, true)
+  const calls = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init })
+    const path = new URL(String(url)).pathname
+    if (path === '/api/orgs' && init.method === 'POST') {
+      return new Response(
+        JSON.stringify({ org: { id: 'org_new', name: 'Acme', slug: 'acme' } }),
+        { status: 201, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    if (path === '/api/billing/credits') {
+      return jsonResponse({
+        credits: {
+          balance: '28400000',
+          available: '26900000',
+          reserved: '500000',
+          frozen: '1000000',
+          expiringAvailable: '16900000',
+          purchasedAvailable: '10000000',
+        },
+        account: {
+          balance: 28400000,
+          availableBalance: 26900000,
+          reservedBalance: 500000,
+          frozenBalance: 1000000,
+          grants: [],
+        },
+      })
+    }
+    if (path === '/api/billing/console-summary') return jsonResponse({ orgId: 'org_new', products: [], invoices: [], meters: [] })
+    if (path === '/api/billing/plans') return jsonResponse({ plans: [] })
+    if (path === '/api/billing/credit-packs') return jsonResponse({ packs: [] })
+    if (path === '/api/billing/spend-caps') return jsonResponse({ caps: [] })
+    if (path === '/api/billing/activations') return jsonResponse({ activations: [] })
+    return jsonResponse({ error: 'not found' }, 404)
+  }
+  try {
+    const client = createConsoleApiClient('http://core.test', 'token')
+    const created = await client.createOrganization('Acme')
+    assert.equal(created.id, 'org_new')
+    assert.equal(created.name, 'Acme')
+    const createCall = calls[0]
+    assert.equal(createCall.init.method, 'POST')
+    assert.equal(createCall.init.headers.authorization, 'Bearer token')
+    assert.equal(createCall.init.headers['x-kasitek-org-id'], undefined)
+    assert.equal(createCall.init.credentials, 'omit')
+    assert.deepEqual(JSON.parse(createCall.init.body), { name: 'Acme' })
+    const hub = await client.loadBillingHub('org_new', 'Acme')
+    assert.equal(hub.wallet.balanceMicroUsd, 28_400_000)
+    assert.equal(hub.wallet.reservedMicroUsd, 500_000)
+    assert.equal(hub.wallet.frozenMicroUsd, 1_000_000)
+    assert.equal(hub.wallet.availableMicroUsd, 26_900_000)
   } finally {
     globalThis.fetch = originalFetch
   }

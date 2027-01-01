@@ -117,6 +117,10 @@ body{background:var(--background)}
 .gate-skeleton.short{width:64%}
 .gate-skeleton.tall{height:38px;border-radius:9px;margin-top:20px}
 .gate-code{font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+.gate-field{display:flex;flex-direction:column;gap:6px;margin:14px 0 0}
+.gate-field input{width:100%;padding:10px 12px}
+.gate-field-error{color:#ffb4b4;font-size:13px;margin:8px 0 0}
+.gate-card form .gate-error{margin-top:14px}
 
 @media(max-width:690px){
   .demo-full{display:none}
@@ -164,6 +168,10 @@ body{background:var(--background)}
 .wallet-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
 .wallet-stat{display:flex;flex-direction:column;gap:3px}
 .wallet-stat b{font-size:18px;letter-spacing:-.4px}
+.wallet-equation{display:block;margin-top:14px;font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+.invoice-credit-notes{border-top:1px solid var(--border);margin-top:14px;padding-top:14px;display:flex;flex-direction:column;gap:12px}
+.invoice-credit-notes h2{font-size:15px}
+.credit-note{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:0}
 .meter-section{border-top:1px solid var(--border)}
 .meter-section:first-of-type{border-top:none}
 .meter-group-title{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:12px 20px 4px}

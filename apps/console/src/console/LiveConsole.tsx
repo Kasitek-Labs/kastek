@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { LogOut } from 'lucide-react'
 import { Skeleton } from '@kasitek-labs/ui/skeleton'
-import type { ConsoleConfig } from '../lib/config'
+import { isSafeHttpUrl, type ConsoleConfig } from '../lib/config'
 import {
   ConsoleApiError,
   createConsoleApiClient,
@@ -22,6 +22,7 @@ import {
   writeStoredOrgId,
 } from '../lib/session'
 import { ConsoleApp, type ConsoleActions, type ConsoleBanner } from './ConsoleApp'
+import { FirstOrganisationOnboarding } from './Onboarding'
 import type { DemoPerson, DemoState, Role } from '../lib/model'
 
 const PERSON_COLORS = ['#ffd1ae', '#bfaeff', '#85e0c4', '#efaaba', '#aecfff', '#f0dc91']
@@ -52,6 +53,36 @@ function errorText(cause: unknown, fallback: string): string {
 
 function isSessionExpired(cause: unknown): boolean {
   return cause instanceof ConsoleApiError && cause.status === 401
+}
+
+function queryOrgId(): string | null {
+  if (typeof window === 'undefined') return null
+  const value = new URLSearchParams(window.location.search).get('org')?.trim()
+  return value || null
+}
+
+function queryReturnDestination(): string | null {
+  if (typeof window === 'undefined') return null
+  const raw = new URLSearchParams(window.location.search).get('return')?.trim()
+  if (!raw || !isSafeHttpUrl(raw)) return null
+  return new URL(raw).toString()
+}
+
+function selectOrgId(
+  result: { orgs: OrganizationMembership[]; activeOrgId: string | null },
+  subject: string,
+  preferredId?: string | null,
+): string | null {
+  const deepLink = queryOrgId()
+  const stored = subject ? readStoredOrgId(subject) : null
+  return (
+    result.orgs.find((org) => org.id === preferredId)?.id ??
+    result.orgs.find((org) => org.id === deepLink)?.id ??
+    result.orgs.find((org) => org.id === stored)?.id ??
+    (result.activeOrgId && result.orgs.some((org) => org.id === result.activeOrgId)
+      ? result.activeOrgId
+      : result.orgs[0]?.id ?? null)
+  )
 }
 
 export function LiveConsole({
@@ -85,6 +116,10 @@ export function LiveConsole({
   const [verifyAttempt, setVerifyAttempt] = React.useState(0)
   const [refreshTick, setRefreshTick] = React.useState(0)
   const [loading, setLoading] = React.useState(true)
+  const [creatingOrg, setCreatingOrg] = React.useState(false)
+  const [onboardingError, setOnboardingError] = React.useState<string | null>(null)
+  const [pendingCreatedOrgId, setPendingCreatedOrgId] = React.useState<string | null>(null)
+  const returnTo = React.useMemo(() => queryReturnDestination(), [])
   const requestSequence = React.useRef(0)
   const verifiedReference = React.useRef<string | null>(null)
   const loadedOrgRef = React.useRef<string | null>(null)
@@ -154,13 +189,9 @@ export function LiveConsole({
       .then((result) => {
         if (!active) return
         setOrgs(result.orgs)
-        const stored = subject ? readStoredOrgId(subject) : null
-        const selected =
-          result.orgs.find((org) => org.id === stored)?.id ??
-          (result.activeOrgId && result.orgs.some((org) => org.id === result.activeOrgId)
-            ? result.activeOrgId
-            : result.orgs[0]?.id ?? null)
+        const selected = selectOrgId(result, subject)
         setActiveOrgId(selected)
+        if (selected && subject) writeStoredOrgId(subject, selected)
         if (!selected) {
           setBilling(null)
           setOrgData(null)
@@ -292,13 +323,103 @@ export function LiveConsole({
     await onSignOut()
   }, [apiUrl, sessionToken, onSignOut])
 
+  async function applyCreatedOrganisationList(createdId: string): Promise<void> {
+    if (!client) throw new Error('Session is not ready')
+    const result = await client.listOrganizations()
+    if (!result.orgs.some((org) => org.id === createdId)) {
+      throw new Error('Organisation created but could not be loaded')
+    }
+    setOrgs(result.orgs)
+    const selected = selectOrgId(result, subject, createdId)
+    if (!selected) throw new Error('Organisation created but could not be loaded')
+    if (subject) writeStoredOrgId(subject, selected)
+    setActiveOrgId(selected)
+    setPendingCreatedOrgId(null)
+    setOnboardingError(null)
+  }
+
+  async function createFirstOrganisation(name: string): Promise<void> {
+    if (!client || creatingOrg) return
+    setCreatingOrg(true)
+    setOnboardingError(null)
+    let createdId: string
+    try {
+      const created = await client.createOrganization(name)
+      createdId = created.id
+    } catch (cause) {
+      if (failSession(cause, 'Could not create organisation')) {
+        setCreatingOrg(false)
+        return
+      }
+      if (cause instanceof ConsoleApiError && cause.retryable) {
+        try {
+          const recovered = await client.listOrganizations()
+          const match = recovered.orgs.find(
+            (org) => org.name.trim().toLowerCase() === name.trim().toLowerCase(),
+          )
+          if (match) {
+            setOrgs(recovered.orgs)
+            if (subject) writeStoredOrgId(subject, match.id)
+            setActiveOrgId(match.id)
+            setOnboardingError(null)
+            setCreatingOrg(false)
+            return
+          }
+        } catch {
+          // Fall through to the original create error.
+        }
+      }
+      setOnboardingError(errorText(cause, 'Could not create organisation'))
+      setCreatingOrg(false)
+      return
+    }
+    setPendingCreatedOrgId(createdId)
+    try {
+      await applyCreatedOrganisationList(createdId)
+      loadedOrgRef.current = null
+      setLoading(true)
+    } catch (cause) {
+      if (failSession(cause, 'Organisation created but could not load Console')) {
+        setCreatingOrg(false)
+        return
+      }
+      setOnboardingError(errorText(cause, 'Organisation created but could not load Console'))
+    } finally {
+      setCreatingOrg(false)
+    }
+  }
+
+  async function recoverCreatedOrganisation(): Promise<void> {
+    if (!client || !pendingCreatedOrgId || creatingOrg) return
+    setCreatingOrg(true)
+    setOnboardingError(null)
+    try {
+      await applyCreatedOrganisationList(pendingCreatedOrgId)
+      loadedOrgRef.current = null
+      setLoading(true)
+    } catch (cause) {
+      if (!failSession(cause, 'Organisation created but could not load Console')) {
+        setOnboardingError(
+          errorText(cause, 'Organisation created but could not load Console'),
+        )
+      }
+    } finally {
+      setCreatingOrg(false)
+    }
+  }
+
   const startCheckout = React.useCallback(
     async (
       run: (orgId: string, returnUrl: string) => Promise<{ authorizationUrl: string }>,
       returnHash: string,
     ) => {
       if (!client || !activeOrgId) throw new Error('Organisation is not loaded')
-      const returnUrl = `${window.location.origin}/?payment=complete`
+      const params = new URLSearchParams({
+        org: activeOrgId,
+        payment: 'complete',
+      })
+      if (returnTo) params.set('return', returnTo)
+      const returnUrl = `${window.location.origin}/?${params.toString()}`
       const result = await run(activeOrgId, returnUrl)
       try {
         window.sessionStorage.setItem('kasitek.console.return', returnHash)
@@ -307,7 +428,7 @@ export function LiveConsole({
       }
       window.location.assign(result.authorizationUrl)
     },
-    [client, activeOrgId],
+    [client, activeOrgId, returnTo],
   )
 
   const actions = React.useMemo<ConsoleActions>(
@@ -382,6 +503,13 @@ export function LiveConsole({
       switchOrg: (orgId: string) => {
         if (orgId === activeOrgId) return
         if (subject) writeStoredOrgId(subject, orgId)
+        const params = new URLSearchParams(window.location.search)
+        params.set('org', orgId)
+        window.history.replaceState(
+          {},
+          '',
+          `${window.location.pathname}?${params.toString()}${window.location.hash}`,
+        )
         setActiveOrgId(orgId)
       },
       signOut: handleSignOut,
@@ -580,6 +708,20 @@ export function LiveConsole({
     )
   }
 
+  if (!loading && !loadError && !billing && !activeOrgId && orgs.length === 0) {
+    return (
+      <FirstOrganisationOnboarding
+        userEmail={userEmail}
+        creating={creatingOrg}
+        error={onboardingError}
+        recoveryPending={pendingCreatedOrgId !== null}
+        onCreate={createFirstOrganisation}
+        onRetryLoad={recoverCreatedOrganisation}
+        onSignOut={handleSignOut}
+      />
+    )
+  }
+
   if (loading || !billing || !orgData) {
     return (
       <div className="gate">
@@ -607,6 +749,7 @@ export function LiveConsole({
       activeOrgId={activeOrgId}
       banner={banner}
       onRetry={refresh}
+      returnTo={returnTo}
     />
   )
 }

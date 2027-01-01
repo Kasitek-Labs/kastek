@@ -73,6 +73,16 @@ async function setupSchema(url: string) {
         "acceptedAt" timestamp, "revokedAt" timestamp,
         "createdAt" timestamp DEFAULT NOW(), "updatedAt" timestamp DEFAULT NOW()
       );
+      CREATE TABLE "BillingSeatOutbox"(
+        id text PRIMARY KEY, "tenantId" text, "membershipRef" text,
+        action text, status text, role text, "sourceType" text,
+        "sourceId" text, reason text, metadata jsonb DEFAULT '{}'::jsonb,
+        revision integer DEFAULT 1, attempts integer DEFAULT 0,
+        "nextAttemptAt" timestamp DEFAULT NOW(), "deliveredAt" timestamp,
+        "lastError" text, "createdAt" timestamp DEFAULT NOW(),
+        "updatedAt" timestamp DEFAULT NOW(),
+        UNIQUE ("tenantId", "membershipRef")
+      );
     `);
     return { pool, close };
   } catch (error) {
@@ -89,9 +99,9 @@ async function seed(pool: pg.Pool) {
       ('member-a','Member A','member-a@kasitek.test',NOW()),
       ('owner-b','Owner B','owner-b@kasitek.test',NOW()),
       ('member-b','Member B','member-b@kasitek.test',NOW());
-    INSERT INTO "Organization"(id,name,slug,"ownerId") VALUES
-      ('org-a','Org A','org-a','owner-a'),
-      ('org-b','Org B','org-b','owner-b');
+    INSERT INTO "Organization"(id,name,slug,"ownerId","createdAt","updatedAt") VALUES
+      ('org-a','Org A','org-a','owner-a',NOW()-INTERVAL '2 days',NOW()),
+      ('org-b','Org B','org-b','owner-b',NOW()-INTERVAL '1 day',NOW());
     INSERT INTO "OrganizationMember"(id,"orgId","userId",role) VALUES
       ('mem-owner-a','org-a','owner-a','OWNER'),
       ('mem-admin-a','org-a','admin-a','ADMIN'),
@@ -186,11 +196,12 @@ function snapshot(product: string, tenantId: string, meters: Record<string, { us
     credits: {
       balance: "28400000",
       reserved: "500000",
-      available: "27900000",
+      frozen: "1000000",
+      available: "26900000",
       currency: "USD",
-      expiringAvailable: "17900000",
+      expiringAvailable: "16900000",
       purchasedAvailable: "10000000",
-      totalAvailable: "27900000",
+      totalAvailable: "26900000",
     },
     issuedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + 300_000).toISOString(),
@@ -402,6 +413,23 @@ async function startBillingFixture() {
         issuedAt: new Date().toISOString(),
         paidAt: new Date().toISOString(),
         lines: [],
+        creditNotes: [
+          {
+            id: `cn_${invoiceId}`,
+            creditNoteNumber: `CN-${invoiceId}`,
+            invoiceId,
+            kind: "refund",
+            status: "issued",
+            currency: "ZAR",
+            subtotalMinor: "24950",
+            taxMinor: "0",
+            totalMinor: "24950",
+            reason: "Refund processed",
+            provider: "paystack",
+            providerReference: "rf_fixture",
+            issuedAt: new Date().toISOString(),
+          },
+        ],
       };
       if (action === null && request.method === "GET") return send(200, { invoice });
       if (action === "pdf" && request.method === "GET") {
@@ -568,6 +596,26 @@ test(
       assert.equal(crossOrgMembers.statusCode, 403);
       const crossInvoice = await app.inject({ method: "GET", url: "/api/billing/invoices/inv_a", headers: authHeaders(ownerB.token, "org-b") });
       assert.equal(crossInvoice.statusCode, 404);
+
+      const creditsA = await app.inject({ method: "GET", url: "/api/billing/credits", headers: authHeaders(ownerA.token, "org-a") });
+      assert.equal(creditsA.statusCode, 200, creditsA.body);
+      const creditsABody = creditsA.json() as {
+        credits: { frozen?: string; balance?: string };
+        account: { balance: number; reservedBalance: number; frozenBalance: number; availableBalance: number };
+      };
+      assert.equal(creditsABody.credits.frozen, "1000000");
+      assert.equal(creditsABody.account.balance, 28_400_000);
+      assert.equal(creditsABody.account.reservedBalance, 500_000);
+      assert.equal(creditsABody.account.frozenBalance, 1_000_000);
+      assert.equal(creditsABody.account.availableBalance, 26_900_000);
+      const invoiceA = await app.inject({ method: "GET", url: "/api/billing/invoices/inv_a", headers: authHeaders(ownerA.token, "org-a") });
+      assert.equal(invoiceA.statusCode, 200, invoiceA.body);
+      const invoiceABody = invoiceA.json() as {
+        invoice: { creditNotes: Array<{ creditNoteNumber: string; kind: string; totalMinor: string }> };
+      };
+      assert.equal(invoiceABody.invoice.creditNotes[0]?.creditNoteNumber, "CN-inv_a");
+      assert.equal(invoiceABody.invoice.creditNotes[0]?.kind, "refund");
+      assert.equal(invoiceABody.invoice.creditNotes[0]?.totalMinor, "24950");
 
       // Ordinary members keep safe reads but cannot perform billing or admin writes.
       for (const [method, url, payload] of [

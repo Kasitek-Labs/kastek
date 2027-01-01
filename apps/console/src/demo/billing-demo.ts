@@ -244,10 +244,12 @@ export function createInitialDemoBillingState(): BillingHubState {
       scheduledPlanName: null,
     },
     wallet: {
+      balanceMicroUsd: 28_400_000,
       availableMicroUsd: 28_400_000,
       expiringMicroUsd: 18_400_000,
       purchasedMicroUsd: 10_000_000,
       reservedMicroUsd: 0,
+      frozenMicroUsd: 0,
     },
     meters: [
       { key: 'campaign_recipients', product: 'growth', name: 'Campaign recipients', used: 1820, limit: 5000 },
@@ -353,6 +355,7 @@ export function applyDemoPlanChange(
     },
     wallet: {
       ...current.wallet,
+      balanceMicroUsd: current.wallet.balanceMicroUsd + target.creditsPerPeriodMicroUsd,
       availableMicroUsd: current.wallet.availableMicroUsd + target.creditsPerPeriodMicroUsd,
       expiringMicroUsd: current.wallet.expiringMicroUsd + target.creditsPerPeriodMicroUsd,
     },
@@ -371,6 +374,7 @@ export function applyDemoCreditPackPurchase(
     ...current,
     wallet: {
       ...current.wallet,
+      balanceMicroUsd: current.wallet.balanceMicroUsd + pack.creditsMicroUsd,
       availableMicroUsd: current.wallet.availableMicroUsd + pack.creditsMicroUsd,
       purchasedMicroUsd: current.wallet.purchasedMicroUsd + pack.creditsMicroUsd,
     },

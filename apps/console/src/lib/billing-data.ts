@@ -54,10 +54,12 @@ export interface SubscriptionSummary {
 }
 
 export interface WalletSummary {
+  balanceMicroUsd: number
   availableMicroUsd: number
   expiringMicroUsd: number
   purchasedMicroUsd: number
   reservedMicroUsd: number
+  frozenMicroUsd: number
 }
 
 export interface UsageMeter {
@@ -119,6 +121,22 @@ export interface BillingInvoiceIssuer {
   website?: string | null
 }
 
+export interface BillingCreditNote {
+  id: string
+  creditNoteNumber: string
+  invoiceId: string
+  kind: 'refund' | 'dispute'
+  status: string
+  currency: string
+  subtotalMinor: number
+  taxMinor: number
+  totalMinor: number
+  reason: string
+  provider: string | null
+  providerReference: string | null
+  issuedAt: string
+}
+
 export interface BillingInvoiceDetail extends BillingInvoice {
   periodStart: string | null
   periodEnd: string | null
@@ -128,6 +146,7 @@ export interface BillingInvoiceDetail extends BillingInvoice {
   payer?: BillingInvoicePayer
   billingAddress?: Record<string, unknown>
   taxIdentifiers?: { issuer: string | null; customer: string | null }
+  creditNotes: BillingCreditNote[]
 }
 
 export interface ProductActivation {
@@ -611,6 +630,24 @@ export function mapInvoiceDetail(inv: Record<string, unknown>): BillingInvoiceDe
               : null,
         }
       : undefined,
+    creditNotes: Array.isArray(inv.creditNotes)
+      ? (inv.creditNotes as Array<Record<string, unknown>>).map((note) => ({
+          id: String(note.id ?? ''),
+          creditNoteNumber: String(note.creditNoteNumber ?? ''),
+          invoiceId: String(note.invoiceId ?? inv.id ?? ''),
+          kind: note.kind === 'dispute' ? 'dispute' : 'refund',
+          status: String(note.status ?? 'issued'),
+          currency: String(note.currency ?? inv.currency ?? 'ZAR'),
+          subtotalMinor: numberValue(note.subtotalMinor),
+          taxMinor: numberValue(note.taxMinor),
+          totalMinor: numberValue(note.totalMinor),
+          reason: String(note.reason ?? ''),
+          provider: typeof note.provider === 'string' ? note.provider : null,
+          providerReference:
+            typeof note.providerReference === 'string' ? note.providerReference : null,
+          issuedAt: String(note.issuedAt ?? ''),
+        }))
+      : [],
   }
 }
 
@@ -698,6 +735,22 @@ export interface OrganizationLoadResult {
   errors: { org?: string; members?: string; invitations?: string }
 }
 
+export const MAX_ORGANISATION_NAME_BYTES = 80
+
+export function validateOrganisationName(
+  value: string,
+): { ok: true; value: string } | { ok: false; error: string } {
+  const trimmed = value.trim()
+  if (!trimmed) return { ok: false, error: 'Enter an organisation name' }
+  if (new TextEncoder().encode(trimmed).length > MAX_ORGANISATION_NAME_BYTES) {
+    return { ok: false, error: 'Organisation name is too long' }
+  }
+  if (!/[\p{L}\p{N}]/u.test(trimmed)) {
+    return { ok: false, error: 'Enter a valid organisation name' }
+  }
+  return { ok: true, value: trimmed }
+}
+
 export function createConsoleApiClient(apiUrl: string, token: string) {
   const base = apiUrl.replace(/\/+$/, '')
 
@@ -723,6 +776,28 @@ export function createConsoleApiClient(apiUrl: string, token: string) {
         }
       })
       return { orgs, activeOrgId: payload.activeOrgId ?? null }
+    },
+
+    async createOrganization(name: string): Promise<{
+      id: string
+      name: string
+      slug: string
+    }> {
+      const payload = await apiJson<{ org?: Record<string, unknown> }>(
+        base,
+        '/api/orgs',
+        token,
+        null,
+        { method: 'POST', body: JSON.stringify({ name }) },
+      )
+      const org = payload.org ?? {}
+      const id = String(org.id ?? '')
+      if (!id) throw new ConsoleApiError('Invalid organisation response', 503)
+      return {
+        id,
+        name: String(org.name ?? name),
+        slug: String(org.slug ?? ''),
+      }
     },
 
     async loadOrganization(orgId: string, includeInvitations: boolean): Promise<OrganizationLoadResult> {
@@ -840,10 +915,12 @@ export function createConsoleApiClient(apiUrl: string, token: string) {
       }
 
       let wallet: WalletSummary = {
+        balanceMicroUsd: 0,
         availableMicroUsd: 0,
         expiringMicroUsd: 0,
         purchasedMicroUsd: 0,
         reservedMicroUsd: 0,
+        frozenMicroUsd: 0,
       }
       if (creditsResult.status === 'fulfilled') {
         const payload = creditsResult.value
@@ -861,6 +938,12 @@ export function createConsoleApiClient(apiUrl: string, token: string) {
         const reserved = summaryCredits
           ? numberValue(summaryCredits.reserved)
           : numberValue(account.reservedBalance)
+        const frozen = summaryCredits
+          ? numberValue(summaryCredits.frozen)
+          : numberValue(account.frozenBalance)
+        const balance = summaryCredits
+          ? numberValue(summaryCredits.balance)
+          : numberValue(account.balance)
         const purchased = summaryCredits
           ? numberValue(summaryCredits.purchasedAvailable)
           : purchasedFromGrants
@@ -868,10 +951,12 @@ export function createConsoleApiClient(apiUrl: string, token: string) {
           ? numberValue(summaryCredits.expiringAvailable)
           : Math.max(0, available - purchased)
         wallet = {
+          balanceMicroUsd: balance,
           availableMicroUsd: available,
           expiringMicroUsd: expiring,
           purchasedMicroUsd: purchased,
           reservedMicroUsd: reserved,
+          frozenMicroUsd: frozen,
         }
       } else {
         errors.credits = messageOf(creditsResult.reason, 'Wallet unavailable')

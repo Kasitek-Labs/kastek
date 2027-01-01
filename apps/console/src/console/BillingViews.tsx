@@ -475,6 +475,22 @@ export function UsageWalletView({
 
           <div className="wallet-stats">
             <div className="wallet-stat">
+              <small>Balance</small>
+              <b>{formatUsdMicros(billing.wallet.balanceMicroUsd)}</b>
+            </div>
+            <div className="wallet-stat">
+              <small>Reserved (in flight)</small>
+              <b>{formatUsdMicros(billing.wallet.reservedMicroUsd)}</b>
+            </div>
+            <div className="wallet-stat">
+              <small>Frozen (disputed)</small>
+              <b>{formatUsdMicros(billing.wallet.frozenMicroUsd)}</b>
+            </div>
+            <div className="wallet-stat">
+              <small>Available</small>
+              <b>{formatUsdMicros(billing.wallet.availableMicroUsd)}</b>
+            </div>
+            <div className="wallet-stat">
               <small>Plan &amp; promo (expiring)</small>
               <b>{formatUsdMicros(billing.wallet.expiringMicroUsd)}</b>
             </div>
@@ -482,11 +498,17 @@ export function UsageWalletView({
               <small>Purchased (never expires)</small>
               <b>{formatUsdMicros(billing.wallet.purchasedMicroUsd)}</b>
             </div>
-            <div className="wallet-stat">
-              <small>Reserved (in flight)</small>
-              <b>{formatUsdMicros(billing.wallet.reservedMicroUsd)}</b>
-            </div>
           </div>
+          <small
+            className="wallet-equation"
+            data-testid="wallet-equation"
+            aria-label="Available balance calculation"
+          >
+            {formatUsdMicros(billing.wallet.balanceMicroUsd)} balance −{' '}
+            {formatUsdMicros(billing.wallet.reservedMicroUsd)} reserved −{' '}
+            {formatUsdMicros(billing.wallet.frozenMicroUsd)} frozen ={' '}
+            {formatUsdMicros(billing.wallet.availableMicroUsd)} available
+          </small>
         </section>
       )}
 
@@ -714,6 +736,7 @@ export function InvoicesView({
           periodEnd: null,
           provider: null,
           paymentReference: null,
+          creditNotes: [],
         })
       } finally {
         setLoadingInvoice(false)
@@ -726,6 +749,7 @@ export function InvoicesView({
       periodEnd: null,
       provider: null,
       paymentReference: null,
+      creditNotes: [],
     })
     setLoadingInvoice(false)
   }
@@ -948,6 +972,60 @@ export function InvoicesView({
                     </div>
                   ))}
                 </div>
+                {selected.creditNotes.length > 0 ? (
+                  <div className="invoice-credit-notes" data-testid="invoice-credit-notes">
+                    <h2>Credit notes</h2>
+                    {selected.creditNotes.map((note) => (
+                      <div key={note.id} className="invoice-meta credit-note">
+                        <div className="row">
+                          <b>{note.creditNoteNumber || 'Credit note'}</b>
+                          <i aria-hidden="true" />
+                          <span className="status">
+                            {note.kind} · {note.status}
+                          </span>
+                        </div>
+                        <div className="row">
+                          <small>Issued</small>
+                          <i aria-hidden="true" />
+                          <span>{formatDate(note.issuedAt)}</span>
+                        </div>
+                        {note.reason ? (
+                          <div className="row">
+                            <small>Reason</small>
+                            <i aria-hidden="true" />
+                            <span>{note.reason}</span>
+                          </div>
+                        ) : null}
+                        {note.provider || note.providerReference ? (
+                          <div className="row">
+                            <small>Reference</small>
+                            <i aria-hidden="true" />
+                            <span className="invoice-link">
+                              {[note.provider, note.providerReference].filter(Boolean).join(' · ')}
+                            </span>
+                          </div>
+                        ) : null}
+                        <div className="row">
+                          <small>Subtotal</small>
+                          <i aria-hidden="true" />
+                          <span>{formatZarMinor(note.subtotalMinor, note.currency)}</span>
+                        </div>
+                        {note.taxMinor > 0 ? (
+                          <div className="row">
+                            <small>Tax</small>
+                            <i aria-hidden="true" />
+                            <span>{formatZarMinor(note.taxMinor, note.currency)}</span>
+                          </div>
+                        ) : null}
+                        <div className="row">
+                          <b>Credit total</b>
+                          <i aria-hidden="true" />
+                          <b>{formatZarMinor(note.totalMinor, note.currency)}</b>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 <div className="cancel-row">
                   {actions?.downloadInvoicePdf ? (
                     <button
