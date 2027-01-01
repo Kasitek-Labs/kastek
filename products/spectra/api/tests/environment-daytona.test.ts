@@ -190,8 +190,14 @@ test("Spectra executes an opencode trial end to end inside a Daytona sandbox and
     assert.equal(submitted.statusCode, 201, submitted.body);
     const runId = submitted.json().run.id;
     const policy = { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 10_000 };
+    const billingCalls: unknown[] = [];
+    const billing = {
+      reserveCredits: async (...args: unknown[]) => { billingCalls.push(["reserveCredits", ...args]); throw new Error("no reserve expected"); },
+      settleCreditReservation: async (...args: unknown[]) => { billingCalls.push(["settleCreditReservation", ...args]); throw new Error("no settle expected"); },
+      releaseCreditReservation: async (...args: unknown[]) => { billingCalls.push(["releaseCreditReservation", ...args]); throw new Error("no release expected"); },
+    };
     let guard = 0;
-    while (await runWorkerOnce({ store, policy, evidenceStore, workerId: "daytona-worker" })) {
+    while (await runWorkerOnce({ store, policy, evidenceStore, workerId: "daytona-worker", billing: billing as never, markupBps: 1500 })) {
       guard += 1;
       if (guard > 10) throw new Error("worker did not drain");
     }
@@ -214,6 +220,12 @@ test("Spectra executes an opencode trial end to end inside a Daytona sandbox and
     assert.equal(detail.trials[0].actual, "Hello from Daytona OpenCode!");
     assert.equal(detail.trials[0].canonical.trial.execution.atifV2.schemaVersion, "ATIF-v2.0");
     assert.equal(detail.environment.environmentInfo.verifierExitCode, 0);
+    assert.equal(billingCalls.length, 0);
+    assert.equal(detail.run.costUsd, 0.002);
+    assert.equal(detail.run.billedMicroUsd, "0");
+    const envTargetBilling = detail.trials[0].billing.find((entry: any) => entry.operationKind === "target");
+    assert.equal(envTargetBilling.chargeOwner, "none");
+    assert.equal(envTargetBilling.fundingSource, "external");
   } finally {
     await new Promise<void>((resolve) => fake.server.close(() => resolve()));
     const restore = (key: string, value: string | undefined) => {

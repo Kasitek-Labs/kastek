@@ -118,8 +118,14 @@ console.log("verified workspace output: " + result.trim());
   process.env.SPECTRA_ALLOW_LOCAL_RUNTIME_TARGETS = "true";
   process.env.SPECTRA_ALLOWED_RUNTIME_COMMANDS = script;
   process.env.SPECTRA_ALLOWED_VERIFIER_COMMANDS = process.execPath;
+  const billingCalls: unknown[] = [];
+  const billing = {
+    reserveCredits: async (...args: unknown[]) => { billingCalls.push(["reserveCredits", ...args]); throw new Error("no reserve expected"); },
+    settleCreditReservation: async (...args: unknown[]) => { billingCalls.push(["settleCreditReservation", ...args]); throw new Error("no settle expected"); },
+    releaseCreditReservation: async (...args: unknown[]) => { billingCalls.push(["releaseCreditReservation", ...args]); throw new Error("no release expected"); },
+  };
   try {
-    while (await runWorkerOnce({ store, policy, evidenceStore })) {
+    while (await runWorkerOnce({ store, policy, evidenceStore, billing: billing as never, markupBps: 1500 })) {
       // drain
     }
     const detail = (await app.inject({ method: "GET", url: `${base}/runs/${runId}`, headers })).json();
@@ -133,6 +139,10 @@ console.log("verified workspace output: " + result.trim());
     assert.equal(canonical.trial.execution.toolCalls.length, 1);
     assert.equal(canonical.trial.execution.runtimeEvidence.secretsRedacted, true);
     assert.equal(canonical.trial.execution.runtimeEvidence.exitStatus, 0);
+    assert.equal(billingCalls.length, 0);
+    assert.equal(detail.run.billedMicroUsd, "0");
+    assert.equal(detail.trials[0].billing.find((entry: any) => entry.operationKind === "target").chargeOwner, "none");
+    assert.equal(detail.trials[0].billing.find((entry: any) => entry.operationKind === "target").fundingSource, "customer_byok");
     assert.ok(detail.trialRuntimes, "runtime provenance exposed");
     const runtimeInfo = detail.trialRuntimes[greetingTrial.id];
     assert.equal(runtimeInfo.kind, "codex");

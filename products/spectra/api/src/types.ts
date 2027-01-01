@@ -46,6 +46,89 @@ export interface WorkspaceLimits {
   maxRunsPerDay: number;
 }
 
+export type BillingOperationKind = "target" | "grader";
+
+export type BillingOperationStatus =
+  | "reserving"
+  | "reserved"
+  | "in_flight"
+  | "settlement_pending"
+  | "release_pending"
+  | "settled"
+  | "released"
+  | "reconciliation_required";
+
+export interface BillingOperationRecord {
+  reference: string;
+  workspaceId: string;
+  runId: string;
+  trialId: string | null;
+  operationKind: BillingOperationKind;
+  tenantId: string;
+  fundingSource: string;
+  chargeOwner: string;
+  credentialSource: string;
+  meterKey: string;
+  reservationId: string | null;
+  reservedMicroUsd: string;
+  actualBaseMicroUsd: string | null;
+  billedMicroUsd: string | null;
+  markupBps: number;
+  status: BillingOperationStatus;
+  upstreamChargeReference: string | null;
+  receipt: Record<string, unknown> | null;
+  releaseReason: string | null;
+  metadata: Record<string, unknown>;
+  attempts: number;
+  lastError: string | null;
+  nextAttemptAt: string;
+  createdAt: string;
+  updatedAt: string;
+  settledAt: string | null;
+  releasedAt: string | null;
+}
+
+export interface AdmitBillingOperationInput {
+  reference: string;
+  workspaceId: string;
+  runId: string;
+  trialId: string;
+  operationKind: BillingOperationKind;
+  tenantId: string;
+  fundingSource: string;
+  chargeOwner: string;
+  credentialSource: string;
+  meterKey?: string;
+  reservedMicroUsd: string;
+  markupBps: number;
+  upstreamChargeReference?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AdmitBillingOperationResult {
+  admitted: boolean;
+  replayed: boolean;
+  operation: BillingOperationRecord | null;
+  rejectionReason?: "run_cost_limit_exceeded" | "workspace_cost_limit_exceeded" | "cancelled" | "reference_conflict";
+  remainingRunMicroUsd?: string;
+  remainingWorkspaceMicroUsd?: string;
+}
+
+export interface TrialBillingProvenance {
+  operationKind: BillingOperationKind;
+  fundingSource: string;
+  chargeOwner: string;
+  credentialSource: string;
+  basis?: string;
+  reference?: string;
+  upstreamChargeReference?: string | null;
+  status?: string;
+  reservationId?: string | null;
+  reservedMicroUsd?: string;
+  billedMicroUsd?: string;
+  receipt?: Record<string, unknown> | null;
+}
+
 export interface SpectraWorkspace {
   id: string;
   name: string;
@@ -273,6 +356,10 @@ export interface RunRecord {
   costUsd: number;
   reservedCases: number;
   reservedCostUsd: number;
+  /** Wallet charges settled through Billing (separate from reported costUsd). */
+  billedMicroUsd?: string;
+  /** Active wallet reservation holds for this run (separate from reported costUsd). */
+  reservedBilledMicroUsd?: string;
   createdBy: string | null;
   createdAt: string;
   startedAt: string | null;
@@ -334,6 +421,8 @@ export interface TrialRecord {
   createdAt: string;
   updatedAt: string;
   canonical?: CanonicalTrialEvidence | null;
+  /** Funding provenance and billable references, separate from reported costUsd. */
+  billing?: TrialBillingProvenance[] | null;
 }
 
 export interface RunEventRecord {
@@ -363,6 +452,8 @@ export interface UsageSummary {
   trialCount: number;
   costUsd: number;
   reservedCostUsd: number;
+  billedMicroUsd?: string;
+  reservedBilledMicroUsd?: string;
   runsToday: number;
   activeRuns: number;
   limits: WorkspaceLimits;
@@ -518,6 +609,7 @@ export interface CompleteTrialInput {
   canonical?: CanonicalTrialEvidence;
   errorKind?: "setup" | "infrastructure" | "agent" | null;
   setupError?: Record<string, unknown> | null;
+  billing?: TrialBillingProvenance[];
 }
 
 export interface PromoteBaselineInput {

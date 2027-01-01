@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { badRequest, conflict, notFound, quotaExceeded } from "../errors.js";
-import { estimateTrialCostUsd } from "../engine.js";
 import {
   canonicalTaskTrialFields,
   casesToCanonicalTasks,
 } from "../native/requirements.js";
 import type {
+  AdmitBillingOperationInput,
+  AdmitBillingOperationResult,
   ArtifactRecord,
+  BillingOperationRecord,
   AuditInput,
   AuditRecord,
   BaselineRecord,
@@ -33,6 +35,7 @@ import type {
   TargetConfig,
   TargetKind,
   TargetRecord,
+  TrialBillingProvenance,
   TrialRecord,
   UsageSummary,
   WorkspaceLimits,
@@ -86,6 +89,7 @@ export class MemorySpectraStore implements SpectraStore {
   private readonly targets = new Map<string, TargetRecord>();
   private readonly runs = new Map<string, RunRecord>();
   private readonly trials = new Map<string, TrialRecord>();
+  private readonly billingOperations = new Map<string, BillingOperationRecord>();
   private readonly events = new Map<string, RunEventRecord[]>();
   private eventId = 0;
   private readonly baselines = new Map<string, BaselineRecord>();
@@ -537,11 +541,17 @@ export class MemorySpectraStore implements SpectraStore {
       complete: skippedTasks.length === 0 && executedTasks.length === requestedTaskIds.length,
       skippedTaskIds: skippedTasks.map((task) => task.taskId),
     };
-    const unitCost = estimateTrialCostUsd(target.kind);
-    const reservedCostUsd = Number((unitCost * executedTasks.length).toFixed(6));
-    const spentCostUsd = Number([...this.runs.values()].filter((r) => r.workspaceId === input.workspaceId).reduce((sum, r) => sum + r.costUsd, 0).toFixed(6));
-    const reservedBefore = [...this.runs.values()].filter((r) => r.workspaceId === input.workspaceId && (r.status === "queued" || r.status === "running")).reduce((sum, r) => sum + r.reservedCostUsd, 0);
-    if (spentCostUsd + reservedBefore + reservedCostUsd > workspace.limits.maxCostUsd) {
+    // No fixed trial estimate is reserved for external/BYOK targets. The
+    // workspace cost ceiling is checked against committed/reserved wallet
+    // charges and reported external costs only; platform-funded operations
+    // admit their explicit marked-up ceiling atomically in admitBillingOperation.
+    const reservedCostUsd = 0;
+    const maxCostMicroUsd = BigInt(Math.round(workspace.limits.maxCostUsd * 1_000_000));
+    const usedMicroUsd = this.billingBudgetUsedForWorkspace(input.workspaceId);
+    if (
+      usedMicroUsd > maxCostMicroUsd ||
+      (target.kind !== "fixture" && usedMicroUsd >= maxCostMicroUsd)
+    ) {
       throw quotaExceeded(`Workspace cost limit of $${workspace.limits.maxCostUsd} would be exceeded`);
     }
     const activeBaseline = await this.getActiveBaseline(input.workspaceId, suite.id);
@@ -573,6 +583,8 @@ export class MemorySpectraStore implements SpectraStore {
       costUsd: 0,
       reservedCases: executedTasks.length,
       reservedCostUsd,
+      billedMicroUsd: "0",
+      reservedBilledMicroUsd: "0",
       createdBy: input.createdBy,
       createdAt: timestamp,
       startedAt: null,
@@ -772,6 +784,7 @@ export class MemorySpectraStore implements SpectraStore {
     if (input.errorKind !== undefined) trial.errorKind = input.errorKind;
     if (input.setupError !== undefined) trial.setupError = input.setupError ? clone(input.setupError) : null;
     if (input.canonical) trial.canonical = clone(input.canonical);
+    if (input.billing !== undefined) trial.billing = clone(input.billing);
     this.recordTrialUsage(run, trial);
     await this.appendEvent(run.id, "trial.completed", {
       trialId: trial.id,
@@ -897,6 +910,16 @@ export class MemorySpectraStore implements SpectraStore {
         trial.leaseExpiresAt = null;
       }
     }
+    for (const operation of this.billingOperations.values()) {
+      if (operation.runId !== runId) continue;
+      if (operation.status === "reserving" || operation.status === "reserved") {
+        operation.status = "release_pending";
+        operation.releaseReason = "run_cancelled";
+        operation.nextAttemptAt = timestamp;
+        operation.updatedAt = timestamp;
+      }
+    }
+    this.refreshRunBilling(runId);
     await this.appendEvent(runId, "run.cancelled", {});
     return clone(run);
   }
@@ -938,6 +961,9 @@ export class MemorySpectraStore implements SpectraStore {
     }
     for (const [trialId, trial] of [...this.trials.entries()]) {
       if (trial.runId === runId) this.trials.delete(trialId);
+    }
+    for (const [reference, operation] of [...this.billingOperations.entries()]) {
+      if (operation.runId === runId) this.billingOperations.delete(reference);
     }
     this.events.delete(runId);
     for (const other of this.runs.values()) {
@@ -1028,6 +1054,358 @@ export class MemorySpectraStore implements SpectraStore {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  private settledOperationMicroUsd(operation: BillingOperationRecord): bigint {
+    if (operation.status !== "settled") return 0n;
+    const receiptCharged = operation.receipt && typeof operation.receipt.chargedMicroUsd === "string"
+      ? operation.receipt.chargedMicroUsd
+      : operation.receipt && typeof operation.receipt.chargedMicroUsd === "number"
+        ? String(operation.receipt.chargedMicroUsd)
+        : null;
+    if (receiptCharged !== null) {
+      try { return BigInt(receiptCharged); } catch { /* fall through */ }
+    }
+    try { return BigInt(operation.billedMicroUsd ?? "0"); } catch { return 0n; }
+  }
+
+  private activeOperationMicroUsd(operation: BillingOperationRecord): bigint {
+    if (!["reserving", "reserved", "in_flight", "settlement_pending", "release_pending", "reconciliation_required"].includes(operation.status)) return 0n;
+    try { return BigInt(operation.reservedMicroUsd); } catch { return 0n; }
+  }
+
+  private syncTrialBilling(operation: BillingOperationRecord): void {
+    if (!operation.trialId) return;
+    const trial = this.trials.get(operation.trialId);
+    if (!trial) return;
+    const entries = trial.billing ? [...trial.billing] : [];
+    const index = entries.findIndex(
+      (entry) => entry.operationKind === operation.operationKind && entry.reference === operation.reference,
+    );
+    const existing = index >= 0 ? entries[index] : undefined;
+    const basis = existing?.basis ?? (typeof operation.metadata.basis === "string" ? operation.metadata.basis : undefined);
+    const summary: TrialBillingProvenance = {
+      operationKind: operation.operationKind,
+      fundingSource: operation.fundingSource,
+      chargeOwner: operation.chargeOwner,
+      credentialSource: operation.credentialSource,
+      ...(basis ? { basis } : {}),
+      reference: operation.reference,
+      upstreamChargeReference: operation.upstreamChargeReference ?? existing?.upstreamChargeReference ?? null,
+      status: operation.status,
+      reservationId: operation.reservationId,
+      reservedMicroUsd: operation.reservedMicroUsd,
+      ...(operation.billedMicroUsd ? { billedMicroUsd: operation.billedMicroUsd } : {}),
+      ...(operation.receipt ? { receipt: operation.receipt } : {}),
+    };
+    if (index >= 0) entries[index] = summary;
+    else entries.push(summary);
+    trial.billing = entries;
+  }
+
+  private refreshRunBilling(runId: string): void {
+    const run = this.runs.get(runId);
+    if (!run) return;
+    let billed = 0n;
+    let reserved = 0n;
+    for (const operation of this.billingOperations.values()) {
+      if (operation.runId !== runId) continue;
+      billed += this.settledOperationMicroUsd(operation);
+      reserved += this.activeOperationMicroUsd(operation);
+      this.syncTrialBilling(operation);
+    }
+    run.billedMicroUsd = billed.toString();
+    run.reservedBilledMicroUsd = reserved.toString();
+  }
+
+  private billingBudgetUsedForRun(runId: string): bigint {
+    let used = 0n;
+    const trialIdsWithBilling = new Set<string>();
+    for (const operation of this.billingOperations.values()) {
+      if (operation.runId !== runId) continue;
+      if (operation.trialId) trialIdsWithBilling.add(operation.trialId);
+      used += this.settledOperationMicroUsd(operation);
+      used += this.activeOperationMicroUsd(operation);
+    }
+    for (const trial of this.trials.values()) {
+      if (trial.runId !== runId) continue;
+      if (trialIdsWithBilling.has(trial.id)) continue;
+      if (typeof trial.costUsd === "number" && Number.isFinite(trial.costUsd) && trial.costUsd > 0) {
+        used += BigInt(Math.round(trial.costUsd * 1_000_000));
+      }
+    }
+    return used;
+  }
+
+  private billingBudgetUsedForWorkspace(workspaceId: string): bigint {
+    let used = 0n;
+    for (const run of this.runs.values()) {
+      if (run.workspaceId !== workspaceId) continue;
+      used += this.billingBudgetUsedForRun(run.id);
+    }
+    return used;
+  }
+
+  async admitBillingOperation(input: AdmitBillingOperationInput): Promise<AdmitBillingOperationResult> {
+    const existing = this.billingOperations.get(input.reference);
+    if (existing) {
+      if (
+        existing.workspaceId !== input.workspaceId ||
+        existing.runId !== input.runId ||
+        existing.tenantId !== input.tenantId ||
+        existing.reservedMicroUsd !== input.reservedMicroUsd ||
+        existing.operationKind !== input.operationKind
+      ) {
+        return { admitted: false, replayed: false, operation: clone(existing), rejectionReason: "reference_conflict" };
+      }
+      return { admitted: true, replayed: true, operation: clone(existing) };
+    }
+    const workspace = this.workspaces.get(input.workspaceId);
+    if (!workspace) throw notFound("Workspace");
+    const run = this.runs.get(input.runId);
+    if (!run || run.workspaceId !== input.workspaceId) throw notFound("Run");
+    const trial = this.trials.get(input.trialId);
+    if (!trial || trial.runId !== input.runId) throw notFound("Trial");
+    if (run.status === "cancelled") {
+      return { admitted: false, replayed: false, operation: null, rejectionReason: "cancelled" };
+    }
+    const reserved = BigInt(input.reservedMicroUsd);
+    if (reserved <= 0n) throw badRequest("Billing operation reservation must be positive");
+    const maxCostMicroUsd = BigInt(Math.round(workspace.limits.maxCostUsd * 1_000_000));
+    const runUsed = this.billingBudgetUsedForRun(input.runId);
+    const runRemaining = maxCostMicroUsd > runUsed ? maxCostMicroUsd - runUsed : 0n;
+    if (reserved > runRemaining) {
+      return {
+        admitted: false,
+        replayed: false,
+        operation: null,
+        rejectionReason: "run_cost_limit_exceeded",
+        remainingRunMicroUsd: runRemaining.toString(),
+      };
+    }
+    const workspaceUsed = this.billingBudgetUsedForWorkspace(input.workspaceId);
+    const workspaceRemaining = maxCostMicroUsd > workspaceUsed ? maxCostMicroUsd - workspaceUsed : 0n;
+    if (reserved > workspaceRemaining) {
+      return {
+        admitted: false,
+        replayed: false,
+        operation: null,
+        rejectionReason: "workspace_cost_limit_exceeded",
+        remainingRunMicroUsd: runRemaining.toString(),
+        remainingWorkspaceMicroUsd: workspaceRemaining.toString(),
+      };
+    }
+    const timestamp = nowIso();
+    const operation: BillingOperationRecord = {
+      reference: input.reference,
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      trialId: input.trialId,
+      operationKind: input.operationKind,
+      tenantId: input.tenantId,
+      fundingSource: input.fundingSource,
+      chargeOwner: input.chargeOwner,
+      credentialSource: input.credentialSource,
+      meterKey: input.meterKey ?? "spectra_ai_cost",
+      reservationId: null,
+      reservedMicroUsd: reserved.toString(),
+      actualBaseMicroUsd: null,
+      billedMicroUsd: null,
+      markupBps: input.markupBps,
+      status: "reserving",
+      upstreamChargeReference: input.upstreamChargeReference ?? null,
+      receipt: null,
+      releaseReason: null,
+      metadata: clone(input.metadata ?? {}),
+      attempts: 0,
+      lastError: null,
+      nextAttemptAt: new Date(Date.parse(timestamp) + 15_000).toISOString(),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      settledAt: null,
+      releasedAt: null,
+    };
+    this.billingOperations.set(operation.reference, operation);
+    this.refreshRunBilling(input.runId);
+    return { admitted: true, replayed: false, operation: clone(operation) };
+  }
+
+  async getBillingOperation(reference: string): Promise<BillingOperationRecord | null> {
+    const operation = this.billingOperations.get(reference);
+    return operation ? clone(operation) : null;
+  }
+
+  async listBillingOperationsForRun(runId: string): Promise<BillingOperationRecord[]> {
+    return [...this.billingOperations.values()]
+      .filter((operation) => operation.runId === runId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map(clone);
+  }
+
+  async listBillingOperationsForTrial(trialId: string): Promise<BillingOperationRecord[]> {
+    return [...this.billingOperations.values()]
+      .filter((operation) => operation.trialId === trialId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map(clone);
+  }
+
+  private requireBillingOperation(reference: string): BillingOperationRecord {
+    const operation = this.billingOperations.get(reference);
+    if (!operation) throw notFound("Billing operation");
+    return operation;
+  }
+
+  async markBillingOperationReserved(reference: string, input: { reservationId: string; reservedMicroUsd?: string }): Promise<BillingOperationRecord> {
+    const operation = this.requireBillingOperation(reference);
+    if (operation.status !== "reserving" && operation.status !== "reserved") {
+      return clone(operation);
+    }
+    operation.reservationId = input.reservationId;
+    if (input.reservedMicroUsd) operation.reservedMicroUsd = input.reservedMicroUsd;
+    operation.status = "reserved";
+    operation.updatedAt = nowIso();
+    operation.nextAttemptAt = new Date(Date.now() + 15_000).toISOString();
+    this.refreshRunBilling(operation.runId);
+    return clone(operation);
+  }
+
+  async markBillingOperationReserveFailed(reference: string, input: { definitive: boolean; reason?: string; error?: string }): Promise<BillingOperationRecord> {
+    const operation = this.requireBillingOperation(reference);
+    const timestamp = nowIso();
+    operation.attempts += 1;
+    operation.updatedAt = timestamp;
+    if (input.error) operation.lastError = input.error.slice(0, 500);
+    if (input.definitive) {
+      operation.status = "released";
+      operation.releaseReason = input.reason ?? "reservation_rejected";
+      operation.releasedAt = timestamp;
+    } else {
+      operation.nextAttemptAt = timestamp;
+    }
+    this.refreshRunBilling(operation.runId);
+    return clone(operation);
+  }
+
+  async startBillingOperationExecution(reference: string): Promise<{ started: boolean; reason?: "cancelled" | "not_running" | "already_started" | "not_found"; operation: BillingOperationRecord | null }> {
+    const operation = this.billingOperations.get(reference);
+    if (!operation) return { started: false, reason: "not_found", operation: null };
+    if (["in_flight", "settlement_pending", "release_pending", "settled", "released", "reconciliation_required"].includes(operation.status)) {
+      return { started: false, reason: "already_started", operation: clone(operation) };
+    }
+    const run = this.runs.get(operation.runId);
+    const trial = operation.trialId ? this.trials.get(operation.trialId) : null;
+    if (!run || run.status === "cancelled") {
+      return { started: false, reason: "cancelled", operation: clone(operation) };
+    }
+    if (!trial || trial.status !== "running") {
+      return { started: false, reason: "not_running", operation: clone(operation) };
+    }
+    operation.status = "in_flight";
+    operation.updatedAt = nowIso();
+    this.refreshRunBilling(operation.runId);
+    return { started: true, operation: clone(operation) };
+  }
+
+  async markBillingOperationSettlementPending(reference: string, input: { billedMicroUsd: string; actualBaseMicroUsd?: string | null; pricingBasis?: string; metadata?: Record<string, unknown> }): Promise<BillingOperationRecord> {
+    const operation = this.requireBillingOperation(reference);
+    operation.status = "settlement_pending";
+    operation.nextAttemptAt = nowIso();
+    operation.billedMicroUsd = input.billedMicroUsd;
+    operation.actualBaseMicroUsd = input.actualBaseMicroUsd ?? operation.actualBaseMicroUsd;
+    operation.metadata = {
+      ...operation.metadata,
+      ...(input.pricingBasis ? { pricingBasis: input.pricingBasis } : {}),
+      ...(input.metadata ?? {}),
+    };
+    operation.updatedAt = nowIso();
+    this.refreshRunBilling(operation.runId);
+    return clone(operation);
+  }
+
+  async markBillingOperationReleasePending(reference: string, input: { reason: string }): Promise<BillingOperationRecord> {
+    const operation = this.requireBillingOperation(reference);
+    operation.status = "release_pending";
+    operation.releaseReason = input.reason;
+    operation.nextAttemptAt = nowIso();
+    operation.updatedAt = nowIso();
+    this.refreshRunBilling(operation.runId);
+    return clone(operation);
+  }
+
+  async markBillingOperationSettled(reference: string, input: { receipt: Record<string, unknown>; billedMicroUsd?: string }): Promise<BillingOperationRecord> {
+    const operation = this.requireBillingOperation(reference);
+    const timestamp = nowIso();
+    operation.status = "settled";
+    operation.receipt = clone(input.receipt);
+    if (input.billedMicroUsd !== undefined) operation.billedMicroUsd = input.billedMicroUsd;
+    operation.settledAt = timestamp;
+    operation.updatedAt = timestamp;
+    operation.lastError = null;
+    this.refreshRunBilling(operation.runId);
+    return clone(operation);
+  }
+
+  async markBillingOperationReleased(reference: string, input?: { reason?: string }): Promise<BillingOperationRecord> {
+    const operation = this.requireBillingOperation(reference);
+    const timestamp = nowIso();
+    operation.status = "released";
+    if (input?.reason) operation.releaseReason = input.reason;
+    operation.releasedAt = timestamp;
+    operation.updatedAt = timestamp;
+    operation.lastError = null;
+    this.refreshRunBilling(operation.runId);
+    return clone(operation);
+  }
+
+  async markBillingOperationReconciliationRequired(reference: string, input: { error: string }): Promise<BillingOperationRecord> {
+    const operation = this.requireBillingOperation(reference);
+    operation.status = "reconciliation_required";
+    operation.lastError = input.error.slice(0, 500);
+    operation.updatedAt = nowIso();
+    this.refreshRunBilling(operation.runId);
+    return clone(operation);
+  }
+
+  async markBillingOperationAttemptFailed(reference: string, input: { error: string; nextAttemptAt?: string }): Promise<BillingOperationRecord> {
+    const operation = this.requireBillingOperation(reference);
+    const timestamp = nowIso();
+    operation.attempts += 1;
+    operation.lastError = input.error.slice(0, 500);
+    operation.nextAttemptAt = input.nextAttemptAt ?? timestamp;
+    operation.updatedAt = timestamp;
+    this.refreshRunBilling(operation.runId);
+    return clone(operation);
+  }
+
+  async claimRecoverableBillingOperations(input: { now: Date; limit: number; leaseMs: number }): Promise<BillingOperationRecord[]> {
+    const nowMs = input.now.getTime();
+    const candidates = [...this.billingOperations.values()]
+      .filter((operation) =>
+        ["reserving", "reserved", "settlement_pending", "release_pending"].includes(operation.status) &&
+        Date.parse(operation.nextAttemptAt) <= nowMs,
+      )
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, input.limit);
+    for (const operation of candidates) {
+      operation.nextAttemptAt = new Date(nowMs + input.leaseMs).toISOString();
+      operation.updatedAt = new Date(nowMs).toISOString();
+    }
+    return candidates.map(clone);
+  }
+
+  async markStaleBillingOperationsReconciliation(input: { now: Date; staleBefore: Date; limit: number }): Promise<number> {
+    const staleBeforeMs = input.staleBefore.getTime();
+    const candidates = [...this.billingOperations.values()]
+      .filter((operation) => operation.status === "in_flight" && Date.parse(operation.updatedAt) <= staleBeforeMs)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, input.limit);
+    for (const operation of candidates) {
+      operation.status = "reconciliation_required";
+      operation.lastError = "Stale in-flight managed operation requires reconciliation";
+      operation.updatedAt = input.now.toISOString();
+      this.refreshRunBilling(operation.runId);
+    }
+    return candidates.length;
+  }
+
   async getUsage(workspaceId: string): Promise<UsageSummary> {
     const workspace = this.workspaces.get(workspaceId);
     if (!workspace) throw notFound("Workspace");
@@ -1041,9 +1419,13 @@ export class MemorySpectraStore implements SpectraStore {
     let trialCount = 0;
     let costUsd = 0;
     let reservedCostUsd = 0;
+    let billedMicroUsd = 0n;
+    let reservedBilledMicroUsd = 0n;
     for (const run of this.runs.values()) {
       if (run.workspaceId !== workspaceId) continue;
       if (run.status === "queued" || run.status === "running") reservedCostUsd += run.reservedCostUsd;
+      billedMicroUsd += BigInt(run.billedMicroUsd ?? "0");
+      reservedBilledMicroUsd += BigInt(run.reservedBilledMicroUsd ?? "0");
     }
     for (const event of this.usage.values()) {
       if (event.workspaceId !== workspaceId || event.kind !== "trial") continue;
@@ -1056,6 +1438,8 @@ export class MemorySpectraStore implements SpectraStore {
       trialCount,
       costUsd: Number(costUsd.toFixed(6)),
       reservedCostUsd: Number(reservedCostUsd.toFixed(6)),
+      billedMicroUsd: billedMicroUsd.toString(),
+      reservedBilledMicroUsd: reservedBilledMicroUsd.toString(),
       runsToday: this.runsToday(workspaceId),
       activeRuns,
       limits: workspace.limits,

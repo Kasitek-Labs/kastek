@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { badRequest, conflict, notFound, quotaExceeded } from "../errors.js";
-import { estimateTrialCostUsd } from "../engine.js";
 import {
   canonicalTaskTrialFields,
   casesToCanonicalTasks,
 } from "../native/requirements.js";
 import type {
+  AdmitBillingOperationInput,
+  AdmitBillingOperationResult,
   ArtifactRecord,
+  BillingOperationRecord,
   AuditInput,
   AuditRecord,
   BaselineRecord,
@@ -35,6 +37,7 @@ import type {
   TargetConfig,
   TargetKind,
   TargetRecord,
+  TrialBillingProvenance,
   TrialRecord,
   UsageSummary,
   WorkspaceLimits,
@@ -150,6 +153,8 @@ function mapRun(row: Row): RunRecord {
     costUsd: num(row.cost_usd),
     reservedCases: row.reserved_cases ?? 0,
     reservedCostUsd: num(row.reserved_cost_usd),
+    billedMicroUsd: String(row.billed_micro_usd ?? "0"),
+    reservedBilledMicroUsd: String(row.reserved_billed_micro_usd ?? "0"),
     createdBy: row.created_by,
     createdAt: iso(row.created_at),
     startedAt: isoOrNull(row.started_at),
@@ -199,6 +204,39 @@ function mapTrial(row: Row): TrialRecord {
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
     ...(row.engine ? { canonical: row.engine } : {}),
+    ...(row.billing ? { billing: row.billing } : {}),
+  };
+}
+
+function mapBillingOperation(row: Row): BillingOperationRecord {
+  return {
+    reference: row.reference,
+    workspaceId: row.workspace_id,
+    runId: row.run_id,
+    trialId: row.trial_id ?? null,
+    operationKind: row.operation_kind,
+    tenantId: row.tenant_id,
+    fundingSource: row.funding_source,
+    chargeOwner: row.charge_owner,
+    credentialSource: row.credential_source,
+    meterKey: row.meter_key,
+    reservationId: row.reservation_id ?? null,
+    reservedMicroUsd: String(row.reserved_micro_usd ?? "0"),
+    actualBaseMicroUsd: row.actual_base_micro_usd === null || row.actual_base_micro_usd === undefined ? null : String(row.actual_base_micro_usd),
+    billedMicroUsd: row.billed_micro_usd === null || row.billed_micro_usd === undefined ? null : String(row.billed_micro_usd),
+    markupBps: num(row.markup_bps),
+    status: row.status,
+    upstreamChargeReference: row.upstream_charge_reference ?? null,
+    receipt: row.receipt ?? null,
+    releaseReason: row.release_reason ?? null,
+    metadata: row.metadata ?? {},
+    attempts: num(row.attempts),
+    lastError: row.last_error ?? null,
+    nextAttemptAt: iso(row.next_attempt_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+    settledAt: isoOrNull(row.settled_at),
+    releasedAt: isoOrNull(row.released_at),
   };
 }
 
@@ -371,6 +409,121 @@ async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<
 
 export class PostgresSpectraStore implements SpectraStore {
   constructor(private readonly pool: Pool) {}
+
+  private async refreshRunBillingTx(client: PoolClient, runId: string): Promise<void> {
+    const sums = (
+      await client.query<Row>(
+        `SELECT
+           COALESCE(SUM(CASE WHEN status='settled' THEN COALESCE(
+             CASE WHEN (receipt->>'chargedMicroUsd') ~ '^[0-9]+$' THEN (receipt->>'chargedMicroUsd')::bigint END,
+             billed_micro_usd, 0) ELSE 0 END), 0)::text AS billed,
+           COALESCE(SUM(CASE WHEN status IN ('reserving','reserved','in_flight','settlement_pending','release_pending','reconciliation_required')
+             THEN reserved_micro_usd ELSE 0 END), 0)::text AS reserved
+         FROM spectra.billing_operations WHERE run_id = $1`,
+        [runId],
+      )
+    ).rows[0]!;
+    await client.query(
+      "UPDATE spectra.runs SET billed_micro_usd = $2, reserved_billed_micro_usd = $3 WHERE id = $1",
+      [runId, sums.billed ?? "0", sums.reserved ?? "0"],
+    );
+    const operations = await client.query<Row>(
+      "SELECT * FROM spectra.billing_operations WHERE run_id = $1 AND trial_id IS NOT NULL",
+      [runId],
+    );
+    for (const operation of operations.rows) {
+      const trialRow = (
+        await client.query<Row>("SELECT billing FROM spectra.trials WHERE id = $1 FOR UPDATE", [operation.trial_id])
+      ).rows[0];
+      if (!trialRow) continue;
+      const entries = Array.isArray(trialRow.billing) ? [...(trialRow.billing as TrialBillingProvenance[])] : [];
+      const index = entries.findIndex(
+        (entry) => entry.operationKind === operation.operation_kind && entry.reference === operation.reference,
+      );
+      const existing = index >= 0 ? entries[index] : undefined;
+      const metadata = operation.metadata && typeof operation.metadata === "object" ? operation.metadata as Record<string, unknown> : {};
+      const basis = existing?.basis ?? (typeof metadata.basis === "string" ? metadata.basis : undefined);
+      const summary: TrialBillingProvenance = {
+        operationKind: operation.operation_kind,
+        fundingSource: operation.funding_source,
+        chargeOwner: operation.charge_owner,
+        credentialSource: operation.credential_source,
+        ...(basis ? { basis } : {}),
+        reference: operation.reference,
+        upstreamChargeReference: operation.upstream_charge_reference ?? existing?.upstreamChargeReference ?? null,
+        status: operation.status,
+        reservationId: operation.reservation_id ?? null,
+        reservedMicroUsd: String(operation.reserved_micro_usd ?? "0"),
+        ...(operation.billed_micro_usd !== null && operation.billed_micro_usd !== undefined
+          ? { billedMicroUsd: String(operation.billed_micro_usd) }
+          : {}),
+        ...(operation.receipt ? { receipt: operation.receipt } : {}),
+      };
+      if (index >= 0) entries[index] = summary;
+      else entries.push(summary);
+      await client.query(
+        "UPDATE spectra.trials SET billing = $2::jsonb WHERE id = $1",
+        [operation.trial_id, JSON.stringify(entries)],
+      );
+    }
+  }
+
+  private async billingBudgetUsedForRunTx(client: PoolClient, runId: string): Promise<bigint> {
+    const ops = (
+      await client.query<Row>(
+        `SELECT
+           COALESCE(SUM(CASE WHEN status='settled' THEN COALESCE(
+             CASE WHEN (receipt->>'chargedMicroUsd') ~ '^[0-9]+$' THEN (receipt->>'chargedMicroUsd')::bigint END,
+             billed_micro_usd, 0) ELSE 0 END), 0)::text AS billed,
+           COALESCE(SUM(CASE WHEN status IN ('reserving','reserved','in_flight','settlement_pending','release_pending','reconciliation_required')
+             THEN reserved_micro_usd ELSE 0 END), 0)::text AS reserved
+         FROM spectra.billing_operations WHERE run_id = $1`,
+        [runId],
+      )
+    ).rows[0]!;
+    const external = (
+      await client.query<Row>(
+        `SELECT COALESCE(SUM(ROUND(t.cost_usd * 1000000)), 0)::text AS reported
+         FROM spectra.trials t
+         WHERE t.run_id = $1 AND t.cost_usd IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM spectra.billing_operations o
+             WHERE o.run_id = t.run_id AND o.trial_id = t.id
+           )`,
+        [runId],
+      )
+    ).rows[0]!;
+    return BigInt(ops.billed ?? "0") + BigInt(ops.reserved ?? "0") + BigInt(external.reported ?? "0");
+  }
+
+  private async billingBudgetUsedForWorkspaceTx(client: PoolClient, workspaceId: string): Promise<bigint> {
+    const ops = (
+      await client.query<Row>(
+        `SELECT
+           COALESCE(SUM(CASE WHEN status='settled' THEN COALESCE(
+             CASE WHEN (receipt->>'chargedMicroUsd') ~ '^[0-9]+$' THEN (receipt->>'chargedMicroUsd')::bigint END,
+             billed_micro_usd, 0) ELSE 0 END), 0)::text AS billed,
+           COALESCE(SUM(CASE WHEN status IN ('reserving','reserved','in_flight','settlement_pending','release_pending','reconciliation_required')
+             THEN reserved_micro_usd ELSE 0 END), 0)::text AS reserved
+         FROM spectra.billing_operations WHERE workspace_id = $1`,
+        [workspaceId],
+      )
+    ).rows[0]!;
+    const external = (
+      await client.query<Row>(
+        `SELECT COALESCE(SUM(ROUND(t.cost_usd * 1000000)), 0)::text AS reported
+         FROM spectra.trials t
+         JOIN spectra.runs r ON r.id = t.run_id
+         WHERE r.workspace_id = $1 AND t.cost_usd IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM spectra.billing_operations o
+             WHERE o.run_id = t.run_id AND o.trial_id = t.id
+           )`,
+        [workspaceId],
+      )
+    ).rows[0]!;
+    return BigInt(ops.billed ?? "0") + BigInt(ops.reserved ?? "0") + BigInt(external.reported ?? "0");
+  }
 
   private async appendEventTx(client: PoolClient, runId: string, type: string, payload: Record<string, unknown> = {}): Promise<RunEventRecord> {
     await client.query("SELECT id FROM spectra.runs WHERE id = $1 FOR UPDATE", [runId]);
@@ -883,12 +1036,17 @@ export class PostgresSpectraStore implements SpectraStore {
         if (num(aggregate.runs_today) >= num(workspaceRow.max_runs_per_day)) {
           throw quotaExceeded("Workspace daily run limit reached");
         }
-        const spent = (
-          await client.query<Row>("SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM spectra.runs WHERE workspace_id = $1", [input.workspaceId])
-        ).rows[0]!;
-        const unitCost = estimateTrialCostUsd(target.kind as TargetKind);
-        const reservedCostUsd = Number((unitCost * executedTasks.length).toFixed(6));
-        if (num(spent.spent) + num(aggregate.reserved_cost) + reservedCostUsd > num(workspaceRow.max_cost_usd)) {
+        // No fixed trial estimate is reserved for external/BYOK targets.
+        // Workspace cost enforcement uses committed/reserved wallet charges
+        // plus reported external costs; managed operations admit their own
+        // explicit marked-up ceiling atomically.
+        const reservedCostUsd = 0;
+        const maxCostMicroUsd = BigInt(Math.round(num(workspaceRow.max_cost_usd) * 1_000_000));
+        const usedMicroUsd = await this.billingBudgetUsedForWorkspaceTx(client, input.workspaceId);
+        if (
+          usedMicroUsd > maxCostMicroUsd ||
+          (target.kind !== "fixture" && usedMicroUsd >= maxCostMicroUsd)
+        ) {
           throw quotaExceeded(`Workspace cost limit of $${num(workspaceRow.max_cost_usd)} would be exceeded`);
         }
         const runId = randomUUID();
@@ -1247,7 +1405,8 @@ export class PostgresSpectraStore implements SpectraStore {
              error = $8, completed_at = $9, updated_at = $9, lease_expires_at = NULL,
              engine = COALESCE($10::jsonb, engine),
              error_kind = COALESCE($11, error_kind),
-             setup_error = COALESCE($12::jsonb, setup_error)
+             setup_error = COALESCE($12::jsonb, setup_error),
+             billing = COALESCE($13::jsonb, billing)
            WHERE id = $1 RETURNING *`,
           [
             input.trialId,
@@ -1262,6 +1421,7 @@ export class PostgresSpectraStore implements SpectraStore {
             input.canonical ? JSON.stringify(input.canonical) : null,
             input.errorKind ?? null,
             input.setupError ? JSON.stringify(input.setupError) : null,
+            input.billing !== undefined ? JSON.stringify(input.billing) : null,
           ],
         )
       ).rows[0]!;
@@ -1279,6 +1439,368 @@ export class PostgresSpectraStore implements SpectraStore {
       });
       const run = await this.recomputeRunTx(client, trialRow.run_id);
       return { trial: mapTrial(updatedTrial), run };
+    });
+  }
+
+  private async lockBillingOperationTx(client: PoolClient, reference: string): Promise<Row | null> {
+    const locator = (
+      await client.query<Row>("SELECT run_id FROM spectra.billing_operations WHERE reference = $1", [reference])
+    ).rows[0];
+    if (!locator) return null;
+    await client.query("SELECT id FROM spectra.runs WHERE id = $1 FOR UPDATE", [locator.run_id]);
+    const row = (
+      await client.query<Row>("SELECT * FROM spectra.billing_operations WHERE reference = $1 FOR UPDATE", [reference])
+    ).rows[0];
+    return row ?? null;
+  }
+
+  async admitBillingOperation(input: AdmitBillingOperationInput): Promise<AdmitBillingOperationResult> {
+    return transaction(this.pool, async (client) => {
+      const workspaceRow = (
+        await client.query<Row>("SELECT * FROM spectra.workspaces WHERE id = $1 FOR UPDATE", [input.workspaceId])
+      ).rows[0];
+      if (!workspaceRow) throw notFound("Workspace");
+      const runRow = (
+        await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1 AND workspace_id = $2 FOR UPDATE", [input.runId, input.workspaceId])
+      ).rows[0];
+      if (!runRow) throw notFound("Run");
+      const existing = (
+        await client.query<Row>("SELECT * FROM spectra.billing_operations WHERE reference = $1 FOR UPDATE", [input.reference])
+      ).rows[0];
+      if (existing) {
+        if (
+          existing.workspace_id !== input.workspaceId ||
+          existing.run_id !== input.runId ||
+          existing.tenant_id !== input.tenantId ||
+          String(existing.reserved_micro_usd) !== input.reservedMicroUsd ||
+          existing.operation_kind !== input.operationKind
+        ) {
+          return { admitted: false, replayed: false, operation: mapBillingOperation(existing), rejectionReason: "reference_conflict" };
+        }
+        return { admitted: true, replayed: true, operation: mapBillingOperation(existing) };
+      }
+      const trialRow = (
+        await client.query<Row>("SELECT id FROM spectra.trials WHERE id = $1 AND run_id = $2", [input.trialId, input.runId])
+      ).rows[0];
+      if (!trialRow) throw notFound("Trial");
+      if (runRow.status === "cancelled") {
+        return { admitted: false, replayed: false, operation: null, rejectionReason: "cancelled" };
+      }
+      const reserved = BigInt(input.reservedMicroUsd);
+      if (reserved <= 0n) throw badRequest("Billing operation reservation must be positive");
+      const maxCostMicroUsd = BigInt(Math.round(num(workspaceRow.max_cost_usd) * 1_000_000));
+      const runUsed = await this.billingBudgetUsedForRunTx(client, input.runId);
+      const runRemaining = maxCostMicroUsd > runUsed ? maxCostMicroUsd - runUsed : 0n;
+      if (reserved > runRemaining) {
+        return {
+          admitted: false,
+          replayed: false,
+          operation: null,
+          rejectionReason: "run_cost_limit_exceeded",
+          remainingRunMicroUsd: runRemaining.toString(),
+        };
+      }
+      const workspaceUsed = await this.billingBudgetUsedForWorkspaceTx(client, input.workspaceId);
+      const workspaceRemaining = maxCostMicroUsd > workspaceUsed ? maxCostMicroUsd - workspaceUsed : 0n;
+      if (reserved > workspaceRemaining) {
+        return {
+          admitted: false,
+          replayed: false,
+          operation: null,
+          rejectionReason: "workspace_cost_limit_exceeded",
+          remainingRunMicroUsd: runRemaining.toString(),
+          remainingWorkspaceMicroUsd: workspaceRemaining.toString(),
+        };
+      }
+      const inserted = (
+        await client.query<Row>(
+          `INSERT INTO spectra.billing_operations(
+             reference, workspace_id, run_id, trial_id, operation_kind, tenant_id,
+             funding_source, charge_owner, credential_source, meter_key,
+             reserved_micro_usd, markup_bps, status, upstream_charge_reference, metadata, next_attempt_at
+           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'reserving',$13,$14::jsonb, now() + interval '15 seconds')
+           RETURNING *`,
+          [
+            input.reference,
+            input.workspaceId,
+            input.runId,
+            input.trialId,
+            input.operationKind,
+            input.tenantId,
+            input.fundingSource,
+            input.chargeOwner,
+            input.credentialSource,
+            input.meterKey ?? "spectra_ai_cost",
+            reserved.toString(),
+            input.markupBps,
+            input.upstreamChargeReference ?? null,
+            JSON.stringify(input.metadata ?? {}),
+          ],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, input.runId);
+      return { admitted: true, replayed: false, operation: mapBillingOperation(inserted) };
+    });
+  }
+
+  async getBillingOperation(reference: string): Promise<BillingOperationRecord | null> {
+    const row = (
+      await this.pool.query<Row>("SELECT * FROM spectra.billing_operations WHERE reference = $1", [reference])
+    ).rows[0];
+    return row ? mapBillingOperation(row) : null;
+  }
+
+  async listBillingOperationsForRun(runId: string): Promise<BillingOperationRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.billing_operations WHERE run_id = $1 ORDER BY created_at ASC",
+      [runId],
+    );
+    return result.rows.map(mapBillingOperation);
+  }
+
+  async listBillingOperationsForTrial(trialId: string): Promise<BillingOperationRecord[]> {
+    const result = await this.pool.query<Row>(
+      "SELECT * FROM spectra.billing_operations WHERE trial_id = $1 ORDER BY created_at ASC",
+      [trialId],
+    );
+    return result.rows.map(mapBillingOperation);
+  }
+
+  async markBillingOperationReserved(reference: string, input: { reservationId: string; reservedMicroUsd?: string }): Promise<BillingOperationRecord> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) throw notFound("Billing operation");
+      const updated = (
+        await client.query<Row>(
+          `UPDATE spectra.billing_operations
+              SET reservation_id = $2,
+                  reserved_micro_usd = COALESCE($3::bigint, reserved_micro_usd),
+                  status = 'reserved', updated_at = now(),
+                  next_attempt_at = now() + interval '15 seconds'
+            WHERE reference = $1 AND status IN ('reserving', 'reserved')
+            RETURNING *`,
+          [reference, input.reservationId, input.reservedMicroUsd ?? null],
+        )
+      ).rows[0];
+      const finalRow = updated ?? (await client.query<Row>("SELECT * FROM spectra.billing_operations WHERE reference = $1", [reference])).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return mapBillingOperation(finalRow);
+    });
+  }
+
+  async markBillingOperationReserveFailed(reference: string, input: { definitive: boolean; reason?: string; error?: string }): Promise<BillingOperationRecord> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) throw notFound("Billing operation");
+      const updated = (
+        await client.query<Row>(
+          input.definitive
+            ? `UPDATE spectra.billing_operations
+                  SET status = 'released', release_reason = $2, released_at = now(),
+                      attempts = attempts + 1, last_error = COALESCE($3, last_error), updated_at = now()
+                WHERE reference = $1 RETURNING *`
+            : `UPDATE spectra.billing_operations
+                  SET attempts = attempts + 1, last_error = COALESCE($2, last_error),
+                      next_attempt_at = now(), updated_at = now()
+                WHERE reference = $1 RETURNING *`,
+          input.definitive
+            ? [reference, input.reason ?? "reservation_rejected", input.error ?? null]
+            : [reference, input.error ?? null],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return mapBillingOperation(updated);
+    });
+  }
+
+  async startBillingOperationExecution(reference: string): Promise<{ started: boolean; reason?: "cancelled" | "not_running" | "already_started" | "not_found"; operation: BillingOperationRecord | null }> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) return { started: false, reason: "not_found", operation: null };
+      if (["in_flight", "settlement_pending", "release_pending", "settled", "released", "reconciliation_required"].includes(row.status)) {
+        return { started: false, reason: "already_started", operation: mapBillingOperation(row) };
+      }
+      const runRow = (
+        await client.query<Row>("SELECT status FROM spectra.runs WHERE id = $1", [row.run_id])
+      ).rows[0];
+      if (!runRow || runRow.status === "cancelled") {
+        return { started: false, reason: "cancelled", operation: mapBillingOperation(row) };
+      }
+      const trialRow = row.trial_id
+        ? (await client.query<Row>("SELECT status FROM spectra.trials WHERE id = $1", [row.trial_id])).rows[0]
+        : undefined;
+      if (!trialRow || trialRow.status !== "running") {
+        return { started: false, reason: "not_running", operation: mapBillingOperation(row) };
+      }
+      const updated = (
+        await client.query<Row>(
+          "UPDATE spectra.billing_operations SET status = 'in_flight', updated_at = now() WHERE reference = $1 RETURNING *",
+          [reference],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return { started: true, operation: mapBillingOperation(updated) };
+    });
+  }
+
+  async markBillingOperationSettlementPending(reference: string, input: { billedMicroUsd: string; actualBaseMicroUsd?: string | null; pricingBasis?: string; metadata?: Record<string, unknown> }): Promise<BillingOperationRecord> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) throw notFound("Billing operation");
+      const extra = {
+        ...(input.pricingBasis ? { pricingBasis: input.pricingBasis } : {}),
+        ...(input.metadata ?? {}),
+      };
+      const updated = (
+        await client.query<Row>(
+          `UPDATE spectra.billing_operations
+              SET status = 'settlement_pending', billed_micro_usd = $2::bigint,
+                  actual_base_micro_usd = COALESCE($3::bigint, actual_base_micro_usd),
+                  metadata = metadata || $4::jsonb, updated_at = now(), next_attempt_at = now()
+            WHERE reference = $1 RETURNING *`,
+          [reference, input.billedMicroUsd, input.actualBaseMicroUsd ?? null, JSON.stringify(extra)],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return mapBillingOperation(updated);
+    });
+  }
+
+  async markBillingOperationReleasePending(reference: string, input: { reason: string }): Promise<BillingOperationRecord> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) throw notFound("Billing operation");
+      const updated = (
+        await client.query<Row>(
+          `UPDATE spectra.billing_operations
+              SET status = 'release_pending', release_reason = $2, updated_at = now(), next_attempt_at = now()
+            WHERE reference = $1 RETURNING *`,
+          [reference, input.reason],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return mapBillingOperation(updated);
+    });
+  }
+
+  async markBillingOperationSettled(reference: string, input: { receipt: Record<string, unknown>; billedMicroUsd?: string }): Promise<BillingOperationRecord> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) throw notFound("Billing operation");
+      const updated = (
+        await client.query<Row>(
+          `UPDATE spectra.billing_operations
+              SET status = 'settled', receipt = $2::jsonb,
+                  billed_micro_usd = COALESCE($3::bigint, billed_micro_usd),
+                  settled_at = now(), updated_at = now(), last_error = NULL
+            WHERE reference = $1 RETURNING *`,
+          [reference, JSON.stringify(input.receipt), input.billedMicroUsd ?? null],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return mapBillingOperation(updated);
+    });
+  }
+
+  async markBillingOperationReleased(reference: string, input?: { reason?: string }): Promise<BillingOperationRecord> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) throw notFound("Billing operation");
+      const updated = (
+        await client.query<Row>(
+          `UPDATE spectra.billing_operations
+              SET status = 'released', release_reason = COALESCE($2, release_reason),
+                  released_at = now(), updated_at = now(), last_error = NULL
+            WHERE reference = $1 RETURNING *`,
+          [reference, input?.reason ?? null],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return mapBillingOperation(updated);
+    });
+  }
+
+  async markBillingOperationReconciliationRequired(reference: string, input: { error: string }): Promise<BillingOperationRecord> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) throw notFound("Billing operation");
+      const updated = (
+        await client.query<Row>(
+          `UPDATE spectra.billing_operations
+              SET status = 'reconciliation_required', last_error = $2, updated_at = now()
+            WHERE reference = $1 RETURNING *`,
+          [reference, input.error.slice(0, 500)],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return mapBillingOperation(updated);
+    });
+  }
+
+  async markBillingOperationAttemptFailed(reference: string, input: { error: string; nextAttemptAt?: string }): Promise<BillingOperationRecord> {
+    return transaction(this.pool, async (client) => {
+      const row = await this.lockBillingOperationTx(client, reference);
+      if (!row) throw notFound("Billing operation");
+      const updated = (
+        await client.query<Row>(
+          `UPDATE spectra.billing_operations
+              SET attempts = attempts + 1, last_error = $2,
+                  next_attempt_at = COALESCE($3::timestamptz, now()), updated_at = now()
+            WHERE reference = $1 RETURNING *`,
+          [reference, input.error.slice(0, 500), input.nextAttemptAt ?? null],
+        )
+      ).rows[0]!;
+      await this.refreshRunBillingTx(client, row.run_id);
+      return mapBillingOperation(updated);
+    });
+  }
+
+  async claimRecoverableBillingOperations(input: { now: Date; limit: number; leaseMs: number }): Promise<BillingOperationRecord[]> {
+    return transaction(this.pool, async (client) => {
+      const claimed = await client.query<Row>(
+        `WITH candidates AS (
+           SELECT reference FROM spectra.billing_operations
+            WHERE status IN ('reserving','reserved','settlement_pending','release_pending')
+              AND next_attempt_at <= $1
+            ORDER BY created_at ASC
+            FOR UPDATE SKIP LOCKED
+            LIMIT $2
+         )
+         UPDATE spectra.billing_operations operation
+            SET next_attempt_at = $3, updated_at = $1
+           FROM candidates
+          WHERE operation.reference = candidates.reference
+         RETURNING operation.*`,
+        [input.now, input.limit, new Date(input.now.getTime() + input.leaseMs)],
+      );
+      return claimed.rows.map(mapBillingOperation);
+    });
+  }
+
+  async markStaleBillingOperationsReconciliation(input: { now: Date; staleBefore: Date; limit: number }): Promise<number> {
+    return transaction(this.pool, async (client) => {
+      const candidates = await client.query<Row>(
+        `SELECT reference FROM spectra.billing_operations
+          WHERE status = 'in_flight' AND updated_at <= $1
+          ORDER BY created_at ASC LIMIT $2`,
+        [input.staleBefore, input.limit],
+      );
+      let count = 0;
+      for (const candidate of candidates.rows) {
+        const row = await this.lockBillingOperationTx(client, String(candidate.reference));
+        if (!row || row.status !== "in_flight" || new Date(row.updated_at).getTime() > input.staleBefore.getTime()) continue;
+        await client.query(
+          `UPDATE spectra.billing_operations
+              SET status = 'reconciliation_required',
+                  last_error = 'Stale in-flight managed operation requires reconciliation',
+                  updated_at = $2
+            WHERE reference = $1`,
+          [candidate.reference, input.now],
+        );
+        await this.refreshRunBillingTx(client, row.run_id);
+        count += 1;
+      }
+      return count;
     });
   }
 
@@ -1361,6 +1883,12 @@ export class PostgresSpectraStore implements SpectraStore {
          WHERE run_id = $1 AND status IN ('queued', 'running')`,
         [runId, timestamp],
       );
+      await client.query(
+        `UPDATE spectra.billing_operations
+            SET status = 'release_pending', release_reason = 'run_cancelled', updated_at = $2, next_attempt_at = $2
+          WHERE run_id = $1 AND status IN ('reserving', 'reserved')`,
+        [runId, timestamp],
+      );
       const updated = (
         await client.query<Row>(
           `UPDATE spectra.runs SET status = 'cancelled', cancelled_at = $2, completed_at = $2,
@@ -1369,8 +1897,10 @@ export class PostgresSpectraStore implements SpectraStore {
           [runId, timestamp],
         )
       ).rows[0]!;
+      await this.refreshRunBillingTx(client, runId);
       await this.appendEventTx(client, runId, "run.cancelled", {});
-      return mapRun(updated);
+      const refreshed = (await client.query<Row>("SELECT * FROM spectra.runs WHERE id = $1", [runId])).rows[0] ?? updated;
+      return mapRun(refreshed);
     });
   }
 
@@ -1511,12 +2041,22 @@ export class PostgresSpectraStore implements SpectraStore {
         [workspaceId],
       )
     ).rows[0]!;
+    const billing = (
+      await this.pool.query<Row>(
+        `SELECT COALESCE(SUM(billed_micro_usd), 0)::text AS billed,
+                COALESCE(SUM(reserved_billed_micro_usd), 0)::text AS reserved
+         FROM spectra.runs WHERE workspace_id = $1`,
+        [workspaceId],
+      )
+    ).rows[0]!;
     return {
       workspaceId,
       runCount: num(runs.run_count),
       trialCount: num(usage.trial_count),
       costUsd: Number(num(usage.cost).toFixed(6)),
       reservedCostUsd: Number(num(runs.reserved_cost).toFixed(6)),
+      billedMicroUsd: String(billing.billed ?? "0"),
+      reservedBilledMicroUsd: String(billing.reserved ?? "0"),
       runsToday: num(runs.runs_today),
       activeRuns: num(runs.active_runs),
       limits: {

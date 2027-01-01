@@ -12,6 +12,13 @@ import {
 import { sha256Hex } from "../crypto.js";
 import { badRequest, conflict, forbidden, notFound, SpectraError } from "../errors.js";
 import { createRunEvidence, resolveAgentConnectionCredential } from "../worker.js";
+import {
+  graderOperationReference,
+  resolveGraderCostProvenance,
+  resolveTargetCostProvenance,
+  targetOperationReference,
+} from "../billing.js";
+import type { RunRecord, TrialBillingProvenance } from "../types.js";
 import { compileNativeTrialPlan, executeCanonicalTrial, nativeTrialOutcome } from "../native/execution.js";
 import { NATIVE_AGENT_SERVER_CAPABILITIES } from "../native/readiness.js";
 import {
@@ -372,6 +379,34 @@ function normalizeRunnerExecution(raw: unknown, extraSecrets: string[] = []): Re
   return sanitized as Record<string, unknown>;
 }
 
+function privateRunnerBilling(run: RunRecord, trial: { id: string; grader?: { type?: string } }): TrialBillingProvenance[] {
+  const targetProvenance = resolveTargetCostProvenance({
+    kind: run.targetSnapshot.kind,
+    credentialSource: "private_runner_local_credential",
+  });
+  const graderProvenance = resolveGraderCostProvenance({ graderType: trial.grader?.type });
+  return [
+    {
+      operationKind: "target",
+      fundingSource: targetProvenance.fundingSource,
+      chargeOwner: "none",
+      credentialSource: targetProvenance.credentialSource,
+      basis: "private_runner_local_credential",
+      reference: targetOperationReference(run.id, trial.id),
+      status: "not_billable",
+    },
+    {
+      operationKind: "grader",
+      fundingSource: graderProvenance.fundingSource,
+      chargeOwner: graderProvenance.chargeOwner,
+      credentialSource: graderProvenance.credentialSource,
+      basis: graderProvenance.basis,
+      reference: graderOperationReference(run.id, trial.id),
+      status: "not_billable",
+    },
+  ];
+}
+
 async function completeRunnerResult(
   deps: WorkflowDeps,
   crypto: RunnerCrypto,
@@ -513,6 +548,7 @@ async function completeRunnerResult(
       },
       ...(errorKind ? { errorKind } : {}),
       ...(errorKind === "setup" ? { setupError: { code: "RUNNER_SETUP_ERROR", message: failureMessage } } : {}),
+      billing: privateRunnerBilling(run, trial),
     });
     if (deps.evidenceStore && ["completed", "failed"].includes(completed.run.status)) {
       await createRunEvidence(deps.store, deps.evidenceStore, record.workspaceId, run.id).catch(() => undefined);
@@ -630,6 +666,7 @@ async function completeRunnerResult(
       verdict: outcome.status,
       trial: canonical,
     },
+    billing: privateRunnerBilling(run, trial),
   });
   if (deps.evidenceStore && ["completed", "failed"].includes(completed.run.status)) {
     await createRunEvidence(deps.store, deps.evidenceStore, record.workspaceId, run.id).catch(() => undefined);

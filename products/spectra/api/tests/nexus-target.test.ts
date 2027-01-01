@@ -367,11 +367,19 @@ test("hosted Nexus target binds an authorized connection and pinned revision, ex
 
     const secretKey = Buffer.from(TEST_SECRET_KEY, "hex");
     const policy = { allowHttpTargets: true, allowPrivateTargets: true, timeoutMs: 5000 };
+    const billingCalls: unknown[] = [];
+    const billing = {
+      reserveCredits: async (...args: unknown[]) => { billingCalls.push(["reserveCredits", ...args]); throw new Error("Spectra must not reserve for Nexus"); },
+      settleCreditReservation: async (...args: unknown[]) => { billingCalls.push(["settleCreditReservation", ...args]); throw new Error("Spectra must not settle for Nexus"); },
+      releaseCreditReservation: async (...args: unknown[]) => { billingCalls.push(["releaseCreditReservation", ...args]); throw new Error("Spectra must not release for Nexus"); },
+    };
     const workerOptions = {
       store: ctx.store,
       policy,
       evidenceStore: ctx.evidenceStore,
       workerId: "nexus-worker-1",
+      billing: billing as never,
+      markupBps: 1500,
       resolveConnection: (workspaceIdValue: string, connectionId: string) =>
         resolveAgentConnectionCredential(ctx.store, secretKey, workspaceIdValue, connectionId),
     };
@@ -392,6 +400,17 @@ test("hosted Nexus target binds an authorized connection and pinned revision, ex
     assert.deepEqual(trial.canonical.trial.execution.externalExecution.runIds, [NEXUS_RUN_ID]);
     assert.equal(trial.canonical.trial.execution.metrics.modelCalls, 1);
     assert.equal(trial.canonical.trial.execution.metrics.toolCalls, 1);
+    // Cloud-managed or BYOK Nexus cost is analytics only; Spectra makes no wallet call.
+    assert.equal(billingCalls.length, 0);
+    assert.equal(detail.run.costUsd, 0.005);
+    assert.equal(detail.run.billedMicroUsd, "0");
+    assert.equal(detail.run.reservedBilledMicroUsd, "0");
+    const targetBilling = trial.billing.find((entry: any) => entry.operationKind === "target");
+    assert.equal(targetBilling.chargeOwner, "none");
+    assert.equal(targetBilling.fundingSource, "external");
+    assert.equal(targetBilling.credentialSource, "agent_server_connection");
+    assert.equal(targetBilling.upstreamChargeReference, `nexus:run:${NEXUS_RUN_ID}`);
+    assert.ok(trial.billing.some((entry: any) => entry.operationKind === "grader" && entry.chargeOwner === "none"));
     const atifEvidence = trial.canonical.trial.execution.atifV2;
     assert.equal(atifEvidence.source, "native");
     assert.equal(atifEvidence.runs[0].runId, NEXUS_RUN_ID);

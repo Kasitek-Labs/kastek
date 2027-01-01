@@ -1,5 +1,8 @@
 import type {
+  AdmitBillingOperationInput,
+  AdmitBillingOperationResult,
   ArtifactRecord,
+  BillingOperationRecord,
   AuditInput,
   AuditRecord,
   BaselineRecord,
@@ -140,6 +143,23 @@ export interface SpectraStore {
   markDispatchAttempted(trialId: string, workerId: string): Promise<void>;
   heartbeatTrial(trialId: string, workerId: string, leaseMs: number): Promise<void>;
   completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }>;
+
+  /** Atomically admit a platform-funded operation against run/workspace remaining cost. */
+  admitBillingOperation(input: AdmitBillingOperationInput): Promise<AdmitBillingOperationResult>;
+  getBillingOperation(reference: string): Promise<BillingOperationRecord | null>;
+  listBillingOperationsForRun(runId: string): Promise<BillingOperationRecord[]>;
+  listBillingOperationsForTrial(trialId: string): Promise<BillingOperationRecord[]>;
+  markBillingOperationReserved(reference: string, input: { reservationId: string; reservedMicroUsd?: string }): Promise<BillingOperationRecord>;
+  markBillingOperationReserveFailed(reference: string, input: { definitive: boolean; reason?: string; error?: string }): Promise<BillingOperationRecord>;
+  startBillingOperationExecution(reference: string): Promise<{ started: boolean; reason?: "cancelled" | "not_running" | "already_started" | "not_found"; operation: BillingOperationRecord | null }>;
+  markBillingOperationSettlementPending(reference: string, input: { billedMicroUsd: string; actualBaseMicroUsd?: string | null; pricingBasis?: string; metadata?: Record<string, unknown> }): Promise<BillingOperationRecord>;
+  markBillingOperationReleasePending(reference: string, input: { reason: string }): Promise<BillingOperationRecord>;
+  markBillingOperationSettled(reference: string, input: { receipt: Record<string, unknown>; billedMicroUsd?: string }): Promise<BillingOperationRecord>;
+  markBillingOperationReleased(reference: string, input?: { reason?: string }): Promise<BillingOperationRecord>;
+  markBillingOperationReconciliationRequired(reference: string, input: { error: string }): Promise<BillingOperationRecord>;
+  markBillingOperationAttemptFailed(reference: string, input: { error: string; nextAttemptAt?: string }): Promise<BillingOperationRecord>;
+  claimRecoverableBillingOperations(input: { now: Date; limit: number; leaseMs: number }): Promise<BillingOperationRecord[]>;
+  markStaleBillingOperationsReconciliation(input: { now: Date; staleBefore: Date; limit: number }): Promise<number>;
   setRunExecutionRecheck(workspaceId: string, runId: string, recheck: ExecutionRecheck): Promise<RunRecord | null>;
   expireLeases(now: Date, maxAttempts: number): Promise<number>;
   cancelRun(workspaceId: string, runId: string): Promise<RunRecord | null>;
