@@ -15,7 +15,9 @@ import { activateDueScheduledPlanVersions } from "../src/catalog.js";
 import { loadConfig, type BillingConfig } from "../src/config.js";
 import {
   debitCreditsTx,
+  expireCreditGrants,
   expireCreditReservations,
+  grantCredits,
   grantCreditsTx,
   reserveCredits,
   settleCreditReservation,
@@ -25,6 +27,7 @@ import { migrate } from "../src/migrate-main.js";
 import { seed } from "../src/seed-main.js";
 import {
   applyDueScheduledDowngrades,
+  assignPlan,
   expireTrialsAndGrace,
   renewalPeriod,
 } from "../src/subscriptions.js";
@@ -295,6 +298,51 @@ async function waitForAdvisoryWait(pid: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error("Timed out waiting for competing transaction to block on wallet lock");
+}
+
+async function waitForBackendLock(applicationName: string): Promise<number> {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const result = await pool.query<{
+      pid: number;
+      wait_event_type: string | null;
+    }>(
+      `SELECT pid, wait_event_type FROM pg_stat_activity
+        WHERE application_name=$1 AND state='active'`,
+      [applicationName],
+    );
+    const row = result.rows[0];
+    if (row?.wait_event_type === "Lock") return row.pid;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${applicationName} to block on a lock`);
+}
+
+async function waitForBackendBlockedOrSettled(
+  applicationName: string,
+  settled: () => boolean,
+): Promise<"blocked" | "settled"> {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    if (settled()) return "settled";
+    const result = await pool.query<{
+      pid: number;
+      wait_event_type: string | null;
+    }>(
+      `SELECT pid, wait_event_type FROM pg_stat_activity
+        WHERE application_name=$1 AND state='active'`,
+      [applicationName],
+    );
+    if (result.rows[0]?.wait_event_type === "Lock") return "blocked";
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${applicationName} to block or settle`);
+}
+
+function isolatedPool(applicationName: string): pg.Pool {
+  return new pg.Pool({
+    connectionString: databaseUrl,
+    max: 1,
+    options: `-c timezone=UTC -c application_name=${applicationName}`,
+  });
 }
 
 async function releaseClient(client: pg.PoolClient, committed: boolean): Promise<void> {
@@ -915,6 +963,212 @@ test("grant racing debit does not lose either effect and debit replay is stable"
   } finally {
     await releaseClient(mismatchClient, false);
   }
+});
+
+async function runAssignPlanAgainstWallet(
+  label: string,
+  accountId: string,
+  wallet: (walletPool: pg.Pool) => Promise<unknown>,
+): Promise<{ assignment: unknown; wallet: unknown }> {
+  const blocker = await pool.connect();
+  let blockerCommitted = false;
+  const assignName = `lock-assign-${label}`;
+  const walletName = `lock-wallet-${label}`;
+  const assignPool = isolatedPool(assignName);
+  const walletPool = isolatedPool(walletName);
+  let pendingAssign: Promise<unknown> | null = null;
+  let pendingWallet: Promise<unknown> | null = null;
+  let walletSettled = false;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query(
+      `SELECT id FROM billing.subscriptions
+        WHERE billing_account_id=$1 AND status IN ('trialing','active','past_due','grace')
+        FOR UPDATE`,
+      [accountId],
+    );
+    pendingAssign = assignPlan(assignPool, {
+      accountId,
+      planKey: "kasitek-starter",
+      status: "active",
+      reason: `Lock order race ${label}`,
+    });
+    await waitForBackendLock(assignName);
+    pendingWallet = wallet(walletPool);
+    pendingWallet.catch(() => {});
+    const trackedWallet = pendingWallet.then(
+      (value) => {
+        walletSettled = true;
+        return value;
+      },
+      (error) => {
+        walletSettled = true;
+        throw error;
+      },
+    );
+    trackedWallet.catch(() => {});
+    pendingWallet = trackedWallet;
+    // Before the fix the wallet transaction blocked on the account row held by
+    // assignPlan; after the fix it completes while assignPlan waits on the
+    // subscription row. Releasing the blocker in both cases either exposes the
+    // deadlock cycle or lets both operations finish.
+    await waitForBackendBlockedOrSettled(walletName, () => walletSettled);
+    await blocker.query("COMMIT");
+    blockerCommitted = true;
+    const [assignment, walletResult] = await Promise.allSettled([pendingAssign, pendingWallet]);
+    pendingAssign = null;
+    pendingWallet = null;
+    assert.equal(
+      assignment.status,
+      "fulfilled",
+      assignment.status === "rejected" ? String(assignment.reason) : "",
+    );
+    assert.equal(
+      walletResult.status,
+      "fulfilled",
+      walletResult.status === "rejected" ? String(walletResult.reason) : "",
+    );
+    return { assignment: assignment.value, wallet: walletResult.value };
+  } finally {
+    if (!blockerCommitted) await blocker.query("ROLLBACK").catch(() => {});
+    if (pendingAssign) await pendingAssign.catch(() => {});
+    if (pendingWallet) await pendingWallet.catch(() => {});
+    blocker.release();
+    await assignPool.end();
+    await walletPool.end();
+  }
+}
+
+async function assertWalletMatchesGrants(accountId: string): Promise<void> {
+  const result = await pool.query<{ balance: string; remaining: string }>(
+    `SELECT c.balance::text,
+            COALESCE((
+              SELECT SUM(g.remaining) FROM billing.credit_grants g WHERE g.account_id=c.id
+            ), 0)::text AS remaining
+       FROM billing.credit_accounts c WHERE c.billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(result.rows[0]!.balance, result.rows[0]!.remaining);
+}
+
+test("assignPlan racing an admin grant does not deadlock between account and wallet locks", { skip }, async () => {
+  const tenantId = `ag_lock_grant_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Lock Grant Race Org",
+    email: `lock-grant-${randomUUID()}@kasitek.test`,
+  });
+  const grantKey = `lock-grant-${accountId}`;
+  const { wallet } = await runAssignPlanAgainstWallet(
+    "grant",
+    accountId,
+    (walletPool) =>
+      grantCredits(walletPool, {
+        billingAccountId: accountId,
+        product: "kasitek",
+        source: "PURCHASE",
+        amount: 1_000_000n,
+        idempotencyKey: grantKey,
+      }),
+  );
+  assert.equal((wallet as { replayed: boolean }).replayed, false);
+  const grant = await pool.query<{ remaining: string }>(
+    `SELECT remaining::text FROM billing.credit_grants WHERE idempotency_key=$1`,
+    [grantKey],
+  );
+  assert.equal(grant.rows[0]!.remaining, "1000000");
+  const active = await pool.query(
+    `SELECT 1 FROM billing.subscriptions
+      WHERE billing_account_id=$1 AND status='active'`,
+    [accountId],
+  );
+  assert.equal(active.rowCount, 1);
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("assignPlan racing settlement does not deadlock between account and wallet locks", { skip }, async () => {
+  const tenantId = `ag_lock_settle_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Lock Settlement Race Org",
+    email: `lock-settle-${randomUUID()}@kasitek.test`,
+  });
+  const reserved = await reserveCredits(pool, {
+    billingAccountId: accountId,
+    product: "agents",
+    amountMicroUsd: 1_000n,
+    idempotencyKey: `lock-settle-res-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  assert.equal(reserved.reserved, true);
+  const reservationId = reserved.reservationId!;
+  const { wallet } = await runAssignPlanAgainstWallet(
+    "settle",
+    accountId,
+    (walletPool) =>
+      settleCreditReservation(walletPool, {
+        billingAccountId: accountId,
+        product: "agents",
+        tenantId,
+        reservationId,
+        actualMicroUsd: 400n,
+        meterKey: "agent_ai_cost",
+        reference: "lock-settle",
+      }),
+  );
+  assert.equal((wallet as { settled: boolean }).settled, true);
+  const reservation = await pool.query<{ status: string; settled_micro_usd: string }>(
+    `SELECT status, settled_micro_usd::text FROM billing.credit_reservations WHERE id=$1`,
+    [reservationId],
+  );
+  assert.equal(reservation.rows[0]!.status, "settled");
+  assert.equal(reservation.rows[0]!.settled_micro_usd, "400");
+  const account = await pool.query<{ reserved_balance: string }>(
+    `SELECT reserved_balance::text FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.reserved_balance, "0");
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("assignPlan racing grant expiry does not deadlock between account and wallet locks", { skip }, async () => {
+  const tenantId = `ag_lock_expiry_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Lock Expiry Race Org",
+    email: `lock-expiry-${randomUUID()}@kasitek.test`,
+  });
+  const expiringKey = `lock-expiry-${accountId}`;
+  await grantCredits(pool, {
+    billingAccountId: accountId,
+    product: "kasitek",
+    source: "PROMOTION",
+    amount: 500n,
+    startsAt: new Date(Date.now() - 60_000),
+    endsAt: new Date(Date.now() - 1_000),
+    idempotencyKey: expiringKey,
+  });
+  const { wallet } = await runAssignPlanAgainstWallet(
+    "expiry",
+    accountId,
+    (walletPool) => expireCreditGrants(walletPool, 50),
+  );
+  assert.ok((wallet as number) >= 1);
+  const grant = await pool.query<{ remaining: string }>(
+    `SELECT remaining::text FROM billing.credit_grants WHERE idempotency_key=$1`,
+    [expiringKey],
+  );
+  assert.equal(grant.rows[0]!.remaining, "0");
+  const active = await pool.query(
+    `SELECT 1 FROM billing.subscriptions
+      WHERE billing_account_id=$1 AND status='active'`,
+    [accountId],
+  );
+  assert.equal(active.rowCount, 1);
+  await assertWalletMatchesGrants(accountId);
 });
 
 test("settlement replay preserves original charged amount, shortfall and ledger reference", { skip }, async () => {

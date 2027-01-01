@@ -311,14 +311,14 @@ export async function linkTenant(
   const tenantId = text(input.tenantId, "Tenant id", 256);
   return transaction(pool, async (client) => {
     const tenantMode = await getProductTenantMode(client, product);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `account-product:${input.accountId}:${product}`,
+    ]);
     const account = await client.query<{ id: string }>(
       `SELECT id FROM billing.accounts WHERE id=$1 FOR UPDATE`,
       [input.accountId],
     );
     if (!account.rows[0]) missing("Billing account not found");
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      `account-product:${input.accountId}:${product}`,
-    ]);
     const existing = await client.query<{ id: string; billing_account_id: string }>(
       `SELECT id, billing_account_id FROM billing.account_links
         WHERE product=$1 AND tenant_id=$2 FOR UPDATE`,
