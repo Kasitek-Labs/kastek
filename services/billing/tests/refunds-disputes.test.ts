@@ -14,6 +14,7 @@ import type { BillingInvoiceSummary } from "@kasitek-labs/contracts";
 import { buildApi } from "../src/api.js";
 import { loadConfig, type BillingConfig } from "../src/config.js";
 import { createPool } from "../src/db.js";
+import { expireCreditReservations } from "../src/credits.js";
 import { migrate } from "../src/migrate-main.js";
 import { seed } from "../src/seed-main.js";
 
@@ -412,6 +413,55 @@ async function refundWebhook(input: {
     amount: input.amount,
     currency: "ZAR",
   });
+}
+
+async function openDisputeWebhook(reference: string, disputeId: number, amount = 24900) {
+  return sendWebhook("charge.dispute.create", {
+    id: disputeId,
+    refund_amount: amount,
+    currency: "ZAR",
+    status: "awaiting-merchant-feedback",
+    resolution: null,
+    transaction: { id: disputeId * 1000 + 1, reference, amount, currency: "ZAR" },
+    transaction_reference: null,
+  });
+}
+
+async function resolveDisputeWebhook(
+  reference: string,
+  disputeId: number,
+  resolution = "declined",
+  refundAmount = 0,
+) {
+  return sendWebhook("charge.dispute.resolve", {
+    id: disputeId,
+    refund_amount: refundAmount,
+    currency: "ZAR",
+    status: "resolved",
+    resolution,
+    transaction: { id: disputeId * 1000 + 1, reference, amount: 24900, currency: "ZAR" },
+    transaction_reference: null,
+  });
+}
+
+async function grantRowsForAccount(accountId: string): Promise<
+  Array<{ id: string; source: string; amount: string; remaining: string; frozen: string }>
+> {
+  const rows = await pool.query<{
+    id: string;
+    source: string;
+    amount: string;
+    remaining: string;
+    frozen: string;
+  }>(
+    `SELECT g.id, g.source, g.amount::text, g.remaining::text, g.frozen::text
+       FROM billing.credit_grants g
+       JOIN billing.credit_accounts c ON c.id=g.account_id
+      WHERE c.billing_account_id=$1
+      ORDER BY g.created_at, g.id`,
+    [accountId],
+  );
+  return rows.rows;
 }
 
 before(async () => {
@@ -1194,6 +1244,388 @@ test("open dispute freeze preserves an active reservation and settles it without
   assert.equal(summary.credits.frozen, "0");
   assert.equal(summary.credits.available, "7000000");
   assert.equal(summary.credits.purchasedAvailable, "7000000");
+  // The delivered settlement consumed $3 of the disputed pack credits while
+  // the remainder stayed frozen.
+  const settlementIssues = await reconciliationIssues(
+    await ensureAccountIdForTenant(tenantId),
+  );
+  const settlementShortfall = settlementIssues.find(
+    (issue) => issue.issueType === "credit_pack_dispute_consumed_credits",
+  );
+  assert.ok(settlementShortfall);
+  assert.equal(settlementShortfall.details.consumedMicroUsd, "3000000");
+  assert.equal(settlementShortfall.details.frozenMicroUsd, "7000000");
+});
+
+test("released reservation credits refreeze to the open dispute while preserving unrelated promo", { skip }, async () => {
+  const tenantId = `rf_rel_${randomUUID()}`;
+  const email = `rf-rel-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Released Freeze Org", email });
+  const pack = await startPackCheckout(tenantId, email);
+  const reserve = await productRequest("growth", "POST", "/internal/credits/reserve", {
+    tenantId,
+    amountMicroUsd: "4000000",
+    idempotencyKey: `release-hold-${tenantId}`,
+  });
+  assert.equal(reserve.statusCode, 200, reserve.body);
+  const reservationId = (reserve.json() as { reservationId: string }).reservationId;
+  const opened = await openDisputeWebhook(pack.reference, 9501);
+  assert.equal(opened.statusCode, 200, opened.body);
+  let summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.balance, "11000000");
+  assert.equal(summary.credits.reserved, "4000000");
+  assert.equal(summary.credits.frozen, "7000000");
+  assert.equal(summary.credits.available, "0");
+
+  const release = await productRequest(
+    "growth",
+    "POST",
+    `/internal/credits/reservations/${reservationId}/release`,
+    { tenantId, reason: "Request canceled" },
+  );
+  assert.equal(release.statusCode, 200, release.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.balance, "11000000");
+  assert.equal(summary.credits.reserved, "0");
+  assert.equal(summary.credits.frozen, "10000000");
+  assert.equal(summary.credits.available, "1000000");
+  assert.equal(summary.credits.purchasedAvailable, "0");
+  assert.equal(summary.credits.expiringAvailable, "1000000");
+  const grants = await grantRowsForAccount(accountId);
+  const packGrant = grants.find((grant) => grant.source === "PURCHASE");
+  assert.equal(packGrant?.remaining, "10000000");
+  assert.equal(packGrant?.frozen, "10000000");
+  for (const grant of grants.filter((row) => row.source !== "PURCHASE")) {
+    assert.equal(grant.frozen, "0");
+  }
+  const over = await productRequest("growth", "POST", "/internal/credits/reserve", {
+    tenantId,
+    amountMicroUsd: "1000001",
+    idempotencyKey: `release-over-${tenantId}`,
+  });
+  assert.equal(over.statusCode, 200, over.body);
+  assert.equal((over.json() as { reserved: boolean }).reserved, false);
+  assert.equal(
+    (over.json() as { rejectionReason: string }).rejectionReason,
+    "insufficient_balance",
+  );
+
+  const resolved = await resolveDisputeWebhook(pack.reference, 9501);
+  assert.equal(resolved.statusCode, 200, resolved.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.frozen, "0");
+  assert.equal(summary.credits.available, "11000000");
+  assert.equal(summary.credits.purchasedAvailable, "10000000");
+});
+
+test("partial reservation settlement refreezes remaining disputed credits and records consumed shortfall", { skip }, async () => {
+  const tenantId = `rf_ps_${randomUUID()}`;
+  const email = `rf-ps-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Partial Settlement Freeze Org", email });
+  const pack = await startPackCheckout(tenantId, email);
+  const reserve = await productRequest("growth", "POST", "/internal/credits/reserve", {
+    tenantId,
+    amountMicroUsd: "4000000",
+    idempotencyKey: `partial-settle-hold-${tenantId}`,
+  });
+  assert.equal(reserve.statusCode, 200, reserve.body);
+  const reservationId = (reserve.json() as { reservationId: string }).reservationId;
+  const opened = await openDisputeWebhook(pack.reference, 9601);
+  assert.equal(opened.statusCode, 200, opened.body);
+  const settled = await productRequest(
+    "growth",
+    "POST",
+    `/internal/credits/reservations/${reservationId}/settle`,
+    { tenantId, actualMicroUsd: "2000000", meterKey: "growth_ai_cost" },
+  );
+  assert.equal(settled.statusCode, 200, settled.body);
+  assert.equal((settled.json() as { chargedMicroUsd: string }).chargedMicroUsd, "2000000");
+  assert.equal((settled.json() as { shortfallMicroUsd: string }).shortfallMicroUsd, "0");
+  const summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.balance, "9000000");
+  assert.equal(summary.credits.reserved, "0");
+  assert.equal(summary.credits.frozen, "9000000");
+  assert.equal(summary.credits.available, "0");
+  assert.equal(summary.credits.purchasedAvailable, "0");
+  assert.equal(summary.credits.expiringAvailable, "0");
+  const grants = await grantRowsForAccount(accountId);
+  const packGrant = grants.find((grant) => grant.source === "PURCHASE");
+  assert.equal(packGrant?.remaining, "9000000");
+  assert.equal(packGrant?.frozen, "9000000");
+  const issues = await reconciliationIssues(accountId);
+  const shortfall = issues.find(
+    (issue) => issue.issueType === "credit_pack_dispute_consumed_credits",
+  );
+  assert.ok(shortfall);
+  assert.equal(shortfall.details.consumedMicroUsd, "1000000");
+  assert.equal(shortfall.details.targetFrozenMicroUsd, "10000000");
+  assert.equal(shortfall.details.frozenMicroUsd, "9000000");
+  const resolved = await resolveDisputeWebhook(pack.reference, 9601);
+  assert.equal(resolved.statusCode, 200, resolved.body);
+  const after = await creditSummary(tenantId);
+  assert.equal(after.credits.frozen, "0");
+  assert.equal(after.credits.available, "9000000");
+  assert.equal(after.credits.purchasedAvailable, "9000000");
+});
+
+test("expired reservation refreezes disputed credits while the dispute remains open", { skip }, async () => {
+  const tenantId = `rf_exp_${randomUUID()}`;
+  const email = `rf-exp-${randomUUID()}@kasitek.test`;
+  await ensureOrg({ tenantId, name: "Expired Freeze Org", email });
+  const pack = await startPackCheckout(tenantId, email);
+  const reserve = await productRequest("growth", "POST", "/internal/credits/reserve", {
+    tenantId,
+    amountMicroUsd: "4000000",
+    idempotencyKey: `expire-hold-${tenantId}`,
+  });
+  assert.equal(reserve.statusCode, 200, reserve.body);
+  const reservationId = (reserve.json() as { reservationId: string }).reservationId;
+  const opened = await openDisputeWebhook(pack.reference, 9701);
+  assert.equal(opened.statusCode, 200, opened.body);
+  await pool.query(
+    `UPDATE billing.credit_reservations
+        SET expires_at=now() - interval '1 minute'
+      WHERE id=$1`,
+    [reservationId],
+  );
+  assert.equal(await expireCreditReservations(pool, 50), 1);
+  let summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.reserved, "0");
+  assert.equal(summary.credits.frozen, "10000000");
+  assert.equal(summary.credits.available, "1000000");
+  assert.equal(summary.credits.purchasedAvailable, "0");
+  const resolved = await resolveDisputeWebhook(pack.reference, 9701);
+  assert.equal(resolved.statusCode, 200, resolved.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.frozen, "0");
+  assert.equal(summary.credits.available, "11000000");
+  assert.equal(summary.credits.purchasedAvailable, "10000000");
+});
+
+test("multiple pending holds refreeze disputed credits incrementally as each hold releases", { skip }, async () => {
+  const tenantId = `rf_mh_${randomUUID()}`;
+  const email = `rf-mh-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Multiple Holds Org", email });
+  const pack = await startPackCheckout(tenantId, email);
+  const holdA = await productRequest("growth", "POST", "/internal/credits/reserve", {
+    tenantId,
+    amountMicroUsd: "2000000",
+    idempotencyKey: `multi-hold-a-${tenantId}`,
+  });
+  const holdB = await productRequest("growth", "POST", "/internal/credits/reserve", {
+    tenantId,
+    amountMicroUsd: "2000000",
+    idempotencyKey: `multi-hold-b-${tenantId}`,
+  });
+  assert.equal(holdA.statusCode, 200, holdA.body);
+  assert.equal(holdB.statusCode, 200, holdB.body);
+  const opened = await openDisputeWebhook(pack.reference, 9801);
+  assert.equal(opened.statusCode, 200, opened.body);
+  let summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.reserved, "4000000");
+  assert.equal(summary.credits.frozen, "7000000");
+  assert.equal(summary.credits.available, "0");
+  const firstRelease = await productRequest(
+    "growth",
+    "POST",
+    `/internal/credits/reservations/${(holdA.json() as { reservationId: string }).reservationId}/release`,
+    { tenantId },
+  );
+  assert.equal(firstRelease.statusCode, 200, firstRelease.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.reserved, "2000000");
+  assert.equal(summary.credits.frozen, "9000000");
+  assert.equal(summary.credits.available, "0");
+  assert.equal(summary.credits.purchasedAvailable, "1000000");
+  const packGrant = (await grantRowsForAccount(accountId)).find(
+    (grant) => grant.source === "PURCHASE",
+  );
+  assert.equal(packGrant?.frozen, "9000000");
+  const secondRelease = await productRequest(
+    "growth",
+    "POST",
+    `/internal/credits/reservations/${(holdB.json() as { reservationId: string }).reservationId}/release`,
+    { tenantId },
+  );
+  assert.equal(secondRelease.statusCode, 200, secondRelease.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.reserved, "0");
+  assert.equal(summary.credits.frozen, "10000000");
+  assert.equal(summary.credits.available, "1000000");
+  assert.equal(summary.credits.purchasedAvailable, "0");
+});
+
+test("concurrent reservation release and dispute open reconcile without deadlock or double freeze", { skip }, async () => {
+  const tenantId = `rf_cc_${randomUUID()}`;
+  const email = `rf-cc-${randomUUID()}@kasitek.test`;
+  await ensureOrg({ tenantId, name: "Concurrent Release Freeze Org", email });
+  const pack = await startPackCheckout(tenantId, email);
+  const reserve = await productRequest("growth", "POST", "/internal/credits/reserve", {
+    tenantId,
+    amountMicroUsd: "4000000",
+    idempotencyKey: `concurrent-release-hold-${tenantId}`,
+  });
+  assert.equal(reserve.statusCode, 200, reserve.body);
+  const reservationId = (reserve.json() as { reservationId: string }).reservationId;
+  const [release, opened] = await Promise.all([
+    productRequest(
+      "growth",
+      "POST",
+      `/internal/credits/reservations/${reservationId}/release`,
+      { tenantId, reason: "Concurrent cancel" },
+    ),
+    openDisputeWebhook(pack.reference, 9901),
+  ]);
+  assert.equal(release.statusCode, 200, release.body);
+  assert.equal(opened.statusCode, 200, opened.body);
+  let summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.balance, "11000000");
+  assert.equal(summary.credits.reserved, "0");
+  assert.equal(summary.credits.frozen, "10000000");
+  assert.equal(summary.credits.available, "1000000");
+  const freezeTotal = await pool.query<{ total: string }>(
+    `SELECT COALESCE(SUM(f.frozen_micro_usd),0)::text AS total
+       FROM billing.payment_dispute_freezes f
+       JOIN billing.payment_disputes d ON d.id=f.dispute_id
+      WHERE d.charge_reference=$1 AND d.status='open'`,
+    [pack.reference],
+  );
+  assert.equal(freezeTotal.rows[0]?.total, "10000000");
+  const resolved = await resolveDisputeWebhook(pack.reference, 9901);
+  assert.equal(resolved.statusCode, 200, resolved.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.frozen, "0");
+  assert.equal(summary.credits.available, "11000000");
+});
+
+test("resolving one overlapping open dispute keeps credits frozen for the remaining dispute", { skip }, async () => {
+  const tenantId = `rf_ov_${randomUUID()}`;
+  const email = `rf-ov-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Overlapping Dispute Org", email });
+  const pack = await startPackCheckout(tenantId, email);
+  const first = await openDisputeWebhook(pack.reference, 10001);
+  const second = await openDisputeWebhook(pack.reference, 10002);
+  assert.equal(first.statusCode, 200, first.body);
+  assert.equal(second.statusCode, 200, second.body);
+  let summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.frozen, "10000000");
+  assert.equal(summary.credits.available, "1000000");
+  const firstResolve = await resolveDisputeWebhook(pack.reference, 10001);
+  assert.equal(firstResolve.statusCode, 200, firstResolve.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.frozen, "10000000");
+  assert.equal(summary.credits.available, "1000000");
+  assert.equal(summary.credits.purchasedAvailable, "0");
+  const openList = await adminRequest(
+    "GET",
+    `/admin/disputes?accountId=${accountId}&status=open`,
+  );
+  assert.equal(openList.statusCode, 200, openList.body);
+  const openDisputes = (
+    openList.json() as {
+      disputes: Array<{ providerDisputeId: string; frozenMicroUsd: string }>;
+    }
+  ).disputes;
+  assert.equal(openDisputes.length, 1);
+  assert.equal(openDisputes[0]?.providerDisputeId, "10002");
+  assert.equal(openDisputes[0]?.frozenMicroUsd, "10000000");
+  const secondResolve = await resolveDisputeWebhook(pack.reference, 10002);
+  assert.equal(secondResolve.statusCode, 200, secondResolve.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.frozen, "0");
+  assert.equal(summary.credits.available, "11000000");
+  assert.equal(summary.credits.purchasedAvailable, "10000000");
+});
+
+test("top-up grants and balance adjustments reconcile freeze capacity without freezing unrelated credits", { skip }, async () => {
+  const tenantId = `rf_adj_${randomUUID()}`;
+  const email = `rf-adj-${randomUUID()}@kasitek.test`;
+  const accountId = await ensureOrg({ tenantId, name: "Adjustment Freeze Org", email });
+  const pack = await startPackCheckout(tenantId, email);
+  const reserve = await productRequest("growth", "POST", "/internal/credits/reserve", {
+    tenantId,
+    amountMicroUsd: "4000000",
+    idempotencyKey: `adjust-hold-${tenantId}`,
+  });
+  assert.equal(reserve.statusCode, 200, reserve.body);
+  const reservationId = (reserve.json() as { reservationId: string }).reservationId;
+  const opened = await openDisputeWebhook(pack.reference, 10101);
+  assert.equal(opened.statusCode, 200, opened.body);
+  const topup = await adminRequest("POST", `/admin/accounts/${accountId}/credits/grant`, {
+    product: "kasitek",
+    source: "PURCHASE",
+    amount: "2000000",
+    idempotencyKey: `adjust-topup-${tenantId}`,
+  });
+  assert.equal(topup.statusCode, 200, topup.body);
+  let summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.balance, "13000000");
+  assert.equal(summary.credits.reserved, "4000000");
+  assert.equal(summary.credits.frozen, "9000000");
+  assert.equal(summary.credits.available, "0");
+  assert.equal(summary.credits.purchasedAvailable, "3000000");
+  const grants = await grantRowsForAccount(accountId);
+  const originalPack = grants.find(
+    (grant) => grant.source === "PURCHASE" && grant.amount === "10000000",
+  );
+  const topupGrant = grants.find((grant) => grant.amount === "2000000");
+  assert.equal(originalPack?.frozen, "9000000");
+  assert.equal(topupGrant?.frozen, "0");
+
+  const release = await productRequest(
+    "growth",
+    "POST",
+    `/internal/credits/reservations/${reservationId}/release`,
+    { tenantId },
+  );
+  assert.equal(release.statusCode, 200, release.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.balance, "13000000");
+  assert.equal(summary.credits.reserved, "0");
+  assert.equal(summary.credits.frozen, "10000000");
+  assert.equal(summary.credits.available, "3000000");
+  assert.equal(summary.credits.purchasedAvailable, "2000000");
+  assert.equal(summary.credits.expiringAvailable, "1000000");
+
+  const lower = await adminRequest(
+    "POST",
+    `/admin/tenants/growth/${tenantId}/credits/balance`,
+    {
+      targetBalance: "6000000",
+      reason: "Lower balance while dispute open",
+      idempotencyKey: `adjust-lower-${tenantId}`,
+    },
+  );
+  assert.equal(lower.statusCode, 200, lower.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.balance, "6000000");
+  assert.equal(summary.credits.frozen, "6000000");
+  assert.equal(summary.credits.available, "0");
+  const loweredPack = (await grantRowsForAccount(accountId)).find(
+    (grant) => grant.source === "PURCHASE" && grant.amount === "10000000",
+  );
+  assert.equal(loweredPack?.frozen, "6000000");
+
+  const restore = await adminRequest(
+    "POST",
+    `/admin/tenants/growth/${tenantId}/credits/balance`,
+    {
+      targetBalance: "13000000",
+      reason: "Restore balance while dispute open",
+      idempotencyKey: `adjust-restore-${tenantId}`,
+    },
+  );
+  assert.equal(restore.statusCode, 200, restore.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.balance, "13000000");
+  assert.equal(summary.credits.frozen, "10000000");
+  assert.equal(summary.credits.available, "3000000");
+  const resolved = await resolveDisputeWebhook(pack.reference, 10101);
+  assert.equal(resolved.statusCode, 200, resolved.body);
+  summary = await creditSummary(tenantId);
+  assert.equal(summary.credits.frozen, "0");
+  assert.equal(summary.credits.available, "13000000");
+  assert.equal(summary.credits.purchasedAvailable, "12000000");
 });
 
 test("credit notes split tax with exact cumulative integer rounding", { skip }, async () => {

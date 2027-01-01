@@ -5,7 +5,7 @@ import { bumpEntitlementRevision } from "./accounts.js";
 import {
   ensureCreditAccountTx,
   lockCreditAccountTx,
-  type LockedCreditAccount,
+  reconcileOpenDisputeFreezesTx,
 } from "./credits.js";
 import { transaction } from "./db.js";
 import {
@@ -614,107 +614,20 @@ async function freezeForDisputeTx(
   client: PoolClient,
   input: {
     charge: ChargeRow;
-    invoice: InvoiceRow;
-    adjustment: AdjustmentRow;
-    grants: GrantRow[];
     accountId: string;
-    locked: LockedCreditAccount;
     disputeId: string;
-    disputedAmountMinor: bigint;
   },
 ): Promise<{
   frozenMicroUsd: bigint;
   consumedShortfallMicroUsd: bigint;
 }> {
-  const chargeAmount = input.adjustment.charge_amount_minor;
-  const potentialDisputeLoss =
-    input.adjustment.dispute_loss_minor + input.disputedAmountMinor;
-  const cappedDisputeLoss =
-    potentialDisputeLoss > chargeAmount ? chargeAmount : potentialDisputeLoss;
-  const potentialCombined =
-    input.adjustment.refunded_minor > cappedDisputeLoss
-      ? input.adjustment.refunded_minor
-      : cappedDisputeLoss;
-  const cappedCombined =
-    potentialCombined > chargeAmount ? chargeAmount : potentialCombined;
-  const frozenTotalRow = await client.query<{ frozen: string }>(
-    `SELECT COALESCE(SUM(frozen),0)::text AS frozen
-       FROM billing.credit_grants WHERE account_id=$1 AND remaining>0`,
-    [input.accountId],
-  );
-  let totalFrozenAll = BigInt(frozenTotalRow.rows[0]?.frozen ?? "0");
-  let frozenTotal = 0n;
-  let consumedShortfallTotal = 0n;
-  let targetAdditionalTotal = 0n;
-  for (const grant of input.grants) {
-    const rawTarget =
-      chargeAmount > 0n
-        ? roundDivide(grant.amount * cappedCombined, chargeAmount)
-        : 0n;
-    const potentialTarget = rawTarget > grant.amount ? grant.amount : rawTarget;
-    const desiredAdditional =
-      potentialTarget > grant.reversed ? potentialTarget - grant.reversed : 0n;
-    const desiredFrozenTotal =
-      grant.remaining < desiredAdditional ? grant.remaining : desiredAdditional;
-    const additionalNeeded =
-      desiredFrozenTotal > grant.frozen
-        ? desiredFrozenTotal - grant.frozen
-        : 0n;
-    const consumedShortfall =
-      desiredAdditional > grant.remaining
-        ? desiredAdditional - grant.remaining
-        : 0n;
-    const rawAvailable = input.locked.balance - input.locked.reserved - totalFrozenAll;
-    const accountAvailable = rawAvailable > 0n ? rawAvailable : 0n;
-    const take =
-      additionalNeeded < accountAvailable ? additionalNeeded : accountAvailable;
-    targetAdditionalTotal += desiredAdditional;
-    consumedShortfallTotal += consumedShortfall;
-    if (take <= 0n) continue;
-    await client.query(
-      `UPDATE billing.credit_grants SET frozen=frozen+$2 WHERE id=$1`,
-      [grant.id, take.toString()],
-    );
-    await client.query(
-      `INSERT INTO billing.payment_dispute_freezes(
-         id, dispute_id, grant_id, frozen_micro_usd
-       ) VALUES($1,$2,$3,$4)
-       ON CONFLICT (dispute_id, grant_id) DO UPDATE SET
-         frozen_micro_usd=billing.payment_dispute_freezes.frozen_micro_usd + EXCLUDED.frozen_micro_usd,
-         updated_at=now()`,
-      [`pdf_${randomUUID()}`, input.disputeId, grant.id, take.toString()],
-    );
-    grant.frozen += take;
-    totalFrozenAll += take;
-    frozenTotal += take;
-  }
-  if (consumedShortfallTotal > 0n) {
-    const isSubscription = Boolean(
-      input.charge.subscription_id || input.invoice.subscription_id,
-    );
-    await recordIssue(client, {
-      billingAccountId: input.charge.billing_account_id,
-      provider: input.charge.provider,
-      resourceType: isSubscription ? "subscription" : "credit_pack",
-      resourceId: input.charge.reference,
-      issueType: `${isSubscription ? "subscription" : "credit_pack"}_dispute_consumed_credits`,
-      details: {
-        stage: "dispute_open",
-        product: input.grants[0]?.product_key ?? "kasitek",
-        grantedMicroUsd: input.grants
-          .reduce((sum, grant) => sum + grant.amount, 0n)
-          .toString(),
-        targetFrozenMicroUsd: targetAdditionalTotal.toString(),
-        frozenMicroUsd: frozenTotal.toString(),
-        consumedMicroUsd: consumedShortfallTotal.toString(),
-        disputedAmountMinor: input.disputedAmountMinor.toString(),
-        cumulativeReversedMinor: input.adjustment.reversed_minor.toString(),
-      },
-    });
-  }
+  const reconciled = await reconcileOpenDisputeFreezesTx(client, input.accountId, {
+    stage: "dispute_open",
+  });
   return {
-    frozenMicroUsd: frozenTotal,
-    consumedShortfallMicroUsd: consumedShortfallTotal,
+    frozenMicroUsd: reconciled.disputeFrozenMicroUsd.get(input.disputeId) ?? 0n,
+    consumedShortfallMicroUsd:
+      reconciled.chargeConsumedShortfallMicroUsd.get(input.charge.id) ?? 0n,
   };
 }
 
@@ -881,8 +794,6 @@ async function resolveDisputeTx(
         },
       });
     }
-    if (reversedDelta > 0n || released > 0n)
-      await bumpEntitlementRevision(client, context.charge.billing_account_id);
   } else {
     released = await releaseDisputeFreezeTx(client, dispute.id);
     const updated = await client.query<DisputeRow>(
@@ -902,9 +813,16 @@ async function resolveDisputeTx(
       ],
     );
     dispute = updated.rows[0]!;
-    if (released > 0n)
-      await bumpEntitlementRevision(client, context.charge.billing_account_id);
   }
+  const stage =
+    input.outcome === "finalize"
+      ? "dispute_finalize_reconcile"
+      : "dispute_release_reconcile";
+  const reconciled = await reconcileOpenDisputeFreezesTx(client, context.accountId, {
+    stage,
+  });
+  if (reversedDelta > 0n || released > 0n || reconciled.changed)
+    await bumpEntitlementRevision(client, context.charge.billing_account_id);
   return {
     dispute,
     creditNote,
@@ -1102,7 +1020,6 @@ export async function processProviderRefund(
         },
       });
       void note;
-      await bumpEntitlementRevision(client, charge.billing_account_id);
     }
     const invoiceStatus =
       adjustment.reversed_minor >= BigInt(invoice.total_minor)
@@ -1121,6 +1038,12 @@ export async function processProviderRefund(
         reference: event.transactionReference,
       },
     });
+    const reconciled = await reconcileOpenDisputeFreezesTx(client, creditAccount.id, {
+      stage: "refund_reconcile",
+      preserveExisting: true,
+    });
+    if (reversedDelta > 0n || reconciled.changed)
+      await bumpEntitlementRevision(client, charge.billing_account_id);
     return true;
   });
 }
@@ -1172,7 +1095,7 @@ export async function processProviderDisputeOpened(
       client,
       charge.billing_account_id,
     );
-    const locked = await lockCreditAccountTx(client, creditAccount.id);
+    await lockCreditAccountTx(client, creditAccount.id);
     const existing = await loadDisputeByProviderTx(client, provider.name, disputeId);
     if (existing) {
       if (existing.status === "open") return true;
@@ -1192,8 +1115,7 @@ export async function processProviderDisputeOpened(
       });
       return false;
     }
-    const adjustment = await lockAdjustmentTx(client, charge);
-    const grants = await loadOriginalGrantsTx(client, charge, invoice);
+    await lockAdjustmentTx(client, charge);
     const created = await client.query<DisputeRow>(
       `INSERT INTO billing.payment_disputes(
          id, billing_account_id, provider, provider_dispute_id,
@@ -1218,13 +1140,8 @@ export async function processProviderDisputeOpened(
     const dispute = created.rows[0]!;
     const frozen = await freezeForDisputeTx(client, {
       charge,
-      invoice,
-      adjustment,
-      grants,
       accountId: creditAccount.id,
-      locked,
       disputeId: dispute.id,
-      disputedAmountMinor: disputedAmount,
     });
     await recordIssue(client, {
       billingAccountId: charge.billing_account_id,

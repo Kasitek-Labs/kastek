@@ -9,7 +9,18 @@ import type {
   BillingSpendCap,
 } from "@kasitek-labs/contracts";
 import { transaction } from "./db.js";
-import { bad, bigValue, conflict, missing, optionalText, slug, text, wire } from "./util.js";
+import {
+  bad,
+  bigValue,
+  conflict,
+  jsonStringify,
+  missing,
+  optionalText,
+  roundDivide,
+  slug,
+  text,
+  wire,
+} from "./util.js";
 
 export interface CreditGrantInput {
   billingAccountId: string;
@@ -59,6 +70,493 @@ export async function lockCreditAccountTx(
     balance: BigInt(locked.rows[0].balance),
     reserved: BigInt(locked.rows[0].reserved_balance),
   };
+}
+
+interface ReconcileGrantRow {
+  id: string;
+  account_id: string;
+  product_key: BillingProduct;
+  source: string;
+  amount: bigint;
+  remaining: bigint;
+  frozen: bigint;
+  reversed: bigint;
+  starts_at: Date;
+  ends_at: Date | null;
+  reference: string | null;
+  metadata: Record<string, unknown>;
+  created_at: Date;
+}
+
+interface OpenDisputeChargeRow {
+  dispute_id: string;
+  provider: string;
+  provider_dispute_id: string;
+  charge_transaction_id: string;
+  charge_reference: string;
+  amount_minor: string;
+  created_at: Date;
+  charge_amount_minor: string;
+  charge_invoice_id: string | null;
+  charge_subscription_id: string | null;
+  charge_checkout_id: string | null;
+  invoice_id: string | null;
+  invoice_subscription_id: string | null;
+  invoice_period_start: Date | null;
+  invoice_period_end: Date | null;
+  invoice_checkout_id: string | null;
+  refunded_minor: string | null;
+  dispute_loss_minor: string | null;
+  reversed_minor: string | null;
+}
+
+interface ChargeDisputeGroup {
+  chargeId: string;
+  provider: string;
+  chargeReference: string;
+  chargeAmount: bigint;
+  invoiceId: string | null;
+  invoiceSubscriptionId: string | null;
+  chargeSubscriptionId: string | null;
+  invoicePeriodStart: Date | null;
+  invoicePeriodEnd: Date | null;
+  invoiceCheckoutId: string | null;
+  chargeCheckoutId: string | null;
+  refundedMinor: bigint;
+  disputeLossMinor: bigint;
+  reversedMinor: bigint;
+  disputedAmountMinor: bigint;
+  disputes: Array<{ id: string; providerDisputeId: string; createdAt: Date }>;
+}
+
+interface DesiredGrantFreeze {
+  grant: ReconcileGrantRow;
+  desiredFrozen: bigint;
+  desiredByDispute: Map<string, bigint>;
+}
+
+export interface OpenDisputeFreezeReconciliation {
+  openDisputeCount: number;
+  totalFrozenMicroUsd: bigint;
+  disputeFrozenMicroUsd: Map<string, bigint>;
+  chargeConsumedShortfallMicroUsd: Map<string, bigint>;
+  changed: boolean;
+}
+
+function reconcileGrantFromRow(row: Record<string, unknown>): ReconcileGrantRow {
+  return {
+    id: String(row.id),
+    account_id: String(row.account_id),
+    product_key: String(row.product_key) as BillingProduct,
+    source: String(row.source),
+    amount: BigInt(String(row.amount)),
+    remaining: BigInt(String(row.remaining)),
+    frozen: BigInt(String(row.frozen)),
+    reversed: BigInt(String(row.reversed)),
+    starts_at: row.starts_at as Date,
+    ends_at: (row.ends_at as Date | null) ?? null,
+    reference: (row.reference as string | null) ?? null,
+    metadata: (row.metadata as Record<string, unknown> | null) ?? {},
+    created_at: row.created_at as Date,
+  };
+}
+
+async function loadReconcileOriginalGrantsTx(
+  client: PoolClient,
+  accountId: string,
+  group: ChargeDisputeGroup,
+): Promise<ReconcileGrantRow[]> {
+  const columns = `g.id, g.account_id, g.product_key, g.source, g.amount::text,
+    g.remaining::text, g.frozen::text, g.reversed::text, g.starts_at,
+    g.ends_at, g.reference, g.metadata, g.created_at`;
+  if (group.invoiceSubscriptionId) {
+    const periodStart = group.invoicePeriodStart?.toISOString() ?? null;
+    const result = await client.query<Record<string, unknown>>(
+      `SELECT ${columns}
+         FROM billing.credit_grants g
+        WHERE g.account_id=$1 AND g.source='PLAN'
+          AND g.metadata->>'subscriptionId'=$2
+          AND (
+            g.metadata->>'invoiceId'=$3
+            OR ($4::text IS NOT NULL AND g.reference=$4)
+            OR ($5::text IS NOT NULL AND g.metadata->>'periodStart'=$5)
+            OR ($6::timestamptz IS NOT NULL AND g.ends_at=$6::timestamptz)
+          )
+        ORDER BY g.created_at, g.id
+        FOR UPDATE OF g`,
+      [
+        accountId,
+        group.invoiceSubscriptionId,
+        group.invoiceId,
+        periodStart ? `plan:${group.invoiceSubscriptionId}:${periodStart}` : null,
+        periodStart,
+        group.invoicePeriodEnd,
+      ],
+    );
+    return result.rows.map(reconcileGrantFromRow);
+  }
+  const checkoutId = group.invoiceCheckoutId ?? group.chargeCheckoutId;
+  const result = await client.query<Record<string, unknown>>(
+    `SELECT ${columns}
+       FROM billing.credit_grants g
+      WHERE g.account_id=$1 AND g.source='PURCHASE'
+        AND (
+          g.metadata->>'invoiceId'=$2
+          OR g.reference=$3
+          OR ($4::text IS NOT NULL AND g.metadata->>'checkoutId'=$4)
+        )
+      ORDER BY g.created_at, g.id
+      FOR UPDATE OF g`,
+    [accountId, group.invoiceId, group.chargeReference, checkoutId],
+  );
+  return result.rows.map(reconcileGrantFromRow);
+}
+
+/**
+ * Reconcile open dispute freezes against current wallet capacity and original
+ * payment grants. Callers must already hold the account-scoped advisory lock.
+ * This function never takes another wallet lock and only rewrites freeze rows
+ * and grant.frozen values, so reservation release, expiry, settlement, top-ups
+ * and balance adjustments can all call it safely inside their transaction.
+ */
+export async function reconcileOpenDisputeFreezesTx(
+  client: PoolClient,
+  accountId: string,
+  options: { stage?: string; preserveExisting?: boolean } = {},
+): Promise<OpenDisputeFreezeReconciliation> {
+  const result: OpenDisputeFreezeReconciliation = {
+    openDisputeCount: 0,
+    totalFrozenMicroUsd: 0n,
+    disputeFrozenMicroUsd: new Map(),
+    chargeConsumedShortfallMicroUsd: new Map(),
+    changed: false,
+  };
+  const accountRow = await client.query<{
+    billing_account_id: string;
+    balance: string;
+    reserved_balance: string;
+  }>(
+    `SELECT billing_account_id, balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE id=$1`,
+    [accountId],
+  );
+  if (!accountRow.rows[0]) return result;
+  const billingAccountId = accountRow.rows[0].billing_account_id;
+  const openRows = await client.query<OpenDisputeChargeRow>(
+    `SELECT d.id AS dispute_id, d.provider, d.provider_dispute_id,
+            d.charge_transaction_id, d.charge_reference,
+            d.amount_minor::text, d.created_at,
+            ptx.amount_minor::text AS charge_amount_minor,
+            ptx.invoice_id AS charge_invoice_id,
+            ptx.subscription_id AS charge_subscription_id,
+            ptx.checkout_id AS charge_checkout_id,
+            i.id AS invoice_id,
+            i.subscription_id AS invoice_subscription_id,
+            i.period_start AS invoice_period_start,
+            i.period_end AS invoice_period_end,
+            i.checkout_id AS invoice_checkout_id,
+            COALESCE(a.refunded_minor,0)::text AS refunded_minor,
+            COALESCE(a.dispute_loss_minor,0)::text AS dispute_loss_minor,
+            COALESCE(a.reversed_minor,0)::text AS reversed_minor
+       FROM billing.payment_disputes d
+       JOIN billing.provider_transactions ptx
+         ON ptx.id=d.charge_transaction_id AND ptx.kind='charge'
+       LEFT JOIN billing.invoices i
+         ON i.id=COALESCE(d.invoice_id, ptx.invoice_id)
+       LEFT JOIN billing.payment_adjustments a
+         ON a.charge_transaction_id=d.charge_transaction_id
+      WHERE d.billing_account_id=$1 AND d.status='open'
+      ORDER BY d.created_at, d.id`,
+    [billingAccountId],
+  );
+  if (!openRows.rows.length) return result;
+  result.openDisputeCount = openRows.rows.length;
+
+  const groups = new Map<string, ChargeDisputeGroup>();
+  const disputeMeta = new Map<string, Date>();
+  for (const row of openRows.rows) {
+    let group = groups.get(row.charge_transaction_id);
+    if (!group) {
+      group = {
+        chargeId: row.charge_transaction_id,
+        provider: row.provider,
+        chargeReference: row.charge_reference,
+        chargeAmount: BigInt(row.charge_amount_minor),
+        invoiceId: row.invoice_id ?? row.charge_invoice_id,
+        invoiceSubscriptionId: row.invoice_subscription_id,
+        chargeSubscriptionId: row.charge_subscription_id,
+        invoicePeriodStart: row.invoice_period_start,
+        invoicePeriodEnd: row.invoice_period_end,
+        invoiceCheckoutId: row.invoice_checkout_id,
+        chargeCheckoutId: row.charge_checkout_id,
+        refundedMinor: BigInt(row.refunded_minor ?? "0"),
+        disputeLossMinor: BigInt(row.dispute_loss_minor ?? "0"),
+        reversedMinor: BigInt(row.reversed_minor ?? "0"),
+        disputedAmountMinor: 0n,
+        disputes: [],
+      };
+      groups.set(row.charge_transaction_id, group);
+    }
+    group.disputedAmountMinor += BigInt(row.amount_minor);
+    group.disputes.push({
+      id: row.dispute_id,
+      providerDisputeId: row.provider_dispute_id,
+      createdAt: row.created_at,
+    });
+    disputeMeta.set(row.dispute_id, row.created_at);
+    result.disputeFrozenMicroUsd.set(row.dispute_id, 0n);
+  }
+
+  const desiredByGrant = new Map<string, DesiredGrantFreeze>();
+  const chargeDetails = new Map<
+    string,
+    {
+      group: ChargeDisputeGroup;
+      granted: bigint;
+      targetAdditional: bigint;
+      consumed: bigint;
+      grantIds: Set<string>;
+      product: string;
+    }
+  >();
+  for (const group of groups.values()) {
+    const grants = await loadReconcileOriginalGrantsTx(client, accountId, group);
+    const chargeAmount = group.chargeAmount;
+    const potentialDisputeLoss =
+      group.disputeLossMinor + group.disputedAmountMinor;
+    const cappedDisputeLoss =
+      potentialDisputeLoss > chargeAmount ? chargeAmount : potentialDisputeLoss;
+    const potentialCombined =
+      group.refundedMinor > cappedDisputeLoss
+        ? group.refundedMinor
+        : cappedDisputeLoss;
+    const desiredCombined =
+      potentialCombined > chargeAmount ? chargeAmount : potentialCombined;
+    let granted = 0n;
+    let targetAdditional = 0n;
+    let consumed = 0n;
+    const grantIds = new Set<string>();
+    for (const grant of grants) {
+      const rawTarget =
+        chargeAmount > 0n
+          ? roundDivide(grant.amount * desiredCombined, chargeAmount)
+          : 0n;
+      const potentialTarget =
+        rawTarget > grant.amount ? grant.amount : rawTarget < 0n ? 0n : rawTarget;
+      const desiredAdditional =
+        potentialTarget > grant.reversed ? potentialTarget - grant.reversed : 0n;
+      const remaining = grant.remaining > 0n ? grant.remaining : 0n;
+      const desiredFrozen =
+        remaining < desiredAdditional ? remaining : desiredAdditional;
+      const shortfall =
+        desiredAdditional > grant.remaining ? desiredAdditional - grant.remaining : 0n;
+      granted += grant.amount;
+      targetAdditional += desiredAdditional;
+      consumed += shortfall;
+      grantIds.add(grant.id);
+      let entry = desiredByGrant.get(grant.id);
+      if (!entry) {
+        entry = { grant, desiredFrozen: 0n, desiredByDispute: new Map() };
+        desiredByGrant.set(grant.id, entry);
+      }
+      if (desiredFrozen > entry.desiredFrozen) entry.desiredFrozen = desiredFrozen;
+      for (const dispute of group.disputes) {
+        const existing = entry.desiredByDispute.get(dispute.id) ?? 0n;
+        if (desiredFrozen > existing) {
+          entry.desiredByDispute.set(dispute.id, desiredFrozen);
+        }
+      }
+    }
+    result.chargeConsumedShortfallMicroUsd.set(group.chargeId, consumed);
+    chargeDetails.set(group.chargeId, {
+      group,
+      granted,
+      targetAdditional,
+      consumed,
+      grantIds,
+      product: grants[0]?.product_key ?? "kasitek",
+    });
+  }
+
+  const existingGrants = await client.query<{
+    id: string;
+    frozen: string;
+    remaining: string;
+  }>(
+    `SELECT id, frozen::text, remaining::text
+       FROM billing.credit_grants
+      WHERE account_id=$1
+      ORDER BY id
+      FOR UPDATE`,
+    [accountId],
+  );
+  const existingGrantFrozen = new Map<string, bigint>();
+  for (const row of existingGrants.rows) {
+    existingGrantFrozen.set(row.id, BigInt(row.frozen));
+  }
+  if (options.preserveExisting) {
+    for (const entry of desiredByGrant.values()) {
+      const current = existingGrantFrozen.get(entry.grant.id) ?? 0n;
+      const preserved =
+        current > entry.grant.remaining ? entry.grant.remaining : current;
+      if (preserved <= entry.desiredFrozen) continue;
+      entry.desiredFrozen = preserved;
+      for (const disputeId of entry.desiredByDispute.keys()) {
+        const existing = entry.desiredByDispute.get(disputeId) ?? 0n;
+        if (preserved > existing) {
+          entry.desiredByDispute.set(disputeId, preserved);
+        }
+      }
+    }
+  }
+
+  const balance = BigInt(accountRow.rows[0].balance);
+  const reserved = BigInt(accountRow.rows[0].reserved_balance);
+  let capacity = balance > reserved ? balance - reserved : 0n;
+  const sortedEntries = [...desiredByGrant.values()].sort((a, b) => {
+    const time = a.grant.created_at.getTime() - b.grant.created_at.getTime();
+    return time !== 0 ? time : a.grant.id.localeCompare(b.grant.id);
+  });
+  const allocatedByGrant = new Map<string, bigint>();
+  for (const entry of sortedEntries) {
+    const remaining =
+      entry.grant.remaining > 0n ? entry.grant.remaining : 0n;
+    const desired = entry.desiredFrozen > remaining ? remaining : entry.desiredFrozen;
+    const allocate = desired < capacity ? desired : capacity;
+    allocatedByGrant.set(entry.grant.id, allocate);
+    result.totalFrozenMicroUsd += allocate;
+    capacity -= allocate;
+  }
+
+  const allocationMap = new Map<string, bigint>();
+  const allocationList: Array<{
+    disputeId: string;
+    grantId: string;
+    amount: bigint;
+  }> = [];
+  for (const entry of sortedEntries) {
+    let remainingAllocation = allocatedByGrant.get(entry.grant.id) ?? 0n;
+    const disputeIds = [...entry.desiredByDispute.keys()].sort((a, b) => {
+      const aTime = disputeMeta.get(a)?.getTime() ?? 0;
+      const bTime = disputeMeta.get(b)?.getTime() ?? 0;
+      return aTime !== bTime ? aTime - bTime : a.localeCompare(b);
+    });
+    for (const disputeId of disputeIds) {
+      if (remainingAllocation <= 0n) break;
+      const cap = entry.desiredByDispute.get(disputeId) ?? 0n;
+      const take = remainingAllocation < cap ? remainingAllocation : cap;
+      if (take <= 0n) continue;
+      allocationMap.set(`${disputeId}:${entry.grant.id}`, take);
+      allocationList.push({ disputeId, grantId: entry.grant.id, amount: take });
+      result.disputeFrozenMicroUsd.set(
+        disputeId,
+        (result.disputeFrozenMicroUsd.get(disputeId) ?? 0n) + take,
+      );
+      remainingAllocation -= take;
+    }
+  }
+
+  const existingFreezeRows = await client.query<{
+    id: string;
+    dispute_id: string;
+    grant_id: string;
+    frozen_micro_usd: string;
+  }>(
+    `SELECT f.id, f.dispute_id, f.grant_id, f.frozen_micro_usd::text
+       FROM billing.payment_dispute_freezes f
+       JOIN billing.payment_disputes d ON d.id=f.dispute_id
+      WHERE d.billing_account_id=$1 AND d.status='open'
+      ORDER BY f.id
+      FOR UPDATE OF f`,
+    [billingAccountId],
+  );
+  const seenKeys = new Set<string>();
+  for (const row of existingFreezeRows.rows) {
+    const key = `${row.dispute_id}:${row.grant_id}`;
+    seenKeys.add(key);
+    const target = allocationMap.get(key) ?? 0n;
+    if (BigInt(row.frozen_micro_usd) !== target) {
+      await client.query(
+        `UPDATE billing.payment_dispute_freezes
+            SET frozen_micro_usd=$2, updated_at=now()
+          WHERE id=$1`,
+        [row.id, target.toString()],
+      );
+      result.changed = true;
+    }
+  }
+  for (const allocation of allocationList) {
+    const key = `${allocation.disputeId}:${allocation.grantId}`;
+    if (seenKeys.has(key) || allocation.amount <= 0n) continue;
+    await client.query(
+      `INSERT INTO billing.payment_dispute_freezes(
+         id, dispute_id, grant_id, frozen_micro_usd
+       ) VALUES($1,$2,$3,$4)
+       ON CONFLICT (dispute_id, grant_id) DO UPDATE SET
+         frozen_micro_usd=EXCLUDED.frozen_micro_usd, updated_at=now()`,
+      [
+        `pdf_${randomUUID()}`,
+        allocation.disputeId,
+        allocation.grantId,
+        allocation.amount.toString(),
+      ],
+    );
+    result.changed = true;
+  }
+  for (const row of existingGrants.rows) {
+    const target = allocatedByGrant.get(row.id) ?? 0n;
+    if (BigInt(row.frozen) !== target) {
+      await client.query(
+        `UPDATE billing.credit_grants SET frozen=$2 WHERE id=$1`,
+        [row.id, target.toString()],
+      );
+      result.changed = true;
+    }
+  }
+
+  for (const detail of chargeDetails.values()) {
+    if (detail.consumed <= 0n) continue;
+    const isSubscription = Boolean(
+      detail.group.chargeSubscriptionId || detail.group.invoiceSubscriptionId,
+    );
+    const resourceType = isSubscription ? "subscription" : "credit_pack";
+    const issueType = `${resourceType}_dispute_consumed_credits`;
+    let frozenForCharge = 0n;
+    for (const grantId of detail.grantIds) {
+      frozenForCharge += allocatedByGrant.get(grantId) ?? 0n;
+    }
+    const fingerprint = `${detail.group.provider}:${resourceType}:${detail.group.chargeReference}:${issueType}`;
+    await client.query(
+      `INSERT INTO billing.reconciliation_issues(
+         id, fingerprint, billing_account_id, provider, resource_type, resource_id,
+         issue_type, details
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (fingerprint) DO UPDATE SET
+         details=EXCLUDED.details, updated_at=now(),
+         status=CASE WHEN billing.reconciliation_issues.status='resolved' THEN 'open' ELSE billing.reconciliation_issues.status END`,
+      [
+        `rci_${randomUUID()}`,
+        fingerprint,
+        billingAccountId,
+        detail.group.provider,
+        resourceType,
+        detail.group.chargeReference,
+        issueType,
+        jsonStringify({
+          stage: options.stage ?? "dispute_freeze_reconcile",
+          disputeIds: detail.group.disputes.map((dispute) => dispute.providerDisputeId),
+          product: detail.product,
+          grantedMicroUsd: detail.granted.toString(),
+          targetFrozenMicroUsd: detail.targetAdditional.toString(),
+          frozenMicroUsd: frozenForCharge.toString(),
+          consumedMicroUsd: detail.consumed.toString(),
+          disputedAmountMinor: detail.group.disputedAmountMinor.toString(),
+          cumulativeReversedMinor: detail.group.reversedMinor.toString(),
+        }),
+      ],
+    );
+  }
+  return result;
 }
 
 export async function ensureCreditAccountTx(
@@ -178,6 +676,9 @@ export async function grantCreditsTx(
       JSON.stringify({ source: input.source, ...input.metadata }),
     ],
   );
+  await reconcileOpenDisputeFreezesTx(client, account.id, {
+    stage: "grant_reconcile",
+  });
   return { grantId, ledgerId, balance, replayed: false };
 }
 
@@ -355,7 +856,11 @@ export async function debitCreditsTx(
   ]);
   const account = await ensureCreditAccountTx(client, input.billingAccountId);
   const locked = await lockCreditAccountTx(client, account.id);
-  return debitCreditsLockedTx(client, locked.id, input);
+  const result = await debitCreditsLockedTx(client, locked.id, input);
+  await reconcileOpenDisputeFreezesTx(client, locked.id, {
+    stage: "debit_reconcile",
+  });
+  return result;
 }
 
 export async function getCreditSummary(
@@ -533,6 +1038,9 @@ export async function expireCreditGrants(pool: Pool, limit = 100): Promise<numbe
           WHERE c.id=$1 AND a.id=c.billing_account_id`,
         [grant.account_id],
       );
+      await reconcileOpenDisputeFreezesTx(client, grant.account_id, {
+        stage: "grant_expiry_reconcile",
+      });
       expired++;
     }
     return expired;
@@ -592,6 +1100,11 @@ export async function revokeUnspentPlanCreditsTx(
         JSON.stringify({ reason, subscriptionId }),
       ],
     );
+  }
+  if (revoked > 0n) {
+    await reconcileOpenDisputeFreezesTx(client, account.id, {
+      stage: "revoke_reconcile",
+    });
   }
   return revoked;
 }
@@ -705,6 +1218,9 @@ export async function revokeCreditGrant(
         WHERE id=$1`,
       [row.billing_account_id],
     );
+    await reconcileOpenDisputeFreezesTx(client, row.account_id, {
+      stage: "revoke_reconcile",
+    });
     return { revoked: amount, balance: after };
   });
 }
@@ -781,6 +1297,11 @@ export async function setCreditBalance(
         WHERE id=$1`,
       [input.billingAccountId],
     );
+    if (adjustment !== 0n) {
+      await reconcileOpenDisputeFreezesTx(client, account.id, {
+        stage: "balance_adjustment_reconcile",
+      });
+    }
     return {
       balance: input.targetBalance,
       adjustment,
@@ -1260,6 +1781,9 @@ export async function settleCreditReservation(
         ],
       );
     }
+    await reconcileOpenDisputeFreezesTx(client, account.id, {
+      stage: "reservation_settle_reconcile",
+    });
     await client.query(
       `UPDATE billing.accounts
           SET entitlements_revision=entitlements_revision+1, updated_at=now()
@@ -1316,6 +1840,9 @@ export async function releaseCreditReservation(
         WHERE id=$1`,
       [row.id, JSON.stringify({ releasedAt: new Date().toISOString(), reason })],
     );
+    await reconcileOpenDisputeFreezesTx(client, account.id, {
+      stage: "reservation_release_reconcile",
+    });
     return { released: true, replayed: false, reservationId: row.id, status: "released" as const };
   });
 }
@@ -1365,6 +1892,9 @@ export async function expireCreditReservations(pool: Pool, limit = 100): Promise
           WHERE id=$1`,
         [row.id, JSON.stringify({ expiredAt: new Date().toISOString() })],
       );
+      await reconcileOpenDisputeFreezesTx(client, candidate.account_id, {
+        stage: "reservation_expire_reconcile",
+      });
       expired++;
     }
     return expired;
@@ -1435,6 +1965,11 @@ export async function revokeUnspentPurchaseCreditsTx(
         JSON.stringify({ reason, reference }),
       ],
     );
+  }
+  if (revoked > 0n) {
+    await reconcileOpenDisputeFreezesTx(client, account.id, {
+      stage: "revoke_reconcile",
+    });
   }
   return { granted, revoked };
 }
