@@ -6,6 +6,7 @@ import type {
   BillingCreditPackCheckoutResult,
   BillingCreditPackSummary,
   BillingCreditSummary,
+  BillingEntitlementSnapshot,
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingSubscriptionSummary,
@@ -128,8 +129,22 @@ export interface CloudEntitlementSummary {
   configured: boolean;
   planKey: string | null;
   planName: string | null;
+  /** Enabled feature capability keys (kept as a list for the existing Cloud UI). */
   features: string[];
   limits: Record<string, number | null>;
+  linked?: boolean;
+  organizationLinkRequired?: boolean;
+  access?: BillingAccessState | null;
+  revision?: string | null;
+  plan?: { key: string; name: string; version: number } | null;
+  featureFlags?: Record<string, boolean>;
+  meters?: Record<string, { used: string; limit: string | null }>;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  /** Verified Billing entitlement snapshot, when billing is configured and linked. */
+  snapshot?: BillingEntitlementSnapshot | null;
+  /** Signed product snapshot token issued by Billing. */
+  token?: string | null;
 }
 
 export interface CloudInferenceGrant {

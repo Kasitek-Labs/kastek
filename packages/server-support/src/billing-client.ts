@@ -51,6 +51,7 @@ export interface BillingClientConfig {
 
 interface CacheEntry {
   snapshot: BillingEntitlementSnapshot;
+  token: string;
   expiresAt: number;
 }
 
@@ -150,9 +151,13 @@ export class BillingClient {
     return result;
   }
 
-  async snapshot(tenantId: string, force = false): Promise<BillingEntitlementSnapshot> {
+  async signedSnapshot(
+    tenantId: string,
+    force = false,
+  ): Promise<{ snapshot: BillingEntitlementSnapshot; token: string }> {
     const cached = this.cache.get(tenantId);
-    if (!force && cached && cached.expiresAt > Date.now()) return cached.snapshot;
+    if (!force && cached && cached.expiresAt > Date.now())
+      return { snapshot: cached.snapshot, token: cached.token };
     let response = await this.request(
       "GET",
       `/internal/entitlements?product=${this.config.product}&tenantId=${encodeURIComponent(tenantId)}`,
@@ -179,9 +184,14 @@ export class BillingClient {
       throw new Error("Billing snapshot identity mismatch");
     this.cache.set(tenantId, {
       snapshot,
+      token: body.token,
       expiresAt: Math.min(Date.parse(snapshot.expiresAt), Date.now() + 60_000),
     });
-    return snapshot;
+    return { snapshot, token: body.token };
+  }
+
+  async snapshot(tenantId: string, force = false): Promise<BillingEntitlementSnapshot> {
+    return (await this.signedSnapshot(tenantId, force)).snapshot;
   }
 
   invalidate(tenantId: string): void {
