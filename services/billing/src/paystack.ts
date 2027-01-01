@@ -76,6 +76,7 @@ export interface BillingProvider {
     enabled: boolean,
     options?: { startDate?: Date | null },
   ): Promise<{ subscriptionId: string } | void>;
+  subscriptionManageLink?(subscriptionId: string): Promise<{ link: string }>;
   verifyWebhook(payload: Buffer, signature: string): boolean;
   parseWebhook(value: unknown): ProviderEvent;
 }
@@ -316,6 +317,29 @@ export class PaystackProvider implements BillingProvider {
       true,
     );
     return { subscriptionId };
+  }
+
+  async subscriptionManageLink(subscriptionId: string): Promise<{ link: string }> {
+    const data = jsonObject(
+      await this.request(
+        `/subscription/${encodeURIComponent(subscriptionId)}/manage/link`,
+      ),
+    );
+    const link = optionalText(data.link);
+    if (!link) throw new HttpError(502, "Invalid Paystack manage link response", "provider_invalid");
+    let parsed: URL;
+    try {
+      parsed = new URL(link);
+    } catch {
+      throw new HttpError(502, "Invalid Paystack manage link response", "provider_invalid");
+    }
+    if (
+      parsed.protocol !== "https:" ||
+      (parsed.hostname !== "paystack.com" && !parsed.hostname.endsWith(".paystack.com"))
+    ) {
+      throw new HttpError(502, "Invalid Paystack manage link response", "provider_invalid");
+    }
+    return { link: parsed.toString() };
   }
 
   verifyWebhook(payload: Buffer, signature: string): boolean {

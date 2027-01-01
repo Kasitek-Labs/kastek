@@ -1153,6 +1153,46 @@ export async function reactivateSubscription(
   return { reactivated: true };
 }
 
+export async function createSubscriptionManageLink(
+  pool: Pool,
+  provider: BillingProvider | null,
+  accountId: string,
+  subscriptionId: string,
+): Promise<{ link: string; subscriptionId: string; provider: string }> {
+  const result = await pool.query<SubscriptionRow>(
+    `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
+      WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek'`,
+    [subscriptionId, accountId],
+  );
+  const subscription = result.rows[0];
+  if (!subscription) missing("Subscription not found");
+  if (
+    !subscription.provider_subscription_id ||
+    subscription.provider_subscription_id.startsWith(`${subscription.provider ?? "paystack"}-charge:`)
+  )
+    conflict("No provider subscription is available to manage; start a new checkout");
+  if (!provider)
+    throw new HttpError(
+      503,
+      "Payment provider is required to manage a paid subscription",
+      "provider_unavailable",
+    );
+  if (!provider.subscriptionManageLink)
+    throw new HttpError(
+      503,
+      "Payment provider does not support hosted subscription management",
+      "provider_unavailable",
+    );
+  const managed = await provider.subscriptionManageLink(
+    subscription.provider_subscription_id,
+  );
+  return {
+    link: managed.link,
+    subscriptionId: subscription.id,
+    provider: provider.name,
+  };
+}
+
 export async function scheduleDowngrade(
   pool: Pool,
   provider: BillingProvider | null,

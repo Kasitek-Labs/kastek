@@ -87,6 +87,7 @@ import {
   assignPlan,
   cancelScheduledDowngrade,
   cancelSubscription,
+  createSubscriptionManageLink,
   endTrialSubscription,
   extendTrialSubscription,
   reactivateSubscription,
@@ -593,6 +594,18 @@ export async function buildApi(
     const tenant = tenantInput(body, product);
     const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
     return reactivateSubscription(
+      pool,
+      config.paystack ? productProvider() : null,
+      account.id,
+      text((request.params as { id: string }).id, "Subscription id", 120),
+    );
+  });
+
+  app.post("/internal/subscriptions/:id/manage-link", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    const tenant = tenantInput(body, product);
+    const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
+    return createSubscriptionManageLink(
       pool,
       config.paystack ? productProvider() : null,
       account.id,
