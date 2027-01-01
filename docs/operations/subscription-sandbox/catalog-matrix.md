@@ -76,17 +76,17 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | `agents.feature.analytics` | agents | — | — | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
 | `agents.feature.branding` | agents | — | — | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
 | `agents.feature.web_search` | agents | — | ✓ | ✓ | ✓ | Enforced in Cloud `POST /v1/search` via `canUseManagedWebSearch`; requires billing and paid/trialing/grace access (grace retains paid features; expired/read-only loses search). |
-| `agency.feature.agents` | agency | ✓ | ✓ | ✓ | ✓ | Enforced on Vessel `/api/agents` listing routes via signed snapshot; no active agent command execution route exists in Agency, so command metering remains unwired and read-only listing is not charged. Gap for owner review. |
+| `agency.feature.agents` | agency | ✓ | ✓ | ✓ | ✓ | Enforced on Vessel read-only `/api/agents` listing routes via signed snapshot; no agent command execution route exists and listing is not charged. Description now states read-only listing so it does not promise command execution. |
 | `agency.feature.client_portal` | agency | ✓ | ✓ | ✓ | ✓ | Enforced on Vessel client creation/invites, client auth invite/accept/login/me and `/api/client/*` portal routes; portal users are excluded from seats and cannot access tenant billing. |
 | `agency.feature.white_label` | agency | — | — | ✓ | ✓ | Enforced on partner branding update (`PATCH /api/partner/businesses/:id/branding`); lower plans receive 403 without mutating branding. |
-| `agency.feature.bulk_templates` | agency | — | — | — | ✓ | No template API or route exists in Agency; advertised capability remains a catalog discrepancy for owner review. |
+| `agency.feature.bulk_templates` | agency | — | — | — | — | Owner decision: unavailable for this rollout. Marked `product_pending`, `visible_to_customer=false`; migration 016 rolls active plans to new versions without it. Historical plan versions/invoices preserved. No template API exists. |
 | `feature.spectra.access` | spectra | ✓ | ✓ | ✓ | ✓ | Core `spectraEntitlementFromSnapshot` grants only when access is `active`/`trialing` and feature is true; Spectra `parseCoreOrganisations` fails closed. Grace/read_only denied. Good base; payer mapping in 2.2. |
 
 ## Limit capability matrix
 
 | Capability key | Product | F | S | P | Sc | Reset | Actual enforcement and gaps |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| `platform.limit.seats` | platform | 1 | 3 | 10 | 25 | none | Central Billing seat admission (`billing.seat_holders`/`seat_memberships`) counts distinct active/pending holders per billing account with serialized last-slot admission and dedupes the same member across Growth/Vessel surfaces. Growth owner/member and invitation writes and Vessel partner/staff writes are wired; Vessel client portal users are excluded. Grace keeps paid cap; downgrade preserves existing members. Nexus/Spectra Core members are counted through Core `OrganizationMember`; independent managed Nexus/Spectra users remain outside this lifecycle. |
+| `platform.limit.seats` | platform | 1 | 3 | 10 | 25 | none | Central Billing seat admission (`billing.seat_holders`/`seat_memberships`) counts distinct active/pending holders per billing account with serialized last-slot admission and dedupes the same verified member across Growth/Vessel/Spectra surfaces. Growth and Vessel write local state plus a durable seat outbox in one transaction; retries, compensation, delete/release outage recovery and expired/revoked invitation sweeps are wired. Vessel client portal users are excluded. Grace keeps paid cap; downgrade preserves existing members. Core-derived Nexus/Spectra members are covered by Core `OrganizationMember` through Growth; managed Spectra local memberships are wired through `spectra.membership_seat_outbox`; standalone/self-hosted deployments stay independent. Managed Nexus has no member-management route outside Core linking and fails closed for managed admission until canonical organization linkage. |
 | `limit.connected_channels` | growth | 1 | 2 | 5 | 15 | none | Growth `services/connections.ts` counts `CONNECTED` connections and rejects above limit. Good base; atomic admission/races in 2.6. |
 | `limit.campaign_recipients` | growth | 0 | 1,000 | 5,000 | 25,000 | monthly | Growth WhatsApp campaign launch calls `requireMeterAvailable` and records `campaign_recipients`; 0 denies any positive count. Concurrency/worker recheck in 5.5. |
 | `limit.social_publishes` | growth | 0 | 50 | 200 | 750 | monthly | Growth social publishing/marketing calls `requireMeterAvailable` and records `social_publishes`; 0 denies. Concurrency/crash recovery in 5.5. |
@@ -97,7 +97,7 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | `limit.crawl_pages` | agents | 0 | 100 | 500 | 2,000 | monthly | No crawler/admission check found in this repository. Gap 5.1. |
 | `limit.web_search_monthly` | agents | 0 | 250 | 1,000 | 3,000 | monthly | Cloud search reads the exact catalog key `limit.web_search_monthly` with explicit `null` unlimited, `0` deny and positive `used >= limit` denial. Atomic shared monthly count admission across concurrent requests remains the shared 2.6/5.3 dependency (no second Cloud counter store). |
 | `limit.agency_workspaces` | agency | 1 | 2 | 5 | 20 | none | Enforced in `assertAgencyWorkspaceLimit` when `AGENCY_BILLING_ENFORCEMENT=true`; partner business creation calls it. Enforcement is off by default. Staff seats use shared Billing seat admission and Vessel client portal users are excluded. |
-| `limit.agency_agent_commands` | agency | 1,000 | 25,000 | 100,000 | 500,000 | monthly | `assertAgencyBillingAccess` checks the `agency_agent_commands` meter limit, but no active Agency agent command execution route exists to wire; `recordAgencyAgentCommand` outbox forwarding remains available. Read-only agent listing is feature-gated and not charged. Gap for owner review. |
+| `limit.agency_agent_commands` | agency | — | — | — | — | monthly | Owner decision: unavailable for this rollout. Marked `product_pending`, `visible_to_customer=false`; migration 016 removes it from active plan versions. Historical plan versions/invoices preserved. Read-only agent listing remains supported and not charged; no command execution route exists. |
 | `limit.spectra.max_cases_per_run` | spectra | 25 | 100 | 250 | 500 | none | Core maps `limit.spectra.max_cases_per_run` into workspace limits; Spectra store enforces on run/suite creation. Good base; enforcement at worker/target boundary in 5.7. |
 | `limit.spectra.max_concurrent_runs` | spectra | 1 | 4 | 8 | 16 | none | Mapped and enforced in Spectra store active-run admission. Good base; race proof in 5.7. |
 | `limit.spectra.max_runs_per_day` | spectra | 20 | 250 | 1,000 | 2,500 | daily | Mapped and enforced in Spectra store `runsToday` admission. Good base; time-zone/day boundary in 5.7. |
@@ -117,7 +117,7 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | `social_publishes` | growth | 0 | Usage event per publish; count limit separate. |
 | `agent_deployments` | growth | 0 | No writer found. Gap. |
 | `public_api_requests` | growth | 0 | Usage event per public API request; count limit separate. |
-| `agency_agent_commands` | agency | 0 | Outbox forwarding implemented; route callers for command recording/access checks incomplete. Gap 5.8. |
+| `agency_agent_commands` | agency | 0 | Owner decision: unavailable for this rollout. Marked `product_pending`, `visible_to_customer=false`; outbox forwarding code remains but no current offer exposes the meter. |
 | `spectra_ai_cost` | spectra | 1 micro-USD per micro-USD | Managed helper operations reserve/settle at `SPECTRA_AI_MARKUP_BPS` default 1500 (15% once) with separate target/grader references; fixture/external/BYOK/Cloud-settled Nexus paths make no Spectra wallet call. Missing measured cost or measured cost above the reserved ceiling becomes `reconciliation_required` with hold retained and no fabricated debit; ambiguous execution failure also retains hold and blocks re-execution. No production managed target/grader caller is wired; current worker fails closed on unresolved managed graders. |
 
 ## Policy matrix
@@ -134,7 +134,44 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | Managed AI markup / BYOK | Owner decision: wallet-funded managed AI 15% markup (1500 bps) across products; BYOK exempt. Cloud default markup 1500 and Spectra default 1500; Ripple caption delegate updates Ripple; old Ripple zero-markup docs are superseded. | Verify each product charges marked-up amount once and BYOK contributes zero in package 5.9/7.2. |
 | Tax | Seeded/sandbox plan and pack versions: `tax_rate_bps=0`, `tax_inclusive=false`; older internal docs describe 15% VAT and VAT-inclusive examples. | Unresolved commercial policy conflict; do not change prices/tax without owner decision. |
 | Spend caps | `billing.spend_caps` supports per-account/product/workspace monthly micro-USD limits and is enforced in credit reservation (see `credits.ts` reserve path, owned by wallet package). Console/Agency surfaces exist. | Verify all wallet-funded product operations pass workspace attribution and enforce caps in 2.5/5.9; non-credit meters are not spend-capped by credits. |
-| Seats / Vessel portal | Central Billing `seat_holders`/`seat_memberships` serializes shared seat admission per billing account, dedupes the same verified member across Growth and Vessel, counts pending invitations, releases only the final membership, preserves paid cap during grace and existing members on downgrade, and excludes Vessel client portal users. Growth org owner/member/invite writes and Vessel partner/staff writes call the signed seat API. Vessel white-label, client-portal and agent feature flags are enforced on actual routes. Bulk templates and agent command execution have no active routes (catalog discrepancy). Nexus/Spectra independent managed users (outside Core membership) are not yet seat-admitted. | Package 2.6/5.8 implemented; bulk-template/command and direct-server ceiling noted for owner review. |
+| Seats / Vessel portal | Central Billing `seat_holders`/`seat_memberships` serializes shared seat admission per billing account, dedupes the same verified member across Growth, Vessel and Spectra, counts pending invitations, releases only the final membership, preserves paid cap during grace and existing members on downgrade, and excludes Vessel client portal users. Growth/Vessel/Spectra write local changes with a durable seat outbox; retries, compensation, committed-delete release outage retry, and revoked/expired invitation release sweeps are tested. Email-only identity is accepted only from verified server-resolved membership/invite records. Core-derived Nexus/Spectra members are covered by Core/Growth admission; managed Spectra local memberships are wired; standalone/self-hosted stay independent; managed Nexus without supported member routes fails closed until canonical Core organization linkage. Vessel white-label, client-portal and read-only agent listing flags are enforced; bulk templates and agent commands are marked unavailable/hidden and rolled off current offers via migration 016 while preserving historical plan versions/invoices. | Package 2.6/2.7/5.8 implementation complete; isolated PostgreSQL migration and recovery evidence below. |
+
+## Recovery, migration and verification evidence (2026-01-01)
+
+Verified with Node 24.22.3 and PostgreSQL 19 at `127.0.0.1:55432`, using fresh
+isolated databases for each suite.
+
+- Billing `services/billing/tests/seat-recovery.test.ts` (3/3) and
+  `services/billing/tests/vessel-catalog.test.ts` (2/2) passed with no skips.
+  Coverage includes local-write failure compensation, release retry after an HTTP
+  outage, same-holder dedupe and final-membership release across Growth/Vessel,
+  invitation acceptance idempotency, and expired/revoked invitation release.
+  Vessel catalog coverage proves seed and migration 016 hide the unavailable
+  capabilities, roll active plan versions to `published_by=migration_016` without
+  those entitlements, and preserve older plan versions, their entitlements and
+  provider price mappings.
+- Growth `products/growth/api/tests/seat-admission.test.ts` (4/4) passed with no
+  skips: owner/member/invitation admission, committed local removal with failed
+  release retry, expired invitation release/revoke, and failed invitation
+  acceptance rollback with idempotent retry. The sibling `tests/orgs.test.ts`
+  seat assertions were not reached because that file has a pre-existing baseline
+  failure at its `GrowthAgentSetup` expectation: `createOrg` on HEAD does not
+  insert that row.
+- Vessel `products/agency/api/tests/billing-seats-features.test.ts` (7/7) passed
+  with no skips: white-label/client-portal/read-only-agent enforcement, portal
+  user seat exclusion, staff admission/acceptance/removal, committed removal
+  with failed release retry, expired invitation sweep/revoke, failed acceptance
+  rollback/retry, and local invite-write failure compensation.
+- Spectra `products/spectra/api/tests/membership-policy.test.ts` (2/2) passed:
+  standalone local memberships remain independent; managed local admission,
+  release and seat-limit failure close admission; Core-derived memberships are
+  covered by Core without a duplicate Spectra seat. Cloud
+  `products/cloud/api/tests/membership-policy.test.ts` (1/1) passed: standalone
+  workspaces stay independent, managed workspaces without a canonical
+  organization link fail closed, and linked workspaces proceed.
+- Typechecks passed for `@kasitek/growth-core`, `@kasitek/agency-tenants`,
+  `@kasitek/spectra-api`, `@kasitek/cloud-api` and `@kasitek/billing`.
+  `verify-internal-docs.mjs` and `check-boundaries.mjs` passed.
 
 ## Baseline failures observed while bringing up package 1
 

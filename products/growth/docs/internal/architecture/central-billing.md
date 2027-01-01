@@ -323,18 +323,42 @@ downgrades preserve existing members without deleting users, and reactivation is
 admitted only when a slot is available. Standalone/self-hosted deployments without
 central billing keep their license-independent membership behavior.
 
+Email-only identities are accepted only from a verified, server-resolved product
+membership or pending invitation record (for example a Growth `User`/invitation row
+or a Vessel `tenant_users`/invite row). Products never accept a caller-supplied email
+request field as an active seat identity.
+
 Growth wires owner/member writes and pending invitation creation/acceptance/revocation
-to seat admission. Vessel wires partner-owned workspaces, staff invitations,
-acceptance and removal; client portal users are deliberately excluded and can never
-resolve tenant billing or consume a seat. Nexus and Spectra Core organization members
-are the same Core `OrganizationMember` rows counted through Growth; independent
-Nexus workspace accounts and Spectra personal/team members remain outside Core
-membership and are not admitted by this lifecycle, which is an explicit direct-server
-ceiling until those product-owned member writes are routed through the same signed
-seat API. Vessel advertises white-label branding, client portal, agency agents and
-bulk client templates: branding and portal/agent routes enforce their feature flags,
-while no bulk-template API exists in this repository and no agent command execution
-route is wired, so those two catalog discrepancies remain open for owner review.
+through a durable `BillingSeatOutbox` written in the same transaction as the local
+membership or invitation change. Vessel wires partner-owned workspaces, staff
+invitations, acceptance and removal through the same outbox pattern in
+`billing_seat_outbox`; client portal users are deliberately excluded and can never
+resolve tenant billing or consume a seat. Both products retry failed admit/release
+calls with the same stable membership reference, compensate a rejected or failed
+admission with a durable release, sweep revoked and expired invitations, and keep the
+release intent after a committed local delete so an HTTP outage cannot leak a seat.
+Acceptance replays idempotently for the same holder and releases only the invitation
+reference, preserving any other product membership.
+
+Nexus and Spectra Core organization members are the same Core `OrganizationMember`
+rows counted through Growth and are therefore covered by Core admission. Standalone
+and self-hosted Nexus/Spectra deployments without central billing keep independent
+membership behavior. Managed Spectra local memberships (personal/team workspaces and
+local invitations) have active supported routes and are wired to the same signed seat
+API through `spectra.membership_seat_outbox`; Core-derived sync memberships are not
+admitted a second time. Nexus exposes no supported customer route for adding or
+removing workspace members outside Core organization linking, so managed Nexus
+admission fails closed until the workspace has a canonical Core organization link,
+while standalone workspace-scoped billing remains independent.
+
+Vessel white-label branding, client portal and read-only agent listing routes enforce
+their feature flags. Under the owner decision for this rollout, bulk client templates
+and agent commands are unavailable: their catalog capabilities are marked
+`product_pending` and hidden from customer offers, current active plan versions are
+rolled forward without those entitlements by migration 016, and historical plan
+versions and invoice snapshots are preserved. Read-only agent listing remains
+supported and is not charged; no command execution or bulk-template product API is
+added.
 
 Usage events are idempotent and debit the account ledger. Products record local usage and forward
 it through a durable outbox where available; the billing service is the settlement authority.
@@ -402,8 +426,21 @@ provides the stop.
   target paid plan's access, allowance and invoice are created only after a fresh hosted checkout
   payment is verified for the matching target plan; the scheduled intent can still be canceled
   before or after the boundary. Paystack has no safe per-subscription in-place plan change API.
-  Partial refunds mark the invoice `partially_refunded` and record a reconciliation issue without
-  changing credits or cancellation; that commercial policy remains open.
+  Partial refunds reverse the original payment's credits proportionally from the cumulative
+  refunded amount with exact integer rounding, revoke only its unused credits, preserve unrelated
+  grants and paid access, mark the invoice `partially_refunded` or `refunded` when fully
+  reversed, and issue linked immutable credit notes. Consumed shares record reconciliation issues
+  instead of overdrawing or reversing other grants. A cumulative full refund of the subscription
+  payment cancels the subscription and reverses its remaining grant; purchased credits survive
+  renewal and partial refunds.
+- Open disputes freeze only remaining credits funded by the disputed payment up to the disputed
+  amount; unrelated credits, active reservations and paid access are preserved. Freeze and
+  resolution are idempotent under stable provider dispute IDs and per-charge locks. Provider
+  resolution (`charge.dispute.resolve`) or an audited operator action (`GET /admin/disputes`,
+  `POST /admin/disputes/:id/resolve`) releases or finalizes the freeze; finalization reverses
+  only the loss beyond refunds already applied, so refunds and disputes never deduct the same
+  credits twice. Unclassified provider resolutions and unmatched events stay visible as
+  reconciliation issues until an operator resolves them.
 
 ## Endpoints
 
@@ -429,8 +466,8 @@ Product-facing:
 | `POST /internal/subscriptions/:id/reactivate` | Re-enable renewal when Paystack still permits it. |
 | `POST /internal/subscriptions/:id/manage-link` | Generate the official Paystack hosted subscription management link for a Paystack-backed subscription. No notification is emitted. |
 | `GET /internal/account` | Account, links, subscriptions, invoices, open issues, and AI usage. |
-| `GET /internal/invoices` | All invoices, including recurring invoices. |
-| `GET /internal/invoices/:id` | Immutable invoice detail including issuer, payer, address, tax identifiers and payment reference. |
+| `GET /internal/invoices` | All invoices, including recurring invoices and linked credit notes. |
+| `GET /internal/invoices/:id` | Immutable invoice detail including issuer, payer, address, tax identifiers, payment reference and linked credit notes. |
 | `GET /internal/invoices/:id/pdf` | PDF download payload rendered from the stored invoice snapshot. |
 | `POST /internal/invoices/:id/resend` | Queue an authorized, idempotent invoice receipt resend to the billing contact. |
 | `GET /internal/credits` | AI usage balance and ledger. |
@@ -447,9 +484,11 @@ Core organization owner/admin role; ordinary members retain read and invoice PDF
 
 Public webhook: `POST /webhooks/paystack` with the raw body and `x-paystack-signature`.
 The service handles `charge.success`, `subscription.create`, `subscription.not_renew`,
-`subscription.disable`, `invoice.payment_failed`, `refund.pending`, `refund.processed` and
-`charge.dispute.create`. Event delivery is idempotent; failed or interrupted events are retried by
-the worker. The development endpoint is `https://billing-dev.kasitek.co.za/webhooks/paystack`; the
+`subscription.disable`, `invoice.payment_failed`, `refund.pending`, `refund.processed`,
+`charge.dispute.create`, `charge.dispute.remind` and `charge.dispute.resolve`. Refund and
+dispute effects deduplicate by stable provider refund/dispute identifiers, not only webhook
+delivery keys. Event delivery is idempotent; failed or interrupted events are retried by the
+worker. The development endpoint is `https://billing-dev.kasitek.co.za/webhooks/paystack`; the
 live endpoint is recorded in the production rollout runbook.
 
 Admin catalog endpoints:
@@ -457,6 +496,9 @@ Admin catalog endpoints:
 - `GET /admin/notifications` lists pending, sent and failed customer notices for support.
 - `POST /admin/notifications/:id/retry` resets a failed notice for worker retry and writes an audit
   record.
+- `GET /admin/disputes` lists provider disputes with account/status filters and current frozen
+  micro-USD; `POST /admin/disputes/:id/resolve` performs an audited `release` or `finalize`
+  (optional `lossAmountMinor`) and is idempotent for the same outcome.
 
 - `GET /admin/catalog`: offerings, capabilities, plans, versions, entitlements, access definitions.
 - `POST /admin/products`, `POST /admin/capabilities`.
@@ -643,3 +685,21 @@ credit grants, and transitions expired trials and grace periods. Agency usage ou
 | Documentation | This page, `services/billing/README.md`, `billing-support.md`, feature map, sandbox env example and sandbox operations README. |
 | Validation | Billing typecheck, Billing PostgreSQL suite including concurrent claim, acceptance-before-ack idempotency, crashed lease recovery, terminal failure visibility and downgrade undo notices; Growth full route authorization test; local capture bridge dedup tests; internal-docs verification; real local Mailpit delivery evidence. |
 | Open limitations | Payment-method update has a template but no legitimate provider event or hosted self-serve flow to trigger it; invoice links point to the authenticated billing surface without embedding tokens; SMTP acceptance is not confirmed delivery; universal exactly-once mail requires a provider honoring `Idempotency-Key`; Console invoice UI and browser journey remain 4.2/7.5. |
+
+### Refund, dispute and credit-note package record
+
+| Field | Decision |
+| --- | --- |
+| Change | Owner-approved partial refund proportional credit reversal, dispute-scoped credit freeze, audited operator resolution and immutable invoice-linked credit notes (billing package 3.7/4.2). |
+| Owner | Platform engineering (billing). |
+| Risk | High: financial reversal, dispute deduction, concurrent wallet mutations and immutable financial documents. |
+| Affected surfaces | Billing API/webhook/worker, `billing.credit_grants`/`frozen` summaries, shared contracts and signed invoice responses; Console can consume `creditNotes` additively later. |
+| API/schema/migration | `017_refund_dispute_credit_notes.sql` adds grant `frozen`/`reversed`, `payment_adjustments`, `payment_disputes`, `payment_dispute_freezes`, `credit_notes` and immutable-note trigger. Additive forward migration; no existing invoice rows are rewritten. |
+| Feature flag or rollout | No flag; provider events apply only after signed webhook verification. Operator resolution is available through `GET /admin/disputes` and `POST /admin/disputes/:id/resolve` for unresolved or ambiguous outcomes. |
+| Analytics events and success metrics | Not applicable; reconciliation issues and structured request logs expose shortfalls and failures. |
+| Logs, metrics, dashboards, and alerts | Existing reconciliation issues (`*_refund_consumed_credits`, `*_dispute_consumed_credits`, `dispute_resolution_ambiguous`, `dispute_resolution_conflict`, `refund_exceeds_charge`) and audit records for operator resolution; no new dashboard or alert added. |
+| User, API, internal, and operational documentation | This document and `services/billing/README.md`; invoice responses expose linked `creditNotes` through the existing signed invoice APIs. |
+| Validation evidence | Focused Billing API/PostgreSQL suite `services/billing/tests/refunds-disputes.test.ts` with Node 24 on a fresh disposable database; existing Billing regression suites, typecheck and internal-doc verification recorded in the handoff. |
+| Rollback or disable plan | Reverting code while leaving additive migration tables/columns in place keeps existing invoices readable; frozen grants only change behavior after a dispute webhook, and operator resolution can release freezes. Remove webhook subscription to stop provider effects. |
+| Post-release review date | 2027-02-01. |
+| Open limitations | Paystack test-mode hosted refund/dispute deliveries and Console credit-note rendering remain integration work (7.4/4.2); automatic provider dispute polling is not added, so unmatched or ambiguous provider resolutions require audited operator action. Pre-migration partial refunds without persisted refund IDs/amounts cannot be backfilled automatically and need operator reconciliation if encountered. |
