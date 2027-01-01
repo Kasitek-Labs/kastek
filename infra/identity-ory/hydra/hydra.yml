@@ -5,6 +5,24 @@ dsn: postgres://ory:ory@postgres:5432/hydra?sslmode=disable
 serve:
   public:
     port: 4444
+    # Local Console browser origins need discovery and token CORS.
+    cors:
+      enabled: true
+      allowed_origins:
+        - http://127.0.0.1:5180
+        - http://localhost:5180
+      allowed_methods:
+        - GET
+        - POST
+        - OPTIONS
+      allowed_headers:
+        - Authorization
+        - Content-Type
+        - Accept
+      exposed_headers:
+        - Content-Type
+      allow_credentials: true
+      max_age: 3600
   admin:
     port: 4445
 

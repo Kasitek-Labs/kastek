@@ -49,6 +49,13 @@ bridge and UI are HTTPS, and the Kratos cookies are host-scoped to `localhost`,
 so the browser sends them across ports. Production puts TLS at Railway and sets
 the issuer to `https://auth.kasitek.co.za`.
 
+Local Hydra enables CORS for the Console origins (`http://127.0.0.1:5180` and
+`http://localhost:5180`) in `hydra/hydra.yml`, so the Console browser can fetch
+OIDC discovery and exchange authorization codes at the token endpoint. The
+production Hydra template and Caddyfile do not currently configure equivalent
+allowed origins; add the Console production origin there before enabling
+production Console sign-in.
+
 The local configuration uses development secrets and self-signed HTTPS on
 `localhost`. Production sets `DSN`, `SECRETS_COOKIE`, `SECRETS_CIPHER`,
 `SERVE_PUBLIC_BASE_URL`, `SERVE_ADMIN_BASE_URL` and TLS through environment
