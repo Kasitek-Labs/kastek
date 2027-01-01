@@ -1059,7 +1059,11 @@ export interface SettleCreditReservationInput {
 /**
  * Release the held reservation and debit the actual settled amount. Any
  * shortfall beyond available credit is recorded rather than overdrawing the
- * wallet. Idempotent once the reservation is settled.
+ * wallet or consuming other active holds. A reservation that expired after
+ * provider delivery may still settle once under the original reservation
+ * identity; expiry already released the hold so reserved balance is not
+ * reduced twice. Explicitly released reservations cannot be settled.
+ * Idempotent once the reservation is settled.
  */
 export async function settleCreditReservation(
   pool: Pool,
@@ -1124,23 +1128,35 @@ export async function settleCreditReservation(
             : (ledger?.id ?? null),
       };
     }
-    if (row.status !== "reserved")
+    const expired = row.status === "expired";
+    if (row.status !== "reserved" && !expired)
       conflict(`Credit reservation is ${row.status} and cannot be settled`);
-    const reservedAmount = BigInt(row.reserved_micro_usd);
-    const nextReserved = locked.reserved > reservedAmount ? locked.reserved - reservedAmount : 0n;
-    await client.query(
-      `UPDATE billing.credit_accounts
-          SET reserved_balance=$2, updated_at=now()
-        WHERE id=$1`,
-      [account.id, nextReserved.toString()],
-    );
+    // Expiry already released the hold. Only a still-reserved hold needs its
+    // reserved balance removed; settling an expired hold must not release it a
+    // second time or touch other active holds.
+    if (row.status === "reserved") {
+      const reservedAmount = BigInt(row.reserved_micro_usd);
+      const nextReserved = locked.reserved > reservedAmount ? locked.reserved - reservedAmount : 0n;
+      await client.query(
+        `UPDATE billing.credit_accounts
+            SET reserved_balance=$2, updated_at=now()
+          WHERE id=$1`,
+        [account.id, nextReserved.toString()],
+      );
+    }
+    const workspaceId = optionalText(input.workspaceId, 256) ?? row.workspace_id;
     const debit = await debitCreditsLockedTx(client, account.id, {
       billingAccountId: input.billingAccountId,
       product: input.product,
       amount: actual,
       reference: reference ?? `reservation:${row.id}`,
       idempotencyKey: `reservation:${row.id}`,
-      metadata: { reservationId: row.id, ...(input.metadata ?? {}) },
+      metadata: {
+        reservationId: row.id,
+        workspaceId,
+        ...(expired ? { settledAfterExpiry: true } : {}),
+        ...(input.metadata ?? {}),
+      },
     });
     await client.query(
       `UPDATE billing.credit_reservations
@@ -1154,15 +1170,19 @@ export async function settleCreditReservation(
           settledAt: new Date().toISOString(),
           meterKey,
           reference,
+          workspaceId,
           chargedMicroUsd: debit.charged.toString(),
           shortfallMicroUsd: debit.shortfall.toString(),
+          reconciliationRequired: debit.shortfall > 0n,
           ledgerId: debit.ledgerId,
           balanceAfterMicroUsd: debit.balance.toString(),
+          ...(expired
+            ? { settledAfterExpiry: true, priorStatus: "expired" }
+            : {}),
         }),
       ],
     );
     if (meterKey) {
-      const workspaceId = optionalText(input.workspaceId, 256) ?? row.workspace_id;
       await client.query(
         `INSERT INTO billing.usage_events(
            id, billing_account_id, product, tenant_id, workspace_id, meter_key, quantity,
@@ -1182,7 +1202,12 @@ export async function settleCreditReservation(
           `settlement:${row.id}:${meterKey}`,
           debit.charged.toString(),
           debit.ledgerId,
-          JSON.stringify({ reference: reference ?? row.reference, ...(input.metadata ?? {}) }),
+          JSON.stringify({
+            reference: reference ?? row.reference,
+            ...(input.metadata ?? {}),
+            ...(expired ? { settledAfterExpiry: true } : {}),
+            ...(debit.shortfall > 0n ? { reconciliationRequired: true } : {}),
+          }),
         ],
       );
     }

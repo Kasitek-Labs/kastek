@@ -206,6 +206,12 @@ they retain an explicit `unresolved_cost` state for reconciliation and do not fa
 charge from the reservation hold. Ripple voice-direction transcription, remote or local, is
 included in the subscription and does not debit or reserve wallet credit.
 
+A reservation that expires after delivery can still settle once under the original
+reservation identity. Expiry already released the hold, so settlement does not release it
+again, preserves the expired history, attributes the usage to the reservation workspace and
+records any shortfall rather than consuming other active holds. Explicitly released
+reservations cannot be settled.
+
 Growth does not wait for a client to open a task. Its billing worker pulls the settled-usage feed
 `POST /internal/v1/products/growth/usage` from the separately deployed Agent Server every cycle.
 The feed is tenant-scoped, returns ledger rows ordered by settlement time, and carries a microsecond

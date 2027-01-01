@@ -89,7 +89,11 @@ Migration `009_credit_reservations_and_topups.sql` adds:
   `billing.credit_accounts.reserved_balance`. `reserveCredits`, `settleCreditReservation`,
   `releaseCreditReservation` and the worker `expireCreditReservations` sweep guarantee
   balances never go below zero and abandoned holds are recovered. Settlement records an
-  `agent_ai_cost`/`agent_web_search_cost` usage event when a meter key is supplied.
+  `agent_ai_cost`/`agent_web_search_cost` usage event when a meter key is supplied. A hold
+  that expired after delivery can still settle once under the original reservation identity;
+  expiry already released the hold so reserved balance is not reduced twice, expired state
+  history is preserved and any shortfall is recorded without consuming other holds. Explicitly
+  released reservations are rejected.
 - `agent_web_search_cost` meter (micro-USD, 1 credit per micro-USD) for managed web search.
 - Free-plan starter credits are granted once per verified billing account and product as a
   `PROMOTION` grant (`starter:<product>:<accountId>`), bounded by the global daily
