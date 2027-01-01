@@ -387,7 +387,7 @@ export function registerSocialOAuthRoutes(
             excludeIds: knownAttempt?.connectionId
               ? [knownAttempt.connectionId]
               : [],
-            allowExistingReconnect: true,
+            reconnectConnectionId: knownAttempt?.connectionId ?? null,
           });
           let url: string;
           if (provider === "x") {
@@ -873,7 +873,7 @@ export function registerSocialOAuthRoutes(
           admission = await beginConnectionCapacityAdmission(core.pool, orgId, {
             additional: 1,
             excludeIds: attempt?.connectionId ? [attempt.connectionId] : [],
-            allowExistingReconnect: true,
+            reconnectConnectionId: attempt?.connectionId ?? null,
           });
         },
       );

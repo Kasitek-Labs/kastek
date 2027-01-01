@@ -40,7 +40,8 @@ export interface ConnectionCapacityAdmission {
 export interface ConnectionCapacityOptions {
     additional?: number;
     excludeIds?: string[];
-    allowExistingReconnect?: boolean;
+    /** An already-projected connection row explicitly selected for reconnection. */
+    reconnectConnectionId?: string | null;
 }
 type ConnectionCapacityOptionsInput = ConnectionCapacityOptions | ((tx: PoolClient) => ConnectionCapacityOptions | Promise<ConnectionCapacityOptions>);
 const admissionTtlMs = 5 * 60 * 1000;
@@ -99,9 +100,6 @@ async function syncOrgConnectionsLocked(tx: PoolClient, orgId: string): Promise<
         if (old.health_status !== next.health_status || old.credential_status !== next.credential_status || old.webhook_status !== next.webhook_status || old.last_checked_at?.toISOString() !== next.last_checked_at?.toISOString())
             await analytics.health(tx, orgId, next, next.health_status === 'HEALTHY');
     }
-    const channelLimit = await resourceLimit(tx, orgId, 'limit.connected_channels');
-    if (channelLimit != null && after.filter(v => v.status === 'CONNECTED').length > channelLimit)
-        throw channelLimitError();
     await analytics.manifest(tx, orgId, after.length);
 }
 export async function syncOrgConnections(pool: Pool, orgId: string): Promise<void> {
@@ -126,16 +124,21 @@ export async function beginConnectionCapacityAdmission(pool: Pool, orgId: string
         const additional = resolved.additional ?? 1;
         await purgeExpiredAdmissions(tx, orgId);
         if (additional <= 0) return { reservationId: null };
-        const excluded = await capacityCounts(tx, orgId, resolved.excludeIds ?? []);
-        const total = await capacityCounts(tx, orgId, []);
-        if (!excluded || !total) return { reservationId: null };
-        if (excluded.confirmed + excluded.pending + additional > excluded.limit) {
-            if (resolved.allowExistingReconnect && total.confirmed > 0) return { reservationId: null };
-            throw channelLimitError();
+        const excludeIds = resolved.excludeIds ?? [];
+        const excluded = await capacityCounts(tx, orgId, excludeIds);
+        if (!excluded) return { reservationId: null };
+        if (excluded.confirmed + excluded.pending + additional <= excluded.limit) {
+            const reservationId = createId();
+            await tx.query('INSERT INTO "ConnectionCapacityAdmission" (id,"orgId","expiresAt") VALUES ($1,$2,$3)', [reservationId, orgId, new Date(Date.now() + admissionTtlMs)]);
+            return { reservationId };
         }
-        const reservationId = createId();
-        await tx.query('INSERT INTO "ConnectionCapacityAdmission" (id,"orgId","expiresAt") VALUES ($1,$2,$3)', [reservationId, orgId, new Date(Date.now() + admissionTtlMs)]);
-        return { reservationId };
+        const reconnectId = resolved.reconnectConnectionId;
+        if (reconnectId && additional === 1 && excludeIds.includes(reconnectId)) {
+            const target = (await tx.query<{ status: string }>(`SELECT status::text AS status FROM "ExternalConnection" WHERE id=$1 AND "orgId"=$2 LIMIT 1`, [reconnectId, orgId])).rows[0];
+            if (target?.status === 'CONNECTED')
+                return { reservationId: null };
+        }
+        throw channelLimitError();
     });
 }
 export async function releaseConnectionCapacityAdmission(pool: Pool, orgId: string, admission: ConnectionCapacityAdmission | null | undefined): Promise<void> {
@@ -154,6 +157,7 @@ export async function withConnectionCapacityMutation<T>(pool: Pool, orgId: strin
         const resolved = typeof options === 'function' ? await options(tx) : options;
         const additional = resolved.additional ?? 1;
         await purgeExpiredAdmissions(tx, orgId);
+        const before = await capacityCounts(tx, orgId);
         if (additional > 0) {
             const counts = await capacityCounts(tx, orgId, resolved.excludeIds ?? []);
             if (counts && counts.confirmed + counts.pending + additional > counts.limit) throw channelLimitError();
@@ -161,7 +165,7 @@ export async function withConnectionCapacityMutation<T>(pool: Pool, orgId: strin
         const result = await work(tx);
         await syncOrgConnectionsLocked(tx, orgId);
         const finalCounts = await capacityCounts(tx, orgId);
-        if (finalCounts && finalCounts.confirmed + finalCounts.pending > finalCounts.limit) throw channelLimitError();
+        if (before && finalCounts && finalCounts.confirmed > before.confirmed && finalCounts.confirmed + finalCounts.pending > finalCounts.limit) throw channelLimitError();
         return result;
     });
 }
@@ -176,10 +180,11 @@ export async function withAdmittedConnectionMutation<T>(pool: Pool, orgId: strin
             }
             await purgeExpiredAdmissions(tx, orgId);
             await syncOrgConnectionsLocked(tx, orgId);
+            const before = await capacityCounts(tx, orgId);
             const result = await work(tx);
             await syncOrgConnectionsLocked(tx, orgId);
             const counts = await capacityCounts(tx, orgId, [], reservationId);
-            if (counts && counts.confirmed + counts.pending > counts.limit) throw channelLimitError();
+            if (before && counts && counts.confirmed > before.confirmed && counts.confirmed + counts.pending > counts.limit) throw channelLimitError();
             if (reservationId)
                 await tx.query('DELETE FROM "ConnectionCapacityAdmission" WHERE id=$1 AND "orgId"=$2', [reservationId, orgId]);
             return result;

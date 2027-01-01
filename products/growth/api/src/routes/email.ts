@@ -42,25 +42,55 @@ export function registerEmailRoutes(
       ),
     }),
   );
-  app.get<{ Params: { provider: string }; Querystring: { returnTo?: string } }>(
+  app.get<{
+    Params: { provider: string };
+    Querystring: { returnTo?: string; connectionId?: string };
+  }>(
     '/api/email/oauth/:provider/start',
     async (request) => {
-      const query = typedQuery<{ returnTo?: string }>(request.query, [
-          'returnTo',
-        ]),
+      const query = typedQuery<{ returnTo?: string; connectionId?: string }>(
+          request.query,
+          ['returnTo', 'connectionId'],
+        ),
         { user, orgId } = await scope(request);
       await requireAdmin(context.pool, orgId, user.id);
       const provider = email.providerConfig(
-          context.config,
-          request.params.provider,
-        ),
-        state = await email.createOAuthState(
-          context.pool,
-          orgId,
-          user.id,
-          provider,
-          email.safeReturnPath(query.returnTo),
-        );
+        context.config,
+        request.params.provider,
+      );
+      let emailConnectionId: string | null = null;
+      if (query.connectionId !== undefined) {
+        const raw = query.connectionId.trim();
+        if (!raw)
+          throw new ApiError(
+            400,
+            'bad_request',
+            'Email connection ID is required',
+          );
+        const candidate = raw.startsWith('ext_') ? raw.slice(4) : raw;
+        const existing =
+          (await email.getConnectionById(context.pool, orgId, candidate)) ??
+          (candidate === raw
+            ? null
+            : await email.getConnectionById(context.pool, orgId, raw));
+        if (!existing)
+          throw new ApiError(404, 'not_found', 'Email connection not found');
+        if (existing.provider !== provider.provider)
+          throw new ApiError(
+            400,
+            'bad_request',
+            'Email OAuth provider does not match the selected connection',
+          );
+        emailConnectionId = existing.id;
+      }
+      const state = await email.createOAuthState(
+        context.pool,
+        orgId,
+        user.id,
+        provider,
+        email.safeReturnPath(query.returnTo),
+        emailConnectionId,
+      );
       return {
         provider: provider.provider,
         authorizationUrl: email.authorizationUrl(provider, state),
@@ -117,10 +147,17 @@ export function registerEmailRoutes(
       if (typeof query.code !== 'string')
         throw new ApiError(400, 'bad_request', 'Email OAuth code is missing');
       try {
+        const reconnectConnectionId = state.emailConnectionId
+          ? `ext_${state.emailConnectionId}`
+          : null;
         const admission = await beginConnectionCapacityAdmission(
           context.pool,
           state.orgId,
-          { additional: 1, allowExistingReconnect: true },
+          {
+            additional: 1,
+            excludeIds: reconnectConnectionId ? [reconnectConnectionId] : [],
+            reconnectConnectionId,
+          },
         );
         try {
           await email.finishOAuth(

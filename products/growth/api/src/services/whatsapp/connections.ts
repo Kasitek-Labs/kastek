@@ -1,5 +1,5 @@
 import { createId } from "@paralleldrive/cuid2";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { ApiError } from "../../error.js";
 import {
   decryptSocialSecret,
@@ -228,6 +228,44 @@ export async function connectManualConnection(
     options,
   );
 }
+async function whatsappCapacityBinding(
+  tx: PoolClient,
+  orgId: string,
+  phoneId: string,
+): Promise<{ excludeIds: string[]; reconnectConnectionId: string | null }> {
+  const existing = (
+    await tx.query<{
+      orgId: string | null;
+      id: string;
+      ext_id: string | null;
+      ext_status: string | null;
+    }>(
+      `SELECT connection."orgId", connection.id, external.id AS ext_id,
+              external.status::text AS ext_status
+         FROM "WhatsappConnection" connection
+         LEFT JOIN "ExternalConnection" external
+           ON external."orgId"=connection."orgId"
+          AND external."sourceType"='WHATSAPP'
+          AND external."sourceId"=connection.id
+        WHERE connection."phoneNumberId"=$1
+        LIMIT 1`,
+      [phoneId],
+    )
+  ).rows[0];
+  if (existing?.orgId != null && existing.orgId !== orgId)
+    throw new ApiError(
+      409,
+      "conflict",
+      "This WhatsApp number is already connected to another account",
+    );
+  const existingHere = existing?.orgId === orgId;
+  const extId = existingHere ? (existing?.ext_id ?? null) : null;
+  return {
+    excludeIds: extId ? [extId] : [],
+    reconnectConnectionId:
+      extId && existing?.ext_status === "CONNECTED" ? extId : null,
+  };
+}
 async function reserveWhatsappConnectionCapacity(
   pool: Pool,
   orgId: string,
@@ -236,43 +274,10 @@ async function reserveWhatsappConnectionCapacity(
   return projection.beginConnectionCapacityAdmission(
     pool,
     orgId,
-    async (tx) => {
-      const existing = (
-        await tx.query<{
-          orgId: string | null;
-          id: string;
-          ext_id: string | null;
-          ext_status: string | null;
-        }>(
-          `SELECT connection."orgId", connection.id, external.id AS ext_id,
-                  external.status::text AS ext_status
-             FROM "WhatsappConnection" connection
-             LEFT JOIN "ExternalConnection" external
-               ON external."orgId"=connection."orgId"
-              AND external."sourceType"='WHATSAPP'
-              AND external."sourceId"=connection.id
-            WHERE connection."phoneNumberId"=$1
-            LIMIT 1`,
-          [phoneId],
-        )
-      ).rows[0];
-      if (existing?.orgId != null && existing.orgId !== orgId)
-        throw new ApiError(
-          409,
-          "conflict",
-          "This WhatsApp number is already connected to another account",
-        );
-      const existingHere = existing?.orgId === orgId;
-      return {
-        additional: existingHere
-          ? existing?.ext_status === "CONNECTED"
-            ? 0
-            : 1
-          : 1,
-        excludeIds:
-          existingHere && existing?.ext_id ? [existing.ext_id] : [],
-      };
-    },
+    async (tx) => ({
+      additional: 1,
+      ...(await whatsappCapacityBinding(tx, orgId, phoneId)),
+    }),
   );
 }
 async function connectConnection(
@@ -289,9 +294,10 @@ async function connectConnection(
 ) {
   if (!wabaId.trim() || !phoneId.trim() || !token.trim())
     throw bad("WABA ID, phone number ID, and access token are required");
-  let admission = requestedAdmission;
-  if (!admission?.reservationId)
-    admission = await reserveWhatsappConnectionCapacity(pool, orgId, phoneId);
+  const admission =
+    requestedAdmission === undefined
+      ? await reserveWhatsappConnectionCapacity(pool, orgId, phoneId)
+      : requestedAdmission;
   let completed = false;
   try {
     const owner = (await pool.query(SQL.connect_connection[0], [phoneId]))
@@ -454,10 +460,15 @@ async function resolvePhone(
     throw bad(
       "No phone numbers found under the selected WhatsApp Business Account",
     );
-  return decodePhone(
-    phones.find((phone) => phone?.id === preferred) ?? phones[0],
-    "Failed to decode phone number",
-  );
+  if (preferred?.trim()) {
+    const selected = phones.find((phone) => phone?.id === preferred.trim());
+    if (!selected)
+      throw bad(
+        "Selected WhatsApp phone number was not found under the selected WhatsApp Business Account",
+      );
+    return decodePhone(selected, "Failed to decode phone number");
+  }
+  return decodePhone(phones[0], "Failed to decode phone number");
 }
 export async function completeEmbeddedSignup(
   pool: Pool,
@@ -471,7 +482,14 @@ export async function completeEmbeddedSignup(
   const admission = await projection.beginConnectionCapacityAdmission(
     pool,
     orgId,
-    { additional: 1, allowExistingReconnect: true },
+    async (tx) => {
+      const selectedPhone = phoneId?.trim();
+      if (!selectedPhone) return { additional: 1 };
+      return {
+        additional: 1,
+        ...(await whatsappCapacityBinding(tx, orgId, selectedPhone)),
+      };
+    },
   );
   let completed = false;
   try {

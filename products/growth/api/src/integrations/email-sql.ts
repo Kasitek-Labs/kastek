@@ -1,11 +1,12 @@
 export const CREATE_OAUTH_STATE_0 = `INSERT INTO "EmailOAuthState" (
-             "id", "orgId", "userId", "provider", "stateHash", "redirectUri", "returnPath", "expiresAt"
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`;
+             "id", "orgId", "userId", "provider", "stateHash", "redirectUri", "returnPath", "expiresAt", "emailConnectionId"
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`;
 
 export const CONSUME_OAUTH_STATE_0 = `DELETE FROM "EmailOAuthState"
            WHERE "stateHash" = $1 AND "expiresAt" > NOW() AND "consumedAt" IS NULL
            RETURNING id, "orgId" AS org_id, "userId" AS user_id, provider,
-                     "redirectUri" AS redirect_uri, "returnPath" AS return_path`;
+                     "redirectUri" AS redirect_uri, "returnPath" AS return_path,
+                     "emailConnectionId" AS email_connection_id`;
 
 export const UPSERT_CONNECTION_FROM_TOKENS_0 = `INSERT INTO "EmailConnection" (
              "id", "orgId", "userId", "provider", "externalAccountId", "emailAddress", "displayName",

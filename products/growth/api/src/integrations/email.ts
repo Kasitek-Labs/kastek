@@ -30,6 +30,7 @@ export interface OAuthState {
   provider: string;
   redirectUri: string;
   returnPath: string;
+  emailConnectionId: string | null;
 }
 export interface EmailConnectionSummary {
   id: string;
@@ -135,6 +136,7 @@ export async function createOAuthState(
   userId: string,
   provider: ProviderConfig,
   returnPath: string,
+  emailConnectionId: string | null = null,
 ): Promise<string> {
   const state = generateToken(48);
   await pool.query(sql.CREATE_OAUTH_STATE_0, [
@@ -146,6 +148,7 @@ export async function createOAuthState(
     provider.redirectUri,
     returnPath,
     new Date(Date.now() + 600000),
+    emailConnectionId,
   ]);
   return state;
 }
