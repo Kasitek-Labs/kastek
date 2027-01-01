@@ -1,4 +1,13 @@
-import { apiV1 } from "../api";
+import { ApiError, apiV1, errorMessage } from "../api";
+
+export function conversationErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 404) {
+      return "Conversations are not available on this Agent Server. Upgrade the server to a version that supports conversations.";
+    }
+  }
+  return errorMessage(error);
+}
 
 export type ConversationChannelKind = "website" | "whatsapp" | "facebook" | "instagram" | "telegram";
 export type ConversationStatus = "active" | "paused_handoff";

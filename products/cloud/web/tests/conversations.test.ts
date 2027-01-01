@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   EMPTY_CONVERSATION_FILTERS,
   conversationAnalyticsPath,
+  conversationErrorMessage,
   conversationFilterQuery,
   conversationListPath,
   conversationRangeWindow,
@@ -13,6 +14,7 @@ import {
   formatUsd,
   parseConversationFilters,
 } from "../src/nexus-ui/features/conversationsApi.ts";
+import { ApiError } from "../src/nexus-ui/api.ts";
 import { WORKSPACE_NAV_GROUPS, workspaceRouteTitle } from "../src/nexus-ui/workspaceNav.tsx";
 import { nexusNavigation } from "../src/app/navigation.ts";
 
@@ -113,6 +115,23 @@ test("conversation formatting helpers represent unknown metrics honestly", () =>
   assert.equal(deliveryStatusLabel("delivered"), "Delivered");
   assert.equal(deliveryStatusLabel("failed"), "Failed");
   assert.equal(deliveryStatusLabel(undefined), "Unknown");
+});
+
+test("conversation errors explain an unsupported server and keep scoped denials readable", () => {
+  assert.match(
+    conversationErrorMessage(new ApiError(404, "HTTP_404", "Request failed with HTTP 404")),
+    /Upgrade the server to a version that supports conversations/,
+  );
+  assert.equal(
+    conversationErrorMessage(
+      new ApiError(403, "FORBIDDEN", "sessions:read grant is required to view customer conversations."),
+    ),
+    "sessions:read grant is required to view customer conversations.",
+  );
+  assert.equal(
+    conversationErrorMessage(new Error("network down")),
+    "network down",
+  );
 });
 
 test("workspace navigation exposes Conversations and routes the agent tab", () => {

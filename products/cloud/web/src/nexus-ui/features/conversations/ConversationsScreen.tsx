@@ -16,7 +16,6 @@ import {
 import { Notice } from "@kasitek-labs/ui/feedback";
 import { cn as cx } from "@kasitek-labs/ui/utils";
 import { useAgentsUi } from "../../context";
-import { errorMessage } from "../../api";
 import { useTransportEpoch } from "../../providerConnections";
 import { ConversationBrowser, type ConversationListUiState } from "./ConversationBrowser";
 import { ConversationsOverview } from "./ConversationsOverview";
@@ -24,6 +23,7 @@ import {
   EMPTY_CONVERSATION_FILTERS,
   archiveConversation,
   channelKindLabel,
+  conversationErrorMessage,
   conversationFilterQuery,
   fetchConversation,
   fetchConversationAnalytics,
@@ -215,7 +215,7 @@ export function ConversationsScreen({
       .catch((error) => {
         if (controller.signal.aborted) return;
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setAnalyticsError(errorMessage(error));
+        setAnalyticsError(conversationErrorMessage(error));
       })
       .finally(() => {
         if (!controller.signal.aborted) setAnalyticsLoading(false);
@@ -252,7 +252,7 @@ export function ConversationsScreen({
           nextCursor: null,
           loading: false,
           loadingMore: false,
-          error: errorMessage(error),
+          error: conversationErrorMessage(error),
           updatedAt: null,
         });
       });
@@ -305,7 +305,7 @@ export function ConversationsScreen({
       .catch((error) => {
         if (controller.signal.aborted) return;
         if (error instanceof DOMException && error.name === "AbortError") return;
-        const message = errorMessage(error);
+        const message = conversationErrorMessage(error);
         setDetailError(message);
         setMessagesError(message);
       })
@@ -367,7 +367,7 @@ export function ConversationsScreen({
       });
     } catch (error) {
       if (scopeKeyRef.current !== requestScope || filtersRef.current !== requestFilters) return;
-      setList((previous) => ({ ...previous, error: errorMessage(error) }));
+      setList((previous) => ({ ...previous, error: conversationErrorMessage(error) }));
     }
   }, [agentScope, runtimeMode]);
 
@@ -417,7 +417,7 @@ export function ConversationsScreen({
     } catch (error) {
       if (scopeKeyRef.current !== requestScope || selectedIdRef.current !== id) return;
       if (error instanceof DOMException && error.name === "AbortError") return;
-      setMessagesError(errorMessage(error));
+      setMessagesError(conversationErrorMessage(error));
     }
   }, [runtimeMode]);
 
@@ -435,7 +435,7 @@ export function ConversationsScreen({
     } catch (error) {
       if (scopeKeyRef.current !== requestScope || filtersRef.current !== requestFilters) return;
       if (error instanceof DOMException && error.name === "AbortError") return;
-      setAnalyticsError(errorMessage(error));
+      setAnalyticsError(conversationErrorMessage(error));
     }
   }, [agentScope, runtimeMode]);
 
@@ -493,7 +493,7 @@ export function ConversationsScreen({
       setList((previous) => ({
         ...previous,
         loadingMore: false,
-        error: errorMessage(error),
+        error: conversationErrorMessage(error),
       }));
     }
   };
@@ -532,7 +532,7 @@ export function ConversationsScreen({
       setMessagesError(null);
     } catch (error) {
       olderScrollSnapshotRef.current = null;
-      setMessagesError(errorMessage(error));
+      setMessagesError(conversationErrorMessage(error));
     } finally {
       setLoadingOlder(false);
     }
@@ -594,7 +594,7 @@ export function ConversationsScreen({
       pushToast(successMessage);
       if (viewRef.current === "all") void refreshListSilently();
     } catch (error) {
-      pushToast(errorMessage(error), "danger");
+      pushToast(conversationErrorMessage(error), "danger");
     } finally {
       setBusyAction(null);
     }
