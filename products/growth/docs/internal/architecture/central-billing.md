@@ -3,7 +3,7 @@ id: central-billing
 title: Central billing service
 sidebar_position: 4
 owner: platform-engineering
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 ---
 
 # Central billing service
@@ -181,16 +181,25 @@ prices, grants, balances, and refunds all use the same unit.
 
 Two policies apply, chosen by who pays the model provider.
 
-- **Managed models** debit the allowance at provider list price. Settlement records exact provider
-  cost from the admitted model route and sums it into `usage_ledger.managed_cost_micros`. Nexus
-  managed inference settles `agent_ai_cost`; Growth forwards `growth_ai_cost`. Both meters are
-  priced at 1 credit per micro-USD, so the debit equals the provider cost. There is no markup.
+- **Managed models** debit the allowance for wallet-funded managed AI at provider
+  cost plus the approved customer markup. The current approved markup for
+  wallet-funded managed AI across products is 15% (`1500` basis points); Ripple
+  caption generation uses that default and records the provider cost basis
+  separately from the billed amount. Settlement records exact provider cost from
+  the admitted model route and sums it into `usage_ledger.managed_cost_micros`.
+  Nexus managed inference settles `agent_ai_cost`; Growth forwards
+  `growth_ai_cost`. Both meters are priced at 1 credit per micro-USD of the
+  settled billed amount.
 - **Customer-supplied keys** do not debit the allowance. Their operations contribute zero to
   `managed_cost_micros`. Tokens are still recorded, and `agent_tokens` and `growth_agent_tokens`
   remain as analytics meters priced at zero.
 
-An operation whose provider usage stayed unknown settles as `unknown`. Billing charges its reserved
-upper bound so an unresolved call is not free; the model usage report shows the same figure.
+For product operations that settle unknown usage as an upper bound, Billing charges the
+reserved ceiling so an unresolved call is not free; the model usage report shows the same
+figure. Ripple caption operations are stricter: when measured provider usage is unavailable
+they retain an explicit `unresolved_cost` state for reconciliation and do not fabricate a
+charge from the reservation hold. Ripple voice-direction transcription, remote or local, is
+included in the subscription and does not debit or reserve wallet credit.
 
 Growth does not wait for a client to open a task. Its billing worker pulls the settled-usage feed
 `POST /internal/v1/products/growth/usage` from the separately deployed Agent Server every cycle.

@@ -54,6 +54,7 @@ export function registerCaptionAssistRoutes(
         captions: result.captions.length,
         billing: result.billing
           ? {
+              status: result.billing.status,
               reference: result.billing.reference,
               reservationId: result.billing.reservationId,
               providerCostMicroUsd: result.billing.providerCostMicroUsd,
@@ -62,6 +63,8 @@ export function registerCaptionAssistRoutes(
               shortfallMicroUsd: result.billing.shortfallMicroUsd,
               markupBps: result.billing.markupBps,
               costSource: result.billing.costSource,
+              settlementMethod: result.billing.settlementMethod,
+              reconciliationRequired: result.billing.reconciliationRequired,
             }
           : null,
       },
@@ -71,7 +74,7 @@ export function registerCaptionAssistRoutes(
   });
 
   app.post("/api/caption-assist/transcribe", async request => {
-    await scope(request, context);
+    const { orgId } = await scope(request, context);
     if (!request.isMultipart())
       throw new ApiError(400, "bad_request", "Send an audio recording");
     const file = await request.file({ limits: { fileSize: MAX_AUDIO_BYTES, files: 1 } });
@@ -93,7 +96,7 @@ export function registerCaptionAssistRoutes(
       file.mimetype,
     );
     request.log.info(
-      { event: "caption_assist.transcribed", bytes: size, mimeType: file.mimetype },
+      { event: "caption_assist.transcribed", orgId, bytes: size, mimeType: file.mimetype },
       "Caption direction transcribed",
     );
     return { transcript };

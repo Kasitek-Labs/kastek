@@ -60,6 +60,7 @@ model Organization {
   onboardingProfile              OrganizationOnboardingProfile?
   productTours                   UserProductTour[]
   billingUsageOutbox             BillingUsageOutbox[]
+  captionGenerationOperations    CaptionGenerationOperation[]
   marketingCampaigns             MarketingCampaign[]
   marketingCampaignLinks         MarketingCampaignContentLink[]
   marketingCampaignTransitions   MarketingCampaignTransition[]
@@ -2785,6 +2786,43 @@ model BillingUsageOutbox {
 
   @@index([deliveredAt, nextAttemptAt])
   @@index([orgId])
+}
+
+model CaptionGenerationOperation {
+  id                     String                    @id @default(cuid())
+  orgId                  String
+  org                    Organization              @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  operationKey           String
+  reference              String                    @unique
+  requestHash            String
+  mode                   String
+  model                  String
+  status                 String                    @default("CREATED")
+  settlementStatus       String                    @default("none")
+  reconciliationRequired Boolean                   @default(false)
+  reservationId          String?
+  reservedMicroUsd       String?
+  reserveMicroUsd        String
+  pricingBasis           Json
+  providerResult         Json?
+  providerUsage          Json?
+  providerCostMicroUsd   String?
+  billedMicroUsd         String?
+  costSource             String?
+  receipt                Json?
+  settlementMethod       String?
+  settlementAttempts     Int                       @default(0)
+  nextAttemptAt          DateTime                  @default(now()) @db.Timestamptz(6)
+  lastError              String?                   @db.Text
+  providerStartedAt      DateTime?                 @db.Timestamptz(6)
+  providerCompletedAt    DateTime?                 @db.Timestamptz(6)
+  settledAt              DateTime?                 @db.Timestamptz(6)
+  createdAt              DateTime                  @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime                  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@index([status, nextAttemptAt])
+  @@index([orgId, createdAt])
 }
 
 // ─── Phase 5 live marketing records ─────────────────────────

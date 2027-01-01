@@ -1,7 +1,7 @@
 ---
 title: Phase 5 Marketing API Map (LI01)
 owner: engineering
-last_reviewed: 2026-12-21
+last_reviewed: 2027-01-01
 ---
 
 # Phase 5 Marketing API Map (LI01)
@@ -41,6 +41,51 @@ OpenRouter-compatible model configured by `CAPTION_ASSIST_API_KEY` /
 non-production runs fall back to deterministic copy when no model is configured.
 The browser never receives provider credentials.
 
+Managed caption generation is wallet-funded when central billing is configured.
+Before any provider I/O, the route requires an exact entry for the configured
+model in `CAPTION_ASSIST_MODEL_PRICING_JSON`:
+
+```json
+{
+  "openai/gpt-4o-mini": {
+    "inputMicroUsdPerMillion": 150000,
+    "outputMicroUsdPerMillion": 600000,
+    "imageInputTokens": 2000,
+    "maxInputTokens": 12000,
+    "maxOutputTokens": 1800
+  }
+}
+```
+
+Each entry carries its own input/output rates, input and output bounds, and an
+optional conservative per-image input-token allowance. Requests that exceed the
+configured input bound are rejected before provider I/O. Billed image requests
+are rejected before provider I/O when the model entry has no image pricing.
+Preflight reserves the conservative upper cost from the bounded text bytes,
+configured image tokens and request output budget (capped by the model's
+`maxOutputTokens`); it does not use an arbitrary fixed hold. Settlement uses the
+provider-reported cost or recorded input/output tokens at the configured model
+rates. If measured usage is unavailable, the operation is retained as
+`unresolved_cost` for reconciliation and no charge is fabricated. Wallet-funded
+managed AI uses the approved 15% markup (`1500` basis points by default;
+`CAPTION_ASSIST_MARKUP_BPS` is an isolated override). Unmanaged/local operation
+without central billing and customer BYOK paths are exempt from wallet charging.
+
+Caption operations are persisted in `CaptionGenerationOperation`. The row binds
+the idempotency key and normalized request hash to the reservation, pricing
+basis, provider result, cost basis and settlement/recovery state. Replaying the
+same key and payload returns the completed result when available without
+repeating provider work; reusing a key with a different payload is rejected.
+Settlement failure remains durably `SETTLEMENT_PENDING` and is retried by the
+`billing-usage-forwarder` worker (and on same-key retry). If Billing refuses an
+expired reservation, Growth records the same measured amount through an
+idempotent `/internal/usage` fallback instead of losing the settled intent; a
+native Billing settlement change for expired holds remains a shared-contract
+follow-up. Provider timeouts/network ambiguity are marked
+`PROVIDER_AMBIGUOUS` with reconciliation required and do not repeat provider
+work or release the hold automatically. A provider rejection releases the hold
+and marks the operation `RELEASED`.
+
 `✦ Tailor per platform` appears only with two or more editable targets. It writes
 approved variants to each target's existing `overrides.caption`; accounts with a
 manual custom caption are flagged and unchecked by default. Per-account
@@ -49,8 +94,12 @@ character counts expose platform limits, and applying requires an explicit actio
 with Undo. Read-only, scheduled and published content hides generation controls.
 No generation call publishes, schedules, sends or mutates a provider.
 
-Recorded direction is posted to `POST /api/caption-assist/transcribe`. Configure a
-remote OpenAI-compatible transcription endpoint with
+Recorded direction is posted to `POST /api/caption-assist/transcribe`. Remote and
+local voice-direction transcription are included in the subscription: neither
+path debits or reserves wallet credit, and no separate speech price or quota is
+invented. The route retains member/capability checks, multipart/audio validation
+and the recording size limit, and logs `orgId` with the operational transcription
+event. Configure a remote OpenAI-compatible transcription endpoint with
 `CAPTION_ASSIST_TRANSCRIBE_URL` / `CAPTION_ASSIST_TRANSCRIBE_API_KEY` /
 `CAPTION_ASSIST_TRANSCRIBE_MODEL`, or use the local optional
 `CAPTION_ASSIST_WHISPER_MODEL` path with `faster-whisper`; recordings are bounded
