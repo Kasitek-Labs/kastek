@@ -391,8 +391,9 @@ test(
       assert.equal(upstreamSearchCalls.length, 1);
       assert.equal(upstreamSearchCalls[0]!.authorization, `Bearer ${TAVILY_FIXTURE_KEY}`);
       assert.equal(upstreamSearchCalls[0]!.body.query, "Kasitek");
-      assert.equal(fakeBilling.usageCalls.at(-1)!.tenantId, workspaceId);
-      assert.equal(fakeBilling.usageCalls.at(-1)!.meterKey, "web_search");
+      assert.equal(fakeBilling.usageCalls.length, 0);
+      assert.equal(fakeBilling.callsOf("commitCount").at(-1)!.tenantId, workspaceId);
+      assert.equal(fakeBilling.callsOf("commitCount").at(-1)!.meterKey, "web_search");
 
       const agentDb = new Client({ connectionString: agentDbUrl });
       await agentDb.connect();

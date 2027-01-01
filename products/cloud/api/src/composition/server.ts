@@ -1,6 +1,8 @@
 import { buildCloudApp } from "../app.js";
 import { loadCloudConfig } from "../config.js";
 import { createCloudStore } from "../store/index.js";
+import { createCloudBillingClient } from "../billing/client.js";
+import { runSettlementWorker } from "../billing/settlement-worker.js";
 import { ProductTelemetryClient, detectTelemetryDeployment } from "@kasitek-labs/server-support/product-telemetry";
 
 async function main(): Promise<void> {
@@ -13,10 +15,32 @@ async function main(): Promise<void> {
   });
   const store = await createCloudStore(config);
   const app = await buildCloudApp({ config, store, productTelemetry });
+  const settlementAbort = new AbortController();
+  const billing = createCloudBillingClient(config);
+  const settlementWorker = billing
+    ? runSettlementWorker({
+        store,
+        billing,
+        signal: settlementAbort.signal,
+        log: {
+          info: (fields, message) => app.log.info(fields, message),
+          error: (fields, message) => app.log.error(fields, message),
+        },
+      })
+    : null;
+  let closing = false;
+  const shutdown = () => {
+    if (closing) return;
+    closing = true;
+    settlementAbort.abort();
+    void Promise.resolve(settlementWorker)
+      .catch(() => undefined)
+      .then(() => app.close())
+      .finally(() => store.close())
+      .finally(() => process.exit(0));
+  };
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => {
-      void app.close().finally(() => store.close()).finally(() => process.exit(0));
-    });
+    process.once(signal, shutdown);
   }
   try {
     await app.listen({ host: config.host, port: config.port });
@@ -27,6 +51,8 @@ async function main(): Promise<void> {
       success: true,
     });
   } catch {
+    settlementAbort.abort();
+    await Promise.resolve(settlementWorker).catch(() => undefined);
     await app.close();
     await store.close();
     throw new Error("KasiTek Cloud API could not start");

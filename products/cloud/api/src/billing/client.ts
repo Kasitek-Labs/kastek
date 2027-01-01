@@ -8,6 +8,12 @@ import type {
   BillingCheckoutInput,
   BillingCheckoutResult,
   BillingCheckoutVerification,
+  BillingCountAdmissionInput,
+  BillingCountAdmissionResult,
+  BillingCountCommitInput,
+  BillingCountCommitResult,
+  BillingCountReleaseInput,
+  BillingCountReleaseResult,
   BillingCreditPackCheckoutInput,
   BillingCreditPackCheckoutResult,
   BillingCreditPackSummary,
@@ -78,6 +84,15 @@ export interface CloudBillingClient {
     reservationId: string,
     input: { tenantId: string; reason?: string },
   ): Promise<BillingCreditReleaseResult>;
+  reserveCount(
+    input: Omit<BillingCountAdmissionInput, "product">,
+  ): Promise<BillingCountAdmissionResult>;
+  commitCount(
+    input: Omit<BillingCountCommitInput, "product">,
+  ): Promise<BillingCountCommitResult>;
+  releaseCount(
+    input: Omit<BillingCountReleaseInput, "product">,
+  ): Promise<BillingCountReleaseResult>;
 }
 
 export function createCloudBillingClient(

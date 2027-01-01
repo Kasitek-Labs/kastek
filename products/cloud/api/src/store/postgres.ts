@@ -41,6 +41,15 @@ import type {
   InferenceUsageCounters,
   InferenceUsageSnapshot,
 } from "../inference/types.js";
+import type {
+  ClaimSettlementIntentsInput,
+  CreateSettlementIntentInput,
+  MarkSettlementPendingInput,
+  MarkSettlementReleasePendingInput,
+  RecordSettlementCountReservationInput,
+  SettlementIntentRecord,
+  StaleSettlementIntentsInput,
+} from "../billing/settlement.js";
 
 interface AccountRow {
   id: string;
@@ -241,6 +250,89 @@ interface DeploymentRow {
 }
 
 type DeploymentRowStatus = CloudDeployment["status"];
+
+interface SettlementIntentRow {
+  id: string;
+  workspace_id: string;
+  kind: SettlementIntentRecord["kind"];
+  reference: string;
+  status: SettlementIntentRecord["status"];
+  reservation_id: string | null;
+  reserved_micro_usd: string | null;
+  actual_micro_usd: string | null;
+  meter_key: string | null;
+  pricing_basis: unknown;
+  usage: unknown;
+  metadata: unknown;
+  receipt: unknown;
+  release_reason: string | null;
+  attempts: number;
+  next_attempt_at: Date | string;
+  last_error: string | null;
+  count_status: SettlementIntentRecord["countStatus"];
+  count_idempotency_key: string | null;
+  count_usage_idempotency_key: string | null;
+  count_reservation_id: string | null;
+  count_release_reason: string | null;
+  count_attempts: number;
+  count_next_attempt_at: Date | string;
+  count_last_error: string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+  settled_at: Date | string | null;
+  released_at: Date | string | null;
+}
+
+function jsonObjectOrNull(value: unknown): Record<string, unknown> | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function mapSettlementIntent(row: SettlementIntentRow): SettlementIntentRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    kind: row.kind,
+    reference: row.reference,
+    status: row.status,
+    reservationId: row.reservation_id,
+    reservedMicroUsd: row.reserved_micro_usd,
+    actualMicroUsd: row.actual_micro_usd,
+    meterKey: row.meter_key,
+    pricingBasis: jsonObjectOrNull(row.pricing_basis),
+    usage: jsonObjectOrNull(row.usage),
+    metadata: jsonObjectOrNull(row.metadata) ?? {},
+    receipt: jsonObjectOrNull(row.receipt),
+    releaseReason: row.release_reason,
+    attempts: Number(row.attempts ?? 0),
+    nextAttemptAt: requiredTimestamp(row.next_attempt_at),
+    lastError: row.last_error,
+    countStatus: row.count_status,
+    countIdempotencyKey: row.count_idempotency_key,
+    countUsageIdempotencyKey: row.count_usage_idempotency_key,
+    countReservationId: row.count_reservation_id,
+    countReleaseReason: row.count_release_reason,
+    countAttempts: Number(row.count_attempts ?? 0),
+    countNextAttemptAt: requiredTimestamp(row.count_next_attempt_at),
+    countLastError: row.count_last_error,
+    createdAt: requiredTimestamp(row.created_at),
+    updatedAt: requiredTimestamp(row.updated_at),
+    settledAt: timestamp(row.settled_at),
+    releasedAt: timestamp(row.released_at),
+  };
+}
 
 interface InferencePolicyRow {
   workspace_id: string;
@@ -1704,6 +1796,427 @@ export class PostgresCloudStore implements CloudStore {
       [workspaceId],
     );
     return { workspace, global, recent: recentRows.map(mapInferenceRequest) };
+  }
+
+  async createSettlementIntent(input: CreateSettlementIntentInput): Promise<SettlementIntentRecord> {
+    const inserted = await this.query<SettlementIntentRow>(
+      `INSERT INTO cloud_control.billing_settlement_intents(
+         id, workspace_id, kind, reference, status, reservation_id,
+         reserved_micro_usd, pricing_basis, metadata,
+         count_idempotency_key, count_usage_idempotency_key,
+         next_attempt_at, count_next_attempt_at, created_at, updated_at
+       ) VALUES($1, $2, $3, $4, 'in_flight', $5, $6, $7::jsonb, $8::jsonb,
+                $9, $10, now(), now(), now(), now())
+       ON CONFLICT (workspace_id, reference) DO NOTHING
+       RETURNING *`,
+      [
+        randomUUID(),
+        input.workspaceId,
+        input.kind,
+        input.reference,
+        input.reservationId,
+        input.reservedMicroUsd,
+        input.pricingBasis ? JSON.stringify(input.pricingBasis) : null,
+        JSON.stringify(input.metadata ?? {}),
+        input.countIdempotencyKey ?? null,
+        input.countUsageIdempotencyKey ?? null,
+      ],
+    );
+    if (inserted[0]) return mapSettlementIntent(inserted[0]);
+    const existing = await this.getSettlementIntent(input.workspaceId, input.reference);
+    if (!existing) throw new Error("Settlement intent insert returned no row");
+    return existing;
+  }
+
+  async getSettlementIntent(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const rows = await this.query<SettlementIntentRow>(
+      `SELECT * FROM cloud_control.billing_settlement_intents
+        WHERE workspace_id = $1 AND reference = $2`,
+      [workspaceId, reference],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementPending(
+    input: MarkSettlementPendingInput,
+  ): Promise<SettlementIntentRecord | null> {
+    const timestamp = (input.now ?? new Date()).toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET status = 'settlement_pending',
+              actual_micro_usd = $3,
+              meter_key = $4,
+              pricing_basis = CASE WHEN $5::boolean THEN $6::jsonb ELSE pricing_basis END,
+              usage = CASE WHEN $7::boolean THEN $8::jsonb ELSE usage END,
+              metadata = metadata || $9::jsonb,
+              count_status = CASE WHEN $11::boolean AND count_status = 'held'
+                                  THEN 'commit_pending' ELSE count_status END,
+              count_next_attempt_at = CASE WHEN $11::boolean AND count_status = 'held'
+                                           THEN $10::timestamptz ELSE count_next_attempt_at END,
+              next_attempt_at = $10::timestamptz,
+              last_error = NULL,
+              updated_at = $10::timestamptz
+        WHERE workspace_id = $1 AND reference = $2
+          AND status NOT IN ('settled', 'released')
+        RETURNING *`,
+      [
+        input.workspaceId,
+        input.reference,
+        input.actualMicroUsd,
+        input.meterKey,
+        input.pricingBasis !== undefined,
+        input.pricingBasis ? JSON.stringify(input.pricingBasis) : null,
+        input.usage !== undefined,
+        input.usage ? JSON.stringify(input.usage) : null,
+        JSON.stringify(input.metadata ?? {}),
+        timestamp,
+        input.commitCount === true,
+      ],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementReleasePending(
+    input: MarkSettlementReleasePendingInput,
+  ): Promise<SettlementIntentRecord | null> {
+    const timestamp = (input.now ?? new Date()).toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET status = 'release_pending',
+              release_reason = $3,
+              count_status = CASE WHEN $5::boolean AND count_idempotency_key IS NOT NULL
+                                       AND count_status IN ('none', 'held', 'commit_pending')
+                                  THEN 'release_pending' ELSE count_status END,
+              count_release_reason = CASE WHEN $5::boolean AND count_idempotency_key IS NOT NULL
+                                               AND count_status IN ('none', 'held', 'commit_pending')
+                                          THEN $3 ELSE count_release_reason END,
+              count_next_attempt_at = CASE WHEN $5::boolean AND count_idempotency_key IS NOT NULL
+                                                AND count_status IN ('none', 'held', 'commit_pending')
+                                           THEN $4::timestamptz ELSE count_next_attempt_at END,
+              count_last_error = CASE WHEN $5::boolean AND count_idempotency_key IS NOT NULL
+                                           AND count_status IN ('none', 'held', 'commit_pending')
+                                      THEN NULL ELSE count_last_error END,
+              next_attempt_at = $4::timestamptz,
+              last_error = NULL,
+              updated_at = $4::timestamptz
+        WHERE workspace_id = $1 AND reference = $2
+          AND status NOT IN ('settled', 'released')
+        RETURNING *`,
+      [input.workspaceId, input.reference, input.reason, timestamp, input.releaseCount === true],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementSettled(
+    workspaceId: string,
+    reference: string,
+    receipt: Record<string, unknown>,
+  ): Promise<SettlementIntentRecord | null> {
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET status = 'settled',
+              receipt = $3::jsonb,
+              settled_at = now(),
+              next_attempt_at = now(),
+              last_error = NULL,
+              updated_at = now()
+        WHERE workspace_id = $1 AND reference = $2
+          AND status <> 'released'
+        RETURNING *`,
+      [workspaceId, reference, JSON.stringify(receipt)],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementReleased(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET status = 'released',
+              released_at = now(),
+              next_attempt_at = now(),
+              last_error = NULL,
+              updated_at = now()
+        WHERE workspace_id = $1 AND reference = $2
+          AND status <> 'settled'
+        RETURNING *`,
+      [workspaceId, reference],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementAttemptFailed(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET attempts = attempts + 1,
+              next_attempt_at = $4::timestamptz + make_interval(
+                secs => LEAST(300, (2 ^ LEAST(attempts + 2, 8))::int)
+              ),
+              last_error = $3,
+              updated_at = $4::timestamptz
+        WHERE workspace_id = $1 AND reference = $2
+          AND status IN ('settlement_pending', 'release_pending')
+        RETURNING *`,
+      [workspaceId, reference, errorMessage.slice(0, 500), timestamp],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementReconciliationRequired(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET status = 'reconciliation_required',
+              last_error = $3,
+              next_attempt_at = now(),
+              updated_at = now()
+        WHERE workspace_id = $1 AND reference = $2
+        RETURNING *`,
+      [workspaceId, reference, errorMessage.slice(0, 500)],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async claimPendingSettlementIntents(
+    input: ClaimSettlementIntentsInput,
+  ): Promise<SettlementIntentRecord[]> {
+    const limit = Math.min(500, Math.max(1, Math.trunc(input.limit) || 1));
+    const leaseUntil = new Date(input.now.getTime() + Math.max(1, input.leaseMs)).toISOString();
+    const timestamp = input.now.toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `WITH claimed AS (
+         SELECT id FROM cloud_control.billing_settlement_intents
+          WHERE status IN ('settlement_pending', 'release_pending')
+            AND next_attempt_at <= $1::timestamptz
+          ORDER BY next_attempt_at ASC, id ASC
+          FOR UPDATE SKIP LOCKED
+          LIMIT $2
+       )
+       UPDATE cloud_control.billing_settlement_intents intent
+          SET next_attempt_at = $3::timestamptz,
+              updated_at = $1::timestamptz
+         FROM claimed
+        WHERE intent.id = claimed.id
+       RETURNING intent.*`,
+      [timestamp, limit, leaseUntil],
+    );
+    return rows.map(mapSettlementIntent);
+  }
+
+  async markStaleSettlementIntentsReconciliation(
+    input: StaleSettlementIntentsInput,
+  ): Promise<number> {
+    const limit = Math.min(500, Math.max(1, Math.trunc(input.limit) || 1));
+    const timestamp = input.now.toISOString();
+    const staleBefore = input.staleBefore.toISOString();
+    const result = await this.pool.query(
+      `WITH stale AS (
+         SELECT id FROM cloud_control.billing_settlement_intents
+          WHERE status = 'in_flight'
+            AND updated_at <= $2::timestamptz
+          ORDER BY updated_at ASC, id ASC
+          FOR UPDATE SKIP LOCKED
+          LIMIT $3
+       )
+       UPDATE cloud_control.billing_settlement_intents intent
+          SET status = 'reconciliation_required',
+              last_error = COALESCE(intent.last_error, 'provider_outcome_ambiguous'),
+              count_status = CASE WHEN intent.count_status IN ('held', 'commit_pending')
+                                  THEN 'reconciliation_required' ELSE intent.count_status END,
+              count_last_error = CASE WHEN intent.count_status IN ('held', 'commit_pending')
+                                      THEN COALESCE(intent.count_last_error, 'provider_outcome_ambiguous')
+                                      ELSE intent.count_last_error END,
+              next_attempt_at = $1::timestamptz,
+              updated_at = $1::timestamptz
+         FROM stale
+        WHERE intent.id = stale.id`,
+      [timestamp, staleBefore, limit],
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async recordSettlementCountReservation(
+    input: RecordSettlementCountReservationInput,
+  ): Promise<SettlementIntentRecord | null> {
+    const timestamp = (input.now ?? new Date()).toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET count_status = 'held',
+              count_reservation_id = $3,
+              count_idempotency_key = $4,
+              count_usage_idempotency_key = $5,
+              count_next_attempt_at = $6::timestamptz,
+              count_last_error = NULL,
+              updated_at = $6::timestamptz
+        WHERE workspace_id = $1 AND reference = $2
+        RETURNING *`,
+      [
+        input.workspaceId,
+        input.reference,
+        input.countReservationId,
+        input.countIdempotencyKey,
+        input.countUsageIdempotencyKey,
+        timestamp,
+      ],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementCountCommitPending(
+    workspaceId: string,
+    reference: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET count_status = 'commit_pending',
+              count_next_attempt_at = $3::timestamptz,
+              count_last_error = NULL,
+              updated_at = $3::timestamptz
+        WHERE workspace_id = $1 AND reference = $2
+          AND count_status IN ('none', 'held')
+        RETURNING *`,
+      [workspaceId, reference, timestamp],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementCountReleasePending(
+    workspaceId: string,
+    reference: string,
+    reason: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET count_status = 'release_pending',
+              count_release_reason = $3,
+              count_next_attempt_at = $4::timestamptz,
+              count_last_error = NULL,
+              updated_at = $4::timestamptz
+        WHERE workspace_id = $1 AND reference = $2
+          AND count_status NOT IN ('committed', 'released')
+        RETURNING *`,
+      [workspaceId, reference, reason, timestamp],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementCountCommitted(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET count_status = 'committed',
+              count_next_attempt_at = now(),
+              count_last_error = NULL,
+              updated_at = now()
+        WHERE workspace_id = $1 AND reference = $2
+        RETURNING *`,
+      [workspaceId, reference],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementCountReleased(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET count_status = 'released',
+              count_next_attempt_at = now(),
+              count_last_error = NULL,
+              updated_at = now()
+        WHERE workspace_id = $1 AND reference = $2
+        RETURNING *`,
+      [workspaceId, reference],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementCountAttemptFailed(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET count_attempts = count_attempts + 1,
+              count_next_attempt_at = $4::timestamptz + make_interval(
+                secs => LEAST(300, (2 ^ LEAST(count_attempts + 2, 8))::int)
+              ),
+              count_last_error = $3,
+              updated_at = $4::timestamptz
+        WHERE workspace_id = $1 AND reference = $2
+          AND count_status IN ('commit_pending', 'release_pending')
+        RETURNING *`,
+      [workspaceId, reference, errorMessage.slice(0, 500), timestamp],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementCountReconciliationRequired(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET count_status = 'reconciliation_required',
+              count_last_error = $3,
+              count_next_attempt_at = now(),
+              updated_at = now()
+        WHERE workspace_id = $1 AND reference = $2
+        RETURNING *`,
+      [workspaceId, reference, errorMessage.slice(0, 500)],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async claimPendingCountIntents(
+    input: ClaimSettlementIntentsInput,
+  ): Promise<SettlementIntentRecord[]> {
+    const limit = Math.min(500, Math.max(1, Math.trunc(input.limit) || 1));
+    const leaseUntil = new Date(input.now.getTime() + Math.max(1, input.leaseMs)).toISOString();
+    const timestamp = input.now.toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `WITH claimed AS (
+         SELECT id FROM cloud_control.billing_settlement_intents
+          WHERE count_status IN ('commit_pending', 'release_pending')
+            AND count_next_attempt_at <= $1::timestamptz
+          ORDER BY count_next_attempt_at ASC, id ASC
+          FOR UPDATE SKIP LOCKED
+          LIMIT $2
+       )
+       UPDATE cloud_control.billing_settlement_intents intent
+          SET count_next_attempt_at = $3::timestamptz,
+              updated_at = $1::timestamptz
+         FROM claimed
+        WHERE intent.id = claimed.id
+       RETURNING intent.*`,
+      [timestamp, limit, leaseUntil],
+    );
+    return rows.map(mapSettlementIntent);
   }
 
   async recordAudit(input: AuditEventInput): Promise<void> {

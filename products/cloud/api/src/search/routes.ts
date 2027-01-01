@@ -12,6 +12,13 @@ import {
   loadWorkspaceBilling,
   managedSearchQuota,
 } from "../billing/service.js";
+import {
+  commitStoredCountIntent,
+  releaseStoredCountIntent,
+  releaseStoredSettlementIntent,
+  settleStoredSettlementIntent,
+  type SettlementIntentRecord,
+} from "../billing/settlement.js";
 import { authenticateInferenceGrant } from "../inference/grant-auth.js";
 import { applyMarkupMicroUsd } from "../inference/model-catalog.js";
 
@@ -302,66 +309,197 @@ export function registerSearchRoutes(
       });
     }
     const reservationId = reservation.reservationId;
-    let settled = false;
-    const release = async (reason: string) => {
-      if (settled) return;
-      settled = true;
-      try {
-        await billing.releaseCreditReservation(reservationId, {
+    const countIdempotencyKey = `search-count:${requestId}`;
+    let settlementRecord: SettlementIntentRecord;
+    try {
+      settlementRecord = await store.createSettlementIntent({
+        workspaceId: grant.workspaceId,
+        kind: "search",
+        reference: requestId,
+        reservationId,
+        reservedMicroUsd: reservation.reservedMicroUsd || reservedMicroUsd.toString(),
+        pricingBasis: {
+          version: "nexus-search-v1",
+          meterKey: "agent_web_search_cost",
+          markupBps: config.inference.markupBps,
+          provider: search.provider,
+          baseCostMicroUsd: search.baseCostMicroUsd,
+        },
+        metadata: {
+          provider: search.provider,
+          queryCount: 1,
+          requestId,
+          workspaceId: grant.workspaceId,
+        },
+        countIdempotencyKey,
+        countUsageIdempotencyKey: countIdempotencyKey,
+      });
+    } catch (error) {
+      await billing
+        .releaseCreditReservation(reservationId, {
           tenantId: grant.workspaceId,
+          reason: "settlement_intent_unavailable",
+        })
+        .catch(() => undefined);
+      request.log.error(
+        { requestId, message: error instanceof Error ? error.message.slice(0, 200) : "intent create failed" },
+        "search settlement intent could not be created",
+      );
+      throw new CloudHttpError(503, "ACCOUNTING_UNAVAILABLE", "Search usage could not be recorded");
+    }
+    let billingFinalized = false;
+    const settlementLog = {
+      error: (fields: Record<string, unknown>, message?: string) =>
+        request.log.error({ requestId, ...fields }, message),
+    };
+    const release = async (
+      reason: string,
+      options: { releaseCount?: boolean } = {},
+    ) => {
+      if (billingFinalized) return;
+      billingFinalized = true;
+      let pendingRecord: SettlementIntentRecord | null = null;
+      try {
+        pendingRecord = await store.markSettlementReleasePending({
+          workspaceId: grant.workspaceId,
+          reference: requestId,
           reason,
+          ...(options.releaseCount ? { releaseCount: true } : {}),
         });
       } catch (error) {
         request.log.error(
-          { requestId, message: error instanceof Error ? error.message.slice(0, 200) : "release failed" },
-          "search credit release failed",
+          { requestId, message: error instanceof Error ? error.message.slice(0, 200) : "intent persist failed" },
+          "search release intent could not be persisted",
         );
       }
+      const record =
+        pendingRecord ?? {
+          ...settlementRecord,
+          status: "release_pending" as const,
+          releaseReason: reason,
+          ...(options.releaseCount
+            ? { countStatus: "release_pending" as const, countReleaseReason: reason }
+            : {}),
+        };
+      await releaseStoredSettlementIntent({
+        store,
+        billing,
+        record,
+        log: settlementLog,
+      });
+      if (record.countStatus === "release_pending") {
+        await releaseStoredCountIntent({
+          store,
+          billing,
+          record,
+          log: settlementLog,
+        });
+      }
     };
+
+    // Reserve the monthly search slot atomically before any provider call.
+    // The credit reservation above is released if the count cannot be held.
+    try {
+      const admission = await billing.reserveCount({
+        tenantId: grant.workspaceId,
+        meterKey: "web_search",
+        quantity: "1",
+        workspaceId: grant.workspaceId,
+        reference: requestId,
+        idempotencyKey: countIdempotencyKey,
+        usageIdempotencyKey: countIdempotencyKey,
+        metadata: {
+          provider: search.provider,
+          queryCount: 1,
+          requestId,
+          workspaceId: grant.workspaceId,
+        },
+      });
+      if (!admission.admitted || !admission.reservationId) {
+        await release("search_quota_exceeded");
+        throw new CloudHttpError(
+          429,
+          "SEARCH_QUOTA_EXCEEDED",
+          "Monthly managed web search limit reached",
+          {
+            details: {
+              used: Number(admission.used),
+              limit: admission.limit === null ? null : Number(admission.limit),
+              pending: Number(admission.pending),
+              remaining:
+                admission.remaining === null ? null : Number(admission.remaining),
+            },
+          },
+        );
+      }
+      await store.recordSettlementCountReservation({
+        workspaceId: grant.workspaceId,
+        reference: requestId,
+        countReservationId: admission.reservationId,
+        countIdempotencyKey,
+        countUsageIdempotencyKey: countIdempotencyKey,
+      });
+    } catch (error) {
+      if (error instanceof CloudHttpError) throw error;
+      await release("search_count_unavailable", { releaseCount: true });
+      throw billingHttpError(error);
+    }
 
     let results: ManagedSearchResult[];
     try {
       results = await callUpstream(search.provider, search.apiKey, input, fetchImpl, search.timeoutMs);
     } catch (error) {
-      await release("search_upstream_failed");
+      await release("search_upstream_failed", { releaseCount: true });
       throw error;
     }
 
-    settled = true;
-    try {
-      await billing.settleCreditReservation(reservationId, {
-        tenantId: grant.workspaceId,
-        actualMicroUsd: reservedMicroUsd.toString(),
-        meterKey: "agent_web_search_cost",
-        reference: requestId,
-        metadata: {
-          provider: search.provider,
-          resultCount: results.length,
-          queryCount: 1,
-        },
+    if (!billingFinalized) {
+      billingFinalized = true;
+      const metadata = {
+        provider: search.provider,
+        resultCount: results.length,
+        queryCount: 1,
+      };
+      let pendingRecord: SettlementIntentRecord | null = null;
+      try {
+        pendingRecord = await store.markSettlementPending({
+          workspaceId: grant.workspaceId,
+          reference: requestId,
+          actualMicroUsd: reservedMicroUsd.toString(),
+          meterKey: "agent_web_search_cost",
+          usage: { ...metadata },
+          metadata,
+          commitCount: true,
+        });
+      } catch (error) {
+        request.log.error(
+          { requestId, message: error instanceof Error ? error.message.slice(0, 200) : "intent persist failed" },
+          "search settlement intent could not be persisted",
+        );
+      }
+      const record =
+        pendingRecord ?? {
+          ...settlementRecord,
+          actualMicroUsd: reservedMicroUsd.toString(),
+          meterKey: "agent_web_search_cost",
+          usage: { ...metadata },
+          metadata: { ...settlementRecord.metadata, ...metadata },
+          countStatus: "commit_pending" as const,
+        };
+      await settleStoredSettlementIntent({
+        store,
+        billing,
+        record,
+        log: settlementLog,
       });
-    } catch (error) {
-      request.log.error(
-        { requestId, message: error instanceof Error ? error.message.slice(0, 200) : "settlement failed" },
-        "search credit settlement failed",
-      );
-    }
-    try {
-      await billing.usage({
-        tenantId: grant.workspaceId,
-        meterKey: "web_search",
-        quantity: "1",
-        occurredAt: new Date().toISOString(),
-        sourceType: "managed_search",
-        sourceId: requestId,
-        idempotencyKey: `search-count:${requestId}`,
-        metadata: { provider: search.provider },
-      });
-    } catch (error) {
-      request.log.error(
-        { requestId, message: error instanceof Error ? error.message.slice(0, 200) : "usage failed" },
-        "search usage meter record failed",
-      );
+      if (record.countStatus === "commit_pending") {
+        await commitStoredCountIntent({
+          store,
+          billing,
+          record,
+          log: settlementLog,
+        });
+      }
     }
 
     reply.header("x-kasitek-cost-micro-usd", String(reservedMicroUsd));

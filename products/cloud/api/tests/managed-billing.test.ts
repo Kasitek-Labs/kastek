@@ -568,9 +568,18 @@ test("managed web search enforces plans, reserves and settles credits and record
     const settle = fake.callsOf("settleCreditReservation").at(-1)!;
     assert.equal(settle.actualMicroUsd, "5750");
     assert.equal(settle.meterKey, "agent_web_search_cost");
-    assert.equal(fake.usageCalls.length, 1);
-    assert.equal(fake.usageCalls[0]!.meterKey, "web_search");
-    assert.equal(fake.usageCalls[0]!.quantity, "1");
+    assert.equal(fake.usageCalls.length, 0);
+    const countReserve = fake.callsOf("reserveCount").at(-1)!;
+    assert.equal(countReserve.tenantId, workspaceId);
+    assert.equal(countReserve.meterKey, "web_search");
+    assert.equal(countReserve.quantity, "1");
+    const countCommit = fake.callsOf("commitCount").at(-1)!;
+    assert.equal(countCommit.tenantId, workspaceId);
+    assert.equal(countCommit.meterKey, "web_search");
+    assert.equal(countCommit.quantity, "1");
+    assert.equal(fake.countUsageEvents.length, 1);
+    assert.equal(fake.countUsageEvents[0]!.meterKey, "web_search");
+    assert.equal(fake.countUsageEvents[0]!.quantity, "1");
     assert.equal(fake.ensureTenant(workspaceId).balance, 994_250n);
 
     fake.configure(workspaceId, { ...FREE_PLAN, creditsMicroUsd: "1000000" });
@@ -967,7 +976,7 @@ test("managed web search keeps paid access during grace and reads the catalog mo
     });
     assert.equal(grace.statusCode, 200, grace.body);
     assert.equal(upstream.searchCalls.length, 1);
-    assert.equal(fake.usageCalls.at(-1)!.meterKey, "web_search");
+    assert.equal(fake.callsOf("commitCount").at(-1)!.meterKey, "web_search");
 
     // Expired access loses the paid feature even though the signed snapshot
     // still lists plan features.
@@ -1118,7 +1127,7 @@ test("managed web search binds grant identity to its workspace and ignores works
     assert.equal(reserve.tenantId, workspaceId);
     const settle = fake.callsOf("settleCreditReservation").at(-1)!;
     assert.equal(settle.tenantId, workspaceId);
-    assert.equal(fake.usageCalls.at(-1)!.tenantId, workspaceId);
+    assert.equal(fake.callsOf("commitCount").at(-1)!.tenantId, workspaceId);
 
     // Revoking the workspace grant immediately stops search.
     const grants = await app.inject({

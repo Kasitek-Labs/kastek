@@ -26,6 +26,11 @@ import {
   isPaidPlanSnapshot,
   loadWorkspaceBilling,
 } from "../billing/service.js";
+import {
+  releaseStoredSettlementIntent,
+  settleStoredSettlementIntent,
+  type SettlementIntentRecord,
+} from "../billing/settlement.js";
 import type {
   InferenceAdmissionResult,
   InferenceFinalizationInput,
@@ -521,52 +526,88 @@ export function registerInferenceRoutes(
         reservedMicroUsd: string;
         model: CatalogModel;
       } | null = null;
+      let settlementRecord: SettlementIntentRecord | null = null;
       let billingFinalized = false;
+      const settlementLog = {
+        error: (fields: Record<string, unknown>, message?: string) =>
+          request.log.error({ requestId, ...fields }, message),
+      };
       const settleBilling = async (
         actualMicroUsd: number,
         detail: Record<string, unknown>,
       ): Promise<void> => {
-        if (!billing || !billingReservation || billingFinalized) return;
+        if (!billing || !billingReservation || !settlementRecord || billingFinalized) return;
         billingFinalized = true;
+        const metadata = {
+          model: billingReservation.model.id,
+          tier: billingReservation.model.tier,
+          ...detail,
+        };
+        let pendingRecord: SettlementIntentRecord | null = null;
         try {
-          await billing.settleCreditReservation(billingReservation.reservationId, {
-            tenantId: billingReservation.tenantId,
+          pendingRecord = await store.markSettlementPending({
+            workspaceId: grant.workspaceId,
+            reference: requestId,
             actualMicroUsd: actualMicroUsd.toString(),
             meterKey: "agent_ai_cost",
-            reference: requestId,
-            metadata: {
-              model: billingReservation.model.id,
-              tier: billingReservation.model.tier,
-              ...detail,
-            },
+            usage: { ...detail },
+            metadata,
           });
         } catch (error) {
           request.log.error(
             {
               requestId,
-              message: error instanceof Error ? error.message.slice(0, 200) : "settlement failed",
+              message: error instanceof Error ? error.message.slice(0, 200) : "intent persist failed",
             },
-            "inference credit settlement failed",
+            "inference settlement intent could not be persisted",
           );
         }
+        const record: SettlementIntentRecord =
+          pendingRecord ?? {
+            ...settlementRecord,
+            actualMicroUsd: actualMicroUsd.toString(),
+            meterKey: "agent_ai_cost",
+            usage: { ...detail },
+            metadata: { ...settlementRecord.metadata, ...metadata },
+          };
+        await settleStoredSettlementIntent({
+          store,
+          billing,
+          record,
+          log: settlementLog,
+        });
       };
       const releaseBilling = async (reason: string): Promise<void> => {
-        if (!billing || !billingReservation || billingFinalized) return;
+        if (!billing || !billingReservation || !settlementRecord || billingFinalized) return;
         billingFinalized = true;
+        let pendingRecord: SettlementIntentRecord | null = null;
         try {
-          await billing.releaseCreditReservation(billingReservation.reservationId, {
-            tenantId: billingReservation.tenantId,
+          pendingRecord = await store.markSettlementReleasePending({
+            workspaceId: grant.workspaceId,
+            reference: requestId,
             reason,
           });
         } catch (error) {
           request.log.error(
             {
               requestId,
-              message: error instanceof Error ? error.message.slice(0, 200) : "release failed",
+              message: error instanceof Error ? error.message.slice(0, 200) : "intent persist failed",
             },
-            "inference credit release failed",
+            "inference release intent could not be persisted",
           );
         }
+        const record: SettlementIntentRecord =
+          pendingRecord ?? {
+            ...settlementRecord,
+            status: "release_pending",
+            releaseReason: reason,
+          };
+        await releaseStoredSettlementIntent({
+          store,
+          billing,
+          record,
+          log: settlementLog,
+        });
       };
 
       if (model.tier === "free") {
@@ -648,6 +689,46 @@ export function registerInferenceRoutes(
           reservedMicroUsd: reservation.reservedMicroUsd,
           model,
         };
+        try {
+          settlementRecord = await store.createSettlementIntent({
+            workspaceId: grant.workspaceId,
+            kind: "inference",
+            reference: requestId,
+            reservationId: reservation.reservationId,
+            reservedMicroUsd: reservation.reservedMicroUsd,
+            pricingBasis: {
+              version: "nexus-inference-v1",
+              meterKey: "agent_ai_cost",
+              markupBps: inferenceConfig.markupBps,
+              model: model.id,
+              tier: model.tier,
+              inputMicroUsdPerMillion: model.inputMicroUsdPerMillion,
+              outputMicroUsdPerMillion: model.outputMicroUsdPerMillion,
+            },
+            metadata: {
+              model: model.id,
+              tier: model.tier,
+              requestId,
+              estimatedInputTokens: prepared.estimatedInputTokens,
+              maxOutputTokens: effectiveMaxOutputTokens,
+            },
+          });
+        } catch (error) {
+          await billing
+            .releaseCreditReservation(reservation.reservationId, {
+              tenantId: grant.workspaceId,
+              reason: "settlement_intent_unavailable",
+            })
+            .catch(() => undefined);
+          request.log.error(
+            {
+              requestId,
+              message: error instanceof Error ? error.message.slice(0, 200) : "intent create failed",
+            },
+            "inference settlement intent could not be created",
+          );
+          throw new CloudHttpError(503, "ACCOUNTING_UNAVAILABLE", "Inference usage could not be recorded");
+        }
         upstreamApiKey = paidApiKey;
       }
 

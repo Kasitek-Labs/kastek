@@ -56,7 +56,7 @@ membership. Grant/revoke/policy mutations require workspace `owner` or `admin`.
 | `PUT` | `/api/v1/workspaces/:workspaceId/inference/policy` | Enable/disable workspace entitlement or set bounded limit overrides. |
 | `GET` | `/v1/inference/models` | Catalogue authenticated by grant Bearer token: free models first, then allowlisted free-credit and paid models with tier, availability and customer pricing, plus versioned route `constraints`. |
 | `POST` | `/v1/inference/chat/completions` | OpenAI-compatible inference proxy authenticated by grant Bearer token. Free, free-credit and paid tiers use separate upstream keys and credit reservations. |
-| `POST` | `/v1/search` | Managed web search authenticated by the same workspace grant token. Requires the `agents.feature.web_search` plan feature, paid/grace access and the `limit.web_search_monthly` quota, and reserves/settles credits on `agent_web_search_cost`. |
+| `POST` | `/v1/search` | Managed web search authenticated by the same workspace grant token. Requires the `agents.feature.web_search` plan feature, paid/grace access and an atomic monthly `web_search` count admission, and reserves/settles credits on `agent_web_search_cost`. |
 | `POST` | `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` | Provision or rotate managed search on a proxy-paired Agent Server using a scoped workspace grant. Preserves explicit BYOK selection and never returns the grant token. |
 | `DELETE` | `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` | Revoke host managed-search grants and remove the remote credential when reachable, preserving BYOK credentials. |
 | `GET` | `/api/v1/workspaces/:workspaceId/billing/overview` | Workspace billing snapshot, wallet split, usage breakdown, plans, credit packs, invoices and ledger (billing must be configured). |
@@ -224,11 +224,14 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
   outputRate) * (10000 + markupBps)) / (10000 * 1_000_000))` micro-USD, minimum
   1, with idempotency key `inference:<requestId>` and TTL request timeout +
   15s. Local admission failure, upstream error/timeout or client cancellation
-  before output releases the reservation. Completed responses settle the actual
-  cost from OpenRouter `usage.cost` (or token counts at catalogue rates) with
-  markup and record an `agent_ai_cost` usage event. Streams settle or release
-  when the stream ends; the billing worker expires abandoned reservations.
-  Non-stream responses include `x-kasitek-cost-micro-usd`; streams include
+  before output persists and releases the reservation. Completed responses and
+  streams with measured partial output persist the priced actual cost from
+  OpenRouter `usage.cost` (or token counts at catalogue rates) with markup in a
+  durable settlement intent, then settle `agent_ai_cost`; the Cloud settlement
+  worker replays pending intents after Billing outages, lost acknowledgements
+  or restarts without repeating provider work. Title and summary calls through
+  the same route follow the same single-charge path. Non-stream responses
+  include `x-kasitek-cost-micro-usd`; streams include
   `x-kasitek-reserved-micro-usd`.
 - **Managed web search.** `POST /v1/search` accepts
   `{ query, maxResults?, allowedDomains?, blockedDomains?, safeSearch? }` with
@@ -240,15 +243,19 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
   the catalog key `limit.web_search_monthly`: `null` means unlimited, `0`
   explicitly denies every search, and a positive value denies once the
   `web_search` meter usage reaches the limit. It reserves
-  `ceil(baseCostMicroUsd * (10000 + markupBps) / 10000)`, calls the configured
-  provider (`tavily`, `brave` or `exa`) at its fixed endpoint, filters
-  allowed/blocked domains, and settles `agent_web_search_cost` plus a
-  zero-cost `web_search` count event. Upstream errors, redirects and timeouts
-  release the reservation. Responses include `x-kasitek-cost-micro-usd` and
-  `x-kasitek-search-provider`. The workspace grant is bound server-side to its
-  workspace; workspace headers are ignored. Atomic shared monthly count
-  admission remains part of the shared admission work (2.6/5.3), not a second
-  Cloud counter store.
+  `ceil(baseCostMicroUsd * (10000 + markupBps) / 10000)` and then atomically
+  reserves one `web_search` count through the shared Billing count API before
+  calling the configured provider (`tavily`, `brave` or `exa`) at its fixed
+  endpoint. It filters allowed/blocked domains, persists the priced settlement
+  and count-commit intent, settles `agent_web_search_cost`, and commits the
+  count once (writing the single `web_search` usage event; there is no
+  separate `/internal/usage` call). Upstream errors, redirects, timeouts and
+  quota denial release both the credit hold and count reservation. Responses
+  include `x-kasitek-cost-micro-usd` and `x-kasitek-search-provider`. The
+  workspace grant is bound server-side to its workspace; workspace headers are
+  ignored. Cloud keeps no competing counter store; concurrent searches race
+  through the shared atomic count admission so exactly one receives the final
+  monthly slot.
 - **Managed web search provisioning.** Cloud stores only the upstream
   Tavily/Brave/Exa key and exposes `search: { configured, endpoint }` in
   `GET /api/v1/workspaces/:workspaceId/inference`. A paired Agent Server opts
@@ -261,7 +268,10 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
   `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` provision or
   rotate (revoking the previous host search grant after the Agent Server
   accepts the new credential) and revoke (revoking grants and removing the
-  remote credential while preserving BYOK rows). Direct paired hosts are
+  remote credential while preserving BYOK rows). Provision and revoke
+  operations serialize per workspace host through a store-backed lock (a
+  PostgreSQL advisory lock in production), so concurrent rotations cannot
+  overwrite and revoke each other's new credential. Direct paired hosts are
   provisioned by hosted Nexus through the paired transport. Existing BYOK
   search credentials and explicit provider selections are never overwritten;
   the browser flow also skips when a BYOK key or managed credential already
@@ -322,7 +332,9 @@ Migration: `api/schema/003_managed_inference.sql` adds
 `inference_workspace_policies`, `inference_grants`, `inference_requests`,
 `inference_daily_usage` and `inference_global_state` under `cloud_control`.
 `api/schema/007_workspace_organizations.sql` adds the additive
-`organization_links` mapping. Migrations run through
+`organization_links` mapping. `api/schema/008_settlement_intents.sql` adds
+`billing_settlement_intents` for durable inference/search settlement and
+search-count recovery. Migrations run through
 `pnpm --filter @kasitek/cloud-api migrate` or when the Postgres store starts.
 
 ## Local setup
@@ -378,6 +390,7 @@ Migration: `api/schema/003_managed_inference.sql` adds
   additive tables can be left in place; to remove them after all instances are
   on a version without this module:
   ```sql
+  DROP TABLE IF EXISTS cloud_control.billing_settlement_intents;
   DROP TABLE IF EXISTS cloud_control.inference_daily_usage;
   DROP TABLE IF EXISTS cloud_control.inference_requests;
   DROP TABLE IF EXISTS cloud_control.inference_grants;
@@ -428,6 +441,15 @@ prompts or paid OpenRouter calls are made.
   provisioning, rotation, BYOK preservation, auto-provisioning and revocation.
   `tests/managed-search.e2e.test.ts` (with `CLOUD_SEARCH_E2E_DATABASE_URL`)
   runs a real paired Cloud and Agent Server against scripted provider fixtures.
+  `tests/managed-search.postgres.test.ts` (with `CLOUD_TEST_DATABASE_URL`)
+  proves per-host provisioning serialization across two Postgres-backed Cloud
+  instances. `tests/settlement-recovery.test.ts` covers durable inference and
+  search settlement intents, streaming partial output/cancellation, titles and
+  summaries, redaction, Billing outage, lost acknowledgement and worker replay.
+  `tests/settlement.integration.test.ts` (with `CLOUD_TEST_DATABASE_URL` and
+  `CLOUD_SETTLEMENT_BILLING_DATABASE_URL`) runs the real `BillingClient`
+  against the Billing API and Postgres for restart recovery, ack loss, expired
+  holds and simultaneous final-slot search admission.
 - `products/cloud/web/tests/platform-inference.test.ts`: UI status, error,
   quota and cancellation labels.
 - `products/cloud/api/tests/managed-billing.test.ts` and

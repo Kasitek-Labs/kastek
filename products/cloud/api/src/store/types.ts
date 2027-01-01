@@ -23,6 +23,15 @@ import type {
   InferencePolicyRecord,
   InferenceUsageSnapshot,
 } from "../inference/types.js";
+import type {
+  ClaimSettlementIntentsInput,
+  CreateSettlementIntentInput,
+  MarkSettlementPendingInput,
+  MarkSettlementReleasePendingInput,
+  RecordSettlementCountReservationInput,
+  SettlementIntentRecord,
+  StaleSettlementIntentsInput,
+} from "../billing/settlement.js";
 
 export interface EnsureAccountInput {
   issuer: string;
@@ -310,6 +319,74 @@ export interface CloudStore {
   admitInferenceRequest(input: InferenceAdmissionInput): Promise<InferenceAdmissionResult>;
   finalizeInferenceRequest(input: InferenceFinalizationInput): Promise<void>;
   inferenceUsage(workspaceId: string, now?: Date): Promise<InferenceUsageSnapshot>;
+  createSettlementIntent(input: CreateSettlementIntentInput): Promise<SettlementIntentRecord>;
+  getSettlementIntent(workspaceId: string, reference: string): Promise<SettlementIntentRecord | null>;
+  markSettlementPending(input: MarkSettlementPendingInput): Promise<SettlementIntentRecord | null>;
+  markSettlementReleasePending(
+    input: MarkSettlementReleasePendingInput,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementSettled(
+    workspaceId: string,
+    reference: string,
+    receipt: Record<string, unknown>,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementReleased(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementAttemptFailed(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementReconciliationRequired(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+  ): Promise<SettlementIntentRecord | null>;
+  claimPendingSettlementIntents(
+    input: ClaimSettlementIntentsInput,
+  ): Promise<SettlementIntentRecord[]>;
+  markStaleSettlementIntentsReconciliation(
+    input: StaleSettlementIntentsInput,
+  ): Promise<number>;
+  recordSettlementCountReservation(
+    input: RecordSettlementCountReservationInput,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountCommitPending(
+    workspaceId: string,
+    reference: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountReleasePending(
+    workspaceId: string,
+    reference: string,
+    reason: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountCommitted(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountReleased(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountAttemptFailed(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountReconciliationRequired(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+  ): Promise<SettlementIntentRecord | null>;
+  claimPendingCountIntents(
+    input: ClaimSettlementIntentsInput,
+  ): Promise<SettlementIntentRecord[]>;
   recordAudit(input: AuditEventInput): Promise<void>;
   close(): Promise<void>;
 }
