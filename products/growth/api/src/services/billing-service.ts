@@ -11,6 +11,10 @@ import type {
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingProduct,
+  BillingSeatAdmissionInput,
+  BillingSeatAdmissionResult,
+  BillingSeatReleaseInput,
+  BillingSeatReleaseResult,
 } from "@kasitek-labs/contracts";
 import {
   BILLING_AUTHORITY_HEADER,
@@ -577,6 +581,43 @@ export async function createServiceCreditPackCheckout(
       returnUrl: input.returnUrl,
     }),
   );
+}
+
+export async function admitServiceSeat(
+  pool: Pool,
+  config: BillingServiceConfig,
+  orgId: string,
+  input: Omit<BillingSeatAdmissionInput, "tenantId">,
+): Promise<BillingSeatAdmissionResult> {
+  const body = {
+    ...input,
+    product: "growth",
+    tenantId: orgId,
+  };
+  let response = await request(config, "growth", "POST", "/internal/seats/admit", body);
+  if (response.status === 404) {
+    await ensureBillingAccount(pool, config, orgId, "growth");
+    response = await request(config, "growth", "POST", "/internal/seats/admit", body);
+  }
+  const result = await json<BillingSeatAdmissionResult>(response);
+  snapshots.delete(snapshotCacheKey("growth", orgId));
+  return result;
+}
+
+export async function releaseServiceSeat(
+  config: BillingServiceConfig,
+  orgId: string,
+  input: Omit<BillingSeatReleaseInput, "tenantId">,
+): Promise<BillingSeatReleaseResult | null> {
+  const response = await request(config, "growth", "POST", "/internal/seats/release", {
+    ...input,
+    product: "growth",
+    tenantId: orgId,
+  });
+  if (response.status === 404) return null;
+  const result = await json<BillingSeatReleaseResult>(response);
+  snapshots.delete(snapshotCacheKey("growth", orgId));
+  return result;
 }
 
 export async function serviceActivations(

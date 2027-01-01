@@ -26,6 +26,11 @@ import type {
   BillingPlanSummary,
   BillingProduct,
   BillingProductActivation,
+  BillingSeatAdmissionInput,
+  BillingSeatAdmissionResult,
+  BillingSeatReleaseInput,
+  BillingSeatReleaseResult,
+  BillingSeatSummary,
   BillingSpendCap,
   BillingUsageEventInput,
   BillingUsageEventResult,
@@ -228,6 +233,41 @@ export class BillingClient {
         ...input,
         product: this.config.product,
       }),
+    );
+  }
+
+  async admitSeat(
+    input: Omit<BillingSeatAdmissionInput, "product">,
+  ): Promise<BillingSeatAdmissionResult> {
+    const result = await this.json<BillingSeatAdmissionResult>(
+      await this.request("POST", "/internal/seats/admit", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+    if (result.admitted) this.cache.delete(input.tenantId);
+    return result;
+  }
+
+  async releaseSeat(
+    input: Omit<BillingSeatReleaseInput, "product">,
+  ): Promise<BillingSeatReleaseResult> {
+    const result = await this.json<BillingSeatReleaseResult>(
+      await this.request("POST", "/internal/seats/release", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+    this.cache.delete(input.tenantId);
+    return result;
+  }
+
+  async seats(tenantId: string): Promise<BillingSeatSummary> {
+    return this.json<BillingSeatSummary>(
+      await this.request(
+        "GET",
+        `/internal/seats?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+      ),
     );
   }
 

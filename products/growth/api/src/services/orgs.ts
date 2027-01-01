@@ -5,7 +5,7 @@ import type { CoreContext } from '../context.js';
 import { ApiError } from '../error.js';
 import { transaction } from '../db.js';
 import { enqueueOrganizationScope, sendOrganizationEmail } from './org-support.js';
-import { requireResourceLimit } from './billing.js';
+import { admitGrowthSeat, growthInvitationRef, growthMemberRef, growthSeatIdentity, releaseGrowthSeat } from './seat-admission.js';
 export interface OrgRow { id: string; name: string; slug: string; logo: string | null; ownerId: string; reportingTimezone: string; createdAt: Date; updatedAt: Date; role?: string }
 const columns = 'id,name,slug,logo,"ownerId","reportingTimezone","createdAt" AT TIME ZONE \'UTC\' AS "createdAt","updatedAt" AT TIME ZONE \'UTC\' AS "updatedAt"';
 export const bad = (message: string): ApiError => new ApiError(400,'bad_request',message);
@@ -29,10 +29,28 @@ export async function createOrg(context: CoreContext,userId: string,name: string
   try {await enqueueOrganizationScope(tx,orgId,Math.max(1,created.createdAt.getTime()),created.reportingTimezone,'active');}catch(error){throw new ApiError(500,'internal_error',`failed to queue organization Analytics scope: ${error instanceof Error ? error.message : 'unknown error'}`);}
   return created;
  });
+ try {
+  await admitGrowthSeat(context.pool, org.id, {
+    membershipRef: growthMemberRef(org.id, userId),
+    identity: await growthSeatIdentity(context.pool, userId),
+    status: 'active',
+    role: 'OWNER',
+    metadata: { orgId: org.id, userId },
+  });
+ } catch (error) {
+  await deleteOrg(context.pool, org.id).catch(() => undefined);
+  throw error;
+ }
  return org;
 }
 export async function updateOrg(pool: Pool,id: string,name: string|null,logo: string|null|undefined): Promise<OrgRow> { const row=(await pool.query<OrgRow>(`UPDATE "Organization" SET name=COALESCE($1,name),logo=CASE WHEN $2 THEN $3 ELSE logo END,"updatedAt"=NOW() WHERE id=$4 RETURNING ${columns}`,[name,logo!==undefined,logo??null,id])).rows[0];if(!row)throw new ApiError(500,'internal_error','Database operation failed');return row; }
-export async function deleteOrg(pool: Pool,id: string): Promise<void> {await pool.query('DELETE FROM "Organization" WHERE id=$1',[id]);}
+export async function deleteOrg(pool: Pool,id: string): Promise<void> {
+ const members=(await pool.query<{userId:string}>(`SELECT "userId" FROM "OrganizationMember" WHERE "orgId"=$1`,[id])).rows;
+ const invites=(await pool.query<{id:string}>(`SELECT id FROM "OrganizationInvitation" WHERE "orgId"=$1 AND "acceptedAt" IS NULL`,[id])).rows;
+ await pool.query('DELETE FROM "Organization" WHERE id=$1',[id]);
+ for(const member of members) await releaseGrowthSeat(pool,id,growthMemberRef(id,member.userId),'organization_deleted').catch(()=>undefined);
+ for(const invite of invites) await releaseGrowthSeat(pool,id,growthInvitationRef(invite.id),'organization_deleted').catch(()=>undefined);
+}
 export async function listMembers(pool: Pool,id: string): Promise<Record<string,unknown>[]> {return (await pool.query(`SELECT m.id,m."orgId",m."userId",m.role::text AS role,m."joinedAt" AT TIME ZONE 'UTC' AS "joinedAt",u.name,u.email,u.image FROM "OrganizationMember" m JOIN "User" u ON u.id=m."userId" WHERE m."orgId"=$1 ORDER BY m."joinedAt" ASC`,[id])).rows;}
 export async function updateMemberRole(pool: Pool,id: string,userId: string,role: string): Promise<void> {
  if(!['OWNER','ADMIN','MEMBER'].includes(role))throw bad(`Invalid role: ${role}`);
@@ -40,19 +58,25 @@ export async function updateMemberRole(pool: Pool,id: string,userId: string,role
  if(!updated.rowCount)throw notFound('Member not found');
  if(role==='OWNER') {await pool.query('UPDATE "OrganizationMember" SET role=\'ADMIN\'::"OrgRole","updatedAt"=NOW() WHERE "orgId"=$1 AND "userId"!=$2 AND role=\'OWNER\'::"OrgRole"',[id,userId]);await pool.query('UPDATE "Organization" SET "ownerId"=$1,"updatedAt"=NOW() WHERE id=$2',[userId,id]);}
 }
-export async function removeMember(pool: Pool,id: string,userId: string): Promise<void> {if(await getMemberRole(pool,id,userId)==='OWNER')throw bad('Cannot remove the organisation owner. Transfer ownership first.');await pool.query('DELETE FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2',[id,userId]);}
+export async function removeMember(pool: Pool,id: string,userId: string): Promise<void> {if(await getMemberRole(pool,id,userId)==='OWNER')throw bad('Cannot remove the organisation owner. Transfer ownership first.');const removed=await pool.query('DELETE FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2 RETURNING id',[id,userId]);if(removed.rowCount) await releaseGrowthSeat(pool,id,growthMemberRef(id,userId),'member_removed');}
 export async function listInvitations(pool: Pool,id: string): Promise<Record<string,unknown>[]> {return (await pool.query(`SELECT i.id,i."orgId",i.email,i.role::text AS role,''::text AS token,i."invitedById",i."expiresAt" AT TIME ZONE 'UTC' AS "expiresAt",i."acceptedAt" AT TIME ZONE 'UTC' AS "acceptedAt",i."createdAt" AT TIME ZONE 'UTC' AS "createdAt",u.name AS "invitedByName" FROM "OrganizationInvitation" i JOIN "User" u ON u.id=i."invitedById" WHERE i."orgId"=$1 AND i."revokedAt" IS NULL ORDER BY i."createdAt" DESC`,[id])).rows;}
 export async function createInvitation(context: CoreContext,orgId: string,orgName: string,invitedById: string,invitedByName: string|null,email: string,role: string,allowExistingMember=false): Promise<Record<string,unknown>> {
  if(!['ADMIN','MEMBER'].includes(role))throw bad(`Invalid role '${role}'. Must be ADMIN or MEMBER.`);
  const already=(await context.pool.query(`SELECT EXISTS(SELECT 1 FROM "OrganizationMember" m JOIN "User" u ON u.id=m."userId" WHERE m."orgId"=$1 AND LOWER(u.email)=LOWER($2) AND u."emailVerified" IS NOT NULL) AS exists`,[orgId,email])).rows[0].exists;
  if(already&&!allowExistingMember)throw new ApiError(409,'conflict','That person is already a member of this organisation');
- if(!(already&&allowExistingMember)) {
-   const seats=(await context.pool.query<{used:string}>(`SELECT ((SELECT count(*) FROM "OrganizationMember" WHERE "orgId"=$1)+(SELECT count(*) FROM "OrganizationInvitation" WHERE "orgId"=$1 AND "acceptedAt" IS NULL AND "revokedAt" IS NULL AND LOWER(email)<>LOWER($2)))::text AS used`,[orgId,email])).rows[0]!.used;
-   await requireResourceLimit(context.pool,orgId,'platform.limit.seats',Number(seats));
- }
+ const invitationId=createId();
+ await admitGrowthSeat(context.pool,orgId,{
+   membershipRef:growthInvitationRef(invitationId),
+   identity:{email:email.trim().toLowerCase()},
+   status:'pending',
+   role,
+   metadata:{orgId,email:email.trim().toLowerCase()},
+ });
  const token=randomBytes(48).toString('base64url');const expires=new Date(Date.now()+7*86400000);
+ const prior=(await context.pool.query<{id:string}>('SELECT id FROM "OrganizationInvitation" WHERE "orgId"=$1 AND LOWER(email)=LOWER($2) AND "acceptedAt" IS NULL',[orgId,email])).rows;
  await context.pool.query('DELETE FROM "OrganizationInvitation" WHERE "orgId"=$1 AND LOWER(email)=LOWER($2) AND "acceptedAt" IS NULL',[orgId,email]);
- const inv=(await context.pool.query(`INSERT INTO "OrganizationInvitation"(id,"orgId",email,role,"tokenHash","invitedById","expiresAt","createdAt","updatedAt") VALUES($1,$2,$3,$4::"OrgRole",$5,$6,$7,NOW(),NOW()) RETURNING id,"orgId",email,role::text AS role,''::text AS token,"invitedById","expiresAt" AT TIME ZONE 'UTC' AS "expiresAt","acceptedAt" AT TIME ZONE 'UTC' AS "acceptedAt","createdAt" AT TIME ZONE 'UTC' AS "createdAt",$8::text AS "invitedByName"`,[createId(),orgId,email,role,hash(token),invitedById,expires,invitedByName])).rows[0]!;
+ const inv=(await context.pool.query(`INSERT INTO "OrganizationInvitation"(id,"orgId",email,role,"tokenHash","invitedById","expiresAt","createdAt","updatedAt") VALUES($1,$2,$3,$4::"OrgRole",$5,$6,$7,NOW(),NOW()) RETURNING id,"orgId",email,role::text AS role,''::text AS token,"invitedById","expiresAt" AT TIME ZONE 'UTC' AS "expiresAt","acceptedAt" AT TIME ZONE 'UTC' AS "acceptedAt","createdAt" AT TIME ZONE 'UTC' AS "createdAt",$8::text AS "invitedByName"`,[invitationId,orgId,email,role,hash(token),invitedById,expires,invitedByName])).rows[0]!;
+ for(const old of prior) await releaseGrowthSeat(context.pool,orgId,growthInvitationRef(old.id),'invitation_replaced').catch(()=>undefined);
  try {await sendOrganizationEmail(context,email,`You're invited to join ${orgName} on KasiTek`,`${invitedByName??'A team member'} has invited you to join the "${orgName}" organisation on KasiTek.\n\nAccept the invitation here:\n${context.config.frontendUrl}/invite/${token}\n\nThis link expires in 7 days.`);}catch(error){if(error instanceof Error)Object.assign(error,{invitationId:inv.id});throw error;}
  return inv;
 }
@@ -62,15 +86,22 @@ export async function acceptInvitation(pool: Pool,token: string,userId: string):
   if(!inv)throw notFound('Invitation not found');if(inv.acceptedAt)throw bad('This invitation has already been accepted');if(inv.expiresAt<Date.now())throw bad('This invitation has expired');
   const userEmail=(await tx.query('SELECT email FROM "User" WHERE id=$1',[userId])).rows[0]?.email??'';
   if(userEmail.toLowerCase()!==inv.email.toLowerCase())throw new ApiError(403,'forbidden','Sign in with the email address that received this invitation');
-  const seats=(await tx.query<{used:string}>('SELECT count(*)::text AS used FROM "OrganizationMember" WHERE "orgId"=$1',[inv.orgId])).rows[0]!.used;
   const existing=(await tx.query('SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2',[inv.orgId,userId])).rowCount;
-  if(!existing) await requireResourceLimit(pool,inv.orgId,'platform.limit.seats',Number(seats));
+  if(!existing) await admitGrowthSeat(pool,inv.orgId,{
+    membershipRef:growthMemberRef(inv.orgId,userId),
+    identity:await growthSeatIdentity(tx,userId),
+    status:'active',
+    role:inv.role,
+    metadata:{orgId:inv.orgId,userId,invitationId:inv.id},
+  });
   await tx.query('INSERT INTO "OrganizationMember"(id,"orgId","userId",role,"joinedAt","createdAt","updatedAt") VALUES($1,$2,$3,$4::"OrgRole",NOW(),NOW(),NOW()) ON CONFLICT("orgId","userId") DO NOTHING',[createId(),inv.orgId,userId,inv.role]);
-  await tx.query('UPDATE "OrganizationInvitation" SET "acceptedAt"=NOW(),"updatedAt"=NOW() WHERE id=$1',[inv.id]);return inv.orgId as string;
+  await tx.query('UPDATE "OrganizationInvitation" SET "acceptedAt"=NOW(),"updatedAt"=NOW() WHERE id=$1',[inv.id]);
+  await releaseGrowthSeat(pool,inv.orgId,growthInvitationRef(inv.id),'invitation_accepted');
+  return inv.orgId as string;
  });
  const org=await getOrg(pool,orgId);if(!org)throw notFound('Organisation not found');return org;
 }
-export async function revokeInvitation(pool: Pool,id: string,invId: string): Promise<void> {const result=await pool.query('UPDATE "OrganizationInvitation" SET "revokedAt"=NOW(),"updatedAt"=NOW() WHERE id=$1 AND "orgId"=$2 AND "acceptedAt" IS NULL AND "revokedAt" IS NULL',[invId,id]);if(!result.rowCount)throw notFound('Pending invitation not found');}
+export async function revokeInvitation(pool: Pool,id: string,invId: string): Promise<void> {const result=await pool.query('UPDATE "OrganizationInvitation" SET "revokedAt"=NOW(),"updatedAt"=NOW() WHERE id=$1 AND "orgId"=$2 AND "acceptedAt" IS NULL AND "revokedAt" IS NULL',[invId,id]);if(!result.rowCount)throw notFound('Pending invitation not found');await releaseGrowthSeat(pool,id,growthInvitationRef(invId),'invitation_revoked');}
 export async function getInvitationByToken(pool: Pool,token: string): Promise<Record<string,unknown>|undefined> {return(await pool.query(`SELECT i.id,i."orgId",i.email,i.role::text AS role,i."expiresAt" AT TIME ZONE 'UTC' AS "expiresAt",i."acceptedAt" AT TIME ZONE 'UTC' AS "acceptedAt",o.name AS "orgName",o.logo AS "orgLogo",u.name AS "invitedByName" FROM "OrganizationInvitation" i JOIN "Organization" o ON o.id=i."orgId" JOIN "User" u ON u.id=i."invitedById" WHERE i."tokenHash"=$1 AND i."revokedAt" IS NULL`,[hash(token)])).rows[0];}
 /** Early-access provisioning is the sole caller allowed to reinvite an existing active member. */
 export async function createInvitationForExistingMember(context: CoreContext,orgId: string,orgName: string,invitedById: string,invitedByName: string|null,email: string,role: string): Promise<Record<string,unknown>> {return createInvitation(context,orgId,orgName,invitedById,invitedByName,email,role,true);}

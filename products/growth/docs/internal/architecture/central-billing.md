@@ -297,6 +297,35 @@ the worker deliver the commit intent instead of also posting a separate `/intern
 event. Definitive provider failure releases the hold; retries use a new admission attempt
 id while preserving the business usage key.
 
+Shared organization seats use `billing.seat_holders` and `billing.seat_memberships`
+through the signed seat admission endpoints. Products send a stable membership or
+invitation reference, an active or pending state, and a verified member identity
+resolved server-side from their own membership rows (Ory issuer/subject when present,
+otherwise the normalized email used by invitations or staff records). Billing
+serializes admissions per billing account, counts distinct active holders, and only
+admits a new holder when the current subscription's `platform.limit.seats` cap has
+room. The same holder can hold memberships across Growth, Vessel and other product
+surfaces without multiplying the seat count. Pending invitations reserve capacity;
+accepting an invitation upgrades the same holder and cannot increase the count;
+releasing one surface keeps the seat while another membership remains active, and
+releasing the final membership releases the slot. Grace keeps the paid plan cap,
+downgrades preserve existing members without deleting users, and reactivation is
+admitted only when a slot is available. Standalone/self-hosted deployments without
+central billing keep their license-independent membership behavior.
+
+Growth wires owner/member writes and pending invitation creation/acceptance/revocation
+to seat admission. Vessel wires partner-owned workspaces, staff invitations,
+acceptance and removal; client portal users are deliberately excluded and can never
+resolve tenant billing or consume a seat. Nexus and Spectra Core organization members
+are the same Core `OrganizationMember` rows counted through Growth; independent
+Nexus workspace accounts and Spectra personal/team members remain outside Core
+membership and are not admitted by this lifecycle, which is an explicit direct-server
+ceiling until those product-owned member writes are routed through the same signed
+seat API. Vessel advertises white-label branding, client portal, agency agents and
+bulk client templates: branding and portal/agent routes enforce their feature flags,
+while no bulk-template API exists in this repository and no agent command execution
+route is wired, so those two catalog discrepancies remain open for owner review.
+
 Usage events are idempotent and debit the account ledger. Products record local usage and forward
 it through a durable outbox where available; the billing service is the settlement authority.
 Growth commits social publication state and its `social_publishes` outbox intent in the same
@@ -379,6 +408,9 @@ Product-facing:
 | `POST /internal/counts/reserve` | Atomically reserve whole count units against a published hard-limit meter for its current reset period. |
 | `POST /internal/counts/commit` | Commit a pending count reservation once and write its usage event. |
 | `POST /internal/counts/release` | Release a pending count reservation after a definitive failure. |
+| `POST /internal/seats/admit` | Atomically admit or attach a distinct member/invite to a shared organization seat, enforcing `platform.limit.seats` per billing account. |
+| `POST /internal/seats/release` | Release a product membership reference; the seat is released only when no active or pending membership remains for that holder. |
+| `GET /internal/seats` | Inspect the current shared seat limit, usage and active/pending memberships for a product tenant. |
 | `GET /internal/plans?currency=ZAR` | Active public plans for the authenticated product, filtered by currency. |
 | `GET /internal/plans/:planKey?currency=ZAR` | Current plan version and customer-visible entitlements. |
 | `POST /internal/checkout` | Create a Paystack checkout using the account payer identity. |

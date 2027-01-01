@@ -10,6 +10,10 @@ import { bad, missing, forbidden } from "../error.js";
 import { createWorkspaceBase } from "../workspace-provisioning.js";
 import { issueAdminInvite } from "./admin-invites.js";
 import {
+  admitAgencyStaffSeat,
+  releaseAgencyStaffSeat,
+} from "../capabilities/billing.js";
+import {
   asciiLower,
   normalizeDomain,
   hostedWorkspaceDomain,
@@ -180,6 +184,13 @@ export function registerAdminRoutes(
         throw bad("staff user already exists in this workspace");
       const password = await hash(r.body.password.trim(), 12),
         userId = createId();
+      await admitAgencyStaffSeat(context, {
+        workspaceId: id,
+        tenantUserId: userId,
+        email,
+        status: "active",
+        role,
+      });
       await transaction(context.pool, async (tx) => {
         await tx.query(
           `INSERT INTO tenant_users(id,workspace_id,email,password_hash,status,created_at,updated_at) VALUES($1,$2,$3,$4,'active',NOW(),NOW())`,
@@ -208,6 +219,7 @@ export function registerAdminRoutes(
         ).rows[0]
       )
         throw missing("staff user not found");
+      await releaseAgencyStaffSeat(context, id, r.params.user_id, "staff_removed");
       return { deleted: true };
     },
   );

@@ -18,6 +18,7 @@ import type { TenantContext } from '../context.js';
 import { createId } from '@paralleldrive/cuid2';
 import { bad, unauthorized } from '../error.js';
 import { queryStringField } from '../query.js';
+import { assertAgencyFeature } from '../capabilities/billing.js';
 import * as middleware from '../middleware.js';
 import { workspacePortalUrl, sendClientInviteEmail } from '../mail.js';
 import {
@@ -247,6 +248,12 @@ export function registerClientAuthRoutes(
     if (!token) throw bad('token is required');
     const i = await findInvite(request, context, token);
     if (!i) throw unauthorized();
+    await assertAgencyFeature(
+      context,
+      i.workspace_id,
+      'agency.feature.client_portal',
+      'The client portal',
+    );
     return {
       invite: {
         workspaceId: i.workspace_id,
@@ -274,6 +281,12 @@ export function registerClientAuthRoutes(
       const i = await findInvite(request, context, token);
       if (!i || i.revoked_at || i.accepted_at || i.expires_at <= new Date())
         throw unauthorized();
+      await assertAgencyFeature(
+        context,
+        i.workspace_id,
+        'agency.feature.client_portal',
+        'The client portal',
+      );
       const input = request.body as { name?: unknown };
       if (input.name != null && typeof input.name !== 'string')
         throw bad('invalid name');
@@ -320,6 +333,16 @@ export function registerClientAuthRoutes(
     '/api/client-auth/login',
     { schema: { body: dtoSchema(['email', 'password'], []) } },
     async (request, reply) => {
+      const workspace = await middleware.resolveWorkspaceFromRequest(
+        request,
+        context,
+      );
+      await assertAgencyFeature(
+        context,
+        workspace.workspace_id,
+        'agency.feature.client_portal',
+        'The client portal',
+      );
       const input = loginInput(request.body),
         result = await authenticateClientUser(
           request,
@@ -338,9 +361,14 @@ export function registerClientAuthRoutes(
     clearClientSessionCookie(reply, context);
     return { message: 'logged out' };
   });
-  app.get('/api/client-auth/me', async (request) => ({
-    clientUser: clientSessionPayload(
-      await middleware.extractTenantClientUserSession(request, context),
-    ),
-  }));
+  app.get('/api/client-auth/me', async (request) => {
+    const s = await middleware.extractTenantClientUserSession(request, context);
+    await assertAgencyFeature(
+      context,
+      s.workspace_id,
+      'agency.feature.client_portal',
+      'The client portal',
+    );
+    return { clientUser: clientSessionPayload(s) };
+  });
 }

@@ -17,6 +17,7 @@ import { transaction } from '../db.js';
 import { bad, missing, internal } from '../error.js';
 import { tokenHash } from '../middleware.js';
 import { workspacePortalUrl, sendTenantAdminInviteEmail } from '../mail.js';
+import { admitAgencyStaffSeat } from '../capabilities/billing.js';
 import { createId } from '@paralleldrive/cuid2';
 import {
   newToken,
@@ -118,6 +119,12 @@ export function registerAdminInvitesRoutes(
         throw internal(`password hash failed: ${(e as Error).message}`);
       }
       const session = newToken();
+      await admitAgencyStaffSeat(context, {
+        workspaceId: i.workspace_id,
+        tenantUserId: i.tenant_user_id,
+        email: i.email,
+        status: 'active',
+      });
       const roles = await transaction(context.pool, async (tx) => {
         await tx.query(SQL[3], [hash, name, i.tenant_user_id]);
         await tx.query(SQL[4], [i.invite_id]);

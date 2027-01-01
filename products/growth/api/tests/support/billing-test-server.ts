@@ -118,6 +118,16 @@ export async function startBillingFixture(): Promise<{
       usageKey: string;
     }
   >();
+  const seatMemberships = new Map<
+    string,
+    {
+      id: string;
+      tenantId: string;
+      membershipRef: string;
+      status: "active" | "pending" | "released";
+      identityKey: string;
+    }
+  >();
   const requests: Array<{
     method: string;
     path: string;
@@ -148,6 +158,97 @@ export async function startBillingFixture(): Promise<{
       return send({
         snapshot: value,
         token: billingSnapshotToken(value, TEST_SNAPSHOT_SECRET),
+      });
+    }
+    if (url.pathname === "/internal/seats/admit") {
+      const tenantId = String(body.tenantId ?? "org");
+      const membershipRef = String(body.membershipRef ?? "");
+      const key = `${tenantId}:${membershipRef}`;
+      const identity = (body.identity ?? {}) as Record<string, unknown>;
+      const identityKey =
+        identity.issuer && identity.subject
+          ? `ory:${String(identity.issuer)}:${String(identity.subject)}`
+          : `email:${String(identity.email ?? "")}`;
+      const existing = seatMemberships.get(key);
+      const status = body.status === "pending" ? "pending" : "active";
+      if (existing) {
+        if (existing.status !== "released") existing.status = status;
+        return send({
+          admitted: true,
+          replayed: existing.status === status && existing.identityKey === identityKey,
+          seatId: `seat_fixture_${existing.id}`,
+          identityKey,
+          membershipId: existing.id,
+          status: existing.status,
+          limit: null,
+          used: String(
+            [...seatMemberships.values()].filter(
+              (entry) => entry.tenantId === tenantId && entry.status !== "released",
+            ).length,
+          ),
+          remaining: null,
+          rejectionReason: null,
+        });
+      }
+      const entry = {
+        id: `smem_fixture_${seatMemberships.size + 1}`,
+        tenantId,
+        membershipRef,
+        status,
+        identityKey,
+      };
+      seatMemberships.set(key, entry);
+      return send({
+        admitted: true,
+        replayed: false,
+        seatId: `seat_fixture_${entry.id}`,
+        identityKey,
+        membershipId: entry.id,
+        status: entry.status,
+        limit: null,
+        used: String(
+          [...seatMemberships.values()].filter(
+            (item) => item.tenantId === tenantId && item.status !== "released",
+          ).length,
+        ),
+        remaining: null,
+        rejectionReason: null,
+      });
+    }
+    if (url.pathname === "/internal/seats/release") {
+      const tenantId = String(body.tenantId ?? "org");
+      const membershipRef = String(body.membershipRef ?? "");
+      const key = `${tenantId}:${membershipRef}`;
+      const existing = seatMemberships.get(key);
+      if (!existing) {
+        return send({
+          released: false,
+          replayed: true,
+          seatId: null,
+          membershipId: null,
+          membershipStatus: "released",
+          seatReleased: false,
+          limit: null,
+          used: "0",
+          remaining: null,
+        });
+      }
+      const replayed = existing.status === "released";
+      existing.status = "released";
+      return send({
+        released: !replayed,
+        replayed,
+        seatId: `seat_fixture_${existing.id}`,
+        membershipId: existing.id,
+        membershipStatus: "released",
+        seatReleased: true,
+        limit: null,
+        used: String(
+          [...seatMemberships.values()].filter(
+            (entry) => entry.tenantId === tenantId && entry.status !== "released",
+          ).length,
+        ),
+        remaining: null,
       });
     }
     if (url.pathname === "/internal/counts/reserve") {

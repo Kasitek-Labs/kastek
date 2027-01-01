@@ -10,6 +10,10 @@ import { transaction } from "../db.js";
 import { bad, forbidden, missing } from "../error.js";
 import * as middleware from "../middleware.js";
 import { issueAdminInvite } from "./admin-invites.js";
+import {
+  admitAgencyStaffSeat,
+  releaseAgencyStaffSeat,
+} from "../capabilities/billing.js";
 export const asciiLower = (s: string) =>
   s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 export function hostedWorkspaceDomain(slug: string, base: string | null) {
@@ -149,6 +153,17 @@ export async function addStaff(
   const password = await hash(randomBytes(24).toString("base64url"), 12);
   if (existing) {
     userId = existing.id;
+  } else {
+    userId = createId();
+  }
+  await admitAgencyStaffSeat(context, {
+    workspaceId: access.workspace_id,
+    tenantUserId: userId,
+    email,
+    status: "pending",
+    role,
+  });
+  if (existing) {
     await context.pool.query(
       `UPDATE tenant_users SET name=COALESCE($1,name),password_hash=$2,status='pending',updated_at=NOW() WHERE id=$3 AND workspace_id=$4`,
       [name, password, userId, access.workspace_id],
@@ -158,7 +173,6 @@ export async function addStaff(
       [userId],
     );
   } else {
-    userId = createId();
     await context.pool.query(
       `INSERT INTO tenant_users(id,workspace_id,email,password_hash,name,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,'pending',NOW(),NOW())`,
       [userId, access.workspace_id, email, password, name],
@@ -226,6 +240,7 @@ export async function removeStaff(
     ).rows[0]
   )
     throw missing("staff user not found");
+  await releaseAgencyStaffSeat(context, workspaceId, userId, "staff_removed");
   return { deleted: true };
 }
 const domainSelect = `SELECT id,domain,is_primary,dns_status,verified_at,created_at FROM workspace_domains`;

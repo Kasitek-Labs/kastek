@@ -1,0 +1,567 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { FastifyInstance } from "fastify";
+import { billingSnapshotToken } from "@kasitek-labs/server-support/billing-authority";
+import { analyticsFixture } from "./analytics-fixture.js";
+import { buildApp } from "../src/app.js";
+import { readConfig } from "../src/config.js";
+import { tokenHash } from "../src/middleware.js";
+import { registerWorkspaceRoutes } from "../src/controllers/workspace.js";
+import { registerPartnerBusinessRoutes } from "../src/controllers/partner-businesses.js";
+import { registerClientsRoutes } from "../src/controllers/clients.js";
+import { registerClientPortalRoutes } from "../src/controllers/client-portal.js";
+import { registerAgentsRoutes } from "../src/controllers/agents.js";
+import { registerBillingRoutes } from "../src/controllers/billing.js";
+import { registerAdminInvitesRoutes } from "../src/controllers/admin-invites.js";
+
+const BILLING_SECRET = "agency-seat-feature-billing-secret-000000000000";
+const SNAPSHOT_SECRET = "agency-seat-feature-snapshot-secret-00000000000";
+
+interface MockSeatMembership {
+  id: string;
+  tenantId: string;
+  membershipRef: string;
+  holderId: string;
+  status: "active" | "pending" | "released";
+  identityKey: string;
+  email: string | null;
+}
+
+async function billingServer(options: {
+  features?: Record<string, boolean>;
+  seatLimit?: number;
+} = {}) {
+  const state = {
+    features: {
+      "agency.feature.client_portal": true,
+      "agency.feature.white_label": false,
+      "agency.feature.agents": true,
+      ...options.features,
+    },
+    seatLimit: options.seatLimit ?? 1,
+    memberships: new Map<string, MockSeatMembership>(),
+    holders: new Map<string, { id: string; email: string | null; status: "active" | "released" }>(),
+    admitCalls: [] as Array<Record<string, unknown>>,
+    releaseCalls: [] as Array<Record<string, unknown>>,
+    ensureCalls: [] as Array<Record<string, unknown>>,
+    entitlementCalls: [] as string[],
+  };
+  const holderKey = (identity: Record<string, unknown>) =>
+    identity.issuer && identity.subject
+      ? `ory:${String(identity.issuer)}:${String(identity.subject)}`
+      : `email:${String(identity.email ?? "").toLowerCase()}`;
+  const findHolder = (identity: Record<string, unknown>) => {
+    const key = holderKey(identity);
+    const byKey = [...state.holders.values()].find((holder) => holder.id === key);
+    if (byKey) return byKey;
+    const email = typeof identity.email === "string" ? identity.email.toLowerCase() : null;
+    if (email) {
+      const byEmail = [...state.holders.values()].find(
+        (holder) => holder.email === email,
+      );
+      if (byEmail) return byEmail;
+    }
+    return undefined;
+  };
+  const used = () =>
+    [...state.holders.values()].filter((holder) => holder.status === "active").length;
+  const server: Server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const chunks: Buffer[] = [];
+    if (request.method !== "GET" && request.method !== "HEAD")
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const raw = Buffer.concat(chunks).toString("utf8");
+    const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    const send = (value: unknown, status = 200) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(value));
+    };
+    if (request.method === "POST" && url.pathname === "/internal/accounts/ensure") {
+      state.ensureCalls.push(body);
+      return send({
+        accountId: "acct_shared",
+        product: "agency",
+        tenantId: body.tenantId,
+        revision: "1",
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/internal/entitlements") {
+      const tenantId = url.searchParams.get("tenantId") ?? "";
+      state.entitlementCalls.push(tenantId);
+      const issuedAt = new Date();
+      const snapshot = {
+        version: 1,
+        accountId: "acct_shared",
+        product: "agency",
+        tenantId,
+        revision: "1",
+        access: "active",
+        plan: { key: "kasitek-starter", name: "Starter", version: 1 },
+        subscription: null,
+        features: state.features,
+        limits: {
+          "platform.limit.seats": state.seatLimit,
+          "limit.agency_workspaces": 2,
+        },
+        meters: { agency_agent_commands: { used: "0", limit: "100" } },
+        credits: { balance: "1000000", reserved: "0", available: "1000000", currency: "USD" },
+        issuedAt: issuedAt.toISOString(),
+        expiresAt: new Date(issuedAt.getTime() + 60_000).toISOString(),
+      };
+      return send({
+        snapshot,
+        token: billingSnapshotToken(snapshot as never, SNAPSHOT_SECRET),
+      });
+    }
+    if (request.method === "POST" && url.pathname === "/internal/seats/admit") {
+      state.admitCalls.push(body);
+      const tenantId = String(body.tenantId ?? "");
+      const membershipRef = String(body.membershipRef ?? "");
+      const identity = (body.identity ?? {}) as Record<string, unknown>;
+      const status = body.status === "pending" ? "pending" : "active";
+      const key = `${tenantId}:${membershipRef}`;
+      const existing = state.memberships.get(key);
+      let holder = existing
+        ? state.holders.get(existing.holderId)
+        : findHolder(identity);
+      if (!holder) {
+        if (used() >= state.seatLimit) {
+          return send({
+            admitted: false,
+            replayed: false,
+            seatId: null,
+            identityKey: holderKey(identity),
+            membershipId: null,
+            status: null,
+            limit: String(state.seatLimit),
+            used: String(used()),
+            remaining: "0",
+            rejectionReason: "limit_exceeded",
+          });
+        }
+        const id = holderKey(identity);
+        holder = {
+          id,
+          email:
+            typeof identity.email === "string"
+              ? identity.email.toLowerCase()
+              : null,
+          status: "active",
+        };
+        state.holders.set(id, holder);
+      } else if (holder.status === "released") {
+        if (used() >= state.seatLimit) {
+          return send({
+            admitted: false,
+            replayed: false,
+            seatId: null,
+            identityKey: holder.id,
+            membershipId: null,
+            status: null,
+            limit: String(state.seatLimit),
+            used: String(used()),
+            remaining: "0",
+            rejectionReason: "limit_exceeded",
+          });
+        }
+        holder.status = "active";
+      }
+      const membership: MockSeatMembership = {
+        id: existing?.id ?? `smem_${state.memberships.size + 1}`,
+        tenantId,
+        membershipRef,
+        holderId: holder.id,
+        status,
+        identityKey: holderKey(identity),
+        email:
+          typeof identity.email === "string"
+            ? identity.email.toLowerCase()
+            : holder.email,
+      };
+      state.memberships.set(key, membership);
+      return send({
+        admitted: true,
+        replayed:
+          existing?.status === status && existing?.holderId === membership.holderId,
+        seatId: holder.id,
+        identityKey: membership.identityKey,
+        membershipId: membership.id,
+        status,
+        limit: String(state.seatLimit),
+        used: String(used()),
+        remaining: String(Math.max(0, state.seatLimit - used())),
+        rejectionReason: null,
+      });
+    }
+    if (request.method === "POST" && url.pathname === "/internal/seats/release") {
+      state.releaseCalls.push(body);
+      const tenantId = String(body.tenantId ?? "");
+      const membershipRef = String(body.membershipRef ?? "");
+      const key = `${tenantId}:${membershipRef}`;
+      const existing = state.memberships.get(key);
+      if (!existing) {
+        return send({
+          released: false,
+          replayed: true,
+          seatId: null,
+          membershipId: null,
+          membershipStatus: "released",
+          seatReleased: false,
+          limit: String(state.seatLimit),
+          used: String(used()),
+          remaining: String(Math.max(0, state.seatLimit - used())),
+        });
+      }
+      const replayed = existing.status === "released";
+      existing.status = "released";
+      const holder = state.holders.get(existing.holderId);
+      const stillActive = [...state.memberships.values()].some(
+        (membership) =>
+          membership.holderId === existing.holderId &&
+          membership.status !== "released",
+      );
+      if (holder && !stillActive) holder.status = "released";
+      return send({
+        released: !replayed,
+        replayed,
+        seatId: existing.holderId,
+        membershipId: existing.id,
+        membershipStatus: "released",
+        seatReleased: !stillActive,
+        limit: String(state.seatLimit),
+        used: String(used()),
+        remaining: String(Math.max(0, state.seatLimit - used())),
+      });
+    }
+    return send({ error: "not found" }, 404);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    state,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+async function appFor(options: {
+  billingUrl: string;
+  features?: Record<string, boolean>;
+  seatLimit?: number;
+}) {
+  const fixture = await analyticsFixture();
+  const billing = await billingServer({
+    features: options.features,
+    seatLimit: options.seatLimit,
+  });
+  const config = readConfig({
+    TENANT_DATABASE_URL: process.env.TENANT_TEST_DATABASE_URL!,
+    TENANT_PLATFORM_BASE_DOMAIN: "agency.example",
+    TENANT_PARTNER_OIDC_ISSUER_URL: "http://issuer.example",
+    TENANT_PARTNER_APP_BASE_URL: "http://partner.example",
+    TENANT_APP_BASE_URL: "http://localhost:3010",
+    LOG_LEVEL: "silent",
+    AGENCY_BILLING_ENFORCEMENT: "true",
+    BILLING_SERVICE_URL: billing.url,
+    BILLING_SERVICE_SECRET: BILLING_SECRET,
+    BILLING_SNAPSHOT_SECRET: SNAPSHOT_SECRET,
+  });
+  const context = { pool: fixture.pool, config };
+  let app: FastifyInstance | undefined;
+  try {
+    app = await buildApp(context, [
+      registerWorkspaceRoutes,
+      registerPartnerBusinessRoutes,
+      registerClientsRoutes,
+      registerClientPortalRoutes,
+      registerAgentsRoutes,
+      registerBillingRoutes,
+      registerAdminInvitesRoutes,
+    ]);
+    const partnerToken = "fixture-partner-session-token";
+    const staffToken = "fixture-staff-session-token";
+    const clientToken = "fixture-client-session-token";
+    await fixture.pool.query(
+      `INSERT INTO workspaces(id,slug,display_name) VALUES('alpha','alpha','Agency Alpha')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO workspace_branding(workspace_id,display_name,primary_color) VALUES('alpha','Original Brand','#123456')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO tenant_clients(id,workspace_id,name,slug) VALUES('client-a','alpha','Client A','client-a')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO tenant_users(id,workspace_id,email,password_hash,status) VALUES
+         ('partner-user','alpha','partner@agency.test',NULL,'active'),
+         ('staff-owner','alpha','owner@agency.test','unused','active')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO tenant_user_roles(tenant_user_id,role) VALUES
+         ('partner-user','owner'),('staff-owner','owner')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO agency_partners(id,issuer,subject,email,email_verified,display_name,status)
+         VALUES('partner-a','http://issuer.example','partner-subject','partner@agency.test',TRUE,'Agency Partner','active')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO agency_partner_memberships(partner_id,workspace_id,tenant_user_id,role)
+         VALUES('partner-a','alpha','partner-user','owner')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO agency_partner_sessions(id,partner_id,token_hash,expires_at,last_used_at)
+         VALUES('partner-session','partner-a',$1,NOW()+INTERVAL '30 days',NOW())`,
+      [tokenHash(partnerToken)],
+    );
+    await fixture.pool.query(
+      `INSERT INTO tenant_sessions(id,workspace_id,tenant_user_id,token_hash,expires_at)
+         VALUES('staff-session','alpha','staff-owner',$1,NOW()+INTERVAL '1 hour')`,
+      [tokenHash(staffToken)],
+    );
+    await fixture.pool.query(
+      `INSERT INTO tenant_client_users(id,workspace_id,tenant_client_id,email,status)
+         VALUES('portal-user','alpha','client-a','portal@agency.test','active')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO tenant_client_user_roles(tenant_client_user_id,role)
+         VALUES('portal-user','client')`,
+    );
+    await fixture.pool.query(
+      `INSERT INTO tenant_client_sessions(id,workspace_id,tenant_client_id,tenant_client_user_id,token_hash,expires_at)
+         VALUES('portal-session','alpha','client-a','portal-user',$1,NOW()+INTERVAL '1 hour')`,
+      [tokenHash(clientToken)],
+    );
+    const close = async () => {
+      await app?.close();
+      await billing.close();
+      await fixture.close();
+    };
+    return {
+      app,
+      pool: fixture.pool,
+      config,
+      billing,
+      close,
+      partnerCookie: `${config.partner_session_cookie_name}=${partnerToken}`,
+      staffCookie: `${config.session_cookie_name}=${staffToken}`,
+      clientCookie: `${config.client_session_cookie_name}=${clientToken}`,
+    };
+  } catch (error) {
+    await app?.close().catch(() => undefined);
+    await billing.close();
+    await fixture.close();
+    throw error;
+  }
+}
+
+function inject(
+  app: FastifyInstance,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  url: string,
+  cookie: string,
+  payload?: unknown,
+  extraHeaders: Record<string, string> = {},
+) {
+  return app.inject({
+    method,
+    url,
+    headers: {
+      host: "alpha.agency.example",
+      cookie,
+      ...(payload === undefined ? {} : { origin: "http://partner.example" }),
+      ...extraHeaders,
+    },
+    ...(payload === undefined ? {} : { payload }),
+  });
+}
+
+test(
+  "lower plans cannot change partner white-label branding and read-only agent listing does not consume seats",
+  { skip: !process.env.TENANT_TEST_DATABASE_URL },
+  async () => {
+    const f = await appFor({ billingUrl: "http://unused" });
+    try {
+      f.billing.state.features["agency.feature.white_label"] = false;
+      const denied = await inject(
+        f.app,
+        "PATCH",
+        "/api/partner/businesses/alpha/branding",
+        f.partnerCookie,
+        { displayName: "Lower Plan Brand", primaryColor: "#000000" },
+      );
+      assert.equal(denied.statusCode, 403, denied.body);
+      assert.match(denied.body, /White-label branding/i);
+      const branding = await f.pool.query<{ display_name: string; primary_color: string }>(
+        "SELECT display_name, primary_color FROM workspace_branding WHERE workspace_id='alpha'",
+      );
+      assert.deepEqual(branding.rows[0], {
+        display_name: "Original Brand",
+        primary_color: "#123456",
+      });
+
+      f.billing.state.features["agency.feature.agents"] = false;
+      const deniedAgents = await inject(f.app, "GET", "/api/agents", f.staffCookie);
+      assert.equal(deniedAgents.statusCode, 403, deniedAgents.body);
+      assert.match(deniedAgents.body, /Agency agents/i);
+      f.billing.state.features["agency.feature.agents"] = true;
+      const allowedAgents = await inject(f.app, "GET", "/api/agents", f.staffCookie);
+      assert.equal(allowedAgents.statusCode, 200, allowedAgents.body);
+      assert.deepEqual(allowedAgents.json().agents, []);
+      assert.equal(f.billing.state.admitCalls.length, 0);
+      assert.equal(f.billing.state.releaseCalls.length, 0);
+
+      f.billing.state.features["agency.feature.white_label"] = true;
+      const allowed = await inject(
+        f.app,
+        "PATCH",
+        "/api/partner/businesses/alpha/branding",
+        f.partnerCookie,
+        { displayName: "Paid Brand" },
+      );
+      assert.equal(allowed.statusCode, 200, allowed.body);
+      assert.equal(allowed.json().business.branding.primaryColor, "#123456");
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test(
+  "Vessel client portal users never become payer or consume a seat, and the portal capability is enforced on actual routes",
+  { skip: !process.env.TENANT_TEST_DATABASE_URL },
+  async () => {
+    const f = await appFor({ billingUrl: "http://unused", seatLimit: 1 });
+    try {
+      const portal = await inject(f.app, "GET", "/api/client/overview", f.clientCookie);
+      assert.equal(portal.statusCode, 200, portal.body);
+      assert.equal(portal.json().overview.workspaceId, "alpha");
+      assert.equal(f.billing.state.admitCalls.length, 0);
+      assert.equal(f.billing.state.releaseCalls.length, 0);
+
+      const billingDenied = await inject(f.app, "GET", "/api/billing", f.clientCookie);
+      assert.equal(billingDenied.statusCode, 401, billingDenied.body);
+
+      const invite = await inject(
+        f.app,
+        "POST",
+        "/api/clients/client-a/invites",
+        f.staffCookie,
+        { email: "second-portal@agency.test", role: "member" },
+      );
+      assert.equal(invite.statusCode, 200, invite.body);
+      assert.equal(invite.json().invite.email, "second-portal@agency.test");
+      assert.equal(f.billing.state.admitCalls.length, 0);
+      assert.equal(f.billing.state.releaseCalls.length, 0);
+      // Portal feature checks resolve the partner payer, never the portal user.
+      assert.ok(
+        f.billing.state.ensureCalls.every(
+          (call) => call.billingEmail === "partner@agency.test",
+        ),
+      );
+
+      f.billing.state.features["agency.feature.client_portal"] = false;
+      const portalDenied = await inject(
+        f.app,
+        "GET",
+        "/api/client/overview",
+        f.clientCookie,
+      );
+      assert.equal(portalDenied.statusCode, 403, portalDenied.body);
+      assert.match(portalDenied.body, /client portal/i);
+      const inviteDenied = await inject(
+        f.app,
+        "POST",
+        "/api/clients/client-a/invites",
+        f.staffCookie,
+        { email: "blocked-portal@agency.test", role: "member" },
+      );
+      assert.equal(inviteDenied.statusCode, 403, inviteDenied.body);
+      const createClientDenied = await inject(
+        f.app,
+        "POST",
+        "/api/clients",
+        f.staffCookie,
+        { name: "Blocked Client", adminEmail: "blocked@agency.test" },
+      );
+      assert.equal(createClientDenied.statusCode, 403, createClientDenied.body);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test(
+  "Vessel staff admission, invitation acceptance and removal use the shared seat API at the actual routes",
+  { skip: !process.env.TENANT_TEST_DATABASE_URL },
+  async () => {
+    const f = await appFor({ billingUrl: "http://unused", seatLimit: 1 });
+    try {
+      const added = await inject(
+        f.app,
+        "POST",
+        "/api/workspace/staff",
+        f.staffCookie,
+        { email: "new-staff@agency.test", name: "New Staff", role: "admin" },
+      );
+      assert.equal(added.statusCode, 201, added.body);
+      const staffId = added.json().staff.id as string;
+      assert.equal(f.billing.state.admitCalls.length, 1);
+      assert.equal(f.billing.state.admitCalls[0]!.status, "pending");
+      assert.match(String(f.billing.state.admitCalls[0]!.membershipRef), /agency:staff:alpha:/);
+      assert.equal(f.billing.state.holders.size, 1);
+
+      const overCap = await inject(
+        f.app,
+        "POST",
+        "/api/workspace/staff",
+        f.staffCookie,
+        { email: "second-staff@agency.test", name: "Second Staff", role: "admin" },
+      );
+      assert.equal(overCap.statusCode, 403, overCap.body);
+      assert.match(overCap.body, /organization seats/i);
+      const secondUser = await f.pool.query(
+        "SELECT 1 FROM tenant_users WHERE workspace_id='alpha' AND email='second-staff@agency.test'",
+      );
+      assert.equal(secondUser.rowCount, 0);
+
+      const activationUrl = added.json().invite.activationUrl as string;
+      const token = new URL(activationUrl).searchParams.get("token")!;
+      const accepted = await f.app.inject({
+        method: "POST",
+        url: "/api/auth/accept-admin-invite",
+        payload: { token, password: "fixture password 123" },
+      });
+      assert.equal(accepted.statusCode, 200, accepted.body);
+      assert.equal(accepted.json().user.id, staffId);
+      assert.equal(f.billing.state.admitCalls.at(-1)!.status, "active");
+      assert.equal(f.billing.state.holders.size, 1);
+
+      const removed = await inject(
+        f.app,
+        "DELETE",
+        `/api/workspace/staff/${staffId}`,
+        f.staffCookie,
+      );
+      assert.equal(removed.statusCode, 200, removed.body);
+      assert.equal(f.billing.state.releaseCalls.length, 1);
+      assert.equal(
+        f.billing.state.releaseCalls[0]!.membershipRef,
+        f.billing.state.admitCalls[0]!.membershipRef,
+      );
+      const releasedHolder = [...f.billing.state.holders.values()][0]!;
+      assert.equal(releasedHolder.status, "released");
+
+      const replacement = await inject(
+        f.app,
+        "POST",
+        "/api/workspace/staff",
+        f.staffCookie,
+        { email: "replacement-staff@agency.test", name: "Replacement", role: "admin" },
+      );
+      assert.equal(replacement.statusCode, 201, replacement.body);
+    } finally {
+      await f.close();
+    }
+  },
+);

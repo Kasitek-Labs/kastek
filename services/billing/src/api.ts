@@ -82,6 +82,7 @@ import {
 import { listInvoices } from "./invoices.js";
 import { registerInvoiceApi } from "./invoice-api.js";
 import { registerCountApi } from "./count-api.js";
+import { registerSeatApi } from "./seat-api.js";
 import {
   assignPlan,
   cancelScheduledDowngrade,
@@ -210,6 +211,7 @@ export async function buildApi(
 
   registerInvoiceApi(app, { pool, config, productRequest, adminRequest });
   registerCountApi(app, { pool, productRequest });
+  registerSeatApi(app, { pool, productRequest });
 
   app.get("/health/live", async () => ({ status: "alive" }));
   app.get("/health/ready", async (_request, reply) => {

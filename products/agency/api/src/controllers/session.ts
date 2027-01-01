@@ -25,6 +25,7 @@ import {
   deleteClientSession,
 } from './client-auth.js';
 import { issueAdminInvite } from './admin-invites.js';
+import { assertAgencyFeature } from '../capabilities/billing.js';
 export function registerSessionRoutes(
   app: FastifyInstance,
   context: TenantContext,
@@ -166,6 +167,13 @@ export function registerSessionRoutes(
         clearClientSessionCookie(reply, context);
         return { audience: 'tenant', user: tenant[0] };
       }
+      const workspace = await resolveWorkspaceFromRequest(request, context);
+      await assertAgencyFeature(
+        context,
+        workspace.workspace_id,
+        'agency.feature.client_portal',
+        'The client portal',
+      );
       const client = await authenticateClientUser(
         request,
         context,

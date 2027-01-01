@@ -448,6 +448,75 @@ export interface BillingCountReleaseResult {
   status: "released" | "committed";
 }
 
+export interface BillingSeatIdentity {
+  /** Verified Ory issuer/subject resolved server-side by the product. */
+  issuer?: string | null;
+  subject?: string | null;
+  /** Normalized email for pending invitations, staff records, or fallback. */
+  email?: string | null;
+}
+
+export interface BillingSeatAdmissionInput {
+  tenantId: string;
+  /** Stable product membership/invitation reference. */
+  membershipRef: string;
+  identity: BillingSeatIdentity;
+  status: "active" | "pending";
+  role?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BillingSeatAdmissionResult {
+  admitted: boolean;
+  replayed: boolean;
+  seatId: string | null;
+  identityKey: string | null;
+  membershipId: string | null;
+  status: "active" | "pending" | "released" | null;
+  limit: string | null;
+  used: string;
+  remaining: string | null;
+  rejectionReason?: "limit_exceeded" | null;
+}
+
+export interface BillingSeatReleaseInput {
+  tenantId: string;
+  membershipRef: string;
+  reason?: string | null;
+}
+
+export interface BillingSeatReleaseResult {
+  released: boolean;
+  replayed: boolean;
+  seatId: string | null;
+  membershipId: string | null;
+  membershipStatus: "released";
+  seatReleased: boolean;
+  limit: string | null;
+  used: string;
+  remaining: string | null;
+}
+
+export interface BillingSeatMembershipSummary {
+  membershipId: string;
+  membershipRef: string;
+  product: BillingProduct;
+  tenantId: string;
+  status: "active" | "pending";
+  role: string | null;
+  seatId: string;
+  identityKey: string;
+  identityKind: "ory" | "email";
+  email: string | null;
+}
+
+export interface BillingSeatSummary {
+  limit: string | null;
+  used: string;
+  remaining: string | null;
+  memberships: BillingSeatMembershipSummary[];
+}
+
 // The payload is signed by the billing service. Products verify it with the
 // shared snapshot secret before trusting a cached entitlement projection.
 export interface SignedBillingSnapshot {

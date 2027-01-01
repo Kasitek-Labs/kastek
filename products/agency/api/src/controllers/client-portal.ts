@@ -7,12 +7,21 @@ import {
 import { missing } from "../error.js";
 import { count, id } from "./read-helpers.js";
 import { SQL } from "./client-portal-sql.js";
+import { assertAgencyFeature } from "../capabilities/billing.js";
 export function registerClientPortalRoutes(
   app: FastifyInstance,
   context: TenantContext,
 ): void {
+  const requirePortalFeature = async (workspaceId: string) =>
+    assertAgencyFeature(
+      context,
+      workspaceId,
+      "agency.feature.client_portal",
+      "The client portal",
+    );
   app.get("/api/client/overview", async (request) => {
     const s = await extractTenantClientUserSession(request, context);
+    await requirePortalFeature(s.workspace_id);
     const r = (
       await context.pool.query(SQL.get_overview[0], [
         s.workspace_id,
@@ -34,6 +43,7 @@ export function registerClientPortalRoutes(
   });
   app.get("/api/client/conversations", async (request) => {
     const s = await extractTenantClientUserSession(request, context);
+    await requirePortalFeature(s.workspace_id);
     return {
       conversations: (
         await context.pool.query(SQL.list_conversations[0], [
@@ -45,6 +55,7 @@ export function registerClientPortalRoutes(
   });
   app.get("/api/client/conversations/:id", async (request) => {
     const s = await extractTenantClientUserSession(request, context);
+    await requirePortalFeature(s.workspace_id);
     const conversation = id(request);
     await requireClientScopedConversation(
       context.pool,
@@ -64,6 +75,7 @@ export function registerClientPortalRoutes(
   });
   app.get("/api/client/conversations/:id/messages", async (request) => {
     const s = await extractTenantClientUserSession(request, context);
+    await requirePortalFeature(s.workspace_id);
     const conversation = id(request);
     await requireClientScopedConversation(
       context.pool,

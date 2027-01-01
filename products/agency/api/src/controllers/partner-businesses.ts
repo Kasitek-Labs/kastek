@@ -5,7 +5,11 @@ import type { TenantContext } from '../context.js';
 import { transaction } from '../db.js';
 import { TenantError, bad, forbidden, missing } from '../error.js';
 import { createWorkspaceBase } from '../workspace-provisioning.js';
-import { assertAgencyWorkspaceLimit } from '../capabilities/billing.js';
+import {
+  admitAgencyStaffSeat,
+  assertAgencyFeature,
+  assertAgencyWorkspaceLimit,
+} from '../capabilities/billing.js';
 import {
   requireAgencyPartner,
   requirePartnerSameOrigin,
@@ -177,6 +181,19 @@ async function createBusiness(
       if (inserted) break;
       if (attempt === 5) throw new TenantError(409, 'unable to reserve a business URL');
     }
+    await admitAgencyStaffSeat(context, {
+      workspaceId,
+      tenantUserId: ownerUserId,
+      email: partner.email,
+      status: 'active',
+      role: 'owner',
+      identity: {
+        issuer: partner.issuer,
+        subject: partner.subject,
+        email: partner.email.trim().toLowerCase(),
+      },
+      partner,
+    });
     await tx.query(
       `INSERT INTO tenant_users(id,workspace_id,email,password_hash,name,status,created_at,updated_at)
        VALUES($1,$2,$3,NULL,$4,'active',NOW(),NOW())`,
@@ -285,6 +302,12 @@ export function registerPartnerBusinessRoutes(app: FastifyInstance, context: Ten
       requirePartnerSameOrigin(request, context);
       const partner = await requireAgencyPartner(request, context);
       const current = await ownedBusiness(context, partner.id, request.params.id);
+      await assertAgencyFeature(
+        context,
+        current.id,
+        'agency.feature.white_label',
+        'White-label branding',
+      );
       const displayName = request.body.displayName === undefined
         ? String(current.display_name)
         : businessName(request.body.displayName);
