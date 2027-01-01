@@ -30,7 +30,7 @@ export interface CreditDebitResult {
   ledgerId: string | null;
 }
 
-interface LockedCreditAccount {
+export interface LockedCreditAccount {
   id: string;
   balance: bigint;
   reserved: bigint;
@@ -41,7 +41,7 @@ interface LockedCreditAccount {
 // revocation one consistent lock order: account lock -> account row ->
 // grant/reservation rows. Operation idempotency-key advisory locks are always
 // acquired before the account lock.
-async function lockCreditAccountTx(
+export async function lockCreditAccountTx(
   client: PoolClient,
   accountId: string,
 ): Promise<LockedCreditAccount> {
@@ -254,19 +254,31 @@ async function debitCreditsLockedTx(
     `SELECT balance::text, reserved_balance::text FROM billing.credit_accounts WHERE id=$1`,
     [accountId],
   );
+  const frozen = await client.query<{ frozen: string }>(
+    `SELECT COALESCE(SUM(frozen),0)::text AS frozen
+       FROM billing.credit_grants WHERE account_id=$1 AND remaining>0`,
+    [accountId],
+  );
   const balance = BigInt(current.rows[0]!.balance);
   const reserved = BigInt(current.rows[0]!.reserved_balance);
-  const available = balance - reserved > 0n ? balance - reserved : 0n;
+  const frozenTotal = BigInt(frozen.rows[0]?.frozen ?? "0");
+  const rawAvailable = balance - reserved - frozenTotal;
+  const available = rawAvailable > 0n ? rawAvailable : 0n;
   const charged = input.amount < available ? input.amount : available;
   const shortfall = input.amount - charged;
 
   const allocations: Array<{ grantId: string; amount: string }> = [];
   if (charged > 0n) {
     let remaining = charged;
-    const grants = await client.query<{ id: string; remaining: string; ends_at: string | null }>(
-      `SELECT id, remaining::text, ends_at::text
+    const grants = await client.query<{
+      id: string;
+      remaining: string;
+      frozen: string;
+      ends_at: string | null;
+    }>(
+      `SELECT id, remaining::text, frozen::text, ends_at::text
          FROM billing.credit_grants
-        WHERE account_id=$1 AND remaining>0
+        WHERE account_id=$1 AND remaining>frozen
           AND starts_at<=now() AND (ends_at IS NULL OR ends_at>now())
         ORDER BY
           CASE source
@@ -284,9 +296,9 @@ async function debitCreditsLockedTx(
     );
     for (const grant of grants.rows) {
       if (remaining === 0n) break;
-      const grantRemaining = BigInt(grant.remaining);
+      const grantRemaining = BigInt(grant.remaining) - BigInt(grant.frozen);
       const take = grantRemaining < remaining ? grantRemaining : remaining;
-      if (take === 0n) continue;
+      if (take <= 0n) continue;
       await client.query(
         `UPDATE billing.credit_grants SET remaining=remaining-$2 WHERE id=$1`,
         [grant.id, take.toString()],
@@ -358,9 +370,19 @@ export async function getCreditSummary(
   );
   const balance = BigInt(row.rows[0]?.balance ?? "0");
   const reserved = BigInt(row.rows[0]?.reserved_balance ?? "0");
-  const available = balance - reserved > 0n ? balance - reserved : 0n;
+  const frozenRow = await pool.query<{ frozen: string }>(
+    `SELECT COALESCE(SUM(g.frozen),0)::text AS frozen
+       FROM billing.credit_grants g
+       JOIN billing.credit_accounts c ON c.id=g.account_id
+      WHERE c.billing_account_id=$1 AND g.remaining>0`,
+    [billingAccountId],
+  );
+  const frozen = BigInt(frozenRow.rows[0]?.frozen ?? "0");
+  const rawAvailable = balance - reserved - frozen;
+  const available = rawAvailable > 0n ? rawAvailable : 0n;
   const split = await pool.query<{ source: string; remaining: string }>(
-    `SELECT g.source, COALESCE(SUM(g.remaining),0)::text AS remaining
+    `SELECT g.source,
+            COALESCE(SUM(GREATEST(g.remaining - g.frozen, 0)),0)::text AS remaining
        FROM billing.credit_grants g
        JOIN billing.credit_accounts c ON c.id=g.account_id
       WHERE c.billing_account_id=$1 AND g.remaining>0
@@ -378,6 +400,7 @@ export async function getCreditSummary(
   return {
     balance: wire(balance),
     reserved: wire(reserved),
+    frozen: wire(frozen),
     available: wire(available),
     currency,
     expiringAvailable: wire(expiring),
@@ -475,7 +498,13 @@ export async function expireCreditGrants(pool: Pool, limit = 100): Promise<numbe
       if (amount <= 0n) continue;
       const after = locked.balance - amount;
       await client.query(
-        `UPDATE billing.credit_grants SET remaining=0 WHERE id=$1`,
+        `UPDATE billing.credit_grants SET remaining=0, frozen=0 WHERE id=$1`,
+        [grant.id],
+      );
+      await client.query(
+        `UPDATE billing.payment_dispute_freezes
+            SET frozen_micro_usd=0, updated_at=now()
+          WHERE grant_id=$1 AND frozen_micro_usd>0`,
         [grant.id],
       );
       await client.query(
@@ -533,7 +562,13 @@ export async function revokeUnspentPlanCreditsTx(
     if (amount <= 0n) continue;
     revoked += amount;
     await client.query(
-      `UPDATE billing.credit_grants SET remaining=0 WHERE id=$1`,
+      `UPDATE billing.credit_grants SET remaining=0, frozen=0 WHERE id=$1`,
+      [grant.id],
+    );
+    await client.query(
+      `UPDATE billing.payment_dispute_freezes
+          SET frozen_micro_usd=0, updated_at=now()
+        WHERE grant_id=$1 AND frozen_micro_usd>0`,
       [grant.id],
     );
     balance -= amount;
@@ -632,9 +667,16 @@ export async function revokeCreditGrant(
     }
     const amount = BigInt(row.remaining);
     if (amount <= 0n) return { revoked: 0n, balance: locked.balance };
-    await client.query(`UPDATE billing.credit_grants SET remaining=0 WHERE id=$1`, [
-      grantId,
-    ]);
+    await client.query(
+      `UPDATE billing.credit_grants SET remaining=0, frozen=0 WHERE id=$1`,
+      [grantId],
+    );
+    await client.query(
+      `UPDATE billing.payment_dispute_freezes
+          SET frozen_micro_usd=0, updated_at=now()
+        WHERE grant_id=$1 AND frozen_micro_usd>0`,
+      [grantId],
+    );
     const after = locked.balance - amount;
     await client.query(
       `UPDATE billing.credit_accounts SET balance=$2, updated_at=now() WHERE id=$1`,
@@ -960,7 +1002,14 @@ export async function reserveCredits(
     }
     const balance = locked.balance;
     const reserved = locked.reserved;
-    const available = balance - reserved > 0n ? balance - reserved : 0n;
+    const frozenRow = await client.query<{ frozen: string }>(
+      `SELECT COALESCE(SUM(frozen),0)::text AS frozen
+         FROM billing.credit_grants WHERE account_id=$1 AND remaining>0`,
+      [account.id],
+    );
+    const frozenTotal = BigInt(frozenRow.rows[0]?.frozen ?? "0");
+    const rawAvailable = balance - reserved - frozenTotal;
+    const available = rawAvailable > 0n ? rawAvailable : 0n;
 
     const caps = await client.query<{
       workspace_id: string | null;
@@ -1353,7 +1402,16 @@ export async function revokeUnspentPurchaseCreditsTx(
     granted += amount;
     if (remaining <= 0n) continue;
     revoked += remaining;
-    await client.query(`UPDATE billing.credit_grants SET remaining=0 WHERE id=$1`, [grant.id]);
+    await client.query(
+      `UPDATE billing.credit_grants SET remaining=0, frozen=0 WHERE id=$1`,
+      [grant.id],
+    );
+    await client.query(
+      `UPDATE billing.payment_dispute_freezes
+          SET frozen_micro_usd=0, updated_at=now()
+        WHERE grant_id=$1 AND frozen_micro_usd>0`,
+      [grant.id],
+    );
     balance -= remaining;
     await client.query(
       `UPDATE billing.credit_accounts SET balance=$2, updated_at=now() WHERE id=$1`,

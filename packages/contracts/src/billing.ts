@@ -103,7 +103,9 @@ export interface BillingCreditSummary {
   expiringAvailable: string;
   /** Remaining purchased top-up credits. */
   purchasedAvailable: string;
-  /** Same as `available`: balance minus active reservations. */
+  /** Credits currently frozen by an open payment dispute. */
+  frozen?: string;
+  /** Same as `available`: balance minus active reservations and frozen credits. */
   totalAvailable: string;
 }
 
@@ -333,6 +335,22 @@ export interface BillingInvoicePayer extends BillingInvoiceParty {
   payerOrganizationId: string | null;
 }
 
+export interface BillingCreditNoteSummary {
+  id: string;
+  creditNoteNumber: string;
+  invoiceId: string;
+  kind: "refund" | "dispute";
+  status: "issued";
+  currency: string;
+  subtotalMinor: string;
+  taxMinor: string;
+  totalMinor: string;
+  reason: string;
+  provider: string | null;
+  providerReference: string | null;
+  issuedAt: string;
+}
+
 export interface BillingInvoiceSummary {
   id: string;
   invoiceNumber: string;
@@ -358,6 +376,8 @@ export interface BillingInvoiceSummary {
   paymentReference?: string | null;
   subscriptionId?: string | null;
   checkoutId?: string | null;
+  /** Immutable credit notes linked to this invoice, oldest first. */
+  creditNotes?: BillingCreditNoteSummary[];
 }
 
 export interface BillingInvoicePdf {
