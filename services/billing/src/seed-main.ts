@@ -19,6 +19,7 @@ export interface SeedCapability {
   displayGroup: string;
   displayOrder: number;
   implementationStatus: "implemented" | "product_pending" | "display_only";
+  visibleToCustomer?: boolean;
   creditCostPerUnit?: string | null;
   creditCostMinimum?: string;
 }
@@ -70,13 +71,13 @@ const CAPABILITIES: SeedCapability[] = [
   { key: "web_search", product: "agents", name: "Web search usage", description: "Public web searches made by agent tasks.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "search", valueType: "integer", displayGroup: "Nexus Usage", displayOrder: 15, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
 
   // Vessel (agency)
-  { key: "agency.feature.agents", product: "agency", name: "Agency agents", description: "Configure and run agents for Agency client workspaces.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Vessel", displayOrder: 10, implementationStatus: "implemented" },
+  { key: "agency.feature.agents", product: "agency", name: "Agency agents", description: "View read-only agent listings for Agency client workspaces.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Vessel", displayOrder: 10, implementationStatus: "implemented" },
   { key: "agency.feature.client_portal", product: "agency", name: "Client portal", description: "Invite client portal users without consuming organization seats.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Vessel", displayOrder: 20, implementationStatus: "implemented" },
   { key: "agency.feature.white_label", product: "agency", name: "White-label branding", description: "Apply per-client branding across Vessel workspaces and portals.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Vessel", displayOrder: 30, implementationStatus: "implemented" },
-  { key: "agency.feature.bulk_templates", product: "agency", name: "Bulk client templates", description: "Deploy standardized workspace templates across multiple clients.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Vessel", displayOrder: 40, implementationStatus: "implemented" },
+  { key: "agency.feature.bulk_templates", product: "agency", name: "Bulk client templates", description: "Unavailable in this rollout.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Vessel", displayOrder: 40, implementationStatus: "product_pending", visibleToCustomer: false },
   { key: "limit.agency_workspaces", product: "agency", name: "Client workspaces", description: "Active Vessel client workspaces per organization.", kind: "limit", scope: "org", resetPolicy: "none", enforcement: "hard_limit", unit: "workspaces", valueType: "integer", displayGroup: "Vessel", displayOrder: 50, implementationStatus: "implemented" },
-  { key: "limit.agency_agent_commands", product: "agency", name: "Monthly agent commands", description: "Accepted agent commands per month across client workspaces.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "commands", valueType: "integer", displayGroup: "Vessel", displayOrder: 60, implementationStatus: "implemented" },
-  { key: "agency_agent_commands", product: "agency", name: "Agency agent commands", description: "Accepted agent commands for client workspaces.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "command", valueType: "integer", displayGroup: "Vessel Usage", displayOrder: 10, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
+  { key: "limit.agency_agent_commands", product: "agency", name: "Monthly agent commands", description: "Unavailable in this rollout.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "commands", valueType: "integer", displayGroup: "Vessel", displayOrder: 60, implementationStatus: "product_pending", visibleToCustomer: false },
+  { key: "agency_agent_commands", product: "agency", name: "Agency agent commands", description: "Unavailable in this rollout.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "command", valueType: "integer", displayGroup: "Vessel Usage", displayOrder: 10, implementationStatus: "product_pending", visibleToCustomer: false, creditCostPerUnit: "0", creditCostMinimum: "0" },
 
   // Spectra (evals)
   { key: "feature.spectra.access", product: "spectra", name: "Hosted Spectra", description: "Open hosted evaluation workspaces, regression plans, baselines and evidence.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Spectra", displayOrder: 10, implementationStatus: "implemented" },
@@ -146,7 +147,6 @@ function kasitekPlan(spec: {
   };
   agency: {
     workspaces: number;
-    commands: number;
     features: string[];
   };
   spectra: {
@@ -186,7 +186,6 @@ function kasitekPlan(spec: {
       // Vessel
       ...spec.agency.features.map((key) => ({ key, value: true })),
       { key: "limit.agency_workspaces", value: spec.agency.workspaces },
-      { key: "limit.agency_agent_commands", value: spec.agency.commands },
       // Spectra
       { key: "feature.spectra.access", value: true },
       { key: "limit.spectra.max_cases_per_run", value: spec.spectra.maxCases },
@@ -224,7 +223,6 @@ export const PLANS: SeedPlan[] = [
     },
     agency: {
       workspaces: 1,
-      commands: 1_000,
       features: ["agency.feature.agents", "agency.feature.client_portal"],
     },
     spectra: {
@@ -260,7 +258,6 @@ export const PLANS: SeedPlan[] = [
     },
     agency: {
       workspaces: 2,
-      commands: 25_000,
       features: ["agency.feature.agents", "agency.feature.client_portal"],
     },
     spectra: {
@@ -303,7 +300,6 @@ export const PLANS: SeedPlan[] = [
     },
     agency: {
       workspaces: 5,
-      commands: 100_000,
       features: [
         "agency.feature.agents",
         "agency.feature.client_portal",
@@ -350,12 +346,10 @@ export const PLANS: SeedPlan[] = [
     },
     agency: {
       workspaces: 20,
-      commands: 500_000,
       features: [
         "agency.feature.agents",
         "agency.feature.client_portal",
         "agency.feature.white_label",
-        "agency.feature.bulk_templates",
       ],
     },
     spectra: {
@@ -428,7 +422,7 @@ async function seedCapabilities(client: PoolClient): Promise<void> {
          key, product, name, description, kind, scope, reset_policy, enforcement,
          unit, value_type, display_group, display_order, visible_to_customer,
          implementation_status, credit_cost_per_unit, credit_cost_minimum, active
-       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true,$13,$14,$15,true)
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,true)
        ON CONFLICT (key) DO UPDATE SET
          product=EXCLUDED.product,
          name=EXCLUDED.name,
@@ -441,6 +435,7 @@ async function seedCapabilities(client: PoolClient): Promise<void> {
          value_type=EXCLUDED.value_type,
          display_group=EXCLUDED.display_group,
          display_order=EXCLUDED.display_order,
+         visible_to_customer=EXCLUDED.visible_to_customer,
          implementation_status=EXCLUDED.implementation_status,
          credit_cost_per_unit=EXCLUDED.credit_cost_per_unit,
          credit_cost_minimum=EXCLUDED.credit_cost_minimum,
@@ -459,6 +454,7 @@ async function seedCapabilities(client: PoolClient): Promise<void> {
         capability.valueType,
         capability.displayGroup,
         capability.displayOrder,
+        capability.visibleToCustomer ?? true,
         capability.implementationStatus,
         capability.creditCostPerUnit ?? null,
         capability.creditCostMinimum ?? "0",
