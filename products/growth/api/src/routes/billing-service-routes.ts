@@ -6,6 +6,7 @@ import * as billing from "../services/billing.js";
 import { getConsoleBillingSummary } from "../services/billing.js";
 import { serviceSubscriptionManageLink } from "../services/console-billing.js";
 import { ApiError } from "../error.js";
+import { proxyAgencyPartnerBilling } from "../services/agency-console-bridge.js";
 import {
   billingAccountCurrency,
   billingPlan,
@@ -87,6 +88,15 @@ export function registerBillingServiceRoutes(
   context: CoreContext,
   service: BillingServiceConfig,
 ): void {
+  app.addHook("preHandler", async (request, reply) => {
+    const path = request.url.split("?")[0] ?? "";
+    if (!path.startsWith("/api/billing/")) return;
+    const raw = request.headers["x-kasitek-org-id"];
+    const orgId = (Array.isArray(raw) ? raw[0] : raw)?.trim();
+    if (!orgId?.startsWith("agency_partner:")) return;
+    await proxyAgencyPartnerBilling(request, reply, context, orgId);
+  });
+
   async function access(request: FastifyRequest) {
     const user = await extractUser(request, context);
     const org = await resolveActiveOrgId(request, context, user.id);
