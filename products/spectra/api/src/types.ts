@@ -125,7 +125,10 @@ export interface TrialBillingProvenance {
   status?: string;
   reservationId?: string | null;
   reservedMicroUsd?: string;
+  actualBaseMicroUsd?: string;
   billedMicroUsd?: string;
+  pricingBasis?: string;
+  lastError?: string | null;
   receipt?: Record<string, unknown> | null;
 }
 

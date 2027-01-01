@@ -156,7 +156,12 @@ export interface SpectraStore {
   markBillingOperationReleasePending(reference: string, input: { reason: string }): Promise<BillingOperationRecord>;
   markBillingOperationSettled(reference: string, input: { receipt: Record<string, unknown>; billedMicroUsd?: string }): Promise<BillingOperationRecord>;
   markBillingOperationReleased(reference: string, input?: { reason?: string }): Promise<BillingOperationRecord>;
-  markBillingOperationReconciliationRequired(reference: string, input: { error: string }): Promise<BillingOperationRecord>;
+  markBillingOperationReconciliationRequired(reference: string, input: {
+    error: string;
+    actualBaseMicroUsd?: string | null;
+    pricingBasis?: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<BillingOperationRecord>;
   markBillingOperationAttemptFailed(reference: string, input: { error: string; nextAttemptAt?: string }): Promise<BillingOperationRecord>;
   claimRecoverableBillingOperations(input: { now: Date; limit: number; leaseMs: number }): Promise<BillingOperationRecord[]>;
   markStaleBillingOperationsReconciliation(input: { now: Date; staleBefore: Date; limit: number }): Promise<number>;

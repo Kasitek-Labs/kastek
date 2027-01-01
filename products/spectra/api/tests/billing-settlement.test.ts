@@ -14,6 +14,7 @@ import {
 } from "../src/billing.js";
 import { TargetExecutionError } from "../src/engine.js";
 import { MemorySpectraStore } from "../src/store/memory.js";
+import { runWorkerOnce } from "../src/worker.js";
 import type { RunRecord, TrialRecord } from "../src/types.js";
 
 function fakeBilling(options: {
@@ -356,10 +357,10 @@ test("managed target zero actual cost releases the reservation without debiting"
   assert.equal(reloaded!.reservedBilledMicroUsd, "0");
 });
 
-test("managed operation execution failure releases reservation and rethrows", async () => {
+test("definitive no-cost execution failure releases reservation and rethrows", async () => {
   const store = new MemorySpectraStore();
   const { workspaceId, run } = await seedRun(store, { maxCostUsd: 5, cases: 1 });
-  const claimed = await store.claimNextTrial("worker-fail", 30_000);
+  const claimed = await store.claimNextTrial("worker-fail-definitive", 30_000);
   const billing = fakeBilling();
   await assert.rejects(
     chargeManagedOperation({
@@ -373,16 +374,210 @@ test("managed operation execution failure releases reservation and rethrows", as
       operationKind: "target",
       maxBaseCostUsd: 0.002,
       bounds: { maxSteps: 1 },
+      classifyExecutionFailure: () => "definitive_no_cost",
       execute: async () => {
-        throw new Error("boom");
+        throw new Error("request rejected before provider dispatch");
       },
     }),
-    /boom/,
+    /rejected before provider dispatch/,
   );
   assert.deepEqual(billing.calls.map((call) => call.method), ["reserveCredits", "releaseCreditReservation"]);
   const operations = await store.listBillingOperationsForRun(run.id);
   assert.equal(operations[0]!.status, "released");
+  assert.equal(operations[0]!.releaseReason, "execution_failed_definitive_no_cost");
   assert.equal((await store.getRun(workspaceId, run.id))!.reservedBilledMicroUsd, "0");
+});
+
+test("ambiguous managed execution failure retains hold for reconciliation and blocks blind re-execution", async () => {
+  const store = new MemorySpectraStore();
+  const { workspaceId, run } = await seedRun(store, { maxCostUsd: 5, cases: 1 });
+  const claimed = await store.claimNextTrial("worker-fail-ambiguous", 30_000);
+  const billing = fakeBilling();
+  const summaries: unknown[] = [];
+  let executions = 0;
+  await assert.rejects(
+    chargeManagedOperation({
+      store,
+      billing: billing.client as never,
+      markupBps: 1500,
+      tenantId: "org-fail",
+      workspaceId,
+      runId: run.id,
+      trialId: claimed!.id,
+      operationKind: "target",
+      maxBaseCostUsd: 0.002,
+      bounds: { maxSteps: 1 },
+      onBilling: (summary) => summaries.push(summary),
+      execute: async () => {
+        executions += 1;
+        throw new Error("network timeout after provider request was sent");
+      },
+    }),
+    /network timeout/,
+  );
+  assert.equal(executions, 1);
+  assert.deepEqual(billing.calls.map((call) => call.method), ["reserveCredits"]);
+  const operations = await store.listBillingOperationsForRun(run.id);
+  assert.equal(operations[0]!.status, "reconciliation_required");
+  assert.match(operations[0]!.lastError ?? "", /Ambiguous managed execution outcome/);
+  assert.equal(operations[0]!.metadata.reconciliationReason, "ambiguous_execution_outcome");
+  assert.equal(operations[0]!.metadata.safeChargePolicy, "hold_reservation_no_auto_release_or_settle_until_reconciled");
+  const reloaded = await store.getRun(workspaceId, run.id);
+  assert.equal(reloaded!.billedMicroUsd, "0");
+  assert.equal(reloaded!.reservedBilledMicroUsd, "2300");
+  assert.ok(summaries.some((entry) => (entry as { status?: string }).status === "reconciliation_required"));
+  const recovery = await recoverSpectraBillingOperations({
+    store,
+    billing: billing.client as never,
+    now: new Date(Date.now() + 10_000),
+  });
+  assert.equal(recovery.settled, 0);
+  assert.equal(recovery.released, 0);
+  assert.deepEqual(billing.calls.map((call) => call.method), ["reserveCredits"]);
+  await assert.rejects(
+    chargeManagedOperation({
+      store,
+      billing: billing.client as never,
+      markupBps: 1500,
+      tenantId: "org-fail",
+      workspaceId,
+      runId: run.id,
+      trialId: claimed!.id,
+      operationKind: "target",
+      maxBaseCostUsd: 0.002,
+      execute: async () => {
+        executions += 1;
+        return { result: "must-not-repeat", actualBaseCostUsd: 0.001 };
+      },
+    }),
+    (error: unknown) => error instanceof TargetExecutionError && error.code === "billing_operation_conflict",
+  );
+  assert.equal(executions, 1);
+});
+
+test("managed operation without measured provider cost records reconciliation_required without fabricated debit", async () => {
+  const store = new MemorySpectraStore();
+  const { workspaceId, run } = await seedRun(store, { maxCostUsd: 5, cases: 1 });
+  const claimed = await store.claimNextTrial("worker-unknown-cost", 30_000);
+  const billing = fakeBilling();
+  let executions = 0;
+  const result = await chargeManagedOperation({
+    store,
+    billing: billing.client as never,
+    markupBps: 1500,
+    tenantId: "org-unknown",
+    workspaceId,
+    runId: run.id,
+    trialId: claimed!.id,
+    operationKind: "target",
+    maxBaseCostUsd: 0.002,
+    bounds: { model: "managed-model", maxSteps: 1 },
+    execute: async () => {
+      executions += 1;
+      return { result: "delivered", reportedCostUsd: 0.001, costSource: "provider_reported" };
+    },
+  });
+  assert.equal(result.result, "delivered");
+  assert.equal(result.billedMicroUsd, 0n);
+  assert.equal(result.billing.status, "reconciliation_required");
+  assert.deepEqual(billing.calls.map((call) => call.method), ["reserveCredits"]);
+  const operations = await store.listBillingOperationsForRun(run.id);
+  assert.equal(operations[0]!.status, "reconciliation_required");
+  assert.equal(operations[0]!.actualBaseMicroUsd, null);
+  assert.equal(operations[0]!.billedMicroUsd, null);
+  assert.equal(operations[0]!.metadata.reconciliationReason, "actual_cost_missing");
+  assert.equal(operations[0]!.metadata.pricingBasis, "actual_usage_unavailable");
+  assert.equal(operations[0]!.metadata.reservedCeilingMicroUsd, "2300");
+  assert.equal(operations[0]!.metadata.safeChargePolicy, "hold_reservation_no_fabricated_debit_until_reconciled");
+  const reloaded = await store.getRun(workspaceId, run.id);
+  assert.equal(reloaded!.billedMicroUsd, "0");
+  assert.equal(reloaded!.reservedBilledMicroUsd, "2300");
+  const recovery = await recoverSpectraBillingOperations({
+    store,
+    billing: billing.client as never,
+    now: new Date(Date.now() + 10_000),
+  });
+  assert.equal(recovery.settled, 0);
+  assert.equal(recovery.released, 0);
+  await assert.rejects(
+    chargeManagedOperation({
+      store,
+      billing: billing.client as never,
+      markupBps: 1500,
+      tenantId: "org-unknown",
+      workspaceId,
+      runId: run.id,
+      trialId: claimed!.id,
+      operationKind: "target",
+      maxBaseCostUsd: 0.002,
+      execute: async () => {
+        executions += 1;
+        return { result: "must-not-repeat", actualBaseCostUsd: 0.001 };
+      },
+    }),
+    (error: unknown) => error instanceof TargetExecutionError && error.code === "billing_operation_conflict",
+  );
+  assert.equal(executions, 1);
+});
+
+test("managed operation measured over reserved ceiling records true cost for explicit reconciliation", async () => {
+  const store = new MemorySpectraStore();
+  const { workspaceId, run } = await seedRun(store, { maxCostUsd: 5, cases: 1 });
+  const claimed = await store.claimNextTrial("worker-over-ceiling", 30_000);
+  const billing = fakeBilling();
+  let executions = 0;
+  const result = await chargeManagedOperation({
+    store,
+    billing: billing.client as never,
+    markupBps: 1500,
+    tenantId: "org-over",
+    workspaceId,
+    runId: run.id,
+    trialId: claimed!.id,
+    operationKind: "target",
+    maxBaseCostUsd: 0.002,
+    bounds: { model: "managed-model", maxOutputTokens: 1, maxSteps: 1 },
+    execute: async () => {
+      executions += 1;
+      return { result: "delivered-over", actualBaseCostUsd: 0.003, costSource: "provider_reported" };
+    },
+  });
+  assert.equal(result.result, "delivered-over");
+  assert.equal(result.billedMicroUsd, 0n);
+  assert.equal(result.billing.status, "reconciliation_required");
+  assert.deepEqual(billing.calls.map((call) => call.method), ["reserveCredits"]);
+  const operations = await store.listBillingOperationsForRun(run.id);
+  assert.equal(operations[0]!.status, "reconciliation_required");
+  assert.equal(operations[0]!.actualBaseMicroUsd, "3000");
+  assert.equal(operations[0]!.billedMicroUsd, null);
+  assert.equal(operations[0]!.metadata.reconciliationReason, "actual_cost_exceeds_reserved_ceiling");
+  assert.equal(operations[0]!.metadata.actualBaseMicroUsd, "3000");
+  assert.equal(operations[0]!.metadata.requestedBilledMicroUsd, "3450");
+  assert.equal(operations[0]!.metadata.reservedCeilingMicroUsd, "2300");
+  assert.equal(operations[0]!.metadata.overCeilingMicroUsd, "1150");
+  assert.equal(operations[0]!.metadata.safeChargePolicy, "hold_reservation_no_auto_settle_above_ceiling_until_reconciled");
+  const reloaded = await store.getRun(workspaceId, run.id);
+  assert.equal(reloaded!.billedMicroUsd, "0");
+  assert.equal(reloaded!.reservedBilledMicroUsd, "2300");
+  await assert.rejects(
+    chargeManagedOperation({
+      store,
+      billing: billing.client as never,
+      markupBps: 1500,
+      tenantId: "org-over",
+      workspaceId,
+      runId: run.id,
+      trialId: claimed!.id,
+      operationKind: "target",
+      maxBaseCostUsd: 0.002,
+      execute: async () => {
+        executions += 1;
+        return { result: "must-not-repeat", actualBaseCostUsd: 0.001 };
+      },
+    }),
+    (error: unknown) => error instanceof TargetExecutionError && error.code === "billing_operation_conflict",
+  );
+  assert.equal(executions, 1);
 });
 
 test("insufficient credits hard-stops managed operation without executing", async () => {
@@ -551,7 +746,7 @@ test("run cancellation releases a reserved managed operation without debiting", 
   assert.equal(denied.rejectionReason, "cancelled");
 });
 
-test("managed operation requires explicit ceiling and bounds before spending", async () => {
+test("managed operation requires explicit positive ceiling; bounds metadata is not treated as enforced limits", async () => {
   const store = new MemorySpectraStore();
   const { workspaceId, run } = await seedRun(store, { maxCostUsd: 5, cases: 1 });
   const claimed = await store.claimNextTrial("worker-bounds", 30_000);
@@ -570,9 +765,24 @@ test("managed operation requires explicit ceiling and bounds before spending", a
       bounds: {},
       execute: async () => ({ result: "never", actualBaseCostUsd: 0.001 }),
     }),
-    (error: unknown) => error instanceof TargetExecutionError && ["invalid_budget", "funding_unresolved"].includes(error.code),
+    (error: unknown) => error instanceof TargetExecutionError && error.code === "invalid_budget",
   );
   assert.equal(billing.calls.length, 0);
+  const withoutBounds = await chargeManagedOperation({
+    store,
+    billing: billing.client as never,
+    markupBps: 1500,
+    tenantId: "org-bounds",
+    workspaceId,
+    runId: run.id,
+    trialId: claimed!.id,
+    operationKind: "target",
+    maxBaseCostUsd: 0.002,
+    execute: async () => ({ result: "metadata-only", actualBaseCostUsd: 0.001, costSource: "provider_reported" }),
+  });
+  assert.equal(withoutBounds.billedMicroUsd, 1150n);
+  const operations = await store.listBillingOperationsForRun(run.id);
+  assert.deepEqual(operations[0]!.metadata.bounds, {});
 });
 
 test("managed grader without platform provider is unresolved and never silently free", async () => {
@@ -600,5 +810,228 @@ test("managed grader without platform provider is unresolved and never silently 
     (error: unknown) => error instanceof TargetExecutionError && error.code === "funding_unresolved",
   );
   assert.equal(ran, false);
+  assert.equal(billing.calls.length, 0);
+});
+
+
+test("run budget includes external target analytics cost alongside a managed grader without double counting managed targets", async () => {
+  const store = new MemorySpectraStore();
+  const { workspaceId, run, trials } = await seedRun(store, { maxCostUsd: 0.003, cases: 2 });
+  const billing = fakeBilling();
+  const externalTrial = await store.claimNextTrial("worker-mixed-external", 30_000);
+  assert.ok(externalTrial);
+  const grader = await chargeManagedGraderWithWallet({
+    store,
+    billing: billing.client as never,
+    markupBps: 1500,
+    tenantId: "org-mixed",
+    workspaceId,
+    runId: run.id,
+    trialId: externalTrial!.id,
+    maxBaseCostUsd: 0.002,
+    bounds: { model: "judge", maxSteps: 1 },
+    execute: async () => ({ result: "graded", actualBaseCostUsd: 0.001, costSource: "provider_reported" }),
+  });
+  assert.equal(grader.billedMicroUsd, 1150n);
+  await store.completeTrial({
+    trialId: externalTrial!.id,
+    workerId: "worker-mixed-external",
+    status: "passed",
+    actual: "external target output",
+    grades: [],
+    passed: true,
+    latencyMs: 1,
+    costUsd: 0.0005,
+    error: null,
+    completedAt: new Date().toISOString(),
+    billing: [
+      {
+        operationKind: "target",
+        fundingSource: "external",
+        chargeOwner: "none",
+        credentialSource: "external_http_target",
+        status: "not_billable",
+      },
+      {
+        operationKind: "grader",
+        fundingSource: "spectra_managed",
+        chargeOwner: "spectra",
+        credentialSource: "spectra_managed_grader_provider",
+        reference: grader.billing.reference,
+        status: "settled",
+        billedMicroUsd: "1150",
+      },
+    ],
+  });
+  const nextTrial = await store.claimNextTrial("worker-mixed-next", 30_000);
+  assert.ok(nextTrial);
+  const requestsBefore = billing.calls.length;
+  await assert.rejects(
+    chargeManagedGraderWithWallet({
+      store,
+      billing: billing.client as never,
+      markupBps: 1500,
+      tenantId: "org-mixed",
+      workspaceId,
+      runId: run.id,
+      trialId: nextTrial!.id,
+      graderKey: "next",
+      maxBilledMicroUsd: 1500n,
+      execute: async () => ({ result: "must-not-run", actualBaseCostUsd: 0.0001, costSource: "provider_reported" }),
+    }),
+    (error: unknown) => error instanceof TargetExecutionError && error.code === "run_cost_limit_exceeded",
+  );
+  assert.equal(billing.calls.length, requestsBefore);
+  assert.equal(trials.length, 2);
+
+  // A managed target's base cost is already represented by its marked-up wallet
+  // charge, so its trial.costUsd is not added a second time.
+  const managed = await seedRun(store, { maxCostUsd: 0.0016, cases: 2 });
+  const managedTrial = await store.claimNextTrial("worker-managed-target", 30_000);
+  assert.ok(managedTrial);
+  const targetCharge = await chargeManagedOperation({
+    store,
+    billing: billing.client as never,
+    markupBps: 1500,
+    tenantId: "org-managed-target",
+    workspaceId: managed.workspaceId,
+    runId: managed.run.id,
+    trialId: managedTrial!.id,
+    operationKind: "target",
+    maxBaseCostUsd: 0.001,
+    execute: async () => ({ result: "managed-target", actualBaseCostUsd: 0.001, costSource: "provider_reported" }),
+  });
+  assert.equal(targetCharge.billedMicroUsd, 1150n);
+  await store.completeTrial({
+    trialId: managedTrial!.id,
+    workerId: "worker-managed-target",
+    status: "passed",
+    actual: "managed target output",
+    grades: [],
+    passed: true,
+    latencyMs: 1,
+    costUsd: 0.001,
+    error: null,
+    completedAt: new Date().toISOString(),
+  });
+  const managedNext = await store.claimNextTrial("worker-managed-next", 30_000);
+  assert.ok(managedNext);
+  const second = await chargeManagedGraderWithWallet({
+    store,
+    billing: billing.client as never,
+    markupBps: 1500,
+    tenantId: "org-managed-target",
+    workspaceId: managed.workspaceId,
+    runId: managed.run.id,
+    trialId: managedNext!.id,
+    graderKey: "after-managed-target",
+    maxBilledMicroUsd: 400n,
+    execute: async () => ({ result: "grader-ok", actualBaseCostUsd: 0.0003, costSource: "provider_reported" }),
+  });
+  assert.equal(second.billedMicroUsd, 345n);
+});
+
+test("maxCostUsd is a per-run ceiling and does not become a workspace lifetime cap", async () => {
+  const store = new MemorySpectraStore();
+  const { workspaceId, run } = await seedRun(store, { maxCostUsd: 0.001, cases: 1 });
+  const billing = fakeBilling();
+  const claimed = await store.claimNextTrial("worker-per-run-1", 30_000);
+  assert.ok(claimed);
+  const first = await chargeManagedGraderWithWallet({
+    store,
+    billing: billing.client as never,
+    markupBps: 1500,
+    tenantId: "org-per-run",
+    workspaceId,
+    runId: run.id,
+    trialId: claimed!.id,
+    maxBilledMicroUsd: 1000n,
+    execute: async () => ({ result: "first", actualBaseCostUsd: 0.0008, costSource: "provider_reported" }),
+  });
+  assert.equal(first.billedMicroUsd, 920n);
+  const suite = await store.createSuite({
+    workspaceId,
+    name: "Second suite",
+    cases: [{ id: "case-0", title: "Case", input: "in", expected: "out", grader: { type: "equals" } }],
+    createdBy: null,
+  });
+  const target = (await store.listTargets(workspaceId))[0]!;
+  const { run: secondRun } = await store.createRun({
+    workspaceId,
+    suiteId: suite.id,
+    targetId: target.id,
+    idempotencyKey: null,
+    concurrency: 1,
+    createdBy: "account",
+    createdByEmail: "billing@example.com",
+    createdByName: "Billing",
+  });
+  const secondTrial = await store.claimNextTrial("worker-per-run-2", 30_000);
+  assert.ok(secondTrial && secondTrial.runId === secondRun.id);
+  const second = await chargeManagedGraderWithWallet({
+    store,
+    billing: billing.client as never,
+    markupBps: 1500,
+    tenantId: "org-per-run",
+    workspaceId,
+    runId: secondRun.id,
+    trialId: secondTrial!.id,
+    maxBilledMicroUsd: 1000n,
+    execute: async () => ({ result: "second", actualBaseCostUsd: 0.0008, costSource: "provider_reported" }),
+  });
+  assert.equal(second.billedMicroUsd, 920n);
+});
+
+test("worker fails closed on an unresolved managed grader before provider execution", async () => {
+  const store = new MemorySpectraStore();
+  const account = await store.ensureAccount({
+    issuer: "test",
+    subject: "worker-grader-fail-closed@example.com",
+    email: "worker-grader-fail-closed@example.com",
+    displayName: "Worker Grader",
+  });
+  const workspace = await store.ensurePersonalWorkspace(account.id);
+  const suite = await store.createSuite({
+    workspaceId: workspace.id,
+    name: "Managed grader suite",
+    cases: [{ id: "case-0", title: "Case 0", input: "hi", expected: "hi", grader: { type: "equals" } }],
+    tasks: [
+      {
+        id: "case-0",
+        title: "Case 0",
+        turns: [{ content: "hi" }],
+        graders: [{ type: "llm_rubric", label: "managed judge" }],
+        requirementIds: [],
+      },
+    ],
+    createdBy: account.id,
+  });
+  const target = await store.createTarget({
+    workspaceId: workspace.id,
+    name: "Fixture",
+    kind: "fixture",
+    config: { variant: "good" },
+    createdBy: account.id,
+  });
+  const { run } = await store.createRun({
+    workspaceId: workspace.id,
+    suiteId: suite.id,
+    targetId: target.id,
+    idempotencyKey: null,
+    createdBy: account.id,
+    createdByEmail: account.email,
+    createdByName: account.displayName,
+  });
+  const billing = fakeBilling();
+  const claimed = await runWorkerOnce({
+    store,
+    policy: { allowHttpTargets: false, allowPrivateTargets: false, timeoutMs: 1000 },
+    billing: billing.client as never,
+    markupBps: 1500,
+  });
+  assert.equal(claimed, true);
+  const trials = await store.getTrials(run.id);
+  assert.equal(trials[0]!.status, "error");
+  assert.match(trials[0]!.error ?? "", /grader_funding_unresolved/);
   assert.equal(billing.calls.length, 0);
 });

@@ -542,17 +542,14 @@ export class MemorySpectraStore implements SpectraStore {
       skippedTaskIds: skippedTasks.map((task) => task.taskId),
     };
     // No fixed trial estimate is reserved for external/BYOK targets. The
-    // workspace cost ceiling is checked against committed/reserved wallet
-    // charges and reported external costs only; platform-funded operations
-    // admit their explicit marked-up ceiling atomically in admitBillingOperation.
+    // workspace `maxCostUsd` limit is the public per-run cost ceiling, not a
+    // lifetime workspace cap. Non-free targets are rejected when that ceiling
+    // is zero; managed operations admit their marked-up ceiling atomically in
+    // admitBillingOperation against the run's committed/reserved budget.
     const reservedCostUsd = 0;
     const maxCostMicroUsd = BigInt(Math.round(workspace.limits.maxCostUsd * 1_000_000));
-    const usedMicroUsd = this.billingBudgetUsedForWorkspace(input.workspaceId);
-    if (
-      usedMicroUsd > maxCostMicroUsd ||
-      (target.kind !== "fixture" && usedMicroUsd >= maxCostMicroUsd)
-    ) {
-      throw quotaExceeded(`Workspace cost limit of $${workspace.limits.maxCostUsd} would be exceeded`);
+    if (maxCostMicroUsd <= 0n && target.kind !== "fixture") {
+      throw quotaExceeded(`Run cost limit of $${workspace.limits.maxCostUsd} would be exceeded`);
     }
     const activeBaseline = await this.getActiveBaseline(input.workspaceId, suite.id);
     const concurrency = runConcurrency(input.concurrency);
@@ -1082,6 +1079,7 @@ export class MemorySpectraStore implements SpectraStore {
     );
     const existing = index >= 0 ? entries[index] : undefined;
     const basis = existing?.basis ?? (typeof operation.metadata.basis === "string" ? operation.metadata.basis : undefined);
+    const pricingBasis = typeof operation.metadata.pricingBasis === "string" ? operation.metadata.pricingBasis : undefined;
     const summary: TrialBillingProvenance = {
       operationKind: operation.operationKind,
       fundingSource: operation.fundingSource,
@@ -1093,7 +1091,10 @@ export class MemorySpectraStore implements SpectraStore {
       status: operation.status,
       reservationId: operation.reservationId,
       reservedMicroUsd: operation.reservedMicroUsd,
+      ...(operation.actualBaseMicroUsd ? { actualBaseMicroUsd: operation.actualBaseMicroUsd } : {}),
       ...(operation.billedMicroUsd ? { billedMicroUsd: operation.billedMicroUsd } : {}),
+      ...(pricingBasis ? { pricingBasis } : {}),
+      ...(operation.lastError ? { lastError: operation.lastError } : {}),
       ...(operation.receipt ? { receipt: operation.receipt } : {}),
     };
     if (index >= 0) entries[index] = summary;
@@ -1118,28 +1119,24 @@ export class MemorySpectraStore implements SpectraStore {
 
   private billingBudgetUsedForRun(runId: string): bigint {
     let used = 0n;
-    const trialIdsWithBilling = new Set<string>();
+    // A managed target operation already accounts for its provider cost in
+    // the wallet charge/hold (with markup). Trial.cost_usd is included only
+    // for trials with no managed target operation, so external target
+    // analytics cost is retained alongside a separately managed grader and
+    // managed target cost is never double counted.
+    const trialIdsWithManagedTarget = new Set<string>();
     for (const operation of this.billingOperations.values()) {
       if (operation.runId !== runId) continue;
-      if (operation.trialId) trialIdsWithBilling.add(operation.trialId);
+      if (operation.trialId && operation.operationKind === "target") trialIdsWithManagedTarget.add(operation.trialId);
       used += this.settledOperationMicroUsd(operation);
       used += this.activeOperationMicroUsd(operation);
     }
     for (const trial of this.trials.values()) {
       if (trial.runId !== runId) continue;
-      if (trialIdsWithBilling.has(trial.id)) continue;
+      if (trialIdsWithManagedTarget.has(trial.id)) continue;
       if (typeof trial.costUsd === "number" && Number.isFinite(trial.costUsd) && trial.costUsd > 0) {
         used += BigInt(Math.round(trial.costUsd * 1_000_000));
       }
-    }
-    return used;
-  }
-
-  private billingBudgetUsedForWorkspace(workspaceId: string): bigint {
-    let used = 0n;
-    for (const run of this.runs.values()) {
-      if (run.workspaceId !== workspaceId) continue;
-      used += this.billingBudgetUsedForRun(run.id);
     }
     return used;
   }
@@ -1179,18 +1176,6 @@ export class MemorySpectraStore implements SpectraStore {
         operation: null,
         rejectionReason: "run_cost_limit_exceeded",
         remainingRunMicroUsd: runRemaining.toString(),
-      };
-    }
-    const workspaceUsed = this.billingBudgetUsedForWorkspace(input.workspaceId);
-    const workspaceRemaining = maxCostMicroUsd > workspaceUsed ? maxCostMicroUsd - workspaceUsed : 0n;
-    if (reserved > workspaceRemaining) {
-      return {
-        admitted: false,
-        replayed: false,
-        operation: null,
-        rejectionReason: "workspace_cost_limit_exceeded",
-        remainingRunMicroUsd: runRemaining.toString(),
-        remainingWorkspaceMicroUsd: workspaceRemaining.toString(),
       };
     }
     const timestamp = nowIso();
@@ -1355,10 +1340,21 @@ export class MemorySpectraStore implements SpectraStore {
     return clone(operation);
   }
 
-  async markBillingOperationReconciliationRequired(reference: string, input: { error: string }): Promise<BillingOperationRecord> {
+  async markBillingOperationReconciliationRequired(reference: string, input: {
+    error: string;
+    actualBaseMicroUsd?: string | null;
+    pricingBasis?: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<BillingOperationRecord> {
     const operation = this.requireBillingOperation(reference);
     operation.status = "reconciliation_required";
     operation.lastError = input.error.slice(0, 500);
+    if (input.actualBaseMicroUsd !== undefined) operation.actualBaseMicroUsd = input.actualBaseMicroUsd;
+    operation.metadata = {
+      ...operation.metadata,
+      ...(input.pricingBasis ? { pricingBasis: input.pricingBasis } : {}),
+      ...(input.metadata ?? {}),
+    };
     operation.updatedAt = nowIso();
     this.refreshRunBilling(operation.runId);
     return clone(operation);

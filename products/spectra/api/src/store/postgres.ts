@@ -443,6 +443,7 @@ export class PostgresSpectraStore implements SpectraStore {
       const existing = index >= 0 ? entries[index] : undefined;
       const metadata = operation.metadata && typeof operation.metadata === "object" ? operation.metadata as Record<string, unknown> : {};
       const basis = existing?.basis ?? (typeof metadata.basis === "string" ? metadata.basis : undefined);
+      const pricingBasis = typeof metadata.pricingBasis === "string" ? metadata.pricingBasis : undefined;
       const summary: TrialBillingProvenance = {
         operationKind: operation.operation_kind,
         fundingSource: operation.funding_source,
@@ -454,9 +455,14 @@ export class PostgresSpectraStore implements SpectraStore {
         status: operation.status,
         reservationId: operation.reservation_id ?? null,
         reservedMicroUsd: String(operation.reserved_micro_usd ?? "0"),
+        ...(operation.actual_base_micro_usd !== null && operation.actual_base_micro_usd !== undefined
+          ? { actualBaseMicroUsd: String(operation.actual_base_micro_usd) }
+          : {}),
         ...(operation.billed_micro_usd !== null && operation.billed_micro_usd !== undefined
           ? { billedMicroUsd: String(operation.billed_micro_usd) }
           : {}),
+        ...(pricingBasis ? { pricingBasis } : {}),
+        ...(operation.last_error ? { lastError: String(operation.last_error) } : {}),
         ...(operation.receipt ? { receipt: operation.receipt } : {}),
       };
       if (index >= 0) entries[index] = summary;
@@ -488,38 +494,9 @@ export class PostgresSpectraStore implements SpectraStore {
          WHERE t.run_id = $1 AND t.cost_usd IS NOT NULL
            AND NOT EXISTS (
              SELECT 1 FROM spectra.billing_operations o
-             WHERE o.run_id = t.run_id AND o.trial_id = t.id
+             WHERE o.run_id = t.run_id AND o.trial_id = t.id AND o.operation_kind = 'target'
            )`,
         [runId],
-      )
-    ).rows[0]!;
-    return BigInt(ops.billed ?? "0") + BigInt(ops.reserved ?? "0") + BigInt(external.reported ?? "0");
-  }
-
-  private async billingBudgetUsedForWorkspaceTx(client: PoolClient, workspaceId: string): Promise<bigint> {
-    const ops = (
-      await client.query<Row>(
-        `SELECT
-           COALESCE(SUM(CASE WHEN status='settled' THEN COALESCE(
-             CASE WHEN (receipt->>'chargedMicroUsd') ~ '^[0-9]+$' THEN (receipt->>'chargedMicroUsd')::bigint END,
-             billed_micro_usd, 0) ELSE 0 END), 0)::text AS billed,
-           COALESCE(SUM(CASE WHEN status IN ('reserving','reserved','in_flight','settlement_pending','release_pending','reconciliation_required')
-             THEN reserved_micro_usd ELSE 0 END), 0)::text AS reserved
-         FROM spectra.billing_operations WHERE workspace_id = $1`,
-        [workspaceId],
-      )
-    ).rows[0]!;
-    const external = (
-      await client.query<Row>(
-        `SELECT COALESCE(SUM(ROUND(t.cost_usd * 1000000)), 0)::text AS reported
-         FROM spectra.trials t
-         JOIN spectra.runs r ON r.id = t.run_id
-         WHERE r.workspace_id = $1 AND t.cost_usd IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM spectra.billing_operations o
-             WHERE o.run_id = t.run_id AND o.trial_id = t.id
-           )`,
-        [workspaceId],
       )
     ).rows[0]!;
     return BigInt(ops.billed ?? "0") + BigInt(ops.reserved ?? "0") + BigInt(external.reported ?? "0");
@@ -1036,18 +1013,15 @@ export class PostgresSpectraStore implements SpectraStore {
         if (num(aggregate.runs_today) >= num(workspaceRow.max_runs_per_day)) {
           throw quotaExceeded("Workspace daily run limit reached");
         }
-        // No fixed trial estimate is reserved for external/BYOK targets.
-        // Workspace cost enforcement uses committed/reserved wallet charges
-        // plus reported external costs; managed operations admit their own
-        // explicit marked-up ceiling atomically.
+        // No fixed trial estimate is reserved for external/BYOK targets. The
+        // workspace `max_cost_usd` limit is the public per-run cost ceiling,
+        // not a lifetime workspace cap. Non-free targets are rejected when
+        // that ceiling is zero; managed operations admit their marked-up
+        // ceiling atomically against the run's committed/reserved budget.
         const reservedCostUsd = 0;
         const maxCostMicroUsd = BigInt(Math.round(num(workspaceRow.max_cost_usd) * 1_000_000));
-        const usedMicroUsd = await this.billingBudgetUsedForWorkspaceTx(client, input.workspaceId);
-        if (
-          usedMicroUsd > maxCostMicroUsd ||
-          (target.kind !== "fixture" && usedMicroUsd >= maxCostMicroUsd)
-        ) {
-          throw quotaExceeded(`Workspace cost limit of $${num(workspaceRow.max_cost_usd)} would be exceeded`);
+        if (maxCostMicroUsd <= 0n && target.kind !== "fixture") {
+          throw quotaExceeded(`Run cost limit of $${num(workspaceRow.max_cost_usd)} would be exceeded`);
         }
         const runId = randomUUID();
         const activeBaseline = (
@@ -1500,18 +1474,6 @@ export class PostgresSpectraStore implements SpectraStore {
           remainingRunMicroUsd: runRemaining.toString(),
         };
       }
-      const workspaceUsed = await this.billingBudgetUsedForWorkspaceTx(client, input.workspaceId);
-      const workspaceRemaining = maxCostMicroUsd > workspaceUsed ? maxCostMicroUsd - workspaceUsed : 0n;
-      if (reserved > workspaceRemaining) {
-        return {
-          admitted: false,
-          replayed: false,
-          operation: null,
-          rejectionReason: "workspace_cost_limit_exceeded",
-          remainingRunMicroUsd: runRemaining.toString(),
-          remainingWorkspaceMicroUsd: workspaceRemaining.toString(),
-        };
-      }
       const inserted = (
         await client.query<Row>(
           `INSERT INTO spectra.billing_operations(
@@ -1720,16 +1682,27 @@ export class PostgresSpectraStore implements SpectraStore {
     });
   }
 
-  async markBillingOperationReconciliationRequired(reference: string, input: { error: string }): Promise<BillingOperationRecord> {
+  async markBillingOperationReconciliationRequired(reference: string, input: {
+    error: string;
+    actualBaseMicroUsd?: string | null;
+    pricingBasis?: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<BillingOperationRecord> {
     return transaction(this.pool, async (client) => {
       const row = await this.lockBillingOperationTx(client, reference);
       if (!row) throw notFound("Billing operation");
+      const extra = {
+        ...(input.pricingBasis ? { pricingBasis: input.pricingBasis } : {}),
+        ...(input.metadata ?? {}),
+      };
       const updated = (
         await client.query<Row>(
           `UPDATE spectra.billing_operations
-              SET status = 'reconciliation_required', last_error = $2, updated_at = now()
+              SET status = 'reconciliation_required', last_error = $2,
+                  actual_base_micro_usd = COALESCE($3::bigint, actual_base_micro_usd),
+                  metadata = metadata || $4::jsonb, updated_at = now()
             WHERE reference = $1 RETURNING *`,
-          [reference, input.error.slice(0, 500)],
+          [reference, input.error.slice(0, 500), input.actualBaseMicroUsd ?? null, JSON.stringify(extra)],
         )
       ).rows[0]!;
       await this.refreshRunBillingTx(client, row.run_id);

@@ -195,6 +195,9 @@ function billingSummaryFromOperation(
   operation: BillingOperationRecord,
   fallback: { basis?: string; upstreamChargeReference?: string | null } = {},
 ): TrialBillingProvenance {
+  const pricingBasis = typeof operation.metadata.pricingBasis === "string"
+    ? operation.metadata.pricingBasis
+    : undefined;
   return {
     operationKind: operation.operationKind,
     fundingSource: operation.fundingSource,
@@ -206,7 +209,10 @@ function billingSummaryFromOperation(
     status: operation.status,
     reservationId: operation.reservationId,
     reservedMicroUsd: operation.reservedMicroUsd,
+    ...(operation.actualBaseMicroUsd ? { actualBaseMicroUsd: operation.actualBaseMicroUsd } : {}),
     ...(operation.billedMicroUsd ? { billedMicroUsd: operation.billedMicroUsd } : {}),
+    ...(pricingBasis ? { pricingBasis } : {}),
+    ...(operation.lastError ? { lastError: operation.lastError } : {}),
     ...(operation.receipt ? { receipt: operation.receipt } : {}),
   };
 }
@@ -254,14 +260,27 @@ export interface ExecuteBilledOperationOptions<T> {
   provenance: SpectraCostProvenance;
   /** Credible marked-up maximum for a Spectra-funded operation. */
   maxBilledMicroUsd?: bigint;
-  /** Bound description such as model, maxOutputTokens or maxSteps. */
+  /**
+   * Optional caller-declared execution metadata (for example model,
+   * maxOutputTokens or maxSteps). Stored for audit only; this helper does not
+   * validate or enforce those fields. The reserved marked-up ceiling is the
+   * enforced budget.
+   */
   bounds?: Record<string, unknown>;
   maxRunCostUsd?: number;
   currentRunCostUsd?: number;
   metadata?: Record<string, unknown>;
   onBilling?: (summary: TrialBillingProvenance) => void;
+  /**
+   * Classify an execute() failure. Only `definitive_no_cost` releases the
+   * reservation. The default is `ambiguous`: retain the hold and require
+   * reconciliation because provider delivery or cost may be unknown.
+   */
+  classifyExecutionFailure?: (error: unknown) => BillingExecutionFailureDisposition;
   execute: () => Promise<BilledOperationOutcome<T>>;
 }
+
+export type BillingExecutionFailureDisposition = "definitive_no_cost" | "ambiguous";
 
 export interface ExecuteBilledOperationResult<T> {
   result: T;
@@ -282,6 +301,37 @@ function isPermanentBillingError(error: unknown): boolean {
 
 function finiteCost(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function measuredBaseCostMicroUsd(outcome: BilledOperationOutcome<unknown>): bigint | undefined {
+  if (outcome.actualBaseMicroUsd !== undefined) {
+    return typeof outcome.actualBaseMicroUsd === "bigint" && outcome.actualBaseMicroUsd >= 0n
+      ? outcome.actualBaseMicroUsd
+      : undefined;
+  }
+  if (outcome.actualBaseCostUsd !== undefined) {
+    if (
+      typeof outcome.actualBaseCostUsd !== "number" ||
+      !Number.isFinite(outcome.actualBaseCostUsd) ||
+      outcome.actualBaseCostUsd < 0
+    ) {
+      return undefined;
+    }
+    return usdToMicroUsd(outcome.actualBaseCostUsd);
+  }
+  return undefined;
+}
+
+function classifyExecutionFailureSafely(
+  classifier: ((error: unknown) => BillingExecutionFailureDisposition) | undefined,
+  error: unknown,
+): BillingExecutionFailureDisposition {
+  if (!classifier) return "ambiguous";
+  try {
+    return classifier(error) === "definitive_no_cost" ? "definitive_no_cost" : "ambiguous";
+  } catch {
+    return "ambiguous";
+  }
 }
 
 function assertRunSafetyBudget(input: {
@@ -363,12 +413,6 @@ export async function executeBilledOperation<T>(
     );
   }
   const bounds = options.bounds ?? {};
-  if (!bounds || typeof bounds !== "object" || Object.keys(bounds).length === 0) {
-    throw new TargetExecutionError(
-      "invalid_budget",
-      "Spectra managed operation requires model, output or step ceilings",
-    );
-  }
 
   const store = options.store;
   const billing = options.billing;
@@ -522,30 +566,111 @@ export async function executeBilledOperation<T>(
   try {
     outcome = await options.execute();
   } catch (error) {
-    await store
-      .markBillingOperationReleasePending(reference, { reason: "execution_failed" })
-      .catch(() => undefined);
-    const pending = await store.getBillingOperation(reference).catch(() => null);
-    if (pending) await releaseBillingOperation({ store, billing, operation: pending }).catch(() => undefined);
-    const released = await store.getBillingOperation(reference).catch(() => null);
-    if (released) options.onBilling?.(billingSummaryFromOperation(released));
+    const disposition = classifyExecutionFailureSafely(options.classifyExecutionFailure, error);
+    if (disposition === "definitive_no_cost") {
+      await store
+        .markBillingOperationReleasePending(reference, { reason: "execution_failed_definitive_no_cost" })
+        .catch(() => undefined);
+      const pending = await store.getBillingOperation(reference).catch(() => null);
+      if (pending) await releaseBillingOperation({ store, billing, operation: pending }).catch(() => undefined);
+      const released = await store.getBillingOperation(reference).catch(() => null);
+      if (released) options.onBilling?.(billingSummaryFromOperation(released));
+      throw error;
+    }
+    // A generic failure or timeout can happen after provider delivery. Keep
+    // the reservation hold and require reconciliation instead of releasing
+    // funds or allowing a blind retry of the same operation reference.
+    const reconciliation = await store
+      .markBillingOperationReconciliationRequired(reference, {
+        error: `Ambiguous managed execution outcome after dispatch; hold retained for reconciliation: ${boundedError(error, "execution outcome ambiguous")}`,
+        metadata: {
+          reconciliationReason: "ambiguous_execution_outcome",
+          safeChargePolicy: "hold_reservation_no_auto_release_or_settle_until_reconciled",
+        },
+      })
+      .catch(() => null);
+    const current = reconciliation ?? (await store.getBillingOperation(reference).catch(() => null));
+    if (current) options.onBilling?.(billingSummaryFromOperation(current));
     throw error;
   }
 
-  const actualBaseMicroUsd =
-    outcome.actualBaseMicroUsd !== undefined
-      ? outcome.actualBaseMicroUsd
-      : outcome.actualBaseCostUsd !== undefined
-        ? usdToMicroUsd(outcome.actualBaseCostUsd)
-        : undefined;
-  const requestedBilled =
-    actualBaseMicroUsd !== undefined
-      ? applyMarkupMicroUsd(actualBaseMicroUsd, markupBps)
-      : maxBilled;
-  const cappedBilled = requestedBilled > maxBilled ? maxBilled : requestedBilled;
+  const actualBaseMicroUsd = measuredBaseCostMicroUsd(outcome);
   const upstreamReference = outcome.upstreamChargeReference ?? provenance.upstreamReference ?? null;
+  const reportedCostUsd = finiteCost(outcome.reportedCostUsd ?? outcome.actualBaseCostUsd);
 
-  if (cappedBilled === 0n) {
+  if (actualBaseMicroUsd === undefined) {
+    // A reservation is not a measured cost. Persist the delivered operation as
+    // unresolved with its hold retained; do not fabricate a debit from the
+    // reserved ceiling and do not allow the provider call to be repeated.
+    const reconciliation = await store
+      .markBillingOperationReconciliationRequired(reference, {
+        error: "Provider operation succeeded without measured provider cost; hold retained for reconciliation",
+        pricingBasis: "actual_usage_unavailable",
+        metadata: {
+          reconciliationReason: "actual_cost_missing",
+          pricingBasis: "actual_usage_unavailable",
+          reservedCeilingMicroUsd: maxBilled.toString(),
+          ...(outcome.costSource ? { costSource: outcome.costSource } : {}),
+          ...(outcome.reportedCostUsd !== undefined ? { reportedCostUsd } : {}),
+          ...(upstreamReference ? { upstreamChargeReference: upstreamReference } : {}),
+          safeChargePolicy: "hold_reservation_no_fabricated_debit_until_reconciled",
+        },
+      })
+      .catch(() => null);
+    const current = reconciliation ?? (await store.getBillingOperation(reference).catch(() => null)) ?? operation;
+    const summary = billingSummaryFromOperation(current, {
+      basis: provenance.basis,
+      upstreamChargeReference: upstreamReference,
+    });
+    options.onBilling?.(summary);
+    return {
+      result: outcome.result,
+      billedMicroUsd: 0n,
+      provenance: { ...provenance, ...(upstreamReference ? { upstreamReference } : {}) },
+      billing: summary,
+      reportedCostUsd,
+    };
+  }
+
+  const requestedBilled = applyMarkupMicroUsd(actualBaseMicroUsd, markupBps);
+  if (requestedBilled > maxBilled) {
+    // Never silently cap a measured over-ceiling cost. Record the true cost
+    // and required charge, keep the hold, and require explicit reconciliation.
+    const overCeilingMicroUsd = requestedBilled - maxBilled;
+    const reconciliation = await store
+      .markBillingOperationReconciliationRequired(reference, {
+        error: `Measured provider cost requires ${requestedBilled} micro-USD, exceeding reserved ceiling ${maxBilled} micro-USD; explicit reconciliation required`,
+        actualBaseMicroUsd: actualBaseMicroUsd.toString(),
+        pricingBasis: outcome.costSource ?? "provider_reported",
+        metadata: {
+          reconciliationReason: "actual_cost_exceeds_reserved_ceiling",
+          pricingBasis: outcome.costSource ?? "provider_reported",
+          actualBaseMicroUsd: actualBaseMicroUsd.toString(),
+          requestedBilledMicroUsd: requestedBilled.toString(),
+          reservedCeilingMicroUsd: maxBilled.toString(),
+          overCeilingMicroUsd: overCeilingMicroUsd.toString(),
+          ...(outcome.costSource ? { costSource: outcome.costSource } : {}),
+          ...(upstreamReference ? { upstreamChargeReference: upstreamReference } : {}),
+          safeChargePolicy: "hold_reservation_no_auto_settle_above_ceiling_until_reconciled",
+        },
+      })
+      .catch(() => null);
+    const current = reconciliation ?? (await store.getBillingOperation(reference).catch(() => null)) ?? operation;
+    const summary = billingSummaryFromOperation(current, {
+      basis: provenance.basis,
+      upstreamChargeReference: upstreamReference,
+    });
+    options.onBilling?.(summary);
+    return {
+      result: outcome.result,
+      billedMicroUsd: 0n,
+      provenance: { ...provenance, ...(upstreamReference ? { upstreamReference } : {}) },
+      billing: summary,
+      reportedCostUsd,
+    };
+  }
+
+  if (requestedBilled === 0n) {
     await store
       .markBillingOperationReleasePending(reference, { reason: "zero_cost_operation" })
       .catch(() => undefined);
@@ -561,23 +686,17 @@ export async function executeBilledOperation<T>(
       billedMicroUsd: 0n,
       provenance: { ...provenance, ...(upstreamReference ? { upstreamReference } : {}) },
       billing: summary,
-      reportedCostUsd: finiteCost(outcome.reportedCostUsd ?? outcome.actualBaseCostUsd),
+      reportedCostUsd,
     };
   }
 
-  const pricingBasis =
-    actualBaseMicroUsd !== undefined
-      ? outcome.costSource ?? "provider_reported"
-      : "reserved_ceiling_upper_bound";
+  const pricingBasis = outcome.costSource ?? "provider_reported";
   operation = await store.markBillingOperationSettlementPending(reference, {
-    billedMicroUsd: cappedBilled.toString(),
-    actualBaseMicroUsd: actualBaseMicroUsd !== undefined ? actualBaseMicroUsd.toString() : null,
+    billedMicroUsd: requestedBilled.toString(),
+    actualBaseMicroUsd: actualBaseMicroUsd.toString(),
     pricingBasis,
     metadata: {
       ...(outcome.costSource ? { costSource: outcome.costSource } : {}),
-      ...(requestedBilled > maxBilled
-        ? { cappedAtReservation: true, requestedMicroUsd: requestedBilled.toString() }
-        : {}),
       ...(upstreamReference ? { upstreamChargeReference: upstreamReference } : {}),
     },
   });
@@ -592,10 +711,10 @@ export async function executeBilledOperation<T>(
   options.onBilling?.(summary);
   return {
     result: outcome.result,
-    billedMicroUsd: cappedBilled,
+    billedMicroUsd: requestedBilled,
     provenance: { ...provenance, ...(upstreamReference ? { upstreamReference } : {}) },
     billing: summary,
-    reportedCostUsd: finiteCost(outcome.reportedCostUsd ?? outcome.actualBaseCostUsd),
+    reportedCostUsd,
   };
 }
 
@@ -605,6 +724,9 @@ export async function settleBillingOperation(input: {
   operation: BillingOperationRecord;
 }): Promise<{ settled: boolean; operation: BillingOperationRecord }> {
   const { store, billing, operation } = input;
+  if (operation.status === "reconciliation_required") {
+    return { settled: false, operation };
+  }
   if (!operation.reservationId || !operation.billedMicroUsd) {
     const updated = await store.markBillingOperationReconciliationRequired(operation.reference, {
       error: "Billing operation is missing its reservation or priced amount",
@@ -818,12 +940,14 @@ export interface ChargeTrialWithWalletOptions<T> {
   /** Credible marked-up maximum budget for a Spectra-managed operation. */
   maxBilledMicroUsd?: bigint;
   maxBaseCostUsd?: number;
+  /** Optional caller-declared metadata; not enforced by the billing helper. */
   bounds?: Record<string, unknown>;
   runMaxCostUsd?: number;
   currentRunCostUsd?: number;
   store?: SpectraStore;
   metadata?: Record<string, unknown>;
   onBilling?: (summary: TrialBillingProvenance) => void;
+  classifyExecutionFailure?: (error: unknown) => BillingExecutionFailureDisposition;
   execute: () => Promise<BilledOperationOutcome<T> & { actualCostUsd?: number }>;
 }
 
@@ -869,6 +993,7 @@ export async function chargeTrialWithWallet<T>(
     ...(options.currentRunCostUsd !== undefined ? { currentRunCostUsd: options.currentRunCostUsd } : {}),
     ...(options.metadata ? { metadata: options.metadata } : {}),
     ...(options.onBilling ? { onBilling: options.onBilling } : {}),
+    ...(options.classifyExecutionFailure ? { classifyExecutionFailure: options.classifyExecutionFailure } : {}),
     execute: async () => {
       const result = await options.execute();
       return {
@@ -898,12 +1023,22 @@ export interface ManagedOperationOptions<T> {
   reference?: string;
   maxBilledMicroUsd?: bigint;
   maxBaseCostUsd?: number;
-  bounds: Record<string, unknown>;
+  /** Optional caller-declared metadata; not enforced by the billing helper. */
+  bounds?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
   onBilling?: (summary: TrialBillingProvenance) => void;
+  classifyExecutionFailure?: (error: unknown) => BillingExecutionFailureDisposition;
   execute: () => Promise<BilledOperationOutcome<T>>;
 }
 
+/**
+ * Helper for a future Spectra-owned managed model/grader provider. There is
+ * currently no production Spectra route that invokes this function; the
+ * worker fails closed for non-deterministic managed graders and resolves
+ * targets as external/BYOK rather than Spectra-funded. It still fails closed
+ * unless explicit spectra_managed provenance, a Billing client, durable store
+ * admission and a positive marked-up ceiling are supplied.
+ */
 export async function chargeManagedOperation<T>(
   options: ManagedOperationOptions<T>,
 ): Promise<{
@@ -953,9 +1088,10 @@ export async function chargeManagedOperation<T>(
     reference,
     provenance: managedProvenance,
     ...(maxBilledMicroUsd !== undefined ? { maxBilledMicroUsd } : {}),
-    bounds: options.bounds,
+    ...(options.bounds ? { bounds: options.bounds } : {}),
     ...(options.metadata ? { metadata: options.metadata } : {}),
     ...(options.onBilling ? { onBilling: options.onBilling } : {}),
+    ...(options.classifyExecutionFailure ? { classifyExecutionFailure: options.classifyExecutionFailure } : {}),
     execute: options.execute,
   });
   return {
@@ -967,6 +1103,7 @@ export async function chargeManagedOperation<T>(
   };
 }
 
+/** Helper-only managed grader wrapper; see chargeManagedOperation for current scope. */
 export async function chargeManagedGraderWithWallet<T>(
   options: Omit<ManagedOperationOptions<T>, "operationKind"> & { graderKey?: string },
 ): Promise<{
