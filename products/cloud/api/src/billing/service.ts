@@ -3,6 +3,7 @@ import type { CloudConfig } from "../config.js";
 import { CloudHttpError } from "../http/errors.js";
 import type { CloudStore } from "../store/types.js";
 import { BillingRequestError, type CloudBillingClient } from "./client.js";
+import { assertNexusManagedAdmission } from "../organizations/membership-policy.js";
 
 export function billingHttpError(error: unknown): CloudHttpError {
   if (error instanceof CloudHttpError) return error;
@@ -72,14 +73,8 @@ export async function loadWorkspaceBilling(
 ): Promise<BillingEntitlementSnapshot> {
   if (options.config?.core) {
     const link = await store.getWorkspaceOrganization(workspaceId);
-    if (!link) {
-      throw new CloudHttpError(
-        409,
-        "ORGANIZATION_LINK_REQUIRED",
-        "Link this workspace to an organization before billing activation",
-      );
-    }
-    return ensureWorkspaceBillingAccount(store, billing, workspaceId, link.organizationId);
+    assertNexusManagedAdmission(options.config, link);
+    return ensureWorkspaceBillingAccount(store, billing, workspaceId, link!.organizationId);
   }
   try {
     return await billing.snapshot(workspaceId, options.forceFresh ?? false);
