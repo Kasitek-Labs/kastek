@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { SocialBrandIcon } from "@kasitek-labs/ui/brand";
+import { StatusPill } from "@kasitek-labs/ui/feedback";
 import { Icon } from "@kasitek-labs/ui/icons";
 import {
   channelKindLabel,
@@ -33,22 +34,19 @@ export function ConversationAttentionBadges({
   conversation: ConversationSummary;
   compact?: boolean;
 }) {
-  const items: Array<{ label: string; tone: string; icon: "CircleAlert" | "Clock3" | "MessageSquareText" | "Archive" }> = [];
-  if (conversation.archived) items.push({ label: "Archived", tone: "neutral", icon: "Archive" });
-  if (conversation.unanswered) items.push({ label: "Unanswered", tone: "danger", icon: "CircleAlert" });
-  else if (conversation.awaitingResponse) items.push({ label: "Awaiting", tone: "warning", icon: "Clock3" });
-  if (conversation.hasFailedDelivery) items.push({ label: "Delivery failed", tone: "danger", icon: "CircleAlert" });
-  if (conversation.flagged) items.push({ label: "Flagged", tone: "warning", icon: "MessageSquareText" });
-  if (conversation.needsReview && !conversation.archived) items.push({ label: "Needs review", tone: "info", icon: "Clock3" });
-  if (conversation.reviewed && !conversation.needsReview) items.push({ label: "Reviewed", tone: "success", icon: "MessageSquareText" });
+  const items: Array<{ label: string; tone: "neutral" | "danger" | "warning" | "info" | "success" }> = [];
+  if (conversation.archived) items.push({ label: "Archived", tone: "neutral" });
+  if (conversation.unanswered) items.push({ label: "Unanswered", tone: "danger" });
+  else if (conversation.awaitingResponse) items.push({ label: "Awaiting", tone: "warning" });
+  if (conversation.hasFailedDelivery) items.push({ label: "Delivery failed", tone: "danger" });
+  if (conversation.flagged) items.push({ label: "Flagged", tone: "warning" });
+  if (conversation.needsReview && !conversation.archived) items.push({ label: "Needs review", tone: "info" });
+  if (conversation.reviewed && !conversation.needsReview) items.push({ label: "Reviewed", tone: "success" });
   if (items.length === 0) return null;
   return (
     <span className="conv-badges">
       {items.slice(0, compact ? 2 : items.length).map((item) => (
-        <span key={item.label} className="conv-badge" data-tone={item.tone}>
-          <Icon name={item.icon} size={10} aria-hidden="true" />
-          {item.label}
-        </span>
+        <StatusPill key={item.label} status={item.label} tone={item.tone} label={item.label} />
       ))}
     </span>
   );

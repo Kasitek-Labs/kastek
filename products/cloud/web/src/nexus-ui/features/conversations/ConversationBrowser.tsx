@@ -1,6 +1,8 @@
 import type { ReactNode, RefObject } from "react";
 import { Button } from "@kasitek-labs/ui/button";
 import { Icon } from "@kasitek-labs/ui/icons";
+import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
+import { MarkdownContent } from "../MarkdownContent";
 import { Input } from "@kasitek-labs/ui/input";
 import {
   channelKindLabel,
@@ -41,15 +43,17 @@ function FilterChip({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="sm"
       className={`conv-chip${active ? " active" : ""}`}
       aria-pressed={active}
       onClick={onClick}
     >
       {label}
       {count !== undefined ? <span className="conv-chip-count">{count}</span> : null}
-    </button>
+    </Button>
   );
 }
 
@@ -89,10 +93,9 @@ function ConversationListItem({
 
 function AttachmentRow({ attachment }: { attachment: ConversationAttachment }) {
   const label = attachment.fileName ?? `${attachment.kind} attachment`;
-  const icon = attachment.kind === "image" ? "FileText" : attachment.kind === "audio" ? "FileText" : "Paperclip";
   return (
     <span className="conv-attachment">
-      <Icon name={icon} size={12} aria-hidden="true" />
+      <Icon name="Paperclip" size={12} aria-hidden="true" />
       {attachment.url ? (
         <a href={attachment.url} target="_blank" rel="noopener noreferrer">
           {label}
@@ -134,7 +137,6 @@ function DeliveryLine({
       <span className="conv-delivery" data-tone={tone}>
         <span className="conv-delivery-dot" aria-hidden="true" />
         {label}
-        {delivery?.evidence === "run_state" && message.runId ? "" : ""}
       </span>
       {message.agentVersion !== null ? (
         <span className="conv-msg-meta">v{message.agentVersion}</span>
@@ -173,7 +175,11 @@ function MessageBubble({
           {formatConversationTime(message.createdAt)}
         </span>
       </div>
-      {message.content ? <div className="conv-msg-body">{message.content}</div> : null}
+      {message.content ? (
+        <div className={`conv-msg-body${customer ? "" : " conv-msg-markdown"}`}>
+          {customer ? message.content : <MarkdownContent content={message.content} />}
+        </div>
+      ) : null}
       {message.attachments.length > 0 ? (
         <div className="conv-msg-attachments">
           {message.attachments.map((attachment, index) => (
@@ -237,14 +243,13 @@ function DetailsPanel({
           <Icon name="X" size={14} />
         </Button>
       </div>
-      <dl className="conv-detail-list">
+      <DescriptionList className="conv-detail-list">
         {rows.map(([label, value]) => (
-          <div key={label} className="conv-detail-row">
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
+          <DescriptionListItem key={label} term={label} className="conv-detail-row">
+            {value}
+          </DescriptionListItem>
         ))}
-      </dl>
+      </DescriptionList>
       <div className="conv-cost-box">
         <div className="conv-detail-label">Recorded cost</div>
         <div className="conv-cost-value">{formatUsd(detail.cost.recordedUsd)}</div>
@@ -354,12 +359,9 @@ export function ConversationBrowser({
     !filters.flagged &&
     !filters.review &&
     filters.archived === "active";
-  const hasClientFilters =
-    allActive &&
-    !filters.channelKind &&
-    !filters.channelId &&
-    !filters.status &&
-    !filters.search.trim();
+  const hasActiveFilters = Boolean(
+    !allActive || filters.channelKind || filters.channelId || filters.status || filters.search.trim()
+  );
   const activeCapabilities = detail?.capabilities ?? capabilities;
   const canManage = activeCapabilities?.canManage ?? false;
   const canInspectRuns = activeCapabilities?.canInspectRuns ?? false;
@@ -480,8 +482,8 @@ export function ConversationBrowser({
           <div className="conv-list-status">
             <span>
               {list.updatedAt
-                ? `Updated ${formatConversationTime(new Date(list.updatedAt).toISOString())} · checks every 15s`
-                : "Checks for updates every 15s while visible"}
+                ? `Updated ${formatConversationTime(new Date(list.updatedAt).toISOString())}`
+                : "Updates automatically"}
             </span>
           </div>
         </div>
@@ -502,11 +504,11 @@ export function ConversationBrowser({
               <Icon name="MessagesSquare" size={20} />
               <strong>No conversations found</strong>
               <span>
-                {hasClientFilters
+                {hasActiveFilters
                   ? "No customer conversations match these filters in the selected interval."
                   : "Customer conversations from connected channels will appear here."}
               </span>
-              {!hasClientFilters ? (
+              {hasActiveFilters ? (
                 <Button type="button" variant="outline" size="sm" onClick={onClearFilters}>
                   Clear filters
                 </Button>
@@ -550,7 +552,7 @@ export function ConversationBrowser({
           <div className="conv-pane-state conv-thread-empty">
             <Icon name="MessagesSquare" size={22} />
             <strong>Select a conversation</strong>
-            <span>Choose a thread to read the customer-visible transcript.</span>
+            <span>Choose a conversation from the list.</span>
           </div>
         ) : (
           <>
@@ -646,7 +648,7 @@ export function ConversationBrowser({
             </div>
             {detail && !canManage ? (
               <div className="conv-readonly-note">
-                Read-only view. A sessions:write grant is required to flag, review or archive conversations.
+                Read-only access. Ask a workspace administrator for permission to manage conversations.
               </div>
             ) : null}
             {detailLoading && !detail ? (
@@ -671,8 +673,8 @@ export function ConversationBrowser({
                   <div className="conv-attention-banner">
                     <Icon name="CircleAlert" size={13} aria-hidden="true" />
                     {detail.reviewedAt
-                      ? "Needs review — newer customer activity has arrived since it was last reviewed."
-                      : "Needs review — this conversation has customer activity that hasn't been reviewed yet."}
+                      ? "New activity since the last review."
+                      : "This conversation is ready for review."}
                   </div>
                 ) : null}
                 {messagesError ? (
