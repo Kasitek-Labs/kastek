@@ -51,6 +51,36 @@ function planGross(plan: PlanVersionRow): bigint {
   ).totalMinor;
 }
 
+const GRACE_PERIOD_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+function graceDeadline(now = new Date()): Date {
+  return new Date(now.getTime() + GRACE_PERIOD_DAYS * DAY_MS);
+}
+
+function isManagedProviderSubscription(
+  subscription: Pick<SubscriptionRow, "provider" | "provider_subscription_id">,
+): boolean {
+  return (
+    Boolean(subscription.provider_subscription_id) &&
+    subscription.provider != null &&
+    !subscription.provider_subscription_id!.startsWith(`${subscription.provider}-charge:`)
+  );
+}
+
+// Serializes subscription lifecycle transitions per billing account. The lock
+// is always taken before subscription, checkout, wallet and account row locks
+// so checkout activation, plan assignment, renewal and expiry cannot race into
+// two active subscriptions or cancel a conversion that just completed.
+async function lockSubscriptionLifecycleTx(
+  client: PoolClient,
+  accountId: string,
+): Promise<void> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    `subscription-assign:${accountId}`,
+  ]);
+}
+
 export async function currentSubscription(
   pool: Pool | PoolClient,
   accountId: string,
@@ -170,6 +200,7 @@ export async function activateCheckout(
   }
 
   const activation = await transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, checkout.billing_account_id);
     const locked = await client.query<CheckoutRow>(
       `SELECT ${CHECKOUT_COLUMNS} FROM billing.checkouts WHERE id=$1 FOR UPDATE`,
       [checkout.id],
@@ -206,6 +237,14 @@ export async function activateCheckout(
     }
     if (current.status !== "pending") conflict("Checkout is not pending");
 
+    const previousProviderSubscriptions = await client.query<{
+      provider_subscription_id: string | null;
+    }>(
+      `SELECT provider_subscription_id FROM billing.subscriptions
+        WHERE billing_account_id=$1 AND product_key='kasitek'
+          AND provider=$2 AND provider_subscription_id IS NOT NULL`,
+      [current.billing_account_id, provider.name],
+    );
     const canceled = await client.query<{
       id: string;
       provider_subscription_id: string | null;
@@ -314,16 +353,17 @@ export async function activateCheckout(
         JSON.stringify({ reference: current.reference }),
       ],
     );
-    await grantPlanCredits(
-      client,
-      current.billing_account_id,
-      current.product_key,
-      plan,
-      subscriptionId,
-      periodStart,
-      periodEnd,
-      `plan:${subscriptionId}:${periodStart.toISOString()}`,
-    );
+    if (BigInt(plan.amount_minor) > 0n)
+      await grantPlanCredits(
+        client,
+        current.billing_account_id,
+        current.product_key,
+        plan,
+        subscriptionId,
+        periodStart,
+        periodEnd,
+        `plan:${subscriptionId}:${periodStart.toISOString()}`,
+      );
     if (verification.customerId) {
       const account = await client.query<{ provider_customer_id: string | null }>(
         `SELECT provider_customer_id FROM billing.accounts WHERE id=$1 FOR UPDATE`,
@@ -368,11 +408,13 @@ export async function activateCheckout(
         invoiceId: invoice.id,
         status: "completed" as const,
       },
-      canceledProviderSubscriptions: canceled.rows
+      canceledProviderSubscriptions: previousProviderSubscriptions.rows
         .map((row) => row.provider_subscription_id)
         .filter(
           (code): code is string =>
-            code != null && !code.startsWith(`${provider.name}-charge:`),
+            code != null &&
+            code !== providerSubscriptionId &&
+            !code.startsWith(`${provider.name}-charge:`),
         ),
     };
   });
@@ -570,6 +612,84 @@ export async function grantPlanCredits(
   });
 }
 
+async function assignPlanTx(
+  client: PoolClient,
+  input: {
+    accountId: string;
+    planKey: string;
+    status?: "active" | "trialing";
+    trialDays?: number;
+    periodStart?: Date;
+    periodEnd?: Date;
+    reason: string;
+  },
+): Promise<SubscriptionRow> {
+  const account = await client.query<{ id: string; currency: string }>(
+    `SELECT id, currency FROM billing.accounts WHERE id=$1`,
+    [input.accountId],
+  );
+  if (!account.rows[0]) missing("Billing account not found");
+  const plan = await getActivePlanVersion(client, input.planKey, account.rows[0].currency);
+  const status = input.status ?? "active";
+  const start = input.periodStart ?? new Date();
+  const end =
+    input.periodEnd ??
+    (status === "trialing" && input.trialDays
+      ? new Date(Date.now() + input.trialDays * 86_400_000)
+      : addMonth(start));
+  const canceled = await client.query<{ id: string }>(
+    `UPDATE billing.subscriptions
+        SET status='canceled', canceled_at=now(), cancel_at_period_end=false, updated_at=now()
+      WHERE billing_account_id=$1 AND product_key=$2
+        AND status IN ('trialing','active','past_due','grace')
+      RETURNING id`,
+    [input.accountId, plan.product_key],
+  );
+  for (const previous of canceled.rows)
+    await revokeUnspentPlanCreditsTx(
+      client,
+      input.accountId,
+      plan.product_key,
+      previous.id,
+      "Plan changed",
+    );
+  const subscriptionId = `sub_${randomUUID()}`;
+  const result = await client.query<SubscriptionRow>(
+    `INSERT INTO billing.subscriptions(
+       id, billing_account_id, plan_version_id, product_key, status,
+       current_period_start, current_period_end, trial_ends_at
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+     RETURNING ${SUBSCRIPTION_COLUMNS}`,
+    [
+      subscriptionId,
+      input.accountId,
+      plan.id,
+      plan.product_key,
+      status,
+      start,
+      status === "trialing" ? null : end,
+      status === "trialing" ? end : null,
+    ],
+  );
+  // Free plans carry a one-time starter PROMOTION grant created when the
+  // account is opened. Assigning or falling back to Free must never issue a
+  // repeat PLAN allowance. Paid plans and trials still receive period grants.
+  const isFreePlan = BigInt(plan.amount_minor) <= 0n;
+  if ((status === "active" || status === "trialing") && !isFreePlan)
+    await grantPlanCredits(
+      client,
+      input.accountId,
+      plan.product_key,
+      plan,
+      subscriptionId,
+      start,
+      end,
+      `assigned:${subscriptionId}:${start.toISOString()}`,
+    );
+  await bumpEntitlementRevision(client, input.accountId);
+  return result.rows[0]!;
+}
+
 export async function assignPlan(
   pool: Pool,
   input: {
@@ -587,69 +707,8 @@ export async function assignPlan(
     // account row before wallet mutations. Wallet transactions update
     // billing.accounts last, so account rows must only be locked after the
     // wallet lock order is established.
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      `subscription-assign:${input.accountId}`,
-    ]);
-    const account = await client.query<{ id: string; currency: string }>(
-      `SELECT id, currency FROM billing.accounts WHERE id=$1`,
-      [input.accountId],
-    );
-    if (!account.rows[0]) missing("Billing account not found");
-    const plan = await getActivePlanVersion(client, input.planKey, account.rows[0].currency);
-    const status = input.status ?? "active";
-    const start = input.periodStart ?? new Date();
-    const end =
-      input.periodEnd ??
-      (status === "trialing" && input.trialDays
-        ? new Date(Date.now() + input.trialDays * 86_400_000)
-        : addMonth(start));
-    const canceled = await client.query<{ id: string }>(
-      `UPDATE billing.subscriptions
-          SET status='canceled', canceled_at=now(), cancel_at_period_end=false, updated_at=now()
-        WHERE billing_account_id=$1 AND product_key=$2
-          AND status IN ('trialing','active','past_due','grace')
-        RETURNING id`,
-      [input.accountId, plan.product_key],
-    );
-    for (const previous of canceled.rows)
-      await revokeUnspentPlanCreditsTx(
-        client,
-        input.accountId,
-        plan.product_key,
-        previous.id,
-        "Plan changed",
-      );
-    const subscriptionId = `sub_${randomUUID()}`;
-    const result = await client.query<SubscriptionRow>(
-      `INSERT INTO billing.subscriptions(
-         id, billing_account_id, plan_version_id, product_key, status,
-         current_period_start, current_period_end, trial_ends_at
-       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-       RETURNING ${SUBSCRIPTION_COLUMNS}`,
-      [
-        subscriptionId,
-        input.accountId,
-        plan.id,
-        plan.product_key,
-        status,
-        start,
-        status === "trialing" ? null : end,
-        status === "trialing" ? end : null,
-      ],
-    );
-    if (status === "active" || status === "trialing")
-      await grantPlanCredits(
-        client,
-        input.accountId,
-        plan.product_key,
-        plan,
-        subscriptionId,
-        start,
-        end,
-        `assigned:${subscriptionId}:${start.toISOString()}`,
-      );
-    await bumpEntitlementRevision(client, input.accountId);
-    return result.rows[0]!;
+    await lockSubscriptionLifecycleTx(client, input.accountId);
+    return assignPlanTx(client, input);
   });
 }
 
@@ -840,6 +899,7 @@ export async function cancelSubscription(
   subscriptionId: string,
 ): Promise<{ canceled: boolean; cancelAtPeriodEnd: boolean }> {
   const subscription = await transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, accountId);
     const result = await client.query<SubscriptionRow>(
       `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
         WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek' FOR UPDATE`,
@@ -848,10 +908,9 @@ export async function cancelSubscription(
     if (!result.rows[0]) missing("Subscription not found");
     return result.rows[0];
   });
-  const managedProviderSub =
-    Boolean(subscription.provider_subscription_id) &&
-    subscription.provider != null &&
-    !subscription.provider_subscription_id!.startsWith(`${subscription.provider}-charge:`);
+  if (subscription.status === "canceled")
+    return { canceled: true, cancelAtPeriodEnd: false };
+  const managedProviderSub = isManagedProviderSubscription(subscription);
   if (managedProviderSub && !provider)
     throw new HttpError(
       503,
@@ -863,20 +922,47 @@ export async function cancelSubscription(
       subscription.provider_subscription_id!,
       false,
     );
-  const cancelAtPeriodEnd =
-    Boolean(subscription.current_period_end) &&
-    subscription.status !== "canceled";
-  await transaction(pool, async (client) => {
-    await client.query(
-      `UPDATE billing.subscriptions
-          SET cancel_at_period_end=$2,
-              status=CASE WHEN $2 THEN status ELSE 'canceled' END,
-              canceled_at=CASE WHEN $2 THEN canceled_at ELSE now() END,
-              updated_at=now()
-        WHERE id=$1 AND billing_account_id=$3`,
-      [subscriptionId, cancelAtPeriodEnd, accountId],
+  const cancelAtPeriodEnd = await transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, accountId);
+    const result = await client.query<SubscriptionRow>(
+      `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
+        WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek' FOR UPDATE`,
+      [subscriptionId, accountId],
     );
+    const locked = result.rows[0];
+    if (!locked) missing("Subscription not found");
+    if (locked.status === "canceled") return false;
+    const now = new Date();
+    const cancelAtPeriodEnd =
+      locked.status !== "trialing" &&
+      locked.current_period_end != null &&
+      locked.current_period_end.getTime() > now.getTime();
+    if (cancelAtPeriodEnd) {
+      await client.query(
+        `UPDATE billing.subscriptions
+            SET cancel_at_period_end=true, updated_at=now()
+          WHERE id=$1 AND billing_account_id=$2`,
+        [subscriptionId, accountId],
+      );
+    } else {
+      await client.query(
+        `UPDATE billing.subscriptions
+            SET cancel_at_period_end=false, status='canceled',
+                canceled_at=COALESCE(canceled_at, now()), updated_at=now()
+          WHERE id=$1 AND billing_account_id=$2`,
+        [subscriptionId, accountId],
+      );
+      if (locked.status === "trialing")
+        await revokeUnspentPlanCreditsTx(
+          client,
+          accountId,
+          locked.product_key,
+          locked.id,
+          "Trial canceled",
+        );
+    }
     await bumpEntitlementRevision(client, accountId);
+    return cancelAtPeriodEnd;
   });
   return { canceled: true, cancelAtPeriodEnd };
 }
@@ -888,6 +974,7 @@ export async function reactivateSubscription(
   subscriptionId: string,
 ): Promise<{ reactivated: boolean }> {
   const subscription = await transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, accountId);
     const result = await client.query<SubscriptionRow>(
       `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
         WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek' FOR UPDATE`,
@@ -896,10 +983,17 @@ export async function reactivateSubscription(
     if (!result.rows[0]) missing("Subscription not found");
     return result.rows[0];
   });
-  const managedProviderSub =
-    Boolean(subscription.provider_subscription_id) &&
-    subscription.provider != null &&
-    !subscription.provider_subscription_id!.startsWith(`${subscription.provider}-charge:`);
+  if (subscription.status === "canceled")
+    conflict("Canceled subscriptions cannot be reactivated; start a new checkout");
+  if (!["active", "past_due", "grace"].includes(subscription.status))
+    conflict("Only an active subscription can be reactivated");
+  if (
+    subscription.cancel_at_period_end &&
+    subscription.current_period_end &&
+    subscription.current_period_end.getTime() <= Date.now()
+  )
+    conflict("Subscription period has ended; start a new checkout");
+  const managedProviderSub = isManagedProviderSubscription(subscription);
   if (managedProviderSub && !provider)
     throw new HttpError(
       503,
@@ -907,26 +1001,74 @@ export async function reactivateSubscription(
       "provider_unavailable",
     );
   let nextProviderSubId = subscription.provider_subscription_id;
+  let resumedNewProviderSubId: string | null = null;
   if (managedProviderSub && provider) {
     const resumed = await provider.setSubscriptionEnabled(
       subscription.provider_subscription_id!,
       true,
       { startDate: subscription.current_period_end },
     );
-    if (resumed?.subscriptionId) nextProviderSubId = resumed.subscriptionId;
+    if (resumed?.subscriptionId) {
+      nextProviderSubId = resumed.subscriptionId;
+      if (resumed.subscriptionId !== subscription.provider_subscription_id)
+        resumedNewProviderSubId = resumed.subscriptionId;
+    }
   }
-  await transaction(pool, async (client) => {
-    await client.query(
-      `UPDATE billing.subscriptions
-          SET cancel_at_period_end=false, scheduled_plan_version_id=NULL,
-              canceled_at=NULL, status='active',
-              provider_subscription_id=COALESCE($3, provider_subscription_id),
-              updated_at=now()
-        WHERE id=$1 AND billing_account_id=$2`,
-      [subscriptionId, accountId, nextProviderSubId],
-    );
-    await bumpEntitlementRevision(client, accountId);
-  });
+  try {
+    await transaction(pool, async (client) => {
+      await lockSubscriptionLifecycleTx(client, accountId);
+      const result = await client.query<SubscriptionRow>(
+        `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
+          WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek' FOR UPDATE`,
+        [subscriptionId, accountId],
+      );
+      const locked = result.rows[0];
+      if (!locked) missing("Subscription not found");
+      if (locked.status === "canceled")
+        conflict("Canceled subscriptions cannot be reactivated; start a new checkout");
+      if (!["active", "past_due", "grace"].includes(locked.status))
+        conflict("Only an active subscription can be reactivated");
+      if (
+        locked.cancel_at_period_end &&
+        locked.current_period_end &&
+        locked.current_period_end.getTime() <= new Date().getTime()
+      )
+        conflict("Subscription period has ended; start a new checkout");
+      await client.query(
+        `UPDATE billing.subscriptions
+            SET cancel_at_period_end=false, scheduled_plan_version_id=NULL,
+                canceled_at=NULL,
+                status=CASE WHEN status IN ('past_due','grace') THEN status ELSE 'active' END,
+                provider_subscription_id=COALESCE($3, provider_subscription_id),
+                updated_at=now()
+          WHERE id=$1 AND billing_account_id=$2`,
+        [subscriptionId, accountId, nextProviderSubId],
+      );
+      await bumpEntitlementRevision(client, accountId);
+    });
+  } catch (error) {
+    if (resumedNewProviderSubId && provider) {
+      try {
+        await provider.setSubscriptionEnabled(resumedNewProviderSubId, false);
+      } catch (disableError) {
+        await recordIssue(pool, {
+          billingAccountId: accountId,
+          provider: provider.name,
+          resourceType: "subscription",
+          resourceId: resumedNewProviderSubId,
+          issueType: "provider_subscription_disable_failed",
+          details: {
+            subscriptionId,
+            message:
+              disableError instanceof Error
+                ? disableError.message.slice(0, 500)
+                : "unknown",
+          },
+        });
+      }
+    }
+    throw error;
+  }
   return { reactivated: true };
 }
 
@@ -938,6 +1080,7 @@ export async function scheduleDowngrade(
   targetPlanKey: string,
 ): Promise<{ scheduled: boolean; planKey: string; effectiveAt: string | null }> {
   const { subscription, targetPlan } = await transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, accountId);
     const result = await client.query<SubscriptionRow>(
       `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
         WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek' FOR UPDATE`,
@@ -968,10 +1111,13 @@ export async function scheduleDowngrade(
     return { subscription: sub, targetPlan: target };
   });
 
-  const managedProviderSub =
-    Boolean(subscription.provider_subscription_id) &&
-    subscription.provider != null &&
-    !subscription.provider_subscription_id!.startsWith(`${subscription.provider}-charge:`);
+  const managedProviderSub = isManagedProviderSubscription(subscription);
+  if (managedProviderSub && !provider)
+    throw new HttpError(
+      503,
+      "Payment provider is required to schedule a downgrade on a paid subscription",
+      "provider_unavailable",
+    );
   if (managedProviderSub && provider) {
     await provider.setSubscriptionEnabled(
       subscription.provider_subscription_id!,
@@ -979,7 +1125,17 @@ export async function scheduleDowngrade(
     );
   }
 
-  await transaction(pool, async (client) => {
+  const effectiveAt = await transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, accountId);
+    const result = await client.query<SubscriptionRow>(
+      `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
+        WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek' FOR UPDATE`,
+      [subscriptionId, accountId],
+    );
+    const locked = result.rows[0];
+    if (!locked) missing("Subscription not found");
+    if (!["active", "past_due", "grace"].includes(locked.status))
+      conflict("Only an active subscription can schedule a downgrade");
     await client.query(
       `UPDATE billing.subscriptions
           SET scheduled_plan_version_id=$2,
@@ -989,12 +1145,13 @@ export async function scheduleDowngrade(
       [subscriptionId, targetPlan.id, accountId],
     );
     await bumpEntitlementRevision(client, accountId);
+    return locked.current_period_end?.toISOString() ?? null;
   });
 
   return {
     scheduled: true,
     planKey: targetPlan.plan_key,
-    effectiveAt: subscription.current_period_end?.toISOString() ?? null,
+    effectiveAt,
   };
 }
 
@@ -1005,6 +1162,7 @@ export async function cancelScheduledDowngrade(
   subscriptionId: string,
 ): Promise<{ canceled: boolean }> {
   const subscription = await transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, accountId);
     const result = await client.query<SubscriptionRow>(
       `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
         WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek' FOR UPDATE`,
@@ -1013,31 +1171,77 @@ export async function cancelScheduledDowngrade(
     if (!result.rows[0]) missing("Subscription not found");
     return result.rows[0];
   });
-  const managedProviderSub =
-    Boolean(subscription.provider_subscription_id) &&
-    subscription.provider != null &&
-    !subscription.provider_subscription_id!.startsWith(`${subscription.provider}-charge:`);
+  if (!subscription.scheduled_plan_version_id) return { canceled: true };
+  const managedProviderSub = isManagedProviderSubscription(subscription);
+  if (managedProviderSub && !provider)
+    throw new HttpError(
+      503,
+      "Payment provider is required to cancel a scheduled downgrade",
+      "provider_unavailable",
+    );
   let nextProviderSubId = subscription.provider_subscription_id;
-  if (managedProviderSub && provider && subscription.scheduled_plan_version_id) {
+  let resumedNewProviderSubId: string | null = null;
+  if (managedProviderSub && provider) {
     const resumed = await provider.setSubscriptionEnabled(
       subscription.provider_subscription_id!,
       true,
       { startDate: subscription.current_period_end },
     );
-    if (resumed?.subscriptionId) nextProviderSubId = resumed.subscriptionId;
+    if (resumed?.subscriptionId) {
+      nextProviderSubId = resumed.subscriptionId;
+      if (resumed.subscriptionId !== subscription.provider_subscription_id)
+        resumedNewProviderSubId = resumed.subscriptionId;
+    }
   }
-  await transaction(pool, async (client) => {
-    await client.query(
-      `UPDATE billing.subscriptions
-          SET scheduled_plan_version_id=NULL,
-              cancel_at_period_end=false,
-              provider_subscription_id=COALESCE($3, provider_subscription_id),
-              updated_at=now()
-        WHERE id=$1 AND billing_account_id=$2`,
-      [subscriptionId, accountId, nextProviderSubId],
-    );
-    await bumpEntitlementRevision(client, accountId);
-  });
+  try {
+    await transaction(pool, async (client) => {
+      await lockSubscriptionLifecycleTx(client, accountId);
+      const result = await client.query<SubscriptionRow>(
+        `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
+          WHERE id=$1 AND billing_account_id=$2 AND product_key='kasitek' FOR UPDATE`,
+        [subscriptionId, accountId],
+      );
+      const locked = result.rows[0];
+      if (!locked) missing("Subscription not found");
+      if (
+        !locked.scheduled_plan_version_id ||
+        !["active", "past_due", "grace"].includes(locked.status)
+      )
+        conflict("Scheduled downgrade is no longer active");
+      await client.query(
+        `UPDATE billing.subscriptions
+            SET scheduled_plan_version_id=NULL,
+                cancel_at_period_end=false,
+                provider_subscription_id=COALESCE($3, provider_subscription_id),
+                updated_at=now()
+          WHERE id=$1 AND billing_account_id=$2`,
+        [subscriptionId, accountId, nextProviderSubId],
+      );
+      await bumpEntitlementRevision(client, accountId);
+    });
+  } catch (error) {
+    if (resumedNewProviderSubId && provider) {
+      try {
+        await provider.setSubscriptionEnabled(resumedNewProviderSubId, false);
+      } catch (disableError) {
+        await recordIssue(pool, {
+          billingAccountId: accountId,
+          provider: provider.name,
+          resourceType: "subscription",
+          resourceId: resumedNewProviderSubId,
+          issueType: "provider_subscription_disable_failed",
+          details: {
+            subscriptionId,
+            message:
+              disableError instanceof Error
+                ? disableError.message.slice(0, 500)
+                : "unknown",
+          },
+        });
+      }
+    }
+    throw error;
+  }
   return { canceled: true };
 }
 
@@ -1046,8 +1250,8 @@ export async function applyDueScheduledDowngrades(
   _config: BillingConfig,
   limit = 100,
 ): Promise<number> {
-  const due = await pool.query<{ id: string }>(
-    `SELECT id FROM billing.subscriptions
+  const due = await pool.query<{ id: string; billing_account_id: string }>(
+    `SELECT id, billing_account_id FROM billing.subscriptions
       WHERE scheduled_plan_version_id IS NOT NULL
         AND current_period_end IS NOT NULL
         AND current_period_end <= now()
@@ -1060,6 +1264,7 @@ export async function applyDueScheduledDowngrades(
   for (const row of due.rows) {
     try {
       const changed = await transaction(pool, async (client) => {
+        await lockSubscriptionLifecycleTx(client, row.billing_account_id);
         const locked = await client.query<SubscriptionRow>(
           `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions WHERE id=$1 FOR UPDATE`,
           [row.id],
@@ -1122,6 +1327,59 @@ export async function applyDueScheduledDowngrades(
   return applied;
 }
 
+export async function applyDueCancellations(
+  pool: Pool,
+  limit = 100,
+): Promise<number> {
+  const due = await pool.query<{ id: string; billing_account_id: string }>(
+    `SELECT id, billing_account_id FROM billing.subscriptions
+      WHERE cancel_at_period_end=true
+        AND scheduled_plan_version_id IS NULL
+        AND current_period_end IS NOT NULL
+        AND current_period_end <= now()
+        AND status IN ('active', 'past_due', 'grace')
+      ORDER BY current_period_end
+      LIMIT $1`,
+    [Math.min(500, Math.max(1, limit))],
+  );
+  let applied = 0;
+  for (const row of due.rows) {
+    try {
+      const changed = await transaction(pool, async (client) => {
+        await lockSubscriptionLifecycleTx(client, row.billing_account_id);
+        const locked = await client.query<SubscriptionRow>(
+          `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions WHERE id=$1 FOR UPDATE`,
+          [row.id],
+        );
+        const sub = locked.rows[0];
+        if (
+          !sub ||
+          !sub.cancel_at_period_end ||
+          sub.scheduled_plan_version_id ||
+          !sub.current_period_end ||
+          sub.current_period_end > new Date() ||
+          !["active", "past_due", "grace"].includes(sub.status)
+        )
+          return false;
+        // Keep cancel_at_period_end=true so a late renewal charge can be
+        // honored for its paid period without silently restarting renewal.
+        await client.query(
+          `UPDATE billing.subscriptions
+              SET status='canceled', canceled_at=now(), updated_at=now()
+            WHERE id=$1`,
+          [sub.id],
+        );
+        await bumpEntitlementRevision(client, sub.billing_account_id);
+        return true;
+      });
+      if (changed) applied++;
+    } catch {
+      // A later worker pass retries.
+    }
+  }
+  return applied;
+}
+
 /**
  * A renewal webhook can arrive after the reconciliation poll already advanced the stored period.
  * When that happens the charge covers the stored period, not the one after it, so billing must not
@@ -1156,7 +1414,8 @@ export async function processRecurringCharge(
   if (!event.subscriptionId) return false;
   const subscription = await pool.query<SubscriptionRow>(
     `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions
-      WHERE provider=$1 AND provider_subscription_id=$2`,
+      WHERE provider=$1 AND provider_subscription_id=$2
+      ORDER BY created_at DESC LIMIT 1`,
     [provider.name, event.subscriptionId],
   );
   if (!subscription.rows[0]) return false;
@@ -1183,63 +1442,122 @@ export async function processRecurringCharge(
     });
     return false;
   }
-  if (event.invoiceId) {
-    const existing = await pool.query(
-      `SELECT 1 FROM billing.invoices WHERE provider=$1 AND provider_invoice_id=$2`,
-      [provider.name, event.invoiceId],
-    );
-    if (existing.rowCount) return true;
-  }
-  const period = renewalPeriod({
-    periodStart: current.current_period_start,
-    periodEnd: current.current_period_end,
-  });
-  const periodStart = period.start;
-  const periodEnd = period.end;
-  if (period.recovered)
-    await recordIssue(pool, {
-      billingAccountId: current.billing_account_id,
-      provider: provider.name,
-      resourceType: "subscription",
-      resourceId: current.id,
-      issueType: "renewal_period_recovered",
-      details: {
-        periodStart: periodStart.toISOString(),
-        periodEnd: periodEnd.toISOString(),
-        reference: event.reference,
-      },
-    });
-  const billed = await pool.query(
-    `SELECT 1 FROM billing.invoices WHERE subscription_id=$1 AND period_start=$2`,
-    [current.id, periodStart],
-  );
-  if (billed.rowCount) {
-    // A retry can arrive after the period was already invoiced. It still has to clear a
-    // past-due state; otherwise a recovered payment leaves the workspace read-only.
-    if (current.status === "past_due" || current.grace_ends_at) {
-      await transaction(pool, async (client) => {
-        await client.query(
-          `UPDATE billing.subscriptions
-              SET status='active', grace_ends_at=NULL, cancel_at_period_end=false, updated_at=now()
-            WHERE id=$1`,
-          [current.id],
-        );
-        await bumpEntitlementRevision(client, current.billing_account_id);
-      });
-    }
-    return true;
-  }
-  await transaction(pool, async (client) => {
+  const outcome = await transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, current.billing_account_id);
     const locked = await client.query<SubscriptionRow>(
       `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions WHERE id=$1 FOR UPDATE`,
       [current.id],
     );
-    if (!locked.rows[0]) missing("Subscription not found");
+    const sub = locked.rows[0];
+    if (!sub) missing("Subscription not found");
+    if (
+      sub.status === "canceled" &&
+      !sub.cancel_at_period_end &&
+      !sub.grace_ends_at
+    ) {
+      // Refunds and terminal admin cancellations have already revoked access.
+      // A late provider charge cannot silently resurrect them.
+      await recordIssue(client, {
+        billingAccountId: sub.billing_account_id,
+        provider: provider.name,
+        resourceType: "subscription",
+        resourceId: sub.id,
+        issueType: "renewal_after_terminal_cancellation",
+        details: {
+          reference: event.reference,
+          transactionId: event.transactionId,
+          invoiceId: event.invoiceId,
+        },
+      });
+      return { processed: false };
+    }
+    const now = new Date();
+    const period = renewalPeriod(
+      {
+        periodStart: sub.current_period_start,
+        periodEnd: sub.current_period_end,
+      },
+      now,
+    );
+    const periodStart = period.start;
+    const periodEnd = period.end;
+
+    const existingInvoice = async (): Promise<string | null> => {
+      if (event.invoiceId) {
+        const byInvoice = await client.query<{ id: string }>(
+          `SELECT id FROM billing.invoices
+            WHERE provider=$1 AND provider_invoice_id=$2 LIMIT 1`,
+          [provider.name, event.invoiceId],
+        );
+        if (byInvoice.rows[0]) return byInvoice.rows[0].id;
+      }
+      const byTransaction = await client.query<{ invoice_id: string | null }>(
+        `SELECT invoice_id FROM billing.provider_transactions
+          WHERE provider=$1 AND kind='charge'
+            AND (provider_transaction_id=$2 OR reference=$3)
+          ORDER BY created_at LIMIT 1`,
+        [
+          provider.name,
+          event.transactionId ?? event.reference,
+          event.reference,
+        ],
+      );
+      if (byTransaction.rows[0]?.invoice_id) return byTransaction.rows[0].invoice_id;
+      const byPeriod = await client.query<{ id: string }>(
+        `SELECT id FROM billing.invoices
+          WHERE subscription_id=$1 AND period_start=$2 LIMIT 1`,
+        [sub.id, periodStart],
+      );
+      return byPeriod.rows[0]?.id ?? null;
+    };
+
+    if (await existingInvoice()) {
+      // A retry can arrive after the period was already invoiced. It still has
+      // to clear a past-due state; otherwise a recovered payment leaves the
+      // workspace read-only. Preserve a cancellation requested at period end.
+      if (
+        sub.status === "past_due" ||
+        sub.status === "grace" ||
+        sub.grace_ends_at != null ||
+        sub.status === "canceled"
+      ) {
+        const cancelAtPeriodEnd =
+          sub.status === "canceled"
+            ? !(sub.grace_ends_at != null && !sub.cancel_at_period_end)
+            : sub.cancel_at_period_end;
+        await client.query(
+          `UPDATE billing.subscriptions
+              SET status='active', grace_ends_at=NULL, canceled_at=NULL,
+                  cancel_at_period_end=$2, updated_at=now()
+            WHERE id=$1`,
+          [sub.id, cancelAtPeriodEnd],
+        );
+        await bumpEntitlementRevision(client, sub.billing_account_id);
+      }
+      return { processed: true };
+    }
+    if (period.recovered)
+      await recordIssue(client, {
+        billingAccountId: sub.billing_account_id,
+        provider: provider.name,
+        resourceType: "subscription",
+        resourceId: sub.id,
+        issueType: "renewal_period_recovered",
+        details: {
+          periodStart: periodStart.toISOString(),
+          periodEnd: periodEnd.toISOString(),
+          reference: event.reference,
+        },
+      });
+    const cancelAtPeriodEnd =
+      sub.status === "canceled"
+        ? !(sub.grace_ends_at != null && !sub.cancel_at_period_end)
+        : sub.cancel_at_period_end;
     const invoice = await createInvoiceTx(
       client,
       {
-        billingAccountId: current.billing_account_id,
-        subscriptionId: current.id,
+        billingAccountId: sub.billing_account_id,
+        subscriptionId: sub.id,
         checkoutId: null,
         plan,
         periodStart,
@@ -1255,9 +1573,10 @@ export async function processRecurringCharge(
     await client.query(
       `UPDATE billing.subscriptions
           SET status='active', current_period_start=$2, current_period_end=$3,
-              grace_ends_at=NULL, cancel_at_period_end=false, updated_at=now()
+              grace_ends_at=NULL, cancel_at_period_end=$4, canceled_at=NULL,
+              updated_at=now()
         WHERE id=$1`,
-      [current.id, periodStart, periodEnd],
+      [sub.id, periodStart, periodEnd, cancelAtPeriodEnd],
     );
     await client.query(
       `INSERT INTO billing.provider_transactions(
@@ -1267,14 +1586,14 @@ export async function processRecurringCharge(
        ON CONFLICT (provider, provider_transaction_id) DO NOTHING`,
       [
         `ptx_${randomUUID()}`,
-        current.billing_account_id,
+        sub.billing_account_id,
         provider.name,
         event.transactionId ?? event.reference,
         event.reference,
         expected.toString(),
         plan.currency,
         invoice.id,
-        current.id,
+        sub.id,
         jsonStringify(event),
       ],
     );
@@ -1284,25 +1603,32 @@ export async function processRecurringCharge(
          JOIN billing.credit_accounts c ON c.id = g.account_id
         WHERE c.billing_account_id=$1 AND g.product_key=$2 AND g.source='PLAN'
           AND g.metadata->>'subscriptionId'=$3
-          AND g.ends_at IS NOT NULL
-          AND g.ends_at BETWEEN $4::timestamptz - interval '1 minute' AND $4::timestamptz + interval '1 minute'
+          AND (g.idempotency_key=$4 OR (g.ends_at IS NOT NULL
+            AND g.ends_at BETWEEN $5::timestamptz - interval '1 minute' AND $5::timestamptz + interval '1 minute'))
         LIMIT 1`,
-      [current.billing_account_id, plan.product_key, current.id, periodEnd],
+      [
+        sub.billing_account_id,
+        plan.product_key,
+        sub.id,
+        `plan:${sub.id}:${periodStart.toISOString()}`,
+        periodEnd,
+      ],
     );
     if (!alreadyGranted.rowCount)
       await grantPlanCredits(
         client,
-        current.billing_account_id,
+        sub.billing_account_id,
         plan.product_key,
         plan,
-        current.id,
+        sub.id,
         periodStart,
         periodEnd,
-        `plan:${current.id}:${periodStart.toISOString()}`,
+        `plan:${sub.id}:${periodStart.toISOString()}`,
       );
-    await bumpEntitlementRevision(client, current.billing_account_id);
+    await bumpEntitlementRevision(client, sub.billing_account_id);
+    return { processed: true };
   });
-  return true;
+  return outcome.processed;
 }
 
 export async function processRefund(
@@ -1472,15 +1798,22 @@ export async function processProviderEvent(
       return processRecurringCharge(pool, config, provider, event);
     }
     case "subscription_created": {
-      const existing = await pool.query<{ id: string; billing_account_id: string }>(
-        `SELECT s.id, s.billing_account_id
+      const existing = await pool.query<{
+        id: string;
+        billing_account_id: string;
+        status: string;
+        provider_subscription_id: string | null;
+      }>(
+        `SELECT s.id, s.billing_account_id, s.status, s.provider_subscription_id
            FROM billing.subscriptions s
            JOIN billing.plan_versions v ON v.id=s.plan_version_id
            LEFT JOIN billing.plan_provider_prices pp
              ON pp.plan_version_id=v.id AND pp.provider=$1 AND pp.active=true
           WHERE s.provider=$1 AND s.provider_customer_id=$2
             AND (v.paystack_plan_code=$3 OR pp.external_price_id=$3)
-          ORDER BY s.created_at DESC LIMIT 1`,
+          ORDER BY (s.status IN ('trialing','active','past_due','grace')) DESC,
+                   s.created_at DESC
+          LIMIT 1`,
         [provider.name, event.customerId, event.planCode],
       );
       if (!existing.rows[0]) {
@@ -1494,36 +1827,72 @@ export async function processProviderEvent(
         });
         return false;
       }
-      await pool.query(
-        `UPDATE billing.subscriptions
-            SET provider_subscription_id=$2, status='active', updated_at=now()
-          WHERE id=$1 AND (provider_subscription_id IS NULL OR provider_subscription_id LIKE $3)`,
-        [existing.rows[0].id, event.subscriptionId, `${provider.name}-charge:%`],
-      );
-      await transaction(pool, (client) =>
-        bumpEntitlementRevision(client, existing.rows[0]!.billing_account_id),
-      );
-      return true;
+      const matched = existing.rows[0];
+      return transaction(pool, async (client) => {
+        await lockSubscriptionLifecycleTx(client, matched.billing_account_id);
+        const locked = await client.query<SubscriptionRow>(
+          `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions WHERE id=$1 FOR UPDATE`,
+          [matched.id],
+        );
+        const sub = locked.rows[0];
+        if (!sub) return false;
+        const placeholder =
+          !sub.provider_subscription_id ||
+          sub.provider_subscription_id.startsWith(`${provider.name}-charge:`);
+        if (
+          !placeholder &&
+          sub.provider_subscription_id !== event.subscriptionId
+        ) {
+          await recordIssue(client, {
+            billingAccountId: sub.billing_account_id,
+            provider: provider.name,
+            resourceType: "subscription",
+            resourceId: sub.id,
+            issueType: "subscription_code_mismatch",
+            details: {
+              existingSubscriptionId: sub.provider_subscription_id,
+              receivedSubscriptionId: event.subscriptionId,
+            },
+          });
+          return true;
+        }
+        if (placeholder) {
+          await client.query(
+            `UPDATE billing.subscriptions
+                SET provider_subscription_id=$2,
+                    status=CASE WHEN status='canceled' THEN 'canceled' ELSE 'active' END,
+                    updated_at=now()
+              WHERE id=$1`,
+            [sub.id, event.subscriptionId],
+          );
+          if (sub.status === "canceled")
+            await recordIssue(client, {
+              billingAccountId: sub.billing_account_id,
+              provider: provider.name,
+              resourceType: "subscription",
+              resourceId: sub.id,
+              issueType: "subscription_created_after_cancel",
+              details: { subscriptionId: event.subscriptionId },
+            });
+        }
+        await bumpEntitlementRevision(client, sub.billing_account_id);
+        return true;
+      });
     }
     case "subscription_not_renewing":
-      return updateSubscriptionState(
+      return applyProviderCancellation(
         pool,
         provider.name,
         event.subscriptionId,
-        { cancelAtPeriodEnd: true },
       );
     case "subscription_disabled":
-      return updateSubscriptionState(
+      return applyProviderCancellation(
         pool,
         provider.name,
         event.subscriptionId,
-        { status: "canceled", cancelAtPeriodEnd: false, canceledAt: new Date() },
       );
     case "invoice_payment_failed":
-      return updateSubscriptionState(pool, provider.name, event.subscriptionId, {
-        status: "past_due",
-        graceEndsAt: new Date(Date.now() + 7 * 86_400_000),
-      });
+      return applyPaymentFailure(pool, provider.name, event.subscriptionId);
     case "refund_processed":
       return processRefund(pool, provider, event);
     case "dispute_opened": {
@@ -1599,50 +1968,92 @@ export async function processProviderEvent(
   }
 }
 
-async function updateSubscriptionState(
+async function applyProviderCancellation(
   pool: Pool,
-  provider: string,
+  providerName: string,
   providerSubscriptionId: string,
-  change: {
-    status?: "active" | "past_due" | "canceled";
-    cancelAtPeriodEnd?: boolean;
-    canceledAt?: Date;
-    graceEndsAt?: Date;
-  },
 ): Promise<boolean> {
-  const result = await pool.query(
-    `UPDATE billing.subscriptions
-        SET status=COALESCE($3,status),
-            cancel_at_period_end=COALESCE($4,cancel_at_period_end),
-            canceled_at=COALESCE($5,canceled_at),
-            grace_ends_at=COALESCE($6,grace_ends_at),
-            updated_at=now()
-      WHERE provider=$1 AND provider_subscription_id=$2`,
-    [
-      provider,
-      providerSubscriptionId,
-      change.status ?? null,
-      change.cancelAtPeriodEnd ?? null,
-      change.canceledAt ?? null,
-      change.graceEndsAt ?? null,
-    ],
+  const found = await pool.query<{ id: string; billing_account_id: string }>(
+    `SELECT id, billing_account_id FROM billing.subscriptions
+      WHERE provider=$1 AND provider_subscription_id=$2
+      ORDER BY created_at DESC LIMIT 1`,
+    [providerName, providerSubscriptionId],
   );
-  if ((result.rowCount ?? 0) > 0) {
-    const account = await pool.query<{ billing_account_id: string }>(
-      `SELECT billing_account_id FROM billing.subscriptions
-        WHERE provider=$1 AND provider_subscription_id=$2`,
-      [provider, providerSubscriptionId],
+  if (!found.rows[0]) return false;
+  return transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, found.rows[0]!.billing_account_id);
+    const locked = await client.query<SubscriptionRow>(
+      `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions WHERE id=$1 FOR UPDATE`,
+      [found.rows[0]!.id],
     );
-    if (account.rows[0])
-      await transaction(pool, (client) =>
-        bumpEntitlementRevision(client, account.rows[0]!.billing_account_id),
+    const sub = locked.rows[0];
+    if (!sub) return false;
+    if (sub.status === "canceled") return true;
+    const now = new Date();
+    const periodEndFuture =
+      sub.current_period_end != null &&
+      sub.current_period_end.getTime() > now.getTime();
+    if (periodEndFuture || sub.scheduled_plan_version_id) {
+      // A provider disable/not-renew event after a local cancellation request
+      // must not remove access the customer already paid for. The worker
+      // sweep, or the scheduled downgrade pass, acts at period end.
+      await client.query(
+        `UPDATE billing.subscriptions
+            SET cancel_at_period_end=true, updated_at=now()
+          WHERE id=$1`,
+        [sub.id],
       );
-  }
-  return (result.rowCount ?? 0) > 0;
+    } else {
+      await client.query(
+        `UPDATE billing.subscriptions
+            SET status='canceled', cancel_at_period_end=false,
+                canceled_at=COALESCE(canceled_at, now()), updated_at=now()
+          WHERE id=$1`,
+        [sub.id],
+      );
+    }
+    await bumpEntitlementRevision(client, sub.billing_account_id);
+    return true;
+  });
+}
+
+async function applyPaymentFailure(
+  pool: Pool,
+  providerName: string,
+  providerSubscriptionId: string,
+): Promise<boolean> {
+  const found = await pool.query<{ id: string; billing_account_id: string }>(
+    `SELECT id, billing_account_id FROM billing.subscriptions
+      WHERE provider=$1 AND provider_subscription_id=$2
+      ORDER BY created_at DESC LIMIT 1`,
+    [providerName, providerSubscriptionId],
+  );
+  if (!found.rows[0]) return false;
+  return transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, found.rows[0]!.billing_account_id);
+    const locked = await client.query<SubscriptionRow>(
+      `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions WHERE id=$1 FOR UPDATE`,
+      [found.rows[0]!.id],
+    );
+    const sub = locked.rows[0];
+    if (!sub) return false;
+    if (sub.status === "canceled") return true;
+    const deadline = sub.grace_ends_at ?? graceDeadline(new Date());
+    if (sub.status !== "past_due" || !sub.grace_ends_at) {
+      await client.query(
+        `UPDATE billing.subscriptions
+            SET status='past_due', grace_ends_at=$2, updated_at=now()
+          WHERE id=$1`,
+        [sub.id, deadline],
+      );
+      await bumpEntitlementRevision(client, sub.billing_account_id);
+    }
+    return true;
+  });
 }
 
 export async function recordIssue(
-  pool: Pool,
+  pool: Pool | PoolClient,
   input: {
     billingAccountId: string | null;
     provider: string;
@@ -1678,6 +2089,7 @@ export async function reconcileSubscription(
   pool: Pool,
   provider: BillingProvider,
   subscriptionId: string,
+  config?: BillingConfig,
 ): Promise<{ updated: boolean; status: string }> {
   const subscription = await pool.query<SubscriptionRow>(
     `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions WHERE id=$1`,
@@ -1686,6 +2098,8 @@ export async function reconcileSubscription(
   if (!subscription.rows[0]?.provider_subscription_id)
     return { updated: false, status: "unmanaged" };
   const current = subscription.rows[0];
+  if (current.status === "canceled")
+    return { updated: false, status: "canceled" };
   const verified = await provider.verifySubscription(
     current.provider_subscription_id!,
   );
@@ -1701,41 +2115,217 @@ export async function reconcileSubscription(
     });
     return { updated: false, status: verified.state };
   }
-  await transaction(pool, async (client) => {
+  return transaction(pool, async (client) => {
+    await lockSubscriptionLifecycleTx(client, current.billing_account_id);
+    const locked = await client.query<SubscriptionRow>(
+      `SELECT ${SUBSCRIPTION_COLUMNS} FROM billing.subscriptions WHERE id=$1 FOR UPDATE`,
+      [current.id],
+    );
+    const sub = locked.rows[0];
+    if (!sub) missing("Subscription not found");
+    if (sub.status === "canceled")
+      return { updated: false, status: "canceled" };
+    const now = new Date();
+    let targetStatus: SubscriptionRow["status"] = sub.status;
+    let targetCancel = sub.cancel_at_period_end;
+    let targetGrace = sub.grace_ends_at;
+    let targetCanceledAt = sub.canceled_at;
+    switch (verified.state) {
+      case "active":
+        targetStatus = "active";
+        targetGrace = null;
+        // Preserve a local cancel-at-period-end request while the provider
+        // catches up to the disable.
+        break;
+      case "non-renewing":
+        targetCancel = true;
+        if (sub.status === "past_due" || sub.status === "grace") {
+          targetStatus = sub.status;
+        } else {
+          targetStatus = "active";
+          targetGrace = null;
+        }
+        break;
+      case "attention":
+        targetStatus = "past_due";
+        targetGrace = sub.grace_ends_at ?? graceDeadline(now);
+        break;
+      case "completed":
+      case "cancelled":
+        targetCancel = true;
+        if (
+          sub.current_period_end &&
+          sub.current_period_end.getTime() > now.getTime()
+        ) {
+          if (sub.status === "trialing") targetStatus = "active";
+        } else {
+          targetStatus = "canceled";
+          targetCancel = false;
+          targetCanceledAt = sub.canceled_at ?? now;
+        }
+        break;
+    }
+    const verifiedStart = verified.currentPeriodStart;
+    const verifiedEnd = verified.currentPeriodEnd;
+    const periodStart = verifiedStart ?? sub.current_period_start;
+    const periodEnd = verifiedEnd ?? sub.current_period_end;
+    const periodAdvanced = Boolean(
+      verifiedStart &&
+        verifiedEnd &&
+        (!sub.current_period_end ||
+          (verifiedStart.getTime() >=
+            sub.current_period_end.getTime() - 60_000 &&
+            verifiedEnd.getTime() > sub.current_period_end.getTime())),
+    );
+    if (
+      periodAdvanced &&
+      config &&
+      verifiedStart &&
+      verifiedEnd &&
+      (verified.state === "active" || verified.state === "non-renewing")
+    ) {
+      const plan = await getPlanVersionById(client, sub.plan_version_id);
+      const existingInvoice = await client.query<{ id: string }>(
+        `SELECT id FROM billing.invoices
+          WHERE ($1::text IS NOT NULL AND provider=$2 AND provider_invoice_id=$1)
+             OR (subscription_id=$3 AND period_start=$4)
+          LIMIT 1`,
+        [
+          verified.providerInvoiceId,
+          provider.name,
+          sub.id,
+          verifiedStart,
+        ],
+      );
+      if (!existingInvoice.rows[0]) {
+        const expected = planGross(plan);
+        const invoice = await createInvoiceTx(
+          client,
+          {
+            billingAccountId: sub.billing_account_id,
+            subscriptionId: sub.id,
+            checkoutId: null,
+            plan,
+            periodStart: verifiedStart,
+            periodEnd: verifiedEnd,
+            provider: provider.name,
+            providerInvoiceId: verified.providerInvoiceId,
+            providerTransactionId: `${provider.name}-renewal:${verifiedStart.toISOString()}`,
+            status: "paid",
+            metadata: {
+              recurring: true,
+              renewalRecovered: true,
+              providerInvoiceId: verified.providerInvoiceId,
+            },
+          },
+          config.invoicePrefix,
+        );
+        await client.query(
+          `INSERT INTO billing.provider_transactions(
+             id, billing_account_id, provider, provider_transaction_id, reference,
+             kind, status, amount_minor, currency, invoice_id, subscription_id, payload
+           ) VALUES($1,$2,$3,$4,$5,'charge','succeeded',$6,$7,$8,$9,$10)
+           ON CONFLICT (provider, provider_transaction_id) DO NOTHING`,
+          [
+            `ptx_${randomUUID()}`,
+            sub.billing_account_id,
+            provider.name,
+            `${provider.name}-renewal:${verifiedStart.toISOString()}`,
+            `${provider.name}-renewal:${verifiedStart.toISOString()}`,
+            expected.toString(),
+            plan.currency,
+            invoice.id,
+            sub.id,
+            jsonStringify({
+              recovered: true,
+              providerInvoiceId: verified.providerInvoiceId,
+              periodStart: verifiedStart.toISOString(),
+              periodEnd: verifiedEnd.toISOString(),
+            }),
+          ],
+        );
+        const alreadyGranted = await client.query(
+          `SELECT 1 FROM billing.credit_grants g
+             JOIN billing.credit_accounts c ON c.id = g.account_id
+            WHERE c.billing_account_id=$1 AND g.product_key=$2 AND g.source='PLAN'
+              AND g.metadata->>'subscriptionId'=$3
+              AND (g.idempotency_key=$4 OR (g.ends_at IS NOT NULL
+                AND g.ends_at BETWEEN $5::timestamptz - interval '1 minute' AND $5::timestamptz + interval '1 minute'))
+            LIMIT 1`,
+          [
+            sub.billing_account_id,
+            plan.product_key,
+            sub.id,
+            `plan:${sub.id}:${verifiedStart.toISOString()}`,
+            verifiedEnd,
+          ],
+        );
+        if (!alreadyGranted.rowCount)
+          await grantPlanCredits(
+            client,
+            sub.billing_account_id,
+            plan.product_key,
+            plan,
+            sub.id,
+            verifiedStart,
+            verifiedEnd,
+            `plan:${sub.id}:${verifiedStart.toISOString()}`,
+          );
+      }
+      if (verified.state === "active") {
+        targetStatus = "active";
+        targetGrace = null;
+      }
+      await recordIssue(client, {
+        billingAccountId: sub.billing_account_id,
+        provider: provider.name,
+        resourceType: "subscription",
+        resourceId: sub.id,
+        issueType: "renewal_recovered_by_reconciliation",
+        details: {
+          periodStart: verifiedStart.toISOString(),
+          periodEnd: verifiedEnd.toISOString(),
+          providerInvoiceId: verified.providerInvoiceId,
+        },
+      });
+    }
     await client.query(
       `UPDATE billing.subscriptions
-          SET status=$2, cancel_at_period_end=$3,
-              current_period_start=COALESCE($4,current_period_start),
-              current_period_end=COALESCE($5,current_period_end),
+          SET status=$2, cancel_at_period_end=$3, grace_ends_at=$4,
+              canceled_at=$5,
+              current_period_start=COALESCE($6,current_period_start),
+              current_period_end=COALESCE($7,current_period_end),
               updated_at=now()
         WHERE id=$1`,
       [
-        current.id,
-        normalized.status,
-        normalized.cancelAtPeriodEnd,
-        verified.currentPeriodStart,
-        verified.currentPeriodEnd,
+        sub.id,
+        targetStatus,
+        targetCancel,
+        targetGrace,
+        targetCanceledAt,
+        periodStart,
+        periodEnd,
       ],
     );
     if (
-      normalized.status !== current.status ||
-      verified.currentPeriodEnd?.getTime() !== current.current_period_end?.getTime()
+      normalized.status !== sub.status ||
+      verified.currentPeriodEnd?.getTime() !== sub.current_period_end?.getTime()
     )
-      await recordIssue(pool, {
-        billingAccountId: current.billing_account_id,
+      await recordIssue(client, {
+        billingAccountId: sub.billing_account_id,
         provider: provider.name,
         resourceType: "subscription",
-        resourceId: current.id,
+        resourceId: sub.id,
         issueType: "state_mismatch",
         details: {
-          internalStatus: current.status,
+          internalStatus: sub.status,
           providerState: verified.state,
-          correctedStatus: normalized.status,
+          correctedStatus: targetStatus,
         },
       });
-    await bumpEntitlementRevision(client, current.billing_account_id);
+    await bumpEntitlementRevision(client, sub.billing_account_id);
+    return { updated: true, status: targetStatus };
   });
-  return { updated: true, status: normalized.status };
 }
 
 function internalState(
@@ -1760,7 +2350,11 @@ export async function expireTrialsAndGrace(
   pool: Pool,
   config: BillingConfig,
 ): Promise<{ trialsExpired: number; graceExpired: number }> {
-  const trials = await pool.query<{ id: string; billing_account_id: string; product_key: BillingProduct }>(
+  const trials = await pool.query<{
+    id: string;
+    billing_account_id: string;
+    product_key: BillingProduct;
+  }>(
     `SELECT id, billing_account_id, product_key FROM billing.subscriptions
       WHERE status='trialing' AND trial_ends_at IS NOT NULL AND trial_ends_at<=now()
       LIMIT 100`,
@@ -1768,49 +2362,116 @@ export async function expireTrialsAndGrace(
   let trialsExpired = 0;
   for (const trial of trials.rows) {
     const freePlan = config.freePlanKey;
+    let expired = false;
     if (freePlan) {
       try {
-        await assignPlan(pool, {
-          accountId: trial.billing_account_id,
-          planKey: freePlan,
-          status: "active",
-          reason: "Trial ended",
-        });
-      } catch {
-        await transaction(pool, async (client) => {
-          await client.query(
-            `UPDATE billing.subscriptions SET status='canceled', canceled_at=now(), updated_at=now() WHERE id=$1`,
+        expired = await transaction(pool, async (client) => {
+          await lockSubscriptionLifecycleTx(client, trial.billing_account_id);
+          const locked = await client.query<{
+            status: string;
+            trial_ends_at: Date | null;
+          }>(
+            `SELECT status, trial_ends_at FROM billing.subscriptions
+              WHERE id=$1 FOR UPDATE`,
             [trial.id],
           );
-          await bumpEntitlementRevision(client, trial.billing_account_id);
+          const sub = locked.rows[0];
+          if (
+            !sub ||
+            sub.status !== "trialing" ||
+            !sub.trial_ends_at ||
+            sub.trial_ends_at.getTime() > Date.now()
+          )
+            return false;
+          await assignPlanTx(client, {
+            accountId: trial.billing_account_id,
+            planKey: freePlan,
+            status: "active",
+            reason: "Trial ended",
+          });
+          return true;
         });
+      } catch {
+        expired = false;
       }
-    } else {
-      await transaction(pool, async (client) => {
-        await client.query(
-          `UPDATE billing.subscriptions SET status='canceled', canceled_at=now(), updated_at=now() WHERE id=$1`,
+    }
+    if (!expired) {
+      expired = await transaction(pool, async (client) => {
+        await lockSubscriptionLifecycleTx(client, trial.billing_account_id);
+        const locked = await client.query<{
+          status: string;
+          trial_ends_at: Date | null;
+          product_key: BillingProduct;
+        }>(
+          `SELECT status, trial_ends_at, product_key FROM billing.subscriptions
+            WHERE id=$1 FOR UPDATE`,
           [trial.id],
         );
+        const sub = locked.rows[0];
+        if (
+          !sub ||
+          sub.status !== "trialing" ||
+          !sub.trial_ends_at ||
+          sub.trial_ends_at.getTime() > Date.now()
+        )
+          return false;
+        await client.query(
+          `UPDATE billing.subscriptions
+              SET status='canceled', canceled_at=now(),
+                  cancel_at_period_end=false, updated_at=now()
+            WHERE id=$1`,
+          [trial.id],
+        );
+        await revokeUnspentPlanCreditsTx(
+          client,
+          trial.billing_account_id,
+          sub.product_key,
+          trial.id,
+          "Trial ended",
+        );
         await bumpEntitlementRevision(client, trial.billing_account_id);
+        return true;
       });
     }
-    trialsExpired++;
+    if (expired) trialsExpired++;
   }
   const grace = await pool.query<{ id: string; billing_account_id: string }>(
     `SELECT id, billing_account_id FROM billing.subscriptions
-      WHERE status='past_due' AND grace_ends_at IS NOT NULL AND grace_ends_at<=now()
+      WHERE status IN ('past_due','grace')
+        AND grace_ends_at IS NOT NULL AND grace_ends_at<=now()
       LIMIT 100`,
   );
   let graceExpired = 0;
   for (const subscription of grace.rows) {
-    await transaction(pool, async (client) => {
+    const expired = await transaction(pool, async (client) => {
+      await lockSubscriptionLifecycleTx(client, subscription.billing_account_id);
+      const locked = await client.query<{
+        status: string;
+        grace_ends_at: Date | null;
+      }>(
+        `SELECT status, grace_ends_at FROM billing.subscriptions
+          WHERE id=$1 FOR UPDATE`,
+        [subscription.id],
+      );
+      const sub = locked.rows[0];
+      if (
+        !sub ||
+        !["past_due", "grace"].includes(sub.status) ||
+        !sub.grace_ends_at ||
+        sub.grace_ends_at.getTime() > Date.now()
+      )
+        return false;
       await client.query(
-        `UPDATE billing.subscriptions SET status='canceled', canceled_at=now(), updated_at=now() WHERE id=$1`,
+        `UPDATE billing.subscriptions
+            SET status='canceled', canceled_at=now(),
+                cancel_at_period_end=false, updated_at=now()
+          WHERE id=$1`,
         [subscription.id],
       );
       await bumpEntitlementRevision(client, subscription.billing_account_id);
+      return true;
     });
-    graceExpired++;
+    if (expired) graceExpired++;
   }
   return { trialsExpired, graceExpired };
 }
