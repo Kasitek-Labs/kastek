@@ -27,7 +27,9 @@ test('synthetic PostgreSQL: organization lifecycle, trial idempotency and atomic
  await pool.query(await readFile(new URL('../../database/prisma/migrations/20261023170000_growth_agent_setup/migration.sql',import.meta.url),'utf8'));
  await pool.query('INSERT INTO "User"(id,name,email,"emailVerified") VALUES(\'owner\',\'Owner\',\'owner@example.test\',NOW()),(\'guest\',\'Guest\',\'guest@example.test\',NOW()),(\'wrong\',\'Wrong\',\'wrong@example.test\',NOW())');
  const context={pool,config:readConfig({DATABASE_URL:url})};const org=await createOrg(context,'owner','Synthetic organization','synthetic-org',null);
- assert.equal((await pool.query('SELECT count(*) FROM "GrowthAgentSetup" WHERE "orgId"=$1',[org.id])).rows[0].count,'1');
+ // Legacy Growth agent setup provisioning was retired in f2e6c8479; creating
+ // an organisation must no longer write a GrowthAgentSetup row.
+ assert.equal((await pool.query('SELECT count(*) FROM "GrowthAgentSetup" WHERE "orgId"=$1',[org.id])).rows[0].count,'0');
  assert.equal(org.ownerId,'owner');assert.equal(org.reportingTimezone,'UTC');assert.equal((await pool.query('SELECT role FROM "OrganizationMember" WHERE "orgId"=$1',[org.id])).rows[0].role,'OWNER');
  const record=(await pool.query('SELECT * FROM analytics_outbox')).rows[0];assert.equal(record.contract_name,'core.scope.definition@1');assert.equal(record.envelope.data.scope_external_id,org.id);assert.equal(record.source_stream_key,`organization:${org.id}:scopes`);
  await assert.rejects(requireAdmin(pool,org.id,'wrong'),/Not a member/);await assert.rejects(removeMember(pool,org.id,'owner'),/Cannot remove/);
@@ -48,10 +50,11 @@ test('synthetic PostgreSQL: organization lifecycle, trial idempotency and atomic
  const text=String(messages.at(-1)!.Text);const token=text.match(/\/invite\/([A-Za-z0-9_-]{64})/)?.[1];assert.ok(token);assert.equal((await getInvitationByToken(pool,token))?.email,'new@example.test');
  assert.equal((await pool.query('SELECT COUNT(*) FROM "OrganizationInvitation" WHERE email=\'new@example.test\'')).rows[0].count,'1');
  }finally{await new Promise<void>((resolve,reject)=>sink.close(error=>error?reject(error):resolve()));}
- // A missing setup migration fails atomically rather than creating an organisation without its setup intent.
+ // The retired Growth agent setup table is no longer part of createOrg.
  await pool.query('ALTER TABLE "GrowthAgentSetup" RENAME TO "GrowthAgentSetup_hidden"');
- await assert.rejects(createOrg(context,'owner','Setup rollback','setup-rollback',null),/GrowthAgentSetup/);
- assert.equal((await pool.query('SELECT count(*) FROM "Organization" WHERE slug=\'setup-rollback\'')).rows[0].count,'0');
+ const withoutSetup = await createOrg(context,'owner','No legacy setup','setup-rollback',null);
+ assert.equal(withoutSetup.slug,'setup-rollback');
+ assert.equal((await pool.query('SELECT count(*) FROM "GrowthAgentSetup_hidden"')).rows[0].count,'0');
  await pool.query('ALTER TABLE "GrowthAgentSetup_hidden" RENAME TO "GrowthAgentSetup"');
  // Source-scope failure must roll back Organization and OWNER membership together.
  const setupCount=(await pool.query('SELECT count(*) FROM "GrowthAgentSetup"')).rows[0].count;

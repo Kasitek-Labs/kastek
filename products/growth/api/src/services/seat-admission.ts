@@ -49,6 +49,57 @@ export function growthSeatConfig(): BillingServiceConfig | null {
   return billingServiceConfig(process.env);
 }
 
+/**
+ * Pending local memberships created by invitation acceptance must not
+ * authorize paid access until their active seat admission is delivered.
+ * Legacy rows with no outbox entry remain valid.
+ */
+export async function growthMemberAccessSql(
+  _db: Pool | PoolClient,
+  orgExpr: string,
+  userExpr: string,
+): Promise<string> {
+  if (!growthSeatConfig()) return "TRUE";
+  return `NOT EXISTS (
+    SELECT 1 FROM "BillingSeatOutbox" seat_guard
+     WHERE seat_guard."tenantId"=${orgExpr}
+       AND seat_guard."membershipRef"='growth:member:'||${orgExpr}||':'||${userExpr}
+       AND NOT (seat_guard.action='admit' AND seat_guard.status='active' AND seat_guard."deliveredAt" IS NOT NULL)
+  )`;
+}
+
+async function withGrowthSeatRefLock<T>(
+  pool: Pool,
+  tenantId: string,
+  membershipRef: string,
+  run: (db: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      [`growth-seat:${tenantId}:${membershipRef}`],
+    );
+    const result = await run(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function growthAcceptedInvitationId(row: SeatOutboxRow): string | null {
+  if (row.sourceType !== "member" || row.action !== "admit") return null;
+  const invitationId = row.metadata?.invitationId;
+  return typeof invitationId === "string" && invitationId.length > 0
+    ? invitationId
+    : null;
+}
+
 export async function growthSeatIdentity(
   pool: Pool | PoolClient,
   userId: string,
@@ -64,7 +115,10 @@ export async function growthSeatIdentity(
       "conflict",
       "The member needs an email before seat admission",
     );
-  try {
+  const present = await pool.query<{ present: boolean }>(
+    `SELECT to_regclass('"ExternalIdentity"') IS NOT NULL AS present`,
+  );
+  if (present.rows[0]?.present) {
     const external = await pool.query<{ issuer: string; subject: string }>(
       'SELECT issuer, subject FROM "ExternalIdentity" WHERE "userId"=$1 LIMIT 1',
       [userId],
@@ -75,9 +129,6 @@ export async function growthSeatIdentity(
         subject: external.rows[0].subject,
         email,
       };
-  } catch (error) {
-    // Synthetic Core tests may not create the optional ExternalIdentity table.
-    if ((error as { code?: string }).code !== "42P01") throw error;
   }
   return { email };
 }
@@ -199,10 +250,11 @@ async function loadOutboxRow(
   db: Pool | PoolClient,
   tenantId: string,
   membershipRef: string,
+  lock = false,
 ): Promise<SeatOutboxRow | null> {
   const result = await db.query<SeatOutboxRow>(
     `SELECT ${OUTBOX_COLUMNS} FROM "BillingSeatOutbox"
-      WHERE "tenantId"=$1 AND "membershipRef"=$2`,
+      WHERE "tenantId"=$1 AND "membershipRef"=$2${lock ? " FOR UPDATE" : ""}`,
     [tenantId, membershipRef],
   );
   return result.rows[0] ?? null;
@@ -273,8 +325,51 @@ async function convertToRelease(
   return updated.rows[0] ?? null;
 }
 
+async function rollbackPendingAcceptanceDb(
+  db: Pool | PoolClient,
+  row: SeatOutboxRow,
+  reason: string,
+): Promise<SeatOutboxRow | null> {
+  const invitationId = growthAcceptedInvitationId(row);
+  if (!invitationId) return null;
+  const invite = await db.query<{ role: string }>(
+    `SELECT role::text AS role FROM "OrganizationInvitation"
+      WHERE id=$1 AND "orgId"=$2 FOR UPDATE`,
+    [invitationId, row.tenantId],
+  );
+  const restoredInvite = await db.query(
+    `UPDATE "OrganizationInvitation"
+        SET "acceptedAt"=NULL, "updatedAt"=NOW()
+      WHERE id=$1 AND "orgId"=$2 AND "acceptedAt" IS NOT NULL
+      RETURNING id`,
+    [invitationId, row.tenantId],
+  );
+  const removedMember = await db.query(
+    `DELETE FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2
+      RETURNING id`,
+    [row.tenantId, row.sourceId],
+  );
+  if (!(restoredInvite.rowCount ?? 0) && !(removedMember.rowCount ?? 0))
+    return null;
+  await db.query(
+    `UPDATE "BillingSeatOutbox"
+        SET action='admit', status='pending', role=COALESCE(role,$3),
+            reason=NULL, revision=revision+1, attempts=0,
+            "nextAttemptAt"=NOW(), "deliveredAt"=NULL, "lastError"=NULL,
+            "updatedAt"=NOW()
+      WHERE "tenantId"=$1 AND "membershipRef"=$2
+        AND NOT (action='admit' AND status='pending' AND "deliveredAt" IS NULL)`,
+    [
+      row.tenantId,
+      growthInvitationRef(invitationId),
+      invite.rows[0]?.role ?? row.role,
+    ],
+  );
+  return convertToRelease(db, row, reason);
+}
+
 async function prepareAdmission(
-  pool: Pool,
+  pool: Pool | PoolClient,
   row: SeatOutboxRow,
 ): Promise<
   | { ok: true; identity: BillingSeatIdentity }
@@ -317,44 +412,69 @@ async function prepareAdmission(
 }
 
 async function processOutboxRow(
-  pool: Pool,
+  db: Pool | PoolClient,
   config: BillingServiceConfig,
   initial: SeatOutboxRow,
 ): Promise<GrowthSeatSyncOutcome> {
   let row = initial;
+  let limitOutcome: { limit: string | null; used: string } | null = null;
   if (row.action === "admit") {
     let prepared: Awaited<ReturnType<typeof prepareAdmission>>;
     try {
-      prepared = await prepareAdmission(pool, row);
+      prepared = await prepareAdmission(db, row);
     } catch (error) {
-      await markFailed(pool, row, error);
+      await markFailed(db, row, error);
       return { state: "error", error };
     }
     if (!prepared.ok) {
-      const converted = await convertToRelease(pool, row, prepared.reason);
+      const converted =
+        (growthAcceptedInvitationId(row)
+          ? await rollbackPendingAcceptanceDb(db, row, prepared.reason)
+          : null) ?? (await convertToRelease(db, row, prepared.reason));
       if (!converted) return { state: "noop" };
       row = converted;
     } else {
       try {
-        const result = await admitServiceSeat(pool, config, row.tenantId, {
+        const result = await admitServiceSeat(db, config, row.tenantId, {
           membershipRef: row.membershipRef,
           identity: prepared.identity,
           status: row.status,
           role: row.role,
           metadata: row.metadata,
+          revision: row.revision,
         });
+        if (result.stale) return { state: "noop" };
         if (result.admitted) {
-          await markDelivered(pool, row);
+          await markDelivered(db, row);
           return { state: "admitted", replayed: result.replayed };
         }
-        await markLimitExceeded(pool, row);
-        return {
-          state: "limit_exceeded",
-          limit: result.limit,
-          used: result.used,
-        };
+        if (growthAcceptedInvitationId(row)) {
+          const converted = await rollbackPendingAcceptanceDb(
+            db,
+            row,
+            "admission_rejected",
+          );
+          if (converted) {
+            limitOutcome = { limit: result.limit, used: result.used };
+            row = converted;
+          } else {
+            await markLimitExceeded(db, row);
+            return {
+              state: "limit_exceeded",
+              limit: result.limit,
+              used: result.used,
+            };
+          }
+        } else {
+          await markLimitExceeded(db, row);
+          return {
+            state: "limit_exceeded",
+            limit: result.limit,
+            used: result.used,
+          };
+        }
       } catch (error) {
-        await markFailed(pool, row, error);
+        await markFailed(db, row, error);
         return { state: "error", error };
       }
     }
@@ -363,17 +483,45 @@ async function processOutboxRow(
     const result = await releaseServiceSeat(config, row.tenantId, {
       membershipRef: row.membershipRef,
       reason: row.reason ?? "released",
+      revision: row.revision,
     });
-    await markDelivered(pool, row);
+    if (result?.stale) {
+      return limitOutcome
+        ? { state: "limit_exceeded", ...limitOutcome }
+        : { state: "noop" };
+    }
+    await markDelivered(db, row);
+    if (limitOutcome)
+      return { state: "limit_exceeded", ...limitOutcome };
     return {
       state: "released",
       replayed: result?.replayed ?? true,
       seatReleased: result?.seatReleased ?? false,
     };
   } catch (error) {
-    await markFailed(pool, row, error);
+    await markFailed(db, row, error);
+    if (limitOutcome) return { state: "limit_exceeded", ...limitOutcome };
     return { state: "error", error };
   }
+}
+
+async function processGrowthSeatRefLocked(
+  pool: Pool,
+  config: BillingServiceConfig,
+  tenantId: string,
+  membershipRef: string,
+  options: { requireDue: boolean },
+): Promise<GrowthSeatSyncOutcome> {
+  return withGrowthSeatRefLock(pool, tenantId, membershipRef, async (db) => {
+    const row = await loadOutboxRow(db, tenantId, membershipRef, true);
+    if (!row || row.deliveredAt) return { state: "noop" };
+    if (
+      options.requireDue &&
+      new Date(row.nextAttemptAt).getTime() > Date.now()
+    )
+      return { state: "noop" };
+    return processOutboxRow(db, config, row);
+  });
 }
 
 export async function settleGrowthSeatAdmission(
@@ -383,9 +531,29 @@ export async function settleGrowthSeatAdmission(
 ): Promise<GrowthSeatSyncOutcome> {
   const config = growthSeatConfig();
   if (!config) return { state: "noop" };
-  const row = await loadOutboxRow(pool, tenantId, membershipRef);
-  if (!row || row.deliveredAt) return { state: "noop" };
-  return processOutboxRow(pool, config, row);
+  return processGrowthSeatRefLocked(pool, config, tenantId, membershipRef, {
+    requireDue: false,
+  });
+}
+
+export async function rollbackGrowthPendingAcceptance(
+  pool: Pool,
+  tenantId: string,
+  membershipRef: string,
+  reason: string,
+): Promise<void> {
+  const config = growthSeatConfig();
+  if (!config) return;
+  await withGrowthSeatRefLock(pool, tenantId, membershipRef, async (db) => {
+    const row = await loadOutboxRow(db, tenantId, membershipRef, true);
+    if (!row) return;
+    if (row.action === "admit") {
+      const converted = await rollbackPendingAcceptanceDb(db, row, reason);
+      if (converted) await processOutboxRow(db, config, converted);
+      return;
+    }
+    if (!row.deliveredAt) await processOutboxRow(db, config, row);
+  });
 }
 
 export async function compensateGrowthSeatAdmission(
@@ -396,11 +564,17 @@ export async function compensateGrowthSeatAdmission(
 ): Promise<void> {
   const config = growthSeatConfig();
   if (!config) return;
-  const row = await loadOutboxRow(pool, tenantId, membershipRef);
-  if (!row) return;
-  const converted = await convertToRelease(pool, row, reason);
-  if (!converted) return;
-  await processOutboxRow(pool, config, converted);
+  await withGrowthSeatRefLock(pool, tenantId, membershipRef, async (db) => {
+    const row = await loadOutboxRow(db, tenantId, membershipRef, true);
+    if (!row) return;
+    if (row.action === "release" && row.deliveredAt) return;
+    const converted =
+      row.action === "admit"
+        ? await convertToRelease(db, row, reason)
+        : row;
+    if (!converted) return;
+    await processOutboxRow(db, config, converted);
+  });
 }
 
 export async function cancelGrowthSeatAdmission(
@@ -409,14 +583,19 @@ export async function cancelGrowthSeatAdmission(
   membershipRef: string,
   reason: string,
 ): Promise<void> {
-  if (!growthSeatConfig()) return;
-  await pool.query(
-    `UPDATE "BillingSeatOutbox"
-        SET action='release', reason=$3, "deliveredAt"=NOW(), "lastError"=$3,
-            revision=revision+1, "updatedAt"=NOW()
-      WHERE "tenantId"=$1 AND "membershipRef"=$2 AND "deliveredAt" IS NULL`,
-    [tenantId, membershipRef, reason],
-  );
+  const config = growthSeatConfig();
+  if (!config) return;
+  await withGrowthSeatRefLock(pool, tenantId, membershipRef, async (db) => {
+    const row = await loadOutboxRow(db, tenantId, membershipRef, true);
+    if (!row) return;
+    if (row.action === "release" && row.deliveredAt) return;
+    const converted =
+      row.action === "admit"
+        ? await convertToRelease(db, row, reason)
+        : row;
+    if (!converted) return;
+    await processOutboxRow(db, config, converted);
+  });
 }
 
 export async function processGrowthSeatOutbox(
@@ -426,8 +605,8 @@ export async function processGrowthSeatOutbox(
   const config = growthSeatConfig();
   if (!config) return { processed: 0, outcomes: [] };
   const limit = Math.min(500, Math.max(1, options.limit ?? 100));
-  const rows = await pool.query<SeatOutboxRow>(
-    `SELECT ${OUTBOX_COLUMNS} FROM "BillingSeatOutbox"
+  const rows = await pool.query<{ tenantId: string; membershipRef: string }>(
+    `SELECT "tenantId", "membershipRef" FROM "BillingSeatOutbox"
       WHERE "deliveredAt" IS NULL AND "nextAttemptAt"<=NOW()
         AND ($2::text IS NULL OR "membershipRef"=$2)
       ORDER BY "nextAttemptAt", "createdAt"
@@ -440,7 +619,13 @@ export async function processGrowthSeatOutbox(
     outcome: GrowthSeatSyncOutcome;
   }> = [];
   for (const row of rows.rows) {
-    const outcome = await processOutboxRow(pool, config, row);
+    const outcome = await processGrowthSeatRefLocked(
+      pool,
+      config,
+      row.tenantId,
+      row.membershipRef,
+      { requireDue: true },
+    );
     outcomes.push({
       tenantId: row.tenantId,
       membershipRef: row.membershipRef,

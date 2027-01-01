@@ -11,10 +11,12 @@ import {
   enqueueGrowthSeatAdmission,
   enqueueGrowthSeatRelease,
   growthInvitationRef,
+  growthMemberAccessSql,
   growthMemberRef,
   growthSeatConfig,
   growthSeatIdentity,
   processGrowthSeatOutbox,
+  rollbackGrowthPendingAcceptance,
   settleGrowthSeatAdmission,
   sweepGrowthExpiredInvitations,
   type GrowthSeatSyncOutcome,
@@ -31,8 +33,8 @@ function seatFailure(outcome: GrowthSeatSyncOutcome): never {
 export function slugify(name: string): string { return [...name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'-').split('-').filter(Boolean).join('-')].slice(0,48).join(''); }
 export async function uniqueSlug(pool: Pool, base: string): Promise<string> { let candidate=base;let suffix=2;while((await pool.query('SELECT EXISTS(SELECT 1 FROM "Organization" WHERE slug=$1) AS exists',[candidate])).rows[0].exists){candidate=`${base}-${suffix++}`;}return candidate; }
 export async function getOrg(pool: Pool | PoolClient, id: string): Promise<OrgRow | undefined> { return (await pool.query<OrgRow>(`SELECT ${columns} FROM "Organization" WHERE id=$1`,[id])).rows[0]; }
-export async function listOrgsForUser(pool: Pool,userId: string): Promise<OrgRow[]> { return (await pool.query<OrgRow>(`SELECT o.id,o.name,o.slug,o.logo,o."ownerId",o."reportingTimezone",o."createdAt" AT TIME ZONE 'UTC' AS "createdAt",o."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",m.role::text AS role FROM "Organization" o JOIN "OrganizationMember" m ON m."orgId"=o.id WHERE m."userId"=$1 ORDER BY o."createdAt" ASC`,[userId])).rows; }
-export async function getMemberRole(pool: Pool,orgId: string,userId: string): Promise<string | undefined> { return (await pool.query('SELECT role::text FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2',[orgId,userId])).rows[0]?.role; }
+export async function listOrgsForUser(pool: Pool,userId: string): Promise<OrgRow[]> { const access=await growthMemberAccessSql(pool,'m."orgId"','m."userId"'); return (await pool.query<OrgRow>(`SELECT o.id,o.name,o.slug,o.logo,o."ownerId",o."reportingTimezone",o."createdAt" AT TIME ZONE 'UTC' AS "createdAt",o."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt",m.role::text AS role FROM "Organization" o JOIN "OrganizationMember" m ON m."orgId"=o.id WHERE m."userId"=$1 AND ${access} ORDER BY o."createdAt" ASC`,[userId])).rows; }
+export async function getMemberRole(pool: Pool,orgId: string,userId: string): Promise<string | undefined> { const access=await growthMemberAccessSql(pool,'"OrganizationMember"."orgId"','"OrganizationMember"."userId"'); return (await pool.query(`SELECT role::text FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2 AND ${access}`,[orgId,userId])).rows[0]?.role; }
 export async function requireMember(pool: Pool,orgId: string,userId: string): Promise<string> { const role=await getMemberRole(pool,orgId,userId);if(!role)throw new ApiError(403,'forbidden','Not a member of this organisation');return role; }
 export async function requireAdmin(pool: Pool,orgId: string,userId: string): Promise<void> { if(!['OWNER','ADMIN'].includes(await requireMember(pool,orgId,userId)))throw new ApiError(403,'forbidden','Admin or Owner role required'); }
 export async function requireOwner(pool: Pool,orgId: string,userId: string): Promise<void> { if(await requireMember(pool,orgId,userId)!=='OWNER')throw new ApiError(403,'forbidden','Owner role required'); }
@@ -156,13 +158,12 @@ export async function acceptInvitation(pool: Pool,token: string,userId: string):
   if(accepted.inserted){
    const outcome=await settleGrowthSeatAdmission(pool,accepted.orgId,accepted.memberRef);
    if(outcome.state!=='admitted'&&outcome.state!=='noop'){
-    await transaction(pool,async tx=>{
-     await tx.query('DELETE FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2',[accepted.orgId,userId]);
-     await tx.query('UPDATE "OrganizationInvitation" SET "acceptedAt"=NULL,"updatedAt"=NOW() WHERE id=$1',[accepted.invitationId]);
-     await tx.query(`UPDATE "BillingSeatOutbox" SET action='admit',status='pending',reason=NULL,revision=revision+1,attempts=0,"nextAttemptAt"=NOW(),"deliveredAt"=NULL,"lastError"=NULL,"updatedAt"=NOW() WHERE "tenantId"=$1 AND "membershipRef"=$2`,[accepted.orgId,accepted.invitationRef]);
-    }).catch(()=>undefined);
-    if(outcome.state==='limit_exceeded')await cancelGrowthSeatAdmission(pool,accepted.orgId,accepted.memberRef,'admission_rejected').catch(()=>undefined);
-    else await compensateGrowthSeatAdmission(pool,accepted.orgId,accepted.memberRef,'admission_failed').catch(()=>undefined);
+    await rollbackGrowthPendingAcceptance(
+     pool,
+     accepted.orgId,
+     accepted.memberRef,
+     outcome.state==='limit_exceeded'?'admission_rejected':'admission_failed',
+    ).catch(()=>undefined);
     seatFailure(outcome);
    }
   }

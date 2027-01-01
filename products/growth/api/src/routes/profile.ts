@@ -4,6 +4,7 @@ import type { CoreContext } from '../context.js';
 import { ApiError } from '../error.js';
 import { extractUser, resolveActiveOrgId, type UserRecord } from '../identity/session.js';
 import * as sql from './profile-sql.js';
+import { growthMemberAccessSql } from '../services/seat-admission.js';
 
 interface ProfileInput { name?: string | null; phone?: string | null; image?: string | null }
 interface OnboardingInput { companyName?: string | null; website?: string | null; primaryGoal?: string | null;
@@ -27,8 +28,9 @@ export function cleanBounded(value: string | null | undefined, label: string, li
 async function active(request: FastifyRequest, context: CoreContext) {
   const user = await extractUser(request, context);
   const orgId = await resolveActiveOrgId(request, context, user.id);
+  const access = await growthMemberAccessSql(context.pool, 'm."orgId"', 'm."userId"');
   const member = await context.pool.query<{ role: string }>(
-    'SELECT role::text FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2', [orgId, user.id]);
+    `SELECT m.role::text AS role FROM "OrganizationMember" m WHERE m."orgId"=$1 AND m."userId"=$2 AND ${access}`, [orgId, user.id]);
   const role = member.rows[0]?.role;
   if (!role) throw new ApiError(403, 'forbidden', 'Not a member of this organisation');
   return { user, orgId, role };

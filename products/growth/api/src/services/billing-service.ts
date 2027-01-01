@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type {
   BillingCheckoutResult,
   BillingCheckoutVerification,
@@ -104,7 +104,7 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 export async function ensureBillingAccount(
-  pool: Pool,
+  pool: Pool | PoolClient,
   config: BillingServiceConfig,
   orgId: string,
   product: BillingProduct = "growth",
@@ -158,7 +158,7 @@ function snapshotCacheKey(product: BillingProduct, orgId: string): string {
 }
 
 export async function getBillingSnapshot(
-  pool: Pool,
+  pool: Pool | PoolClient,
   config: BillingServiceConfig,
   orgId: string,
   force = false,
@@ -584,7 +584,7 @@ export async function createServiceCreditPackCheckout(
 }
 
 export async function admitServiceSeat(
-  pool: Pool,
+  pool: Pool | PoolClient,
   config: BillingServiceConfig,
   orgId: string,
   input: Omit<BillingSeatAdmissionInput, "tenantId">,

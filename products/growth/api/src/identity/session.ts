@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import type { CoreContext } from '../context.js';
 import { ApiError } from '../error.js';
 import { providerRequest, setting, unauthorized } from './provider.js';
+import { growthMemberAccessSql } from '../services/seat-admission.js';
 export const USER_SESSION_COOKIE = 'kasitek_session';
 export const ACTIVE_ORG_COOKIE = 'kasitek_active_org';
 export const ACTIVE_ORG_HEADER = 'x-kasitek-org-id';
@@ -186,13 +187,14 @@ export async function resolveActiveOrgId(
   const headerOrg = requestedOrgId(request);
   const cookieOrg = activeOrgCookie(request);
   const preferred = headerOrg ?? cookieOrg;
+  const allowed = await growthMemberAccessSql(context.pool, 'm."orgId"', 'm."userId"');
   const result = preferred
     ? await context.pool.query<{ orgId: string }>(
-        'SELECT "orgId" FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2',
+        `SELECT m."orgId" FROM "OrganizationMember" m WHERE m."orgId"=$1 AND m."userId"=$2 AND ${allowed}`,
         [preferred, userId],
       )
     : await context.pool.query<{ orgId: string }>(
-        'SELECT m."orgId" FROM "OrganizationMember" m JOIN "Organization" o ON o.id=m."orgId" WHERE m."userId"=$1 ORDER BY o."createdAt" ASC LIMIT 1',
+        `SELECT m."orgId" FROM "OrganizationMember" m JOIN "Organization" o ON o.id=m."orgId" WHERE m."userId"=$1 AND ${allowed} ORDER BY o."createdAt" ASC LIMIT 1`,
         [userId],
       );
   if (!result.rows[0])

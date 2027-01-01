@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { BillingEntitlementSnapshot } from "@kasitek-labs/contracts";
 import type { Pool } from "pg";
+import { growthMemberAccessSql } from "./seat-admission.js";
 
 /**
  * Internal identity-to-organisation contract consumed by KasiTek products
@@ -113,11 +114,12 @@ export async function listIdentitiesOrganisations(
   );
   const userId = identity.rows[0]?.userId;
   if (!userId) return [];
+  const access = await growthMemberAccessSql(pool, 'm."orgId"', 'm."userId"');
   const rows = await pool.query<{ id: string; name: string; role: string }>(
     `SELECT o.id, o.name, m.role::text AS role
        FROM "Organization" o
        JOIN "OrganizationMember" m ON m."orgId" = o.id
-      WHERE m."userId" = $1
+      WHERE m."userId" = $1 AND ${access}
       ORDER BY o.id`,
     [userId],
   );

@@ -1,15 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { readConfig } from "../src/config.js";
 import { registerOrganizationRoutes } from "../src/routes/orgs.js";
 import {
+  enqueueGrowthSeatAdmission,
+  enqueueGrowthSeatRelease,
   processGrowthSeatOutbox,
   reconcileGrowthSeats,
 } from "../src/services/seat-admission.js";
@@ -32,6 +37,10 @@ async function startBilling(limit: number) {
     releaseCalls: [] as Array<Record<string, unknown>>,
     holders: new Map<string, { id: string; email: string | null; status: "active" | "released" }>(),
     memberships: new Map<string, { id: string; holderId: string; status: "active" | "pending" | "released" }>(),
+    revisions: new Map<string, { revision: number; action: "admit" | "release" }>(),
+    forceLimitRefs: new Set<string>(),
+    onAdmit: null as null | ((body: Record<string, unknown>) => Promise<void> | void),
+    onRelease: null as null | ((body: Record<string, unknown>) => Promise<void> | void),
     failAdmit: false,
     failRelease: false,
   };
@@ -64,9 +73,44 @@ async function startBilling(limit: number) {
     if (url.pathname === "/internal/seats/admit") {
       if (state.failAdmit) return send({ error: "billing service unavailable" }, 503);
       state.admitCalls.push(body);
+      if (state.onAdmit) await state.onAdmit(body);
       const ref = String(body.membershipRef ?? "");
       const identity = (body.identity ?? {}) as Record<string, unknown>;
       const status = body.status === "pending" ? "pending" : "active";
+      const revision =
+        typeof body.revision === "number" ? body.revision : null;
+      const held = state.revisions.get(ref);
+      if (revision !== null && held) {
+        if (held.revision > revision)
+          return send({
+            admitted: false,
+            replayed: false,
+            stale: true,
+            seatId: null,
+            identityKey: keyFor(identity),
+            membershipId: null,
+            status: null,
+            limit: String(limit),
+            used: String(used()),
+            remaining: "0",
+            rejectionReason: null,
+          });
+        if (held.revision === revision && held.action !== "admit")
+          return send({ error: "seat revision conflict" }, 409);
+      }
+      if (state.forceLimitRefs.has(ref) && status === "active")
+        return send({
+          admitted: false,
+          replayed: false,
+          seatId: null,
+          identityKey: keyFor(identity),
+          membershipId: null,
+          status: null,
+          limit: String(limit),
+          used: String(limit),
+          remaining: "0",
+          rejectionReason: "limit_exceeded",
+        });
       const existing = state.memberships.get(ref);
       let holder = existing
         ? state.holders.get(existing.holderId)
@@ -114,6 +158,8 @@ async function startBilling(limit: number) {
         status,
       };
       state.memberships.set(ref, membership);
+      if (revision !== null)
+        state.revisions.set(ref, { revision, action: "admit" });
       return send({
         admitted: true,
         replayed: existing?.status === status,
@@ -130,9 +176,34 @@ async function startBilling(limit: number) {
     if (url.pathname === "/internal/seats/release") {
       if (state.failRelease) return send({ error: "billing service unavailable" }, 503);
       state.releaseCalls.push(body);
+      if (state.onRelease) await state.onRelease(body);
       const ref = String(body.membershipRef ?? "");
+      const revision =
+        typeof body.revision === "number" ? body.revision : null;
+      const held = state.revisions.get(ref);
+      if (revision !== null && held) {
+        if (held.revision > revision) {
+          const current = state.memberships.get(ref);
+          return send({
+            released: false,
+            replayed: false,
+            stale: true,
+            seatId: current?.holderId ?? null,
+            membershipId: current?.id ?? null,
+            membershipStatus: current?.status ?? "released",
+            seatReleased: false,
+            limit: String(limit),
+            used: String(used()),
+            remaining: String(Math.max(0, limit - used())),
+          });
+        }
+        if (held.revision === revision && held.action !== "release")
+          return send({ error: "seat revision conflict" }, 409);
+      }
       const existing = state.memberships.get(ref);
-      if (!existing)
+      if (!existing) {
+        if (revision !== null)
+          state.revisions.set(ref, { revision, action: "release" });
         return send({
           released: false,
           replayed: true,
@@ -144,6 +215,7 @@ async function startBilling(limit: number) {
           used: String(used()),
           remaining: String(Math.max(0, limit - used())),
         });
+      }
       const replayed = existing.status === "released";
       existing.status = "released";
       const stillActive = [...state.memberships.values()].some(
@@ -153,6 +225,8 @@ async function startBilling(limit: number) {
       );
       const holder = state.holders.get(existing.holderId);
       if (holder && !stillActive) holder.status = "released";
+      if (revision !== null)
+        state.revisions.set(ref, { revision, action: "release" });
       return send({
         released: !replayed,
         replayed,
@@ -593,7 +667,17 @@ async function setupGrowthSeatFixture(limit: number) {
       await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
       await admin.end().catch(() => undefined);
     };
-    return { pool, billing, mail, call, ownerToken, inviteeToken, cleanup };
+    return {
+      pool,
+      billing,
+      mail,
+      call,
+      ownerToken,
+      inviteeToken,
+      schema,
+      databaseUrl: databaseUrl!,
+      cleanup,
+    };
   } catch (error) {
     await app?.close().catch(() => undefined);
     await billing.close();
@@ -725,6 +809,572 @@ test(
         1,
       );
     } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+const tsxBin = fileURLToPath(
+  new URL("../node_modules/.bin/tsx", import.meta.url),
+);
+function spawnGrowthFixture(
+  script: string,
+  env: Record<string, string>,
+): ChildProcess {
+  return spawn(
+    tsxBin,
+    [fileURLToPath(new URL(`./fixtures/${script}`, import.meta.url))],
+    {
+      cwd: process.cwd(),
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    },
+  );
+}
+function killChildTree(child: ChildProcess | undefined): void {
+  if (!child?.pid) return;
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+function waitChild(child: ChildProcess): Promise<{
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}> {
+  return new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    child.once("error", reject);
+    child.once("exit", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+async function waitUntil(
+  check: () => Promise<boolean>,
+  timeoutMs = 3000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("condition was not met before timeout");
+}
+async function waitBriefly(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+test(
+  "a delayed admission racing member removal converges to a released seat",
+  { skip },
+  async () => {
+    const f = await setupGrowthSeatFixture(3);
+    try {
+      const created = await f.call("POST", "/api/orgs", f.ownerToken, {
+        name: "Ordering Org",
+        slug: "ordering-org",
+        logo: null,
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const orgId = created.json().org.id as string;
+      const invited = await f.call(
+        "POST",
+        `/api/orgs/${orgId}/invitations`,
+        f.ownerToken,
+        { email: "invitee@example.test", role: "MEMBER" },
+      );
+      assert.equal(invited.statusCode, 201, invited.body);
+      const inviteText = f.mail.messages.at(-1)!.Text;
+      const inviteToken = inviteText.match(/\/invite\/([A-Za-z0-9_-]+)/)?.[1];
+      assert.ok(inviteToken);
+      const memberRef = `growth:member:${orgId}:invitee-user`;
+      let admitArrived!: () => void;
+      const arrived = new Promise<void>((resolve) => {
+        admitArrived = resolve;
+      });
+      let admitGate!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        admitGate = resolve;
+      });
+      f.billing.state.onAdmit = async (body) => {
+        if (body.membershipRef === memberRef && body.status === "active") {
+          admitArrived();
+          await gate;
+        }
+      };
+      const acceptPromise = f.call(
+        "POST",
+        `/api/invitations/${inviteToken}/accept`,
+        f.inviteeToken,
+      );
+      await arrived;
+      const removePromise = f.call(
+        "DELETE",
+        `/api/orgs/${orgId}/members/invitee-user`,
+        f.ownerToken,
+      );
+      await Promise.race([
+        (async () => {
+          await waitUntil(async () => {
+            const releaseCall = f.billing.state.releaseCalls.find(
+              (call) => call.membershipRef === memberRef,
+            );
+            if (!releaseCall) return false;
+            return f.billing.state.memberships.get(memberRef)?.status === "released";
+          });
+        })(),
+        waitBriefly(250),
+      ]);
+      admitGate();
+      const [acceptResult, removeResult] = await Promise.all([
+        acceptPromise,
+        removePromise,
+      ]);
+      assert.equal(removeResult.statusCode, 200, removeResult.body);
+      assert.equal(acceptResult.statusCode, 200, acceptResult.body);
+      const member = await f.pool.query(
+        `SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+        [orgId],
+      );
+      assert.equal(member.rowCount, 0);
+      const outbox = await f.pool.query<{
+        action: string;
+        delivered_at: Date | null;
+        revision: number;
+      }>(
+        `SELECT action, "deliveredAt" AS delivered_at, revision
+           FROM "BillingSeatOutbox" WHERE "membershipRef"=$1`,
+        [memberRef],
+      );
+      assert.equal(outbox.rows[0]?.action, "release");
+      assert.ok(outbox.rows[0]?.delivered_at);
+      const membership = f.billing.state.memberships.get(memberRef);
+      assert.ok(!membership || membership.status === "released");
+      assert.equal(
+        [...f.billing.state.holders.values()].filter(
+          (holder) => holder.status === "active",
+        ).length,
+        1,
+      );
+      const admitCall = f.billing.state.admitCalls.find(
+        (call) => call.membershipRef === memberRef && call.status === "active",
+      );
+      const releaseCall = f.billing.state.releaseCalls.find(
+        (call) => call.membershipRef === memberRef,
+      );
+      assert.ok(admitCall);
+      assert.ok(releaseCall);
+      assert.ok(
+        Number(releaseCall.revision) > Number(admitCall.revision),
+        `release revision ${String(releaseCall.revision)} must follow admit revision ${String(admitCall.revision)}`,
+      );
+    } finally {
+      f.billing.state.onAdmit = null;
+      await f.cleanup();
+    }
+  },
+);
+
+test(
+  "a delayed release racing member readmission converges to an active holder",
+  { skip },
+  async () => {
+    const f = await setupGrowthSeatFixture(3);
+    try {
+      const created = await f.call("POST", "/api/orgs", f.ownerToken, {
+        name: "Inverse Ordering Org",
+        slug: "inverse-ordering-org",
+        logo: null,
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const orgId = created.json().org.id as string;
+      const firstInvite = await f.call(
+        "POST",
+        `/api/orgs/${orgId}/invitations`,
+        f.ownerToken,
+        { email: "invitee@example.test", role: "MEMBER" },
+      );
+      assert.equal(firstInvite.statusCode, 201, firstInvite.body);
+      const firstToken = f.mail.messages
+        .at(-1)!
+        .Text.match(/\/invite\/([A-Za-z0-9_-]+)/)?.[1];
+      assert.ok(firstToken);
+      const accepted = await f.call(
+        "POST",
+        `/api/invitations/${firstToken}/accept`,
+        f.inviteeToken,
+      );
+      assert.equal(accepted.statusCode, 200, accepted.body);
+      const memberRef = `growth:member:${orgId}:invitee-user`;
+
+      let releaseArrived!: () => void;
+      const arrived = new Promise<void>((resolve) => {
+        releaseArrived = resolve;
+      });
+      let releaseGate!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        releaseGate = resolve;
+      });
+      f.billing.state.onRelease = async (body) => {
+        if (body.membershipRef === memberRef) {
+          releaseArrived();
+          await gate;
+        }
+      };
+      const removePromise = f.call(
+        "DELETE",
+        `/api/orgs/${orgId}/members/invitee-user`,
+        f.ownerToken,
+      );
+      await arrived;
+
+      const secondInvite = await f.call(
+        "POST",
+        `/api/orgs/${orgId}/invitations`,
+        f.ownerToken,
+        { email: "invitee@example.test", role: "MEMBER" },
+      );
+      assert.equal(secondInvite.statusCode, 201, secondInvite.body);
+      const secondToken = f.mail.messages
+        .at(-1)!
+        .Text.match(/\/invite\/([A-Za-z0-9_-]+)/)?.[1];
+      assert.ok(secondToken);
+      const reacceptPromise = f.call(
+        "POST",
+        `/api/invitations/${secondToken}/accept`,
+        f.inviteeToken,
+      );
+      await Promise.race([
+        waitUntil(async () =>
+          f.billing.state.admitCalls.some(
+            (call) =>
+              call.membershipRef === memberRef &&
+              call.status === "active" &&
+              typeof call.revision === "number" &&
+              call.revision >= 3,
+          ),
+        ),
+        waitBriefly(250),
+      ]);
+      releaseGate();
+      const [removeResult, reacceptResult] = await Promise.all([
+        removePromise,
+        reacceptPromise,
+      ]);
+      assert.equal(removeResult.statusCode, 200, removeResult.body);
+      assert.equal(reacceptResult.statusCode, 200, reacceptResult.body);
+      const member = await f.pool.query(
+        `SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+        [orgId],
+      );
+      assert.equal(member.rowCount, 1);
+      const outbox = await f.pool.query<{
+        action: string;
+        delivered_at: Date | null;
+      }>(
+        `SELECT action, "deliveredAt" AS delivered_at
+           FROM "BillingSeatOutbox" WHERE "membershipRef"=$1`,
+        [memberRef],
+      );
+      assert.equal(outbox.rows[0]?.action, "admit");
+      assert.ok(outbox.rows[0]?.delivered_at);
+      const membership = f.billing.state.memberships.get(memberRef);
+      assert.equal(membership?.status, "active");
+      const holder = f.billing.state.holders.get(membership?.holderId ?? "");
+      assert.equal(holder?.status, "active");
+      const releaseCall = f.billing.state.releaseCalls.find(
+        (call) => call.membershipRef === memberRef,
+      );
+      const latestAdmit = [...f.billing.state.admitCalls]
+        .reverse()
+        .find(
+          (call) =>
+            call.membershipRef === memberRef && call.status === "active",
+        );
+      assert.ok(releaseCall);
+      assert.ok(latestAdmit);
+      assert.ok(
+        Number(latestAdmit.revision) > Number(releaseCall.revision),
+        `readmit revision ${String(latestAdmit.revision)} must follow release revision ${String(releaseCall.revision)}`,
+      );
+    } finally {
+      f.billing.state.onRelease = null;
+      await f.cleanup();
+    }
+  },
+);
+
+test(
+  "a crashed invitation acceptance cannot authorize paid access and background denial restores the invitation durably",
+  { skip },
+  async () => {
+    const f = await setupGrowthSeatFixture(3);
+    let child: ChildProcess | undefined;
+    try {
+      const created = await f.call("POST", "/api/orgs", f.ownerToken, {
+        name: "Crash Org",
+        slug: "crash-org",
+        logo: null,
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const orgId = created.json().org.id as string;
+      const invited = await f.call(
+        "POST",
+        `/api/orgs/${orgId}/invitations`,
+        f.ownerToken,
+        { email: "invitee@example.test", role: "MEMBER" },
+      );
+      assert.equal(invited.statusCode, 201, invited.body);
+      const invitationId = invited.json().invitation.id as string;
+      const inviteToken = f.mail.messages
+        .at(-1)!
+        .Text.match(/\/invite\/([A-Za-z0-9_-]+)/)?.[1];
+      assert.ok(inviteToken);
+      const memberRef = `growth:member:${orgId}:invitee-user`;
+      let arrivedResolve!: () => void;
+      const arrived = new Promise<void>((resolve) => {
+        arrivedResolve = resolve;
+      });
+      let releaseServer!: () => void;
+      const serverGate = new Promise<void>((resolve) => {
+        releaseServer = resolve;
+      });
+      f.billing.state.onAdmit = async (body) => {
+        if (body.membershipRef === memberRef && body.status === "active") {
+          arrivedResolve();
+          await serverGate;
+        }
+      };
+      child = spawnGrowthFixture("accept-invitation-child.ts", {
+        CHILD_DATABASE_URL: f.databaseUrl,
+        CHILD_SCHEMA: f.schema,
+        CHILD_INVITE_TOKEN: inviteToken,
+        CHILD_USER_ID: "invitee-user",
+      });
+      await Promise.race([
+        arrived,
+        waitChild(child).then((result) => {
+          throw new Error(
+            `child exited before seat admit: ${result.stderr || result.stdout}`,
+          );
+        }),
+      ]);
+      await waitUntil(async () => {
+        const rows = await f.pool.query(
+          `SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+          [orgId],
+        );
+        return rows.rowCount === 1;
+      });
+      killChildTree(child);
+      await once(child, "exit");
+      child = undefined;
+      releaseServer();
+      f.billing.state.onAdmit = null;
+
+      const denied = await f.call(
+        "GET",
+        `/api/orgs/${orgId}`,
+        f.inviteeToken,
+      );
+      assert.equal(denied.statusCode, 403, denied.body);
+      const listed = await f.call("GET", "/api/orgs", f.inviteeToken);
+      assert.equal(listed.statusCode, 200, listed.body);
+      assert.equal(
+        (listed.json().orgs as Array<{ id: string }>).some(
+          (org) => org.id === orgId,
+        ),
+        false,
+      );
+
+      f.billing.state.forceLimitRefs.add(memberRef);
+      await processGrowthSeatOutbox(f.pool, { membershipRef: memberRef });
+      const member = await f.pool.query(
+        `SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+        [orgId],
+      );
+      assert.equal(member.rowCount, 0);
+      const invitation = await f.pool.query<{
+        accepted_at: Date | null;
+        revoked_at: Date | null;
+      }>(
+        `SELECT "acceptedAt" AS accepted_at, "revokedAt" AS revoked_at
+           FROM "OrganizationInvitation" WHERE id=$1`,
+        [invitationId],
+      );
+      assert.equal(invitation.rows[0]?.accepted_at, null);
+      assert.equal(invitation.rows[0]?.revoked_at, null);
+      const invitationOutbox = await f.pool.query<{
+        action: string;
+        status: string;
+        delivered_at: Date | null;
+      }>(
+        `SELECT action, status, "deliveredAt" AS delivered_at
+           FROM "BillingSeatOutbox" WHERE "tenantId"=$1 AND "membershipRef"=$2`,
+        [orgId, `growth:invitation:${invitationId}`],
+      );
+      assert.equal(invitationOutbox.rows[0]?.action, "admit");
+      assert.equal(invitationOutbox.rows[0]?.status, "pending");
+      assert.equal(invitationOutbox.rows[0]?.delivered_at, null);
+      const memberOutbox = await f.pool.query<{
+        action: string;
+        delivered_at: Date | null;
+      }>(
+        `SELECT action, "deliveredAt" AS delivered_at
+           FROM "BillingSeatOutbox" WHERE "tenantId"=$1 AND "membershipRef"=$2`,
+        [orgId, memberRef],
+      );
+      assert.equal(memberOutbox.rows[0]?.action, "release");
+      assert.ok(memberOutbox.rows[0]?.delivered_at);
+      assert.notEqual(
+        f.billing.state.memberships.get(memberRef)?.status,
+        "active",
+      );
+
+      f.billing.state.forceLimitRefs.delete(memberRef);
+      const retried = await f.call(
+        "POST",
+        `/api/invitations/${inviteToken}/accept`,
+        f.inviteeToken,
+      );
+      assert.equal(retried.statusCode, 200, retried.body);
+      const allowed = await f.call(
+        "GET",
+        `/api/orgs/${orgId}`,
+        f.inviteeToken,
+      );
+      assert.equal(allowed.statusCode, 200, allowed.body);
+    } finally {
+      if (child && child.exitCode === null) killChildTree(child);
+      f.billing.state.onAdmit = null;
+      await f.cleanup();
+    }
+  },
+);
+
+test(
+  "two worker processes serialize one membership reference and converge on the latest release",
+  { skip },
+  async () => {
+    const f = await setupGrowthSeatFixture(3);
+    let workerA: ChildProcess | undefined;
+    let workerB: ChildProcess | undefined;
+    try {
+      const created = await f.call("POST", "/api/orgs", f.ownerToken, {
+        name: "Workers Org",
+        slug: "workers-org",
+        logo: null,
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const orgId = created.json().org.id as string;
+      const memberRef = `growth:member:${orgId}:invitee-user`;
+      await f.pool.query(
+        `INSERT INTO "OrganizationMember"(id,"orgId","userId",role,"joinedAt","createdAt","updatedAt")
+         VALUES('member-invitee',$1,'invitee-user','MEMBER'::"OrgRole",NOW(),NOW(),NOW())`,
+        [orgId],
+      );
+      await enqueueGrowthSeatAdmission(f.pool, {
+        tenantId: orgId,
+        membershipRef: memberRef,
+        status: "active",
+        role: "MEMBER",
+        metadata: { orgId, userId: "invitee-user" },
+        sourceType: "member",
+        sourceId: "invitee-user",
+      });
+      let admitArrived!: () => void;
+      const arrived = new Promise<void>((resolve) => {
+        admitArrived = resolve;
+      });
+      let admitGate!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        admitGate = resolve;
+      });
+      f.billing.state.onAdmit = async (body) => {
+        if (body.membershipRef === memberRef && body.status === "active") {
+          admitArrived();
+          await gate;
+        }
+      };
+      workerA = spawnGrowthFixture("process-growth-seat-outbox.ts", {
+        CHILD_DATABASE_URL: f.databaseUrl,
+        CHILD_SCHEMA: f.schema,
+        CHILD_MEMBERSHIP_REF: memberRef,
+      });
+      const runA = waitChild(workerA);
+      await arrived;
+      const releaseJob = (async () => {
+        await f.pool.query(
+          `DELETE FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+          [orgId],
+        );
+        await enqueueGrowthSeatRelease(f.pool, {
+          tenantId: orgId,
+          membershipRef: memberRef,
+          reason: "member_removed",
+          sourceType: "member",
+          sourceId: "invitee-user",
+        });
+        workerB = spawnGrowthFixture("process-growth-seat-outbox.ts", {
+          CHILD_DATABASE_URL: f.databaseUrl,
+          CHILD_SCHEMA: f.schema,
+          CHILD_MEMBERSHIP_REF: memberRef,
+        });
+        return waitChild(workerB);
+      })();
+      await Promise.race([releaseJob, waitBriefly(250)]);
+      admitGate();
+      const [resultA, resultB] = await Promise.all([runA, releaseJob]);
+      assert.equal(resultA.code, 0, resultA.stderr);
+      assert.equal(resultB.code, 0, resultB.stderr);
+      const member = await f.pool.query(
+        `SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+        [orgId],
+      );
+      assert.equal(member.rowCount, 0);
+      const outbox = await f.pool.query<{
+        action: string;
+        delivered_at: Date | null;
+      }>(
+        `SELECT action, "deliveredAt" AS delivered_at
+           FROM "BillingSeatOutbox" WHERE "tenantId"=$1 AND "membershipRef"=$2`,
+        [orgId, memberRef],
+      );
+      assert.equal(outbox.rows[0]?.action, "release");
+      assert.ok(outbox.rows[0]?.delivered_at);
+      const membership = f.billing.state.memberships.get(memberRef);
+      assert.ok(!membership || membership.status === "released");
+      assert.equal(
+        [...f.billing.state.holders.values()].filter(
+          (holder) => holder.status === "active",
+        ).length,
+        1,
+      );
+      const admitCall = f.billing.state.admitCalls.find(
+        (call) => call.membershipRef === memberRef && call.status === "active",
+      );
+      const releaseCall = f.billing.state.releaseCalls.find(
+        (call) => call.membershipRef === memberRef,
+      );
+      assert.ok(admitCall);
+      assert.ok(releaseCall);
+      assert.ok(
+        Number(releaseCall.revision) > Number(admitCall.revision),
+        `release revision ${String(releaseCall.revision)} must follow admit revision ${String(admitCall.revision)}`,
+      );
+    } finally {
+      f.billing.state.onAdmit = null;
+      if (workerA && workerA.exitCode === null) killChildTree(workerA);
+      if (workerB && workerB.exitCode === null) killChildTree(workerB);
       await f.cleanup();
     }
   },
