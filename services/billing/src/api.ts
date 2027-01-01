@@ -79,6 +79,10 @@ import {
   signedEntitlementSnapshot,
   usageSummary,
 } from "./entitlements.js";
+import {
+  listPaymentDisputes,
+  resolvePaymentDisputeOperator,
+} from "./financial-adjustments.js";
 import { listInvoices } from "./invoices.js";
 import { registerInvoiceApi } from "./invoice-api.js";
 import { registerCountApi } from "./count-api.js";
@@ -1438,6 +1442,55 @@ export async function buildApi(
       credits: await getCreditSummary(pool, accountId),
       ledger: await listCreditLedger(pool, accountId, 500),
     };
+  });
+
+  app.get("/admin/disputes", async (request) => {
+    await adminRequest(request as RawBodyRequest, "admin:read");
+    const query = request.query as {
+      accountId?: unknown;
+      status?: unknown;
+      limit?: unknown;
+    };
+    const status =
+      query.status === "open" ||
+      query.status === "released" ||
+      query.status === "finalized"
+        ? query.status
+        : null;
+    const disputes = await listPaymentDisputes(pool, {
+      accountId: optionalText(query.accountId, 120),
+      status,
+      limit: Number(query.limit ?? 100) || 100,
+    });
+    return { disputes };
+  });
+
+  app.post("/admin/disputes/:id/resolve", async (request) => {
+    const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const id = text((request.params as { id: string }).id, "Dispute id", 160);
+    const outcome = body.outcome;
+    if (outcome !== "release" && outcome !== "finalize")
+      bad("Dispute outcome must be release or finalize");
+    const reason = text(body.reason, "Resolution reason", 500);
+    const lossAmountMinor =
+      body.lossAmountMinor === undefined || body.lossAmountMinor === null
+        ? null
+        : bigValue(body.lossAmountMinor, "Dispute loss amount", 0n);
+    const result = await resolvePaymentDisputeOperator(pool, {
+      disputeId: id,
+      outcome,
+      reason,
+      actorId: actor.id,
+      lossAmountMinor,
+    });
+    await audit(pool, actor.id, "dispute.resolve", "payment_dispute", result.dispute.id, {
+      outcome,
+      reason,
+      lossAmountMinor: lossAmountMinor?.toString() ?? null,
+      replayed: result.replayed,
+      creditNoteId: result.creditNote?.id ?? null,
+    });
+    return result;
   });
 
   app.get("/admin/reconciliation-issues", async (request) => {

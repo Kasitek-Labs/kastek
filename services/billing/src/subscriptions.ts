@@ -13,10 +13,15 @@ import {
   grantCreditsTx,
   revokeUnspentPlanCredits,
   revokeUnspentPlanCreditsTx,
-  revokeUnspentPurchaseCreditsTx,
 } from "./credits.js";
 import { getCreditPackByKey } from "./credit-packs.js";
-import { createInvoiceTx, findInvoiceByCheckout, markInvoiceRefunded } from "./invoices.js";
+import {
+  processProviderDisputeOpened,
+  processProviderDisputeReminded,
+  processProviderDisputeResolved,
+  processProviderRefund,
+} from "./financial-adjustments.js";
+import { createInvoiceTx, findInvoiceByCheckout } from "./invoices.js";
 import { addMonth, taxBreakdown } from "./money.js";
 import { enqueueNotificationTx } from "./notifications.js";
 import type { BillingProvider, ProviderEvent, VerifiedTransaction } from "./paystack.js";
@@ -417,6 +422,7 @@ export async function activateCheckout(
         periodStart,
         periodEnd,
         `plan:${subscriptionId}:${periodStart.toISOString()}`,
+        invoice.id,
       );
     if (verification.customerId) {
       const account = await client.query<{ provider_customer_id: string | null }>(
@@ -645,6 +651,7 @@ export async function grantPlanCredits(
   periodStart: Date,
   periodEnd: Date,
   idempotencyKey: string,
+  invoiceId?: string | null,
 ): Promise<void> {
   const credits = BigInt(plan.credits_per_period ?? "0");
   if (credits <= 0n) return;
@@ -662,6 +669,7 @@ export async function grantPlanCredits(
       planVersionId: plan.id,
       periodStart: periodStart.toISOString(),
       periodEnd: periodEnd.toISOString(),
+      ...(invoiceId ? { invoiceId } : {}),
     },
   });
 }
@@ -1886,6 +1894,7 @@ export async function processRecurringCharge(
         periodStart,
         periodEnd,
         `plan:${sub.id}:${periodStart.toISOString()}`,
+        invoice.id,
       );
     if (
       sub.status === "past_due" ||
@@ -1917,164 +1926,7 @@ export async function processRefund(
   provider: BillingProvider,
   event: Extract<ProviderEvent, { kind: "refund_processed" }>,
 ): Promise<boolean> {
-  const transactionRow = await pool.query<{
-    billing_account_id: string;
-    invoice_id: string | null;
-    subscription_id: string | null;
-    checkout_id: string | null;
-    amount_minor: string;
-    currency: string;
-  }>(
-    `SELECT billing_account_id, invoice_id, subscription_id, checkout_id,
-            amount_minor::text, currency
-       FROM billing.provider_transactions
-      WHERE provider=$1 AND reference=$2 AND kind='charge'
-      ORDER BY created_at DESC LIMIT 1`,
-    [provider.name, event.transactionReference],
-  );
-  if (!transactionRow.rows[0]) return false;
-  const original = transactionRow.rows[0];
-  if (!original.invoice_id) {
-    await recordIssue(pool, {
-      billingAccountId: original.billing_account_id,
-      provider: provider.name,
-      resourceType: "transaction",
-      resourceId: event.transactionReference,
-      issueType: "refund_without_invoice",
-      details: { reference: event.transactionReference },
-    });
-    return false;
-  }
-  const total = BigInt(original.amount_minor);
-  const refunded = event.amountMinor;
-  if (refunded == null || refunded < total) {
-    await transaction(pool, async (client) => {
-      await markInvoiceRefunded(client, original.invoice_id!, "partially_refunded");
-      const invoiceDetails = await invoiceNotificationDetails(client, original.invoice_id!);
-      await enqueueNotificationTx(client, {
-        billingAccountId: original.billing_account_id,
-        eventKey: `invoice:${original.invoice_id}:refund:${event.transactionReference}:${refunded?.toString() ?? "partial"}`,
-        kind: "refund",
-        payload: {
-          invoiceId: original.invoice_id,
-          invoiceNumber: invoiceDetails?.invoiceNumber ?? null,
-          amountMinor: (refunded ?? 0n).toString(),
-          currency: original.currency,
-          status: "partially_refunded",
-          reference: event.transactionReference,
-        },
-      });
-      await bumpEntitlementRevision(client, original.billing_account_id);
-    });
-    await recordIssue(pool, {
-      billingAccountId: original.billing_account_id,
-      provider: provider.name,
-      resourceType: "transaction",
-      resourceId: event.transactionReference,
-      issueType: "partial_refund_processed",
-      details: {
-        refundedAmountMinor: optionalWire(refunded),
-        transactionAmountMinor: total.toString(),
-      },
-    });
-    return true;
-  }
-  const purchaseRevocations: Array<{
-    product: BillingProduct;
-    granted: bigint;
-    revoked: bigint;
-  }> = [];
-  await transaction(pool, async (client) => {
-    await markInvoiceRefunded(client, original.invoice_id!, "refunded");
-    if (original.subscription_id) {
-      const subscription = await client.query<{ product_key: BillingProduct }>(
-        `SELECT product_key FROM billing.subscriptions WHERE id=$1`,
-        [original.subscription_id],
-      );
-      await client.query(
-        `UPDATE billing.subscriptions SET status='canceled', canceled_at=now(),
-                cancel_at_period_end=false, updated_at=now()
-          WHERE id=$1`,
-        [original.subscription_id],
-      );
-      if (subscription.rows[0])
-        await revokeUnspentPlanCreditsTx(
-          client,
-          original.billing_account_id,
-          subscription.rows[0].product_key,
-          original.subscription_id,
-          "Full refund",
-        );
-    }
-    if (!original.subscription_id && original.checkout_id) {
-      const checkout = await client.query<{ product_key: BillingProduct; kind: string }>(
-        `SELECT product_key, kind FROM billing.checkouts WHERE id=$1`,
-        [original.checkout_id],
-      );
-      const checkoutRow = checkout.rows[0];
-      if (checkoutRow?.kind === "credit_pack") {
-        const revoked = await revokeUnspentPurchaseCreditsTx(
-          client,
-          original.billing_account_id,
-          checkoutRow.product_key,
-          event.transactionReference,
-          "Full refund",
-        );
-        purchaseRevocations.push({ product: checkoutRow.product_key, ...revoked });
-      }
-    }
-    await client.query(
-      `INSERT INTO billing.provider_transactions(
-         id, billing_account_id, provider, provider_transaction_id, reference,
-         kind, status, amount_minor, currency, invoice_id, subscription_id, payload
-       ) VALUES($1,$2,$3,$4,$5,'refund','succeeded',$6,$7,$8,$9,$10)
-       ON CONFLICT (provider, provider_transaction_id) DO NOTHING`,
-      [
-        `ptx_${randomUUID()}`,
-        original.billing_account_id,
-        provider.name,
-        `${provider.name}-refund-${event.transactionReference}`,
-        event.transactionReference,
-        total.toString(),
-        original.currency,
-        original.invoice_id,
-        original.subscription_id,
-        jsonStringify(event),
-      ],
-    );
-    const invoiceDetails = await invoiceNotificationDetails(client, original.invoice_id!);
-    await enqueueNotificationTx(client, {
-      billingAccountId: original.billing_account_id,
-      eventKey: `invoice:${original.invoice_id}:refund:${event.transactionReference}:full`,
-      kind: "refund",
-      payload: {
-        invoiceId: original.invoice_id,
-        invoiceNumber: invoiceDetails?.invoiceNumber ?? null,
-        amountMinor: total.toString(),
-        currency: original.currency,
-        status: "refunded",
-        reference: event.transactionReference,
-      },
-    });
-    await bumpEntitlementRevision(client, original.billing_account_id);
-  });
-  for (const revocation of purchaseRevocations) {
-    if (revocation.revoked < revocation.granted)
-      await recordIssue(pool, {
-        billingAccountId: original.billing_account_id,
-        provider: provider.name,
-        resourceType: "credit_pack",
-        resourceId: event.transactionReference,
-        issueType: "credit_pack_refund_consumed_credits",
-        details: {
-          product: revocation.product,
-          grantedMicroUsd: revocation.granted.toString(),
-          revokedMicroUsd: revocation.revoked.toString(),
-          consumedMicroUsd: (revocation.granted - revocation.revoked).toString(),
-        },
-      });
-  }
-  return true;
+  return processProviderRefund(pool, provider, event);
 }
 
 export async function processProviderEvent(
@@ -2204,74 +2056,12 @@ export async function processProviderEvent(
       return applyPaymentFailure(pool, provider.name, event.subscriptionId);
     case "refund_processed":
       return processRefund(pool, provider, event);
-    case "dispute_opened": {
-      const charge = await pool.query<{
-        billing_account_id: string;
-        checkout_id: string | null;
-      }>(
-        `SELECT billing_account_id, checkout_id FROM billing.provider_transactions
-          WHERE provider=$1 AND reference=$2 AND kind='charge'
-          ORDER BY created_at DESC LIMIT 1`,
-        [provider.name, event.transactionReference],
-      );
-      const chargeRow = charge.rows[0] ?? null;
-      const disputed = await transaction(pool, async (client) => {
-        if (!chargeRow?.checkout_id) return null;
-        const checkout = await client.query<{ product_key: BillingProduct; kind: string }>(
-          `SELECT product_key, kind FROM billing.checkouts WHERE id=$1`,
-          [chargeRow.checkout_id],
-        );
-        const checkoutRow = checkout.rows[0];
-        if (checkoutRow?.kind !== "credit_pack") return null;
-        const revoked = await revokeUnspentPurchaseCreditsTx(
-          client,
-          chargeRow.billing_account_id,
-          checkoutRow.product_key,
-          event.transactionReference,
-          "Payment disputed",
-        );
-        if (revoked.revoked > 0n) {
-          await client.query(
-            `UPDATE billing.accounts
-                SET entitlements_revision=entitlements_revision+1, updated_at=now()
-              WHERE id=$1`,
-            [chargeRow.billing_account_id],
-          );
-        }
-        return { product: checkoutRow.product_key, ...revoked };
-      });
-      await recordIssue(pool, {
-        billingAccountId: chargeRow?.billing_account_id ?? null,
-        provider: provider.name,
-        resourceType: "transaction",
-        resourceId: event.transactionReference,
-        issueType: "dispute_opened",
-        details: {
-          ...event,
-          ...(disputed
-            ? {
-                grantedMicroUsd: disputed.granted.toString(),
-                revokedMicroUsd: disputed.revoked.toString(),
-              }
-            : {}),
-        },
-      });
-      if (disputed && disputed.revoked < disputed.granted)
-        await recordIssue(pool, {
-          billingAccountId: chargeRow?.billing_account_id ?? null,
-          provider: provider.name,
-          resourceType: "credit_pack",
-          resourceId: event.transactionReference,
-          issueType: "credit_pack_dispute_consumed_credits",
-          details: {
-            product: disputed.product,
-            grantedMicroUsd: disputed.granted.toString(),
-            revokedMicroUsd: disputed.revoked.toString(),
-            consumedMicroUsd: (disputed.granted - disputed.revoked).toString(),
-          },
-        });
-      return true;
-    }
+    case "dispute_opened":
+      return processProviderDisputeOpened(pool, provider, event);
+    case "dispute_resolved":
+      return processProviderDisputeResolved(pool, provider, event);
+    case "dispute_reminded":
+      return processProviderDisputeReminded(pool, provider, event);
     case "ignored":
       return false;
   }
@@ -2604,6 +2394,7 @@ export async function reconcileSubscription(
             verifiedStart,
             verifiedEnd,
             `plan:${sub.id}:${verifiedStart.toISOString()}`,
+            invoice.id,
           );
       }
       if (verified.state === "active") {

@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type {
+  BillingCreditNoteSummary,
   BillingInvoiceLine,
   BillingInvoiceParty,
   BillingInvoiceSummary,
@@ -9,7 +10,7 @@ import type {
 import type { BillingConfig, BillingIssuerConfig } from "./config.js";
 import { taxBreakdown } from "./money.js";
 import { enqueueNotificationTx } from "./notifications.js";
-import { jsonObject, missing, wire } from "./util.js";
+import { jsonObject, missing, roundDivide, wire } from "./util.js";
 
 export interface InvoicePlan {
   id: string;
@@ -72,6 +73,49 @@ interface InvoiceLineRow {
   amount_minor: string;
   product_key: BillingProduct | null;
   plan_key: string | null;
+}
+
+export interface CreditNoteRow {
+  id: string;
+  credit_note_number: string;
+  billing_account_id: string;
+  invoice_id: string;
+  kind: "refund" | "dispute";
+  status: "issued";
+  currency: string;
+  subtotal_minor: string;
+  tax_minor: string;
+  total_minor: string;
+  reason: string;
+  provider: string | null;
+  provider_reference: string | null;
+  source_key: string;
+  issued_at: Date;
+  snapshot: unknown;
+  metadata: unknown;
+}
+
+export const CREDIT_NOTE_COLUMNS = `id, credit_note_number, billing_account_id,
+  invoice_id, kind, status, currency, subtotal_minor::text, tax_minor::text,
+  total_minor::text, reason, provider, provider_reference, source_key,
+  issued_at, snapshot, metadata`;
+
+function mapCreditNote(row: CreditNoteRow): BillingCreditNoteSummary {
+  return {
+    id: row.id,
+    creditNoteNumber: row.credit_note_number,
+    invoiceId: row.invoice_id,
+    kind: row.kind,
+    status: row.status,
+    currency: row.currency,
+    subtotalMinor: row.subtotal_minor,
+    taxMinor: row.tax_minor,
+    totalMinor: row.total_minor,
+    reason: row.reason,
+    provider: row.provider,
+    providerReference: row.provider_reference,
+    issuedAt: row.issued_at.toISOString(),
+  };
 }
 
 interface InvoiceSnapshot {
@@ -203,7 +247,11 @@ function parseSnapshot(row: InvoiceRow): InvoiceSnapshot {
   };
 }
 
-function mapInvoice(row: InvoiceRow, lines: InvoiceLineRow[]): BillingInvoiceSummary {
+function mapInvoice(
+  row: InvoiceRow,
+  lines: InvoiceLineRow[],
+  creditNotes: CreditNoteRow[] = [],
+): BillingInvoiceSummary {
   const snapshot = parseSnapshot(row);
   return {
     id: row.id,
@@ -239,6 +287,7 @@ function mapInvoice(row: InvoiceRow, lines: InvoiceLineRow[]): BillingInvoiceSum
       row.provider_transaction_id,
     subscriptionId: row.subscription_id,
     checkoutId: row.checkout_id,
+    creditNotes: creditNotes.map(mapCreditNote),
   };
 }
 
@@ -421,6 +470,139 @@ export async function markInvoiceRefunded(
   );
 }
 
+export async function nextCreditNoteNumber(client: PoolClient): Promise<string> {
+  const result = await client.query<{ value: string }>(
+    `SELECT nextval('billing.credit_note_number_seq')::text AS value`,
+  );
+  const serial = String(result.rows[0]!.value).padStart(6, "0");
+  return `CN-${new Date().getUTCFullYear()}-${serial}`;
+}
+
+export interface CreateCreditNoteInput {
+  billingAccountId: string;
+  invoiceId: string;
+  kind: "refund" | "dispute";
+  amountMinor: bigint;
+  reason: string;
+  provider: string;
+  providerReference: string;
+  sourceKey: string;
+  metadata?: Record<string, unknown>;
+}
+
+export async function createCreditNoteTx(
+  client: PoolClient,
+  input: CreateCreditNoteInput,
+): Promise<{ creditNote: CreditNoteRow; replayed: boolean } | null> {
+  if (input.amountMinor <= 0n) return null;
+  const existing = await client.query<CreditNoteRow>(
+    `SELECT ${CREDIT_NOTE_COLUMNS} FROM billing.credit_notes WHERE source_key=$1`,
+    [input.sourceKey],
+  );
+  if (existing.rows[0]) return { creditNote: existing.rows[0], replayed: true };
+  const invoiceResult = await client.query<InvoiceRow>(
+    `SELECT ${INVOICE_COLUMNS}
+       FROM billing.invoices WHERE id=$1 AND billing_account_id=$2`,
+    [input.invoiceId, input.billingAccountId],
+  );
+  const invoice = invoiceResult.rows[0];
+  if (!invoice) missing("Invoice not found");
+  const prior = await client.query<{ total: string; tax: string }>(
+    `SELECT COALESCE(SUM(total_minor),0)::text AS total,
+            COALESCE(SUM(tax_minor),0)::text AS tax
+       FROM billing.credit_notes WHERE invoice_id=$1`,
+    [invoice.id],
+  );
+  const invoiceTotal = BigInt(invoice.total_minor);
+  const priorTotal = BigInt(prior.rows[0]?.total ?? "0");
+  const remainingCreditable = invoiceTotal - priorTotal;
+  if (remainingCreditable <= 0n) return null;
+  const total =
+    input.amountMinor < remainingCreditable ? input.amountMinor : remainingCreditable;
+  if (total <= 0n) return null;
+  const cumulativeTotal = priorTotal + total;
+  const priorTax = BigInt(prior.rows[0]?.tax ?? "0");
+  const invoiceTax = BigInt(invoice.tax_minor);
+  const cumulativeTax =
+    invoiceTotal > 0n
+      ? roundDivide(invoiceTax * cumulativeTotal, invoiceTotal)
+      : 0n;
+  let tax = cumulativeTax > priorTax ? cumulativeTax - priorTax : 0n;
+  if (tax > total) tax = total;
+  const subtotal = total - tax;
+  const id = `cno_${randomUUID()}`;
+  const creditNoteNumber = await nextCreditNoteNumber(client);
+  const snapshot = parseSnapshot(invoice);
+  const result = await client.query<CreditNoteRow>(
+    `INSERT INTO billing.credit_notes(
+       id, credit_note_number, billing_account_id, invoice_id, kind, status,
+       currency, subtotal_minor, tax_minor, total_minor, reason, provider,
+       provider_reference, source_key, snapshot, metadata
+     ) VALUES($1,$2,$3,$4,$5,'issued',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+     RETURNING ${CREDIT_NOTE_COLUMNS}`,
+    [
+      id,
+      creditNoteNumber,
+      input.billingAccountId,
+      invoice.id,
+      input.kind,
+      invoice.currency,
+      subtotal.toString(),
+      tax.toString(),
+      total.toString(),
+      input.reason,
+      input.provider,
+      input.providerReference,
+      input.sourceKey,
+      JSON.stringify({
+        version: 1,
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoice_number,
+        kind: input.kind,
+        reason: input.reason,
+        provider: input.provider,
+        providerReference: input.providerReference,
+        issuer: snapshot.issuer,
+        payer: snapshot.payer,
+        currency: invoice.currency,
+        subtotalMinor: subtotal.toString(),
+        taxMinor: tax.toString(),
+        totalMinor: total.toString(),
+      }),
+      JSON.stringify(input.metadata ?? {}),
+    ],
+  );
+  return { creditNote: result.rows[0]!, replayed: false };
+}
+
+async function creditNotesByInvoice(
+  pool: Pool | PoolClient,
+  invoiceIds: string[],
+): Promise<Map<string, CreditNoteRow[]>> {
+  const byInvoice = new Map<string, CreditNoteRow[]>();
+  if (!invoiceIds.length) return byInvoice;
+  const notes = await pool.query<CreditNoteRow>(
+    `SELECT ${CREDIT_NOTE_COLUMNS}
+       FROM billing.credit_notes WHERE invoice_id = ANY($1::text[])
+      ORDER BY issued_at, id`,
+    [invoiceIds],
+  );
+  for (const note of notes.rows) {
+    const list = byInvoice.get(note.invoice_id) ?? [];
+    list.push(note);
+    byInvoice.set(note.invoice_id, list);
+  }
+  return byInvoice;
+}
+
+export async function listCreditNotes(
+  pool: Pool | PoolClient,
+  invoiceId: string,
+): Promise<BillingCreditNoteSummary[]> {
+  const notes = await creditNotesByInvoice(pool, [invoiceId]);
+  return (notes.get(invoiceId) ?? []).map(mapCreditNote);
+}
+
 async function invoiceLines(
   pool: Pool | PoolClient,
   invoiceIds: string[],
@@ -454,12 +636,15 @@ export async function listInvoices(
     [billingAccountId, Math.min(500, Math.max(1, limit))],
   );
   if (!invoices.rows.length) return [];
-  const lines = await invoiceLines(
-    pool,
-    invoices.rows.map((invoice) => invoice.id),
-  );
+  const ids = invoices.rows.map((invoice) => invoice.id);
+  const lines = await invoiceLines(pool, ids);
+  const creditNotes = await creditNotesByInvoice(pool, ids);
   return invoices.rows.map((invoice) =>
-    mapInvoice(invoice, lines.get(invoice.id) ?? []),
+    mapInvoice(
+      invoice,
+      lines.get(invoice.id) ?? [],
+      creditNotes.get(invoice.id) ?? [],
+    ),
   );
 }
 
@@ -475,7 +660,12 @@ export async function getInvoiceForAccount(
   );
   if (!invoice.rows[0]) missing("Invoice not found");
   const lines = await invoiceLines(pool, [invoiceId]);
-  return mapInvoice(invoice.rows[0], lines.get(invoiceId) ?? []);
+  const creditNotes = await creditNotesByInvoice(pool, [invoiceId]);
+  return mapInvoice(
+    invoice.rows[0],
+    lines.get(invoiceId) ?? [],
+    creditNotes.get(invoiceId) ?? [],
+  );
 }
 
 export async function getInvoice(
@@ -488,7 +678,12 @@ export async function getInvoice(
   );
   if (!invoice.rows[0]) missing("Invoice not found");
   const lines = await invoiceLines(pool, [invoiceId]);
-  return mapInvoice(invoice.rows[0], lines.get(invoiceId) ?? []);
+  const creditNotes = await creditNotesByInvoice(pool, [invoiceId]);
+  return mapInvoice(
+    invoice.rows[0],
+    lines.get(invoiceId) ?? [],
+    creditNotes.get(invoiceId) ?? [],
+  );
 }
 
 export function invoiceTotal(invoice: InvoiceRow): string {

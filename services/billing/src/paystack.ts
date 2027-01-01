@@ -48,10 +48,32 @@ export type ProviderEvent =
     }
   | {
       kind: "refund_processed";
+      refundId?: string;
       transactionReference: string;
       amountMinor: bigint | null;
+      currency?: string | null;
     }
-  | { kind: "dispute_opened"; transactionReference: string }
+  | {
+      kind: "dispute_opened";
+      disputeId?: string;
+      transactionReference: string;
+      amountMinor?: bigint | null;
+      currency?: string | null;
+    }
+  | {
+      kind: "dispute_resolved";
+      disputeId: string;
+      transactionReference: string | null;
+      resolution: string | null;
+      status: string | null;
+      refundAmountMinor: bigint | null;
+      currency: string | null;
+    }
+  | {
+      kind: "dispute_reminded";
+      disputeId: string | null;
+      transactionReference: string | null;
+    }
   | { kind: "ignored" };
 
 export interface BillingProvider {
@@ -359,9 +381,13 @@ export class PaystackProvider implements BillingProvider {
     if (!("data" in event)) bad("Paystack webhook data is missing");
     const data = jsonObject(event.data);
     const subscription = subscriptionCode(data);
+    const transactionObject = jsonObject(data.transaction);
     const transaction =
       optionalText(data.transaction_reference) ??
-      optionalText(jsonObject(data.transaction).reference);
+      optionalText(transactionObject.reference) ??
+      optionalText(data.transaction);
+    const disputeId =
+      external(data.id) ?? optionalText(data.dispute_reference) ?? null;
     const requiredSubscription = () =>
       subscription ?? bad("Paystack subscription code is missing");
 
@@ -407,18 +433,58 @@ export class PaystackProvider implements BillingProvider {
           kind: "invoice_payment_failed",
           subscriptionId: requiredSubscription(),
         };
-      case "refund.processed":
+      case "refund.processed": {
+        const transactionReference =
+          transaction ?? bad("Paystack refund transaction reference is missing");
+        const amountMinor = i64(data.amount);
+        const refundId =
+          optionalText(data.refund_reference) ??
+          external(data.id) ??
+          optionalText(data.reference) ??
+          `${transactionReference}:${amountMinor?.toString() ?? external(data.amount) ?? "unknown"}`;
         return {
           kind: "refund_processed",
-          transactionReference:
-            transaction ?? bad("Paystack refund transaction reference is missing"),
-          amountMinor: i64(data.amount),
+          refundId,
+          transactionReference,
+          amountMinor,
+          currency: optionalText(data.currency)?.toUpperCase() ?? null,
         };
-      case "charge.dispute.create":
+      }
+      case "charge.dispute.create": {
+        const transactionReference =
+          transaction ?? bad("Paystack dispute transaction reference is missing");
         return {
           kind: "dispute_opened",
-          transactionReference:
-            transaction ?? bad("Paystack dispute transaction reference is missing"),
+          disputeId: disputeId ?? `transaction:${transactionReference}`,
+          transactionReference,
+          amountMinor: i64(data.refund_amount) ?? i64(transactionObject.amount),
+          currency:
+            optionalText(data.currency)?.toUpperCase() ??
+            optionalText(transactionObject.currency)?.toUpperCase() ??
+            null,
+        };
+      }
+      case "charge.dispute.resolve":
+        return {
+          kind: "dispute_resolved",
+          disputeId:
+            disputeId ??
+            (transaction ? `transaction:${transaction}` : null) ??
+            bad("Paystack dispute id is missing"),
+          transactionReference: transaction,
+          resolution: optionalText(data.resolution),
+          status: optionalText(data.status),
+          refundAmountMinor: i64(data.refund_amount),
+          currency:
+            optionalText(data.currency)?.toUpperCase() ??
+            optionalText(transactionObject.currency)?.toUpperCase() ??
+            null,
+        };
+      case "charge.dispute.remind":
+        return {
+          kind: "dispute_reminded",
+          disputeId,
+          transactionReference: transaction,
         };
       default:
         return { kind: "ignored" };
@@ -433,7 +499,8 @@ export function paystackEventKey(value: unknown): string {
   const identity =
     "id" in data
       ? JSON.stringify(data.id)
-      : (optionalText(data.reference) ??
+      : (optionalText(data.refund_reference) ??
+        optionalText(data.reference) ??
         optionalText(data.subscription_code) ??
         createHash("sha512").update(JSON.stringify(value)).digest("hex"));
   return `${kind}:${identity}`;
