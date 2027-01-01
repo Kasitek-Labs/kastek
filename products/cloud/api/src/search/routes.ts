@@ -285,6 +285,7 @@ export function registerSearchRoutes(
     try {
       reservation = await billing.reserveCredits({
         tenantId: grant.workspaceId,
+        workspaceId: grant.workspaceId,
         amountMicroUsd: reservedMicroUsd.toString(),
         reference: requestId,
         idempotencyKey: `search:${requestId}`,

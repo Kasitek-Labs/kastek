@@ -658,6 +658,7 @@ export function registerInferenceRoutes(
         try {
           reservation = await billing.reserveCredits({
             tenantId: grant.workspaceId,
+            workspaceId: grant.workspaceId,
             amountMicroUsd: reservationMicroUsd.toString(),
             reference: requestId,
             idempotencyKey: `inference:${requestId}`,

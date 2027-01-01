@@ -1985,13 +1985,11 @@ test(
     assert.equal(fixtureState.searchCalls.length, 3, "count denial must not call provider");
 
     // Top-up does not override an active spend cap.
-    // Nexus reserves against the product-wide cap (null workspaceId is the
-    // current Cloud attribution path; workspace-scoped Nexus caps are reported
-    // separately as a release gap because Cloud omits workspaceId).
+    // Nexus must attribute reservations to its workspace for scoped caps.
     const cap = await agentsBilling.upsertSpendCap({
       tenantId: fx.cloud.workspaceId,
       targetProduct: "agents",
-      workspaceId: null,
+      workspaceId: fx.cloud.workspaceId,
       monthlyLimitMicroUsd: "0",
       active: true,
     });
@@ -2511,8 +2509,7 @@ test(
     assert.equal(summary.credits.reserved, "0");
     const snap = await agentsBilling.snapshot(fx.cloud.workspaceId, true);
     assert.equal(Number(snap.meters.web_search?.used), 3);
-    // The snapshot maps plan limit.web_search_monthly separately from the
-    // web_search meter display alias; enforcement uses the declared limit.
+    assert.equal(Number(snap.meters.web_search?.limit), 3);
     assert.equal(Number(snap.limits["limit.web_search_monthly"]), 3);
 
     const upgraded = await billingAdmin(

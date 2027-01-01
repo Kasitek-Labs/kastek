@@ -333,6 +333,7 @@ test("billing catalog tiers gate requests, reserve worst-case credits and settle
     assert.equal(reservations[0]!.status, "settled");
     assert.equal(reservations[0]!.actual, 4n);
     const reservedCall = fake.callsOf("reserveCredits")[0]!;
+    assert.equal(reservedCall.workspaceId, workspaceId);
     assert.ok(BigInt(reservedCall.amountMicroUsd as string) > 4n);
     assert.equal(fake.ensureTenant(workspaceId).balance, 999_996n);
 

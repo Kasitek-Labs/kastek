@@ -136,7 +136,7 @@ export async function resolveEntitlementSnapshot(
   const meters: Record<string, { used: string; limit: string | null }> = {};
   for (const capability of capabilities.rows) {
     if (capability.kind !== "meter") continue;
-    const limit = limits[`limit.${capability.key}`];
+    const limit = limits[capability.key === "web_search" ? "limit.web_search_monthly" : `limit.${capability.key}`];
     const usedMap = capability.reset_policy === "daily" ? dailyMap : monthlyMap;
     meters[capability.key] = {
       used: usedMap.get(capability.key) ?? "0",
