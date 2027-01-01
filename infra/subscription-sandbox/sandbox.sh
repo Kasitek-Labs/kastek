@@ -390,6 +390,12 @@ identity_check() {
   node "$SCRIPT_DIR/scripts/verify-identity.mjs"
 }
 
+identity_links_check() {
+  use_node24
+  load_env
+  node "$SCRIPT_DIR/scripts/verify-identity-links.mjs"
+}
+
 health_identity() {
   local failed=0
   check_ok() {
@@ -516,6 +522,9 @@ case "${1:-help}" in
   identity-check)
     identity_check
     ;;
+  identity-links-check)
+    identity_links_check
+    ;;
   health-identity)
     health_identity
     ;;
@@ -592,6 +601,7 @@ Usage: $0 <command>
   health                 Check Billing API/worker readiness and mail capture
   health-identity        Check Ory, Growth Core and Console sandbox endpoints
   identity-check         Run real signup/verification, Console sign-in and provider logout check
+  identity-links-check   Run real expired verification-link, recovery-code and captured invitation checks
   webhook-test           Send signed, invalid and duplicate Paystack webhook deliveries
   migrate-growth         Apply Growth migrations to the disposable Growth database
   migrate-agency         Apply Agency migrations to the disposable Agency database

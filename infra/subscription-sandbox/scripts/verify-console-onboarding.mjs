@@ -375,6 +375,45 @@ try {
         assert(response.status === 403, `${key} cross-org expected 403, got ${response.status}`);
       }
 
+      // 4. Existing sandbox trial policy through the standard Console billing API.
+      const trialBefore = await coreRequest("/api/billing/trial", probeToken, {
+        orgId: probeOrganisationId,
+      });
+      assert(trialBefore.status === 200, `/api/billing/trial HTTP ${trialBefore.status}`);
+      assert(trialBefore.payload?.eligible === true, "New organization was not trial eligible");
+      assert(trialBefore.payload?.reason === "available", `Unexpected trial reason: ${trialBefore.payload?.reason}`);
+      assert(trialBefore.payload?.planKey === "kasitek-pro", "Trial plan key was not kasitek-pro");
+      assert(Number(trialBefore.payload?.days) === 14, "Trial days was not 14");
+      const trialStarted = await coreRequest("/api/billing/trial", probeToken, {
+        method: "POST",
+        orgId: probeOrganisationId,
+        body: {},
+      });
+      assert(trialStarted.status === 200, `/api/billing/trial start HTTP ${trialStarted.status}`);
+      const trialSubscription = trialStarted.payload?.subscription;
+      assert(trialStarted.payload?.started === true, "Trial was not started");
+      assert(trialSubscription?.status === "trialing", "Trial subscription was not trialing");
+      const trialEndsAt = Date.parse(trialSubscription?.trial_ends_at ?? "");
+      assert(
+        Number.isFinite(trialEndsAt) &&
+          trialEndsAt > Date.now() + 13 * 86_400_000 &&
+          trialEndsAt < Date.now() + 15 * 86_400_000,
+        "Trial end date was not approximately 14 days ahead",
+      );
+      const trialAfter = await coreRequest("/api/billing/trial", probeToken, {
+        orgId: probeOrganisationId,
+      });
+      assert(trialAfter.status === 200, `/api/billing/trial after start HTTP ${trialAfter.status}`);
+      assert(trialAfter.payload?.eligible === false, "Trial remained eligible after start");
+      assert(trialAfter.payload?.reason === "trial_active", `Trial reason after start was ${trialAfter.payload?.reason}`);
+      assert(trialAfter.payload?.subscriptionId === trialSubscription.id, "Trial subscription id mismatch");
+      const duplicateTrial = await coreRequest("/api/billing/trial", probeToken, {
+        method: "POST",
+        orgId: probeOrganisationId,
+        body: {},
+      });
+      assert(duplicateTrial.status === 409, `Duplicate trial start expected 409, got ${duplicateTrial.status}`);
+
       checks.newUser = {
         signup: true,
         capturedMailVerified: true,
@@ -385,6 +424,16 @@ try {
         routeStatuses: statuses,
         walletEquationVisible: true,
         crossOrgStatuses: crossStatuses,
+        trial: {
+          eligibilityStatus: trialBefore.status,
+          eligible: trialBefore.payload.eligible,
+          planKey: trialBefore.payload.planKey,
+          days: trialBefore.payload.days,
+          startStatus: trialStarted.status,
+          subscriptionStatus: trialSubscription.status,
+          secondStartStatus: duplicateTrial.status,
+          eligibilityAfterReason: trialAfter.payload.reason,
+        },
       };
     } finally {
       await context.close().catch(() => {});
