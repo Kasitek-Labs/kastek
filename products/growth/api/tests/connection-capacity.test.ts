@@ -198,6 +198,7 @@ test(
       "capacity-manual",
       "capacity-whatsapp",
       "capacity-whatsapp-fail",
+      "capacity-stale-admission",
     ];
     await db.pool.query(
       `INSERT INTO "User"(id,name,email,"emailVerified") VALUES($1,'Capacity Owner','capacity@kasitek.test',NOW())`,
@@ -375,6 +376,27 @@ test(
       );
       assert.equal(localRetried.statusCode, 302, localRetried.body);
       assert.deepEqual(await counts("capacity-oauth-local-fail"), {
+        social: "1",
+        external: "1",
+        connected: "1",
+        pending: "0",
+      });
+
+      // An expired orphan admission (for example, an interrupted OAuth callback
+      // after a crash) cannot hold capacity permanently; the next admission
+      // purges it and counts only live reservations.
+      await db.pool.query(
+        `INSERT INTO "ConnectionCapacityAdmission"(id,"orgId","expiresAt")
+         VALUES('stale-admission','capacity-stale-admission',NOW()-INTERVAL '1 minute')`,
+      );
+      const staleFlow = await startTikTok("capacity-stale-admission");
+      const staleResult = await tiktokCallback(
+        "capacity-stale-admission",
+        staleFlow,
+        "code-stale-a",
+      );
+      assert.equal(staleResult.statusCode, 302, staleResult.body);
+      assert.deepEqual(await counts("capacity-stale-admission"), {
         social: "1",
         external: "1",
         connected: "1",
