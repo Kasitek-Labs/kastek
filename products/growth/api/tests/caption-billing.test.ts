@@ -59,11 +59,9 @@ async function startFakeBilling() {
     reserveMode: "ok" as "ok" | "insufficient" | "spend_cap" | "error",
     settleMode: "ok" as "ok" | "error" | "expired",
     releaseMode: "ok" as "ok" | "error",
-    usageMode: "ok" as "ok" | "error",
     requests: [] as RecordedBillingRequest[],
     reservations: new Map<string, FakeReservation>(),
     byKey: new Map<string, string>(),
-    usageByKey: new Map<string, { charged: string; balance: string }>(),
     counter: 0,
   };
   const server: Server = createServer(async (request, response) => {
@@ -154,10 +152,6 @@ async function startFakeBilling() {
       if (!reservation) return send(404, { error: "Credit reservation not found" });
       if (state.settleMode === "expired" && reservation.status === "reserved") {
         reservation.status = "expired";
-        return send(409, { error: "Credit reservation is expired and cannot be settled" });
-      }
-      if (reservation.status === "expired") {
-        return send(409, { error: "Credit reservation is expired and cannot be settled" });
       }
       if (reservation.status === "settled") {
         return send(200, {
@@ -171,7 +165,7 @@ async function startFakeBilling() {
           ledgerId: `crl_${reservation.id}`,
         });
       }
-      if (reservation.status !== "reserved") {
+      if (reservation.status !== "reserved" && reservation.status !== "expired") {
         return send(409, { error: "Credit reservation is not active" });
       }
       reservation.status = "settled";
@@ -210,33 +204,6 @@ async function startFakeBilling() {
         replayed: false,
         reservationId: reservation.id,
         status: "released",
-      });
-    }
-    if (request.method === "POST" && url.pathname === "/internal/usage") {
-      if (state.usageMode === "error") return send(503, { error: "billing down" });
-      const key = String(body.idempotencyKey);
-      const existing = state.usageByKey.get(key);
-      if (existing) {
-        return send(200, {
-          accepted: true,
-          duplicate: true,
-          creditsCharged: existing.charged,
-          balance: existing.balance,
-          shortfall: "0",
-        });
-      }
-      const charged = BigInt(String(body.quantity));
-      const balance = 1_000_000n - charged;
-      state.usageByKey.set(key, {
-        charged: charged.toString(),
-        balance: balance.toString(),
-      });
-      return send(200, {
-        accepted: true,
-        duplicate: false,
-        creditsCharged: charged.toString(),
-        balance: balance.toString(),
-        shortfall: "0",
       });
     }
     return send(404, { error: "not found" });
@@ -1006,7 +973,7 @@ test(
 );
 
 test(
-  "reservation expiry keeps the settled intent through the idempotent usage fallback",
+  "expired reservation settles natively once under the original reservation identity without a usage fallback",
   { skip: !CAPTION_TEST_DATABASE, timeout: 30000 },
   async () => {
     await withCaptionDb(async (pool) => {
@@ -1023,24 +990,26 @@ test(
           { operationKey: "caption-op-expired" },
         );
         assert.equal(result.billing?.status, "settled");
-        assert.equal(result.billing?.settlementMethod, "usage_fallback");
+        assert.equal(result.billing?.settlementMethod, "reservation");
         assert.equal(result.billing?.providerCostMicroUsd, "3");
         assert.equal(result.billing?.billedMicroUsd, "4");
         assert.equal(result.billing?.chargedMicroUsd, "4");
         assert.equal(result.billing?.shortfallMicroUsd, "0");
-        assert.equal(result.billing?.ledgerId, null);
+        assert.equal(result.billing?.ledgerId, "crl_crr_test_1");
         assert.equal(
           billing.state.reservations.get("crr_test_1")?.status,
-          "expired",
+          "settled",
         );
-        const usageCalls = billingRequests(billing.state, "/internal/usage");
-        assert.equal(usageCalls.length, 1);
-        assert.equal(usageCalls[0]?.body.meterKey, "growth_ai_cost");
-        assert.equal(usageCalls[0]?.body.quantity, "4");
         assert.equal(
-          usageCalls[0]?.body.idempotencyKey,
-          "caption-settlement:crr_test_1",
+          billingRequests(billing.state, "/internal/usage").length,
+          0,
         );
+        const settles = billing.state.requests.filter((request) =>
+          request.path.endsWith("/settle"),
+        );
+        assert.equal(settles.length, 1);
+        assert.equal(settles[0]?.body.workspaceId, "org_caption");
+        assert.equal(settles[0]?.body.actualMicroUsd, "4");
         const row = (
           await pool.query(
             `SELECT status, "settlementMethod", receipt
@@ -1048,7 +1017,7 @@ test(
           )
         ).rows[0];
         assert.equal(row.status, "SETTLED");
-        assert.equal(row.settlementMethod, "usage_fallback");
+        assert.equal(row.settlementMethod, "reservation");
         assert.equal(row.receipt.chargedMicroUsd, "4");
 
         const replay = await generateCaptionDrafts(
@@ -1058,10 +1027,16 @@ test(
           { operationKey: "caption-op-expired" },
         );
         assert.equal(replay.billing?.status, "settled");
-        assert.equal(replay.billing?.settlementMethod, "usage_fallback");
+        assert.equal(replay.billing?.settlementMethod, "reservation");
         assert.equal(fetchMock.providerCalls.length, 1);
         assert.equal(
           billingRequests(billing.state, "/internal/usage").length,
+          0,
+        );
+        assert.equal(
+          billing.state.requests.filter((request) =>
+            request.path.endsWith("/settle"),
+          ).length,
           1,
         );
       } finally {

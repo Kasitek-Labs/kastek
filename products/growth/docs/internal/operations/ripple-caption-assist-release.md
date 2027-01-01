@@ -68,9 +68,10 @@ Failure semantics: same-key same-payload retry returns the completed result when
 available without repeating provider work; same-key changed payload is rejected.
 Settlement failures remain durably `SETTLEMENT_PENDING` and are retried by the
 `billing-usage-forwarder` worker (and on same-key retry). Expired Billing
-reservations use an idempotent `/internal/usage` fallback so the settled intent is
-not lost; a native Billing change to settle expired reservations remains a
-shared-contract follow-up. Provider timeout/network ambiguity is marked
+reservations settle natively once under the original reservation identity so
+delivered usage is not lost; Billing preserves the expired hold history,
+records any charged shortfall without consuming other active holds and rejects
+explicitly released holds. Provider timeout/network ambiguity is marked
 `PROVIDER_AMBIGUOUS` with reconciliation required and does not repeat provider
 work or release the hold automatically. Definitive provider rejection releases
 the hold and marks `RELEASED`.
@@ -93,8 +94,8 @@ record mode, provider, caption count and settled/pending/unresolved billing
 status with references and bounded cost fields; `caption_assist.transcribed`
 records `orgId`, audio byte count and MIME type. Neither log includes caption
 text, direction, transcript, media bytes or credentials. Billing recovery logs
-structured settlement failures, expired-reservation fallback, unresolved cost and
-stale ambiguous operations. No new dashboard or alert is introduced; hosted
+structured settlement failures, expired-reservation settlement, unresolved cost
+and stale ambiguous operations. No new dashboard or alert is introduced; hosted
 signal validation remains outstanding.
 
 User, API, internal, and operational documentation: the Growth feature map,
@@ -111,9 +112,10 @@ Validation evidence:
   database: `19/19` covering pricing validation, preflight bounds and
   image/input rejection, measured/token-rate settlement with exact 15% markup,
   unresolved usage, idempotent replay/conflict, durable settlement retry and
-  worker recovery, reservation-expiry usage fallback, ambiguous provider timeout,
-  definitive provider failure, stale in-flight reconciliation, unmanaged/BYOK
-  exemption and included remote transcription.
+  worker recovery, reservation-expiry native settlement without a usage
+  fallback, ambiguous provider timeout, definitive provider failure, stale
+  in-flight reconciliation, unmanaged/BYOK exemption and included remote
+  transcription.
 - `node scripts/verify-internal-docs.mjs` passed after rebuilding the internal
   docs site; `node scripts/check-boundaries.mjs` passed.
 - Dashboard `tsc --noEmit` passed.

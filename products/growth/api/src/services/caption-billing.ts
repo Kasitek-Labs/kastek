@@ -1,8 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type {
-  BillingCreditSettlementResult,
-  BillingUsageEventResult,
-} from "@kasitek-labs/contracts";
+import type { BillingCreditSettlementResult } from "@kasitek-labs/contracts";
 import {
   BillingClient,
   BillingRequestError,
@@ -101,7 +98,7 @@ export interface CaptionBillingReceipt {
   ledgerId: string | null;
   markupBps: number;
   costSource: CaptionCostSource;
-  settlementMethod: "reservation" | "usage_fallback" | null;
+  settlementMethod: "reservation" | null;
   reconciliationRequired: boolean;
   providerModel: string | null;
   inputTokens: number | null;
@@ -843,22 +840,6 @@ function receiptFromSettlement(
   };
 }
 
-function receiptFromUsageFallback(
-  input: CaptionSettlementInput,
-  result: BillingUsageEventResult,
-): CaptionBillingReceipt {
-  return {
-    ...receiptBase(input),
-    status: "settled",
-    chargedMicroUsd: result.creditsCharged,
-    shortfallMicroUsd: result.shortfall,
-    balance: result.balance,
-    ledgerId: null,
-    settlementMethod: "usage_fallback",
-    reconciliationRequired: false,
-  };
-}
-
 export function pendingCaptionReceipt(input: {
   reference: string;
   reservationId: string;
@@ -914,7 +895,7 @@ export async function settleCaptionGeneration(
   input: CaptionSettlementInput,
 ): Promise<{
   receipt: CaptionBillingReceipt;
-  settlementMethod: "reservation" | "usage_fallback";
+  settlementMethod: "reservation";
 }> {
   const metadata = settlementMetadata(input);
   try {
@@ -948,64 +929,6 @@ export async function settleCaptionGeneration(
     );
     return { receipt, settlementMethod: "reservation" };
   } catch (error) {
-    if (
-      error instanceof BillingRequestError &&
-      error.status === 409 &&
-      /expired/i.test(error.message)
-    ) {
-      // Billing currently refuses to settle an expired reservation. Keep the
-      // already-earned charge intent by recording the same measured amount as
-      // an idempotent usage event instead of losing it at expiry.
-      try {
-        const result = await input.client.usage({
-          tenantId: input.orgId,
-          meterKey: CAPTION_BILLING_METER,
-          quantity: input.billedMicroUsd.toString(),
-          sourceType: "caption_settlement",
-          sourceId: input.reservationId,
-          idempotencyKey: `caption-settlement:${input.reservationId}`,
-          metadata: {
-            ...metadata,
-            settlementMethod: "usage_fallback",
-          },
-        });
-        const receipt = receiptFromUsageFallback(input, result);
-        input.log?.warn?.(
-          {
-            event: "caption_assist.billing_settled_after_expiry",
-            orgId: input.orgId,
-            reference: receipt.reference,
-            reservationId: receipt.reservationId,
-            providerCostMicroUsd: receipt.providerCostMicroUsd,
-            billedMicroUsd: receipt.billedMicroUsd,
-            chargedMicroUsd: receipt.chargedMicroUsd,
-            shortfallMicroUsd: receipt.shortfallMicroUsd,
-            costSource: receipt.costSource,
-            settlementMethod: "usage_fallback",
-          },
-          "Caption generation usage settled through the usage event fallback after reservation expiry",
-        );
-        return { receipt, settlementMethod: "usage_fallback" };
-      } catch (fallbackError) {
-        input.log?.error?.(
-          {
-            event: "caption_assist.billing_settlement_failed",
-            orgId: input.orgId,
-            reference: input.reference,
-            reservationId: input.reservationId,
-            providerCostMicroUsd: input.baseMicroUsd.toString(),
-            billedMicroUsd: input.billedMicroUsd.toString(),
-            costSource: input.costSource,
-            settlementMethod: "usage_fallback",
-          },
-          "Caption generation usage settlement failed after reservation expiry",
-        );
-        throw billingApiError(
-          fallbackError,
-          "Caption generation usage could not be settled",
-        );
-      }
-    }
     input.log?.error?.(
       {
         event: "caption_assist.billing_settlement_failed",

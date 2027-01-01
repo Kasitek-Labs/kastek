@@ -77,14 +77,14 @@ basis, provider result, cost basis and settlement/recovery state. Replaying the
 same key and payload returns the completed result when available without
 repeating provider work; reusing a key with a different payload is rejected.
 Settlement failure remains durably `SETTLEMENT_PENDING` and is retried by the
-`billing-usage-forwarder` worker (and on same-key retry). If Billing refuses an
-expired reservation, Growth records the same measured amount through an
-idempotent `/internal/usage` fallback instead of losing the settled intent; a
-native Billing settlement change for expired holds remains a shared-contract
-follow-up. Provider timeouts/network ambiguity are marked
-`PROVIDER_AMBIGUOUS` with reconciliation required and do not repeat provider
-work or release the hold automatically. A provider rejection releases the hold
-and marks the operation `RELEASED`.
+`billing-usage-forwarder` worker (and on same-key retry). Billing settles
+delivered usage natively once under the original reservation identity even if
+the hold already expired, preserving the expired hold history and recording any
+shortfall without consuming other active holds; explicitly released holds are
+rejected. Provider timeouts/network ambiguity are marked `PROVIDER_AMBIGUOUS`
+with reconciliation required and do not repeat provider work or release the
+hold automatically. A provider rejection releases the hold and marks the
+operation `RELEASED`.
 
 `✦ Tailor per platform` appears only with two or more editable targets. It writes
 approved variants to each target's existing `overrides.caption`; accounts with a
