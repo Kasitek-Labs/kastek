@@ -82,6 +82,14 @@ reachable from the organisation and profile controls.
   the stored or active organization; it shows a verified organization chooser while preserving
   the return destination. Unavailable billing or organization sections show a retryable error
   instead of an empty result.
+- Verified Vessel partners see their own payer context (`agency_partner:<partnerId>`) in the same
+  organization chooser and manage the partner's single subscription, wallet, spend caps, payments
+  and invoices through the standard Console screens. Console never creates a Core organization or
+  membership for this context. The selected context hides Core-only organization administration
+  (General, Members, invitations, infrastructure and security) and keeps the safe product return
+  link. Vessel's real partner navigation links to Console with the canonical partner context and a
+  safe Vessel return URL. Client portal users cannot act as payers; tenant sessions still reject
+  the Agency billing route with 401.
 - Plan comparison consumes catalog availability metadata and omits capabilities whose
   implementation status is not implemented; historical invoices remain unchanged.
 - All modal dialogs, alerts and toasts are React components or shared `@kasitek-labs/ui`
@@ -121,6 +129,28 @@ Core configuration for the bridge:
 The Billing service's `BILLING_RETURN_ORIGINS` must include the Console origin so checkout and
 top-up return URLs are accepted. Production Console deployment still needs `VITE_CONSOLE_API_URL`
 and the Core `CONSOLE_FRONTEND_URL` set to the Console origin.
+
+Optional verified Vessel partner payer-context bridge (both Growth Core and Agency):
+
+| Variable | Purpose |
+| --- | --- |
+| `AGENCY_API_URL` | Agency API origin used by Core for the internal partner-context and Console billing calls |
+| `CORE_AGENCY_SERVICE_TOKEN` | Shared service bearer token verified by Agency; set with `AGENCY_API_URL` on Core and on Agency with the same value |
+
+When configured, Core derives the exact Ory issuer/subject from the active Console session and
+calls Agency's `GET /internal/console/partner-contexts`; it never matches by email or accepts a
+browser-supplied partner subject. `GET /api/orgs` merges only the verified partner context(s) from
+Agency alongside Core organizations. Billing requests for an `agency_partner:<id>` context are
+proxied to Agency's `/internal/console/api/billing/*` endpoints after Core re-authenticates the
+Console session and sends the same service token and verified identity. Agency independently
+verifies the active, email-verified `agency_partners` row for that issuer/subject, checks the
+requested canonical context matches that partner, and executes the operation with its own
+`BillingClient` (`product: "agency"`, canonical payer tenant `agency_partner:<id>`). Partner
+layout/namespace mismatches return 403 before Billing; internal Agency auth failures become 503
+on Core so they never sign out a Console user with 401. The existing tenant partner/staff billing
+route stays read/write for owner/admin staff and portal sessions stay rejected with 401. When
+either variable is unset, partner contexts are omitted and explicit partner billing requests are
+denied.
 
 ## Verification
 
@@ -165,6 +195,34 @@ Billing signed-event credit-note/frozen-wallet browser flow (see
 - The Console Ory client definitions register backchannel logout, but existing live Hydra clients
   must be updated with `register-clients.mjs` or the admin API. Backchannel logout was verified
   against signed JWKS fixtures and PostgreSQL, not a live Hydra round trip.
+
+## Release record — verified Vessel partner payer context
+
+Change: Add the Core→Agency verified partner payer-context bridge so Vessel partners can manage their single payer subscription, wallet, caps, checkout, cancellation/reactivation, hosted payment link, usage and invoices/credit notes in Console; add Vessel's real navigation billing link with canonical partner context and safe return; keep Core organizations unchanged and no Core org auto-merge/backfill.
+
+Owner: engineering.
+
+Risk: high (cross-product authorization boundary, additive service-token bridge; no schema migration).
+
+Affected services and user surfaces: Growth Core `/api/orgs` and `/api/billing/*` partner-context proxy; Agency internal console partner billing routes and session `partnerId`; Console organization chooser/partner-context navigation; Vessel dashboard sidebar billing link; shared BillingClient subscription manage-link method.
+
+Platform release version or release ID: not applicable, local package changes only.
+
+API/schema/migration changes: no schema migration. New Agency internal routes under `/internal/console/partner-contexts` and `/internal/console/api/billing/*` authenticated by shared `CORE_AGENCY_SERVICE_TOKEN`; Growth env pair `AGENCY_API_URL` and `CORE_AGENCY_SERVICE_TOKEN`; no new public Growth routes.
+
+Feature flag or rollout method: env configuration `AGENCY_API_URL` + `CORE_AGENCY_SERVICE_TOKEN` on Growth and Agency; unset disables partner contexts fail-closed. Agency billing still requires its existing billing service config; `VITE_CONSOLE_URL` controls Vessel's link destination.
+
+Analytics events and success metrics: not applicable; no new analytics event.
+
+Logs, metrics, dashboards, and alerts: existing Core/Agency HTTP logs cover bridge requests; service token, identity headers and financial payloads are not logged. No new metric.
+
+User, API, internal, and operational documentation: this document, `products/growth/docs/internal/architecture/central-billing.md`, `apps/console/README.md`, `products/agency/api/README.md`, Growth/Agency `.env.example`.
+
+Validation evidence: shared build; Growth/Agency/Console/dashboard typechecks; Agency console-billing PostgreSQL test 1/1; Growth agency-partner-console PostgreSQL test 2/2 plus existing console-billing 1/1; Console unit tests 31/31 and Playwright e2e; dashboard tests 177/177; boundaries. See session record for exact commands and skips.
+
+Rollback or disable plan: unset `AGENCY_API_URL`/`CORE_AGENCY_SERVICE_TOKEN` on Growth and Agency to disable partner contexts; revert code changes; no data migration or external state to roll back.
+
+Post-release review date: not scheduled. Re-run phase 7 sandbox journey with real Ory partner identity and hosted Paystack test mode before production rollout.
 
 ## Release record
 

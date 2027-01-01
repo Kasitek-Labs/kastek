@@ -98,7 +98,13 @@ alone never links accounts.
   tenant.
 - Vessel uses the owning partner as payer for every client workspace
   (`agency_partner:<partnerId>`), sharing one account, subscription and wallet across clients.
-  Client portal users cannot act as payers.
+  Client portal users cannot act as payers. Console lists the partner's verified payer context
+  only after Agency confirms the active, email-verified `agency_partners` row for the exact Ory
+  issuer/subject from the Console session. Console billing calls for that context are proxied
+  through Growth Core to Agency using the internal service token; Agency verifies membership and
+  the canonical context on every call and uses its own Agency BillingClient with canonical tenant
+  `agency_partner:<partnerId>`. No Core organization is created or auto-merged, and same-email
+  identities or unrelated Core organizations remain isolated.
 - Products without a verified organization mapping keep separate accounts.
 
 The database enforces one account per verified paying organization, and first activation across
