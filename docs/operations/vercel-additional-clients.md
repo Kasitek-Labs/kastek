@@ -207,9 +207,13 @@ Ory client:
 The Console production origin is `https://console.kasitek.co.za`. The public PKCE client
 `kasitek-console-public` (`token_endpoint_auth_method: none`, no client secret) is registered in
 production Ory Hydra and defined in `infra/identity-ory/hydra/clients.production.json` with
-redirect URI `https://console.kasitek.co.za/callback` and post-logout URI
-`https://console.kasitek.co.za`. Supply the public client ID in `VITE_OIDC_CLIENT_ID`; never add a
-client secret to the browser build. The Vercel production environment sets
+redirect URI `https://console.kasitek.co.za/callback`, post-logout URI
+`https://console.kasitek.co.za` and backchannel logout URI
+`https://api.kasitek.co.za/api/auth/backchannel-logout` with
+`backchannel_logout_session_required: true`. Supply the public client ID in
+`VITE_OIDC_CLIENT_ID`; never add a client secret to the browser build. After changing the client
+definition, update the live Hydra client with `register-clients.mjs` or the admin API. The Vercel
+production environment sets
 `VITE_OIDC_AUTHORITY=https://auth.kasitek.co.za`, `VITE_OIDC_CLIENT_ID=kasitek-console-public` and
 `FRONTEND_URL=https://console.kasitek.co.za`. Without OIDC configuration the Console fails closed
 with `Sign-in unavailable`.

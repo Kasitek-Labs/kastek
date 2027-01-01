@@ -29,7 +29,14 @@ The Console does not create an identity or membership store. Core verifies the O
 the issuer/subject to its existing `ExternalIdentity` and `User`, and records the session in its
 existing `Session` table. Console sessions are marked internally so Core does not attempt to
 refresh them through the Growth OIDC client; they expire under the normal local session rules
-and are revoked by Console logout or provider backchannel logout. Console requests send
+and are revoked by Console logout or provider backchannel logout. The local
+`kasitek-console-public` Ory client registers
+`http://host.docker.internal:4000/api/auth/backchannel-logout` with
+`backchannel_logout_session_required: true`; production registers
+`https://api.kasitek.co.za/api/auth/backchannel-logout`. Core accepts logout tokens for
+`OIDC_CLIENT_ID` and `CONSOLE_OIDC_CLIENT_ID`; a Console token with `sid` revokes that session,
+and a subject-wide token revokes the verified subject's sessions without affecting other
+subjects. Console requests send
 `X-Kasitek-Org-Id`; Core resolves the active organization only after checking the verified
 membership. A client-supplied organization id never grants access to another payer.
 
@@ -92,7 +99,7 @@ Core configuration for the bridge:
 
 | Variable | Purpose |
 | --- | --- |
-| `CONSOLE_OIDC_CLIENT_ID` | Public Ory client whose ID token audience is accepted; defaults to `kasitek-console-public` |
+| `CONSOLE_OIDC_CLIENT_ID` | Public Ory client whose ID token and backchannel logout token audience is accepted; defaults to `kasitek-console-public` |
 | `CONSOLE_FRONTEND_URL` | Console origin allowed by Core CORS and checkout return URL validation |
 | `OIDC_ISSUER_URL` | Ory issuer used to load discovery/JWKS for ID token verification |
 
@@ -135,6 +142,9 @@ owner/admin writes, member reads, expired sessions and expired invitations.
   statuses and lines only.
 - Demo actions are local previews: no invitation email is sent and no billing, server or API
   key change leaves the browser.
+- The Console Ory client definitions register backchannel logout, but existing live Hydra clients
+  must be updated with `register-clients.mjs` or the admin API. Backchannel logout was verified
+  against signed JWKS fixtures and PostgreSQL, not a live Hydra round trip.
 
 ## Release record
 
@@ -144,7 +154,7 @@ Owner: engineering.
 
 Risk: standard. Adds an OIDC-to-Core session bridge and organization header resolution, and tightens Core billing route authorization.
 
-Affected services and user surfaces: `apps/console` browser UI; Core identity/session, organization and billing read routes; Billing service hosted subscription manage-link endpoint.
+Affected services and user surfaces: `apps/console` browser UI; Core identity/session, backchannel logout, organization and billing read routes; local and production Ory Console client definitions; Billing service hosted subscription manage-link endpoint.
 
 Platform release version or release ID: not applicable. Package version `0.1.0` is not a production platform release; no deploy or tag.
 
@@ -158,7 +168,7 @@ Logs, metrics, dashboards, and alerts: existing Core request logs cover the new 
 
 User, API, internal, and operational documentation: `apps/console/README.md`, `apps/console/.env.example`, `products/growth/docs/internal/development/console.md`, `products/growth/docs/internal/architecture/shared-login.md`, `products/growth/docs/internal/architecture/central-billing.md`, and `products/growth/api/.env.example`.
 
-Validation evidence: `pnpm --filter @kasitek/console typecheck`, `test` (28/28), `build`, `test:e2e`; `pnpm --filter @kasitek/growth-core typecheck`; `pnpm --filter @kasitek/billing typecheck`; focused Billing manage-link test (3/3); Core console-billing PostgreSQL route test and route census passed; internal docs verification; boundary check.
+Validation evidence: `pnpm --filter @kasitek/console typecheck`, `test` (28/28), `build`, `test:e2e`; `pnpm --filter @kasitek/growth-core typecheck`; `pnpm --filter @kasitek/billing typecheck`; focused Billing manage-link test (3/3); Core console-billing PostgreSQL route test and route census passed; focused Console backchannel logout PostgreSQL route test with signed JWKS fixture, identity lifecycle and OAuth revocation tests passed; internal docs verification; boundary check.
 
 Rollback or disable plan: Remove `VITE_CONSOLE_API_URL` to return to the fail-closed Console data-unavailable gate; revert the bridge and billing route changes if needed. No data migration or external state requires rollback.
 

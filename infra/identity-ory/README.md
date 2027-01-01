@@ -105,6 +105,14 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 development uses `http://127.0.0.1:5180/callback` and `http://localhost:5180/callback`
 with post-logout `http://127.0.0.1:5180` and `http://localhost:5180`.
 
+Both Console client definitions register Core's backchannel logout endpoint with
+`backchannel_logout_session_required: true`: local uses
+`http://host.docker.internal:4000/api/auth/backchannel-logout` so Hydra in Docker can reach
+Growth Core on the host port 4000, and production uses
+`https://api.kasitek.co.za/api/auth/backchannel-logout`. Run `node register-clients.mjs`
+again after changing client definitions so existing Hydra clients receive the new fields.
+Local backchannel logout delivery requires Growth Core to be running on host port 4000.
+
 `spectra` uses `SPECTRA_ORY_CLIENT_ID=spectra` and a dedicated
 `SPECTRA_ORY_CLIENT_SECRET` (`HYDRA_CLIENT_SECRET_SPECTRA` when registering).
 Its local redirect URIs are `http://localhost:3180/api/auth/callback` and
