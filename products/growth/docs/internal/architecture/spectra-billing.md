@@ -16,8 +16,10 @@ cost. Wallet reservations, charges and funding provenance live in `spectra.billi
 
 ## Production callers and current scope
 
-The current production worker does not configure a platform-funded managed target model or a
-platform-funded managed grader provider.
+The Spectra API and worker can configure one server-side, bounded, Spectra-funded managed rubric
+grader provider. The provider is opt-in through the complete `SPECTRA_MANAGED_GRADER_*` server
+configuration; when it is unset, `llm_rubric` grading still fails closed with
+`grader_funding_unresolved`.
 
 - **Targets**: fixture targets are free; `http-json` targets use customer headers or workspace
   secrets and are external/BYOK; Nexus targets resolve provider credentials on Agent Server and are
@@ -25,16 +27,37 @@ platform-funded managed grader provider.
   credentials; environment targets resolve provider credentials outside the Spectra wallet. These
   paths call `chargeTrialWithWallet` with non-billable provenance and never reserve or debit the
   Spectra wallet. Nonzero reported target cost stays analytics data, and a Nexus upstream charge
-  reference is preserved in trial billing provenance.
-- **Graders**: deterministic local graders are free. A non-deterministic grader has unresolved
-  funding and `assertTrialGraderFunding` fails closed with `grader_funding_unresolved` before
-  provider execution.
-- **Managed helpers**: `chargeManagedOperation` and `chargeManagedGraderWithWallet` are tested
-  helper primitives for a future Spectra-owned managed provider. No production route or worker
-  calls them today. They fail closed unless explicit `spectra_managed` provenance, a Billing
-  client, durable store admission and a positive marked-up ceiling are supplied. Do not describe
-  them as a working managed product route until a production caller and provider enforcement are
-  wired.
+  reference is preserved in trial billing provenance. Spectra-managed grader work never converts
+  those targets into a second target debit.
+- **Managed rubric grader**: `products/spectra/api/src/managed-grader.ts` implements the single
+  provider consumed by the canonical async rubric judge (`gradeTrialWithJudge`). The worker
+  configures it per trial with the workspace, tenant, run, trial, store and Billing client, and
+  passes it through the Nexus native path, the hosted fixture/HTTP-json path, the runtime CLI path
+  and environment execution. Deterministic graders and workflows with no `llm_rubric` grader keep
+  their existing behavior and do not require a Billing client or entitlement snapshot.
+- **Enforced bounds**: before the provider request, the worker rejects prompts over
+  `SPECTRA_MANAGED_GRADER_MAX_PROMPT_CHARS` and over the conservative UTF-8 byte input bound
+  (`SPECTRA_MANAGED_GRADER_MAX_INPUT_TOKENS`), sends the fixed configured model and
+  `max_tokens = SPECTRA_MANAGED_GRADER_MAX_OUTPUT_TOKENS`, and reserves the marked-up ceiling
+  computed from the configured input/output rates and maximum token bounds. Before admission it
+  resolves the current signed Billing snapshot with a forced refresh and requires active, trialing
+  or grace access with `feature.spectra.access=true`. Admission checks the run's remaining budget
+  atomically in the Spectra store under the workspace/run locks; missing Billing configuration or a
+  failed freshness check fails closed before provider HTTP.
+- **Settlement and durability**: provider usage (`prompt_tokens`, `completion_tokens`) is the only
+  cost source. Base cost is metered from the configured per-million rates and the single
+  `SPECTRA_AI_MARKUP_BPS` markup (default 1500 = 15%) is applied once by
+  `chargeManagedGraderWithWallet`. Provider results are persisted in
+  `spectra.workflow_records` (`collection = managed_grader_results`, id = operation reference)
+  before settlement, so a retry or restart returns the durable judge response and settles/replays
+  the original operation without issuing another provider HTTP call. Missing or invalid usage,
+  usage beyond configured input/output bounds, HTTP/network/ambiguous provider failures and
+  settlement failures keep the reservation hold in `reconciliation_required` or
+  `settlement_pending` as appropriate; the provider is never repeated blindly.
+- **Managed helpers**: `chargeManagedOperation` and `chargeManagedGraderWithWallet` are no longer
+  helper-only; the managed rubric provider is their production caller. They still fail closed
+  unless explicit `spectra_managed` provenance, a Billing client, durable store admission and a
+  positive marked-up ceiling are supplied.
 
 Operation references keep target and grader charges separate:
 `spectra:trial:<runId>:<trialId>` for a target and
@@ -49,9 +72,9 @@ upstream charge reference and provider metadata.
    attribution under the resolved canonical tenant (Core organization id when mapped).
 2. The caller supplies `maxBilledMicroUsd` or `maxBaseCostUsd`. The default markup is 15%
    (`SPECTRA_AI_MARKUP_BPS=1500`), applied once to measured base provider cost with ceiling
-   rounding. `bounds` is optional caller-declared audit metadata only; the helper does not enforce
-   model, output-token or step limits from arbitrary metadata. The reserved marked-up ceiling is
-   the enforced budget.
+   rounding. `bounds` is caller-declared audit metadata for arbitrary callers; the production
+   managed grader provider itself enforces model, input, output and prompt bounds before the HTTP
+   call, while the reserved marked-up ceiling is the enforced billing budget.
 3. After provider success, settlement is automatic only when measured base provider cost is
    present and the marked-up amount is within the reserved ceiling. Billing settles once and the
    receipt (`chargedMicroUsd`, `shortfallMicroUsd`, `ledgerId`, `balance`, replay flag) is persisted.
@@ -68,7 +91,9 @@ upstream charge reference and provider metadata.
 6. Execution failures are classified. Only an explicit `classifyExecutionFailure` result of
    `definitive_no_cost` releases the reservation. The default for a generic error or network
    timeout is `ambiguous`: the hold is retained, the operation becomes
-   `reconciliation_required`, and the same reference cannot start provider work again.
+   `reconciliation_required`, and the same reference cannot start provider work again. The
+   managed grader provider never classifies provider HTTP/network failures as definitive and
+   writes durable results before settlement so settlement retries replay without provider calls.
 7. A `reconciliation_required` operation retains its hold in run budget calculations and is
    excluded from automatic settlement or release recovery. Operators must reconcile the provider
    cost and charge policy explicitly.
@@ -119,31 +144,45 @@ Core entitlement and grace behavior is unchanged.
   provenance, 15% markup once, zero cost, definitive versus ambiguous failure, unknown cost,
   over-ceiling reconciliation, replay conflicts, per-run budget aggregation and worker fail-closed
   grader behavior.
-- Fake Billing HTTP server plus real PostgreSQL and real `BillingClient` transport in
-  `products/spectra/api/tests/billing-charge-postgres.test.ts`: fake Billing responses only;
-  includes Nexus/BYOK exemption, managed settlement recovery, mixed target/grader budget
-  aggregation, unknown/over-ceiling/ambiguous persistence and replay conflicts.
+- Production managed grader coverage in `products/spectra/api/tests/managed-grader.test.ts`:
+  HTTP run route -> worker -> provider HTTP fixture -> Billing calls with 15% markup once, exact
+  provider request model/max_tokens/prompt bounds, forced freshness entitlement denial, missing
+  Billing fail-closed, prompt-bound rejection before provider/billing, ambiguous provider failure
+  hold, missing/over-bound usage reconciliation holds, durable result replay after settlement
+  acknowledgement loss, runtime CLI target reuse with BYOK target zero-debit, and case/concurrency
+  run-route limits.
 - Real Billing API plus isolated Billing and Spectra PostgreSQL databases in
-  `products/spectra/api/tests/billing-real-billing-api.postgres.test.ts`: settlement
-  acknowledgement loss after Billing commit, replay without a second provider call or debit,
-  reservation/wallet/ledger/usage effects, and conflicting settlement replay 409.
-- Core tenant mapping and Nexus target coverage remain in
+  `products/spectra/api/tests/managed-grader.postgres.test.ts`: real run route with a Nexus target
+  (nonzero reported target cost stays external/not billable with its upstream reference) and
+  managed rubric grader producing exactly one marked-up grader debit, parallel same-run managed
+  grader calls where only the last-budget winner proceeds and the loser is rejected before
+  provider HTTP, insufficient run budget rejected before provider HTTP with no hold, and
+  settlement acknowledgement loss recovered on worker restart without repeating provider HTTP or
+  debit.
+- Existing helper coverage: fake Billing HTTP server plus real PostgreSQL in
+  `billing-charge-postgres.test.ts`, real Billing API settlement replay in
+  `billing-real-billing-api.postgres.test.ts`, and core tenant mapping/Nexus target coverage in
   `billing-tenant-mapping.test.ts` and `nexus-target.test.ts`.
 
 ## Release record
 
 ```text
-Change: Make Spectra billing helper scope explicit, fail closed on unknown/over-ceiling managed cost and ambiguous execution failures, persist reconciliation holds, fix funding-specific per-run budget aggregation, and add real Billing API + isolated PostgreSQL settlement replay coverage.
+Change: Wire one bounded Spectra-funded managed rubric grader provider through the canonical async rubric judge and worker execution paths, enforce server-side model/input/output/prompt bounds and fresh entitlement admission before provider HTTP, meter settlement from measured provider usage with 15% markup once, persist durable provider results, and retain reconciliation holds for missing/over-ceiling/ambiguous outcomes without repeating provider work.
 Owner: iamenochchirima
 Risk: standard
-Affected services and user surfaces: Spectra API worker/store/billing helpers and schema 012; central Billing reservation/settlement calls made by managed helpers (no production managed caller yet).
+Affected services and user surfaces: Spectra API worker/config/runtime/environment/Nexus/hosted execution and managed-grader billing callers; central Billing reservation/settlement and snapshot calls; vendored evals-host package (rubric judge pass-through).
 Platform release version or release ID: pending; local implementation and verification only, not deployed.
-API/schema/migration changes: existing additive Spectra migration 012_billing_operations.sql (billing_operations table, runs billed/reserved columns, trials billing jsonb). No destructive change. Billing schema unchanged.
-Feature flag or rollout method: no feature flag; production worker behavior remains non-billed for current targets and fails closed for unresolved managed graders. Managed helper route is not exposed.
-Analytics events and success metrics: not applicable; no new Analytics contract event. Success is zero Spectra wallet debit for fixture/external/BYOK/Cloud-settled Nexus work, one marked-up managed debit when measured cost is within ceiling, and explicit reconciliation state for unknown/over-ceiling/ambiguous outcomes.
-Logs, metrics, dashboards, and alerts: operation rows persist status, bounded last_error, metadata reconciliation reasons and safe charge policy; existing worker structured errors surface fail-closed codes. No new dashboard or alert.
-User, API, internal, and operational documentation: this document, central-billing.md and the subscription sandbox catalog matrix updated.
-Validation evidence: see commit verification record; Node 24 focused Spectra billing, PostgreSQL and real Billing API tests plus typecheck and boundaries.
-Rollback or disable plan: revert the code change; migration 012 is additive and can remain in place. Existing reconciliation_required operations and held reservations require explicit operator reconciliation before changing settlement behavior.
-Post-release review date: not applicable until a production managed caller is wired or migration is deployed.
+API/schema/migration changes: no new schema migration; uses existing additive migration 012 billing_operations and existing workflow_records collection for durable provider results. Evals-host vendored tarball and lockfile integrity updated.
+Feature flag or rollout method: opt-in server-only `SPECTRA_MANAGED_GRADER_*` configuration; leave unset to keep llm_rubric grading disabled. No browser exposure.
+Analytics events and success metrics: not applicable; no new Analytics contract event. Success is one marked-up managed grader debit per delivered rubric call, zero extra Spectra target debit for Nexus/BYOK/external targets, and explicit reconciliation state for missing/over-bound/ambiguous cost.
+Logs, metrics, dashboards, and alerts: billing operation rows persist status, bounded last_error, measured usage metadata and reconciliation reasons; durable provider result records retain judge responses without credentials. No new dashboard or alert.
+User, API, internal, and operational documentation: this document and Spectra API/worker .env examples updated; central-billing.md and subscription sandbox catalog matrix remain owned by their existing package updates.
+Validation evidence: Node 24 focused managed-grader memory and real Billing API/PostgreSQL suites, existing Spectra billing/nexus/config suites, typechecks, builds and internal docs verification are recorded in the commit message.
+Rollback or disable plan: unset `SPECTRA_MANAGED_GRADER_*` and `SPECTRA_MANAGED_GRADER_API_KEY` to disable llm_rubric grading immediately, or revert the code commits; existing reconciliation_required operations and held reservations require explicit operator reconciliation before changing settlement behavior.
+Post-release review date: 2027-04-01 or after first production managed grader deployment.
 ```
+
+If the managed grader is enabled, the provider URL/model/rates and `SPECTRA_MANAGED_GRADER_*`
+bounds are server-side deployment configuration only; never expose the API key or provider URL to
+browser code. The local verification fixture is an external HTTP boundary only and no real model
+spend is required for tests.
