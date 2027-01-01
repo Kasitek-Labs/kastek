@@ -23,9 +23,14 @@ import type {
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingProduct,
+  BillingSeatAdmissionInput,
+  BillingSeatAdmissionResult,
+  BillingSeatReleaseInput,
+  BillingSeatReleaseResult,
   BillingUsageEventInput,
   BillingUsageEventResult,
 } from "@kasitek-labs/contracts";
+import { billingSnapshotToken } from "@kasitek-labs/server-support/billing-authority";
 import type { CloudBillingClient } from "../src/billing/client.js";
 import { BillingRequestError } from "../src/billing/client.js";
 
@@ -166,6 +171,22 @@ export class FakeBillingClient implements CloudBillingClient {
   readonly reservations = new Map<string, FakeReservation>();
   readonly idempotency = new Map<string, string>();
   readonly countReservations = new Map<string, FakeCountReservation>();
+  private readonly snapshotSecret: string;
+  private readonly seatHolders = new Map<
+    string,
+    { id: string; tenantId: string; identityKey: string; email: string | null; status: "active" | "released" }
+  >();
+  private readonly seatMemberships = new Map<
+    string,
+    {
+      id: string;
+      tenantId: string;
+      membershipRef: string;
+      seatHolderId: string;
+      status: "active" | "pending" | "released";
+      role: string | null;
+    }
+  >();
   readonly countUsageEvents: Array<{
     id: string;
     tenantId: string;
@@ -187,6 +208,10 @@ export class FakeBillingClient implements CloudBillingClient {
   packsList: BillingCreditPackSummary[] = [...SAMPLE_PACKS];
   failNext: Error | null = null;
   private counter = 0;
+
+  constructor(snapshotSecret = "c".repeat(64)) {
+    this.snapshotSecret = snapshotSecret;
+  }
 
   seed(tenantId: string, config: FakeTenantConfig = FREE_PLAN): void {
     const merged: FakeTenantConfig = { ...this.defaults, ...config };
@@ -306,15 +331,178 @@ export class FakeBillingClient implements CloudBillingClient {
   }
 
   async snapshot(tenantId: string): Promise<BillingEntitlementSnapshot> {
+    return (await this.signedSnapshot(tenantId)).snapshot;
+  }
+
+  async signedSnapshot(
+    tenantId: string,
+  ): Promise<{ snapshot: BillingEntitlementSnapshot; token: string }> {
     this.calls.push({ method: "snapshot", args: { tenantId } });
     this.maybeFail();
     const tenant = this.tenants.get(tenantId);
     if (!tenant)
       throw new BillingRequestError(404, "Billing account is not linked for this tenant");
-    return this.snapshotFor(tenantId, tenant);
+    const snapshot = this.snapshotFor(tenantId, tenant);
+    return {
+      snapshot,
+      token: billingSnapshotToken(snapshot, this.snapshotSecret),
+    };
   }
 
   invalidate(): void {}
+
+  async admitSeat(
+    input: Omit<BillingSeatAdmissionInput, "product">,
+  ): Promise<BillingSeatAdmissionResult> {
+    this.calls.push({ method: "admitSeat", args: input });
+    this.maybeFail();
+    const tenant = this.tenants.get(input.tenantId);
+    if (!tenant)
+      throw new BillingRequestError(404, "Billing account is not linked for this tenant");
+    const identityKey = input.identity.issuer && input.identity.subject
+      ? `ory:${input.identity.issuer}:${input.identity.subject}`
+      : `email:${String(input.identity.email ?? "").trim().toLowerCase()}`;
+    const membershipKey = `${input.tenantId}:${input.membershipRef}`;
+    const existingMembership = this.seatMemberships.get(membershipKey);
+    let holder = [...this.seatHolders.values()].find(
+      (entry) => entry.tenantId === input.tenantId && entry.identityKey === identityKey,
+    );
+    const used = () =>
+      [...this.seatHolders.values()].filter(
+        (entry) => entry.tenantId === input.tenantId && entry.status === "active",
+      ).length;
+    const rawLimit = tenant.limits["platform.limit.seats"];
+    const limit =
+      rawLimit == null
+        ? null
+        : (() => {
+            const parsed = Number(rawLimit);
+            return Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : 0;
+          })();
+    if (!holder) {
+      if (limit !== null && used() >= limit) {
+        return {
+          admitted: false,
+          replayed: false,
+          seatId: null,
+          identityKey,
+          membershipId: null,
+          status: null,
+          limit: String(limit),
+          used: String(used()),
+          remaining: "0",
+          rejectionReason: "limit_exceeded",
+        };
+      }
+      holder = {
+        id: `seat_fake_${++this.counter}`,
+        tenantId: input.tenantId,
+        identityKey,
+        email: input.identity.email ?? null,
+        status: "active",
+      };
+      this.seatHolders.set(holder.id, holder);
+    } else if (holder.status === "released") {
+      if (limit !== null && used() >= limit) {
+        return {
+          admitted: false,
+          replayed: false,
+          seatId: null,
+          identityKey,
+          membershipId: null,
+          status: null,
+          limit: String(limit),
+          used: String(used()),
+          remaining: "0",
+          rejectionReason: "limit_exceeded",
+        };
+      }
+      holder.status = "active";
+    }
+    const membership = existingMembership ?? {
+      id: `smem_fake_${++this.counter}`,
+      tenantId: input.tenantId,
+      membershipRef: input.membershipRef,
+      seatHolderId: holder.id,
+      status: input.status,
+      role: input.role ?? null,
+    };
+    membership.status = input.status;
+    membership.role = input.role ?? null;
+    this.seatMemberships.set(membershipKey, membership);
+    return {
+      admitted: true,
+      replayed: Boolean(existingMembership && existingMembership.status === input.status),
+      seatId: holder.id,
+      identityKey,
+      membershipId: membership.id,
+      status: membership.status,
+      limit: limit === null ? null : String(limit),
+      used: String(used()),
+      remaining: limit === null ? null : String(Math.max(0, limit - used())),
+      rejectionReason: null,
+    };
+  }
+
+  async releaseSeat(
+    input: Omit<BillingSeatReleaseInput, "product">,
+  ): Promise<BillingSeatReleaseResult> {
+    this.calls.push({ method: "releaseSeat", args: input });
+    this.maybeFail();
+    const tenant = this.tenants.get(input.tenantId);
+    if (!tenant)
+      throw new BillingRequestError(404, "Billing account is not linked for this tenant");
+    const membershipKey = `${input.tenantId}:${input.membershipRef}`;
+    const membership = this.seatMemberships.get(membershipKey);
+    const rawLimit = tenant.limits["platform.limit.seats"];
+    const limit =
+      rawLimit == null
+        ? null
+        : (() => {
+            const parsed = Number(rawLimit);
+            return Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : 0;
+          })();
+    const used = () =>
+      [...this.seatHolders.values()].filter(
+        (entry) => entry.tenantId === input.tenantId && entry.status === "active",
+      ).length;
+    if (!membership || membership.status === "released") {
+      return {
+        released: false,
+        replayed: true,
+        seatId: membership?.seatHolderId ?? null,
+        membershipId: membership?.id ?? null,
+        membershipStatus: "released",
+        seatReleased: false,
+        limit: limit === null ? null : String(limit),
+        used: String(used()),
+        remaining: limit === null ? null : String(Math.max(0, limit - used())),
+      };
+    }
+    membership.status = "released";
+    const holder = this.seatHolders.get(membership.seatHolderId);
+    const stillActive = [...this.seatMemberships.values()].some(
+      (entry) =>
+        entry.seatHolderId === membership.seatHolderId &&
+        entry.status !== "released",
+    );
+    let seatReleased = false;
+    if (holder && !stillActive) {
+      holder.status = "released";
+      seatReleased = true;
+    }
+    return {
+      released: true,
+      replayed: false,
+      seatId: membership.seatHolderId,
+      membershipId: membership.id,
+      membershipStatus: "released",
+      seatReleased,
+      limit: limit === null ? null : String(limit),
+      used: String(used()),
+      remaining: limit === null ? null : String(Math.max(0, limit - used())),
+    };
+  }
 
   async ensureAccount(
     input: Omit<BillingAccountEnsureInput, "product">,
