@@ -354,6 +354,11 @@ export interface CloudStore {
   recordSettlementCountReservation(
     input: RecordSettlementCountReservationInput,
   ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountProviderStarted(
+    workspaceId: string,
+    reference: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
   markSettlementCountCommitPending(
     workspaceId: string,
     reference: string,

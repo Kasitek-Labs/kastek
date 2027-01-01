@@ -39,7 +39,9 @@ class ControlledBillingClient extends FakeBillingClient {
   releaseErrorsRemaining = 0;
   countCommitErrorsRemaining = 0;
   countCommitAckLossRemaining = 0;
+  countReserveAckLossRemaining = 0;
   countReleaseErrorsRemaining = 0;
+  onReserveCount: ((input: Parameters<FakeBillingClient["reserveCount"]>[0]) => void | Promise<void>) | null = null;
 
   override async settleCreditReservation(
     reservationId: string,
@@ -81,6 +83,18 @@ class ControlledBillingClient extends FakeBillingClient {
       throw new Error("Billing count commit response was lost");
     }
     return super.commitCount(input);
+  }
+
+  override async reserveCount(
+    input: Parameters<FakeBillingClient["reserveCount"]>[0],
+  ) {
+    if (this.onReserveCount) await this.onReserveCount(input);
+    if (this.countReserveAckLossRemaining > 0) {
+      this.countReserveAckLossRemaining -= 1;
+      await super.reserveCount(input);
+      throw new Error("Billing count reserve response was lost");
+    }
+    return super.reserveCount(input);
   }
 
   override async releaseCount(
@@ -525,8 +539,269 @@ test("search upstream failure durably releases both credit and count reservation
   }
 });
 
+test("search persists count intent before reserve and releases a lost reserve acknowledgement by stable key", async () => {
+  const { app, store, billing, upstream, workspaceId, token } = await setup();
+  try {
+    const observed: Array<{
+      status: string | undefined;
+      countStatus: string | undefined;
+      countIdempotencyKey: string | null | undefined;
+      reserveKey: unknown;
+    }> = [];
+    billing.onReserveCount = async (input) => {
+      const intent = await store.getSettlementIntent(
+        workspaceId,
+        String(input.reference),
+      );
+      observed.push({
+        status: intent?.status,
+        countStatus: intent?.countStatus,
+        countIdempotencyKey: intent?.countIdempotencyKey,
+        reserveKey: input.idempotencyKey,
+      });
+    };
+    billing.countReserveAckLossRemaining = 1;
+    const lostAck = await search(app, token, { query: "reserve ack loss" });
+    assert.equal(lostAck.statusCode, 503, lostAck.body);
+    assert.equal(
+      (lostAck.json() as { error: { code: string } }).error.code,
+      "BILLING_UNAVAILABLE",
+    );
+    const lostId = lostAck.headers["x-kasitek-request-id"] as string;
+    const expectedKey = `search-count:${lostId}`;
+    assert.deepEqual(observed, [
+      {
+        status: "in_flight",
+        countStatus: "reserve_pending",
+        countIdempotencyKey: expectedKey,
+        reserveKey: expectedKey,
+      },
+    ]);
+    const releasedIntent = await store.getSettlementIntent(workspaceId, lostId);
+    assert.equal(releasedIntent?.status, "released");
+    assert.equal(releasedIntent?.countStatus, "released");
+    assert.equal(billing.countReservations.get(expectedKey)?.status, "released");
+    assert.equal(billing.reservationsFor(workspaceId).at(-1)!.status, "released");
+    assert.equal(billing.ensureTenant(workspaceId).balance, 1_000_000n);
+    assert.equal(billing.ensureTenant(workspaceId).reserved, 0n);
+    assert.equal(billing.countUsageEvents.length, 0);
+    assert.equal(upstream.searchCalls.length, 0);
+
+    const normal = await search(app, token, { query: "after ack loss" });
+    assert.equal(normal.statusCode, 200, normal.body);
+    const normalId = normal.headers["x-kasitek-request-id"] as string;
+    assert.equal(
+      (await store.getSettlementIntent(workspaceId, normalId))?.countStatus,
+      "committed",
+    );
+    assert.equal(billing.countUsageEvents.length, 1);
+    assert.equal(upstream.searchCalls.length, 1);
+    assert.equal(billing.ensureTenant(workspaceId).reserved, 0n);
+  } finally {
+    await app.close();
+  }
+});
+
+test("stale search intents release unused pre-provider holds after a restart without provider work", async () => {
+  const { app, store, billing, upstream, workspaceId } = await setup();
+  try {
+    const createHeld = async (
+      requestId: string,
+      phase: "reserve_pending" | "held",
+    ) => {
+      const countKey = `search-count:${requestId}`;
+      const credit = await billing.reserveCredits({
+        tenantId: workspaceId,
+        workspaceId,
+        amountMicroUsd: "5750",
+        reference: requestId,
+        idempotencyKey: `search:${requestId}`,
+        ttlSeconds: 60,
+        metadata: { kind: "web_search", provider: "tavily", queryCount: 1, requestId },
+      });
+      assert.equal(credit.reserved, true);
+      const created = await store.createSettlementIntent({
+        workspaceId,
+        kind: "search",
+        reference: requestId,
+        reservationId: credit.reservationId!,
+        reservedMicroUsd: "5750",
+        pricingBasis: {
+          version: "nexus-search-v1",
+          meterKey: "agent_web_search_cost",
+          markupBps: 1500,
+          provider: "tavily",
+          baseCostMicroUsd: 5000,
+        },
+        metadata: { provider: "tavily", queryCount: 1, requestId, workspaceId },
+        countIdempotencyKey: countKey,
+        countUsageIdempotencyKey: countKey,
+      });
+      assert.equal(created.countStatus, "reserve_pending");
+      const admission = await billing.reserveCount({
+        tenantId: workspaceId,
+        meterKey: "web_search",
+        quantity: "1",
+        workspaceId,
+        reference: requestId,
+        idempotencyKey: countKey,
+        usageIdempotencyKey: countKey,
+        metadata: { provider: "tavily", queryCount: 1, requestId, workspaceId },
+      });
+      assert.equal(admission.admitted, true);
+      if (phase === "held") {
+        const held = await store.recordSettlementCountReservation({
+          workspaceId,
+          reference: requestId,
+          countReservationId: admission.reservationId!,
+          countIdempotencyKey: countKey,
+          countUsageIdempotencyKey: countKey,
+        });
+        assert.equal(held?.countStatus, "held");
+      }
+    };
+
+    await createHeld("00000000-0000-4000-8000-000000000101", "reserve_pending");
+    await createHeld("00000000-0000-4000-8000-000000000102", "held");
+    assert.equal(billing.countUsageEvents.length, 0);
+    assert.equal(billing.ensureTenant(workspaceId).reserved, 11_500n);
+
+    const recovered = await runSettlementWorkerOnce({
+      store,
+      billing,
+      now: new Date(Date.now() + 15 * 60_000),
+      staleAfterMs: 1_000,
+    });
+    assert.equal(recovered.ambiguous, 0);
+    assert.equal(recovered.released, 2);
+    assert.equal(recovered.countsReleased, 2);
+    for (const requestId of [
+      "00000000-0000-4000-8000-000000000101",
+      "00000000-0000-4000-8000-000000000102",
+    ]) {
+      const intent = await store.getSettlementIntent(workspaceId, requestId);
+      assert.equal(intent?.status, "released");
+      assert.equal(intent?.releaseReason, "provider_not_started");
+      assert.equal(intent?.countStatus, "released");
+      assert.equal(intent?.countReleaseReason, "provider_not_started");
+      assert.equal(
+        billing.countReservations.get(`search-count:${requestId}`)?.status,
+        "released",
+      );
+    }
+    assert.equal(
+      billing.reservationsFor(workspaceId).every((entry) => entry.status === "released"),
+      true,
+    );
+    assert.equal(billing.ensureTenant(workspaceId).reserved, 0n);
+    assert.equal(billing.ensureTenant(workspaceId).balance, 1_000_000n);
+    assert.equal(billing.countUsageEvents.length, 0);
+    assert.equal(upstream.searchCalls.length, 0);
+
+    const replay = await runSettlementWorkerOnce({
+      store,
+      billing,
+      now: new Date(Date.now() + 30 * 60_000),
+      staleAfterMs: 1_000,
+    });
+    assert.equal(replay.released, 0);
+    assert.equal(replay.countsReleased, 0);
+    assert.equal(billing.ensureTenant(workspaceId).balance, 1_000_000n);
+  } finally {
+    await app.close();
+  }
+});
+
+test("stale search intent after provider start stays reconciliation_required with no release or provider repeat", async () => {
+  const { app, store, billing, upstream, workspaceId } = await setup();
+  try {
+    const requestId = "00000000-0000-4000-8000-000000000103";
+    const countKey = `search-count:${requestId}`;
+    const credit = await billing.reserveCredits({
+      tenantId: workspaceId,
+      workspaceId,
+      amountMicroUsd: "5750",
+      reference: requestId,
+      idempotencyKey: `search:${requestId}`,
+      ttlSeconds: 60,
+      metadata: { kind: "web_search", provider: "tavily", queryCount: 1, requestId },
+    });
+    assert.equal(credit.reserved, true);
+    const intent = await store.createSettlementIntent({
+      workspaceId,
+      kind: "search",
+      reference: requestId,
+      reservationId: credit.reservationId!,
+      reservedMicroUsd: "5750",
+      pricingBasis: {
+        version: "nexus-search-v1",
+        meterKey: "agent_web_search_cost",
+        markupBps: 1500,
+        provider: "tavily",
+        baseCostMicroUsd: 5000,
+      },
+      metadata: { provider: "tavily", queryCount: 1, requestId, workspaceId },
+      countIdempotencyKey: countKey,
+      countUsageIdempotencyKey: countKey,
+    });
+    assert.equal(intent.countStatus, "reserve_pending");
+    const admission = await billing.reserveCount({
+      tenantId: workspaceId,
+      meterKey: "web_search",
+      quantity: "1",
+      workspaceId,
+      reference: requestId,
+      idempotencyKey: countKey,
+      usageIdempotencyKey: countKey,
+      metadata: { provider: "tavily", queryCount: 1, requestId, workspaceId },
+    });
+    assert.equal(admission.admitted, true);
+    assert.equal(
+      (
+        await store.recordSettlementCountReservation({
+          workspaceId,
+          reference: requestId,
+          countReservationId: admission.reservationId!,
+          countIdempotencyKey: countKey,
+          countUsageIdempotencyKey: countKey,
+        })
+      )?.countStatus,
+      "held",
+    );
+    const started = await store.markSettlementCountProviderStarted(
+      workspaceId,
+      requestId,
+    );
+    assert.equal(started?.status, "in_flight");
+    assert.equal(started?.countStatus, "provider_active");
+
+    const recovered = await runSettlementWorkerOnce({
+      store,
+      billing,
+      now: new Date(Date.now() + 15 * 60_000),
+      staleAfterMs: 1_000,
+    });
+    assert.equal(recovered.ambiguous, 1);
+    assert.equal(recovered.released, 0);
+    assert.equal(recovered.countsReleased, 0);
+    const stale = await store.getSettlementIntent(workspaceId, requestId);
+    assert.equal(stale?.status, "reconciliation_required");
+    assert.equal(stale?.lastError, "provider_outcome_ambiguous");
+    assert.equal(stale?.countStatus, "reconciliation_required");
+    assert.equal(stale?.countLastError, "provider_outcome_ambiguous");
+    assert.equal(billing.countReservations.get(countKey)?.status, "pending");
+    assert.equal(billing.reservationsFor(workspaceId)[0]!.status, "reserved");
+    assert.equal(billing.ensureTenant(workspaceId).reserved, 5750n);
+    assert.equal(billing.ensureTenant(workspaceId).balance, 1_000_000n);
+    assert.equal(billing.countUsageEvents.length, 0);
+    assert.equal(upstream.searchCalls.length, 0);
+  } finally {
+    await app.close();
+  }
+});
+
 test("search quota denial releases the credit reservation before any provider work", async () => {
-  const { app, billing, upstream, workspaceId, token } = await setup();
+  const { app, store, billing, upstream, workspaceId, token } = await setup();
   try {
     billing.configure(workspaceId, {
       ...PAID_PLAN,
@@ -552,6 +827,12 @@ test("search quota denial releases the credit reservation before any provider wo
     const response = await search(app, token, { query: "over limit" });
     assert.equal(response.statusCode, 429, response.body);
     assert.equal((response.json() as { error: { code: string } }).error.code, "SEARCH_QUOTA_EXCEEDED");
+    const deniedIntent = await store.getSettlementIntent(
+      workspaceId,
+      response.headers["x-kasitek-request-id"] as string,
+    );
+    assert.equal(deniedIntent?.status, "released");
+    assert.equal(deniedIntent?.countStatus, "released");
     assert.equal(upstream.searchCalls.length, 0);
     assert.equal(billing.ensureTenant(workspaceId).balance, 1_000_000n);
     assert.equal(billing.ensureTenant(workspaceId).reserved, 0n);

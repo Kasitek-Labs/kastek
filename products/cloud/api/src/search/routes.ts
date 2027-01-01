@@ -373,15 +373,28 @@ export function registerSearchRoutes(
           "search release intent could not be persisted",
         );
       }
-      const record =
-        pendingRecord ?? {
-          ...settlementRecord,
-          status: "release_pending" as const,
-          releaseReason: reason,
-          ...(options.releaseCount
-            ? { countStatus: "release_pending" as const, countReleaseReason: reason }
-            : {}),
-        };
+      const observed = pendingRecord ?? settlementRecord;
+      const countReleaseEligible =
+        options.releaseCount === true &&
+        Boolean(settlementRecord.countIdempotencyKey) &&
+        (observed.countStatus === "none" ||
+          observed.countStatus === "reserve_pending" ||
+          observed.countStatus === "held" ||
+          observed.countStatus === "provider_active" ||
+          observed.countStatus === "commit_pending" ||
+          observed.countStatus === "release_pending");
+      const record: SettlementIntentRecord = pendingRecord ?? {
+        ...settlementRecord,
+        status: "release_pending",
+        releaseReason: reason,
+        ...(countReleaseEligible
+          ? {
+              countStatus: "release_pending" as const,
+              countReleaseReason: reason,
+              countNextAttemptAt: settlementRecord.countNextAttemptAt,
+            }
+          : {}),
+      };
       await releaseStoredSettlementIntent({
         store,
         billing,
@@ -399,7 +412,8 @@ export function registerSearchRoutes(
     };
 
     // Reserve the monthly search slot atomically before any provider call.
-    // The credit reservation above is released if the count cannot be held.
+    // The durable intent already carries the stable count key; the credit
+    // reservation is released if the count cannot be held.
     try {
       const admission = await billing.reserveCount({
         tenantId: grant.workspaceId,
@@ -417,7 +431,7 @@ export function registerSearchRoutes(
         },
       });
       if (!admission.admitted || !admission.reservationId) {
-        await release("search_quota_exceeded");
+        await release("search_quota_exceeded", { releaseCount: true });
         throw new CloudHttpError(
           429,
           "SEARCH_QUOTA_EXCEEDED",
@@ -433,17 +447,42 @@ export function registerSearchRoutes(
           },
         );
       }
-      await store.recordSettlementCountReservation({
+      const recorded = await store.recordSettlementCountReservation({
         workspaceId: grant.workspaceId,
         reference: requestId,
         countReservationId: admission.reservationId,
         countIdempotencyKey,
         countUsageIdempotencyKey: countIdempotencyKey,
       });
+      if (!recorded || recorded.countStatus !== "held") {
+        throw new Error("Search count reservation could not be persisted");
+      }
+      settlementRecord = recorded;
     } catch (error) {
       if (error instanceof CloudHttpError) throw error;
       await release("search_count_unavailable", { releaseCount: true });
       throw billingHttpError(error);
+    }
+
+    // Persist that provider work may start before issuing the upstream call so
+    // a later crash with no priced result is treated as ambiguous rather than
+    // releasing a count hold that may have been consumed.
+    try {
+      const providerStarted = await store.markSettlementCountProviderStarted(
+        grant.workspaceId,
+        requestId,
+      );
+      if (!providerStarted || providerStarted.countStatus !== "provider_active") {
+        throw new Error("Search provider start could not be persisted");
+      }
+      settlementRecord = providerStarted;
+    } catch (error) {
+      await release("search_provider_not_started", { releaseCount: true });
+      request.log.error(
+        { requestId, message: error instanceof Error ? error.message.slice(0, 200) : "intent persist failed" },
+        "search provider start could not be persisted",
+      );
+      throw new CloudHttpError(503, "ACCOUNTING_UNAVAILABLE", "Search usage could not be recorded");
     }
 
     let results: ManagedSearchResult[];

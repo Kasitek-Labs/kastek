@@ -13,7 +13,9 @@ export type SettlementIntentStatus =
 
 export type SettlementCountStatus =
   | "none"
+  | "reserve_pending"
   | "held"
+  | "provider_active"
   | "commit_pending"
   | "release_pending"
   | "committed"

@@ -980,7 +980,7 @@ export class MemoryCloudStore implements CloudStore {
       attempts: 0,
       nextAttemptAt: timestamp,
       lastError: null,
-      countStatus: "none",
+      countStatus: input.countIdempotencyKey ? "reserve_pending" : "none",
       countIdempotencyKey: input.countIdempotencyKey ?? null,
       countUsageIdempotencyKey: input.countUsageIdempotencyKey ?? null,
       countReservationId: null,
@@ -1024,7 +1024,9 @@ export class MemoryCloudStore implements CloudStore {
     if (
       input.commitCount &&
       record.countReservationId &&
-      (record.countStatus === "held" || record.countStatus === "reconciliation_required")
+      (record.countStatus === "held" ||
+        record.countStatus === "provider_active" ||
+        record.countStatus === "reconciliation_required")
     ) {
       record.countStatus = "commit_pending";
       record.countNextAttemptAt = timestamp;
@@ -1050,7 +1052,9 @@ export class MemoryCloudStore implements CloudStore {
       input.releaseCount &&
       record.countIdempotencyKey &&
       (record.countStatus === "none" ||
+        record.countStatus === "reserve_pending" ||
         record.countStatus === "held" ||
+        record.countStatus === "provider_active" ||
         record.countStatus === "commit_pending")
     ) {
       record.countStatus = "release_pending";
@@ -1162,13 +1166,36 @@ export class MemoryCloudStore implements CloudStore {
     const limit = Math.min(500, Math.max(1, Math.trunc(input.limit) || 1));
     const timestamp = input.now.toISOString();
     let marked = 0;
+    let processed = 0;
     for (const record of this.settlementIntents.values()) {
-      if (marked >= limit) break;
+      if (processed >= limit) break;
       if (record.status !== "in_flight") continue;
       if (Date.parse(record.updatedAt) > staleBeforeMs) continue;
+      processed += 1;
+      const preProvider =
+        Boolean(record.countIdempotencyKey) &&
+        (record.countStatus === "none" ||
+          record.countStatus === "reserve_pending" ||
+          record.countStatus === "held");
+      if (preProvider) {
+        record.status = "release_pending";
+        record.releaseReason = "provider_not_started";
+        record.lastError = null;
+        record.countStatus = "release_pending";
+        record.countReleaseReason = "provider_not_started";
+        record.countLastError = null;
+        record.countNextAttemptAt = timestamp;
+        record.updatedAt = timestamp;
+        record.nextAttemptAt = timestamp;
+        continue;
+      }
       record.status = "reconciliation_required";
       record.lastError = "provider_outcome_ambiguous";
-      if (record.countStatus === "held" || record.countStatus === "commit_pending") {
+      if (
+        record.countStatus === "held" ||
+        record.countStatus === "provider_active" ||
+        record.countStatus === "commit_pending"
+      ) {
         record.countStatus = "reconciliation_required";
         record.countLastError = "provider_outcome_ambiguous";
       }
@@ -1184,11 +1211,34 @@ export class MemoryCloudStore implements CloudStore {
   ): Promise<SettlementIntentRecord | null> {
     const record = this.settlementIntents.get(this.settlementIntentKey(input.workspaceId, input.reference));
     if (!record) return null;
+    if (
+      record.countStatus !== "none" &&
+      record.countStatus !== "reserve_pending" &&
+      record.countStatus !== "held"
+    ) {
+      return this.cloneSettlementIntent(record);
+    }
     const timestamp = (input.now ?? new Date()).toISOString();
     record.countStatus = "held";
     record.countReservationId = input.countReservationId;
     record.countIdempotencyKey = input.countIdempotencyKey;
     record.countUsageIdempotencyKey = input.countUsageIdempotencyKey;
+    record.countNextAttemptAt = timestamp;
+    record.countLastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementCountProviderStarted(
+    workspaceId: string,
+    reference: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    if (record.countStatus !== "held") return this.cloneSettlementIntent(record);
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    record.countStatus = "provider_active";
     record.countNextAttemptAt = timestamp;
     record.countLastError = null;
     record.updatedAt = timestamp;
@@ -1202,7 +1252,12 @@ export class MemoryCloudStore implements CloudStore {
   ): Promise<SettlementIntentRecord | null> {
     const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
     if (!record) return null;
-    if (record.countStatus !== "held" && record.countStatus !== "none") {
+    if (
+      record.countStatus !== "held" &&
+      record.countStatus !== "none" &&
+      record.countStatus !== "reserve_pending" &&
+      record.countStatus !== "provider_active"
+    ) {
       return this.cloneSettlementIntent(record);
     }
     const timestamp = (nowValue ?? new Date()).toISOString();

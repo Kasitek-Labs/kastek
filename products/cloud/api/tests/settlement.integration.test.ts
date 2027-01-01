@@ -115,6 +115,7 @@ interface BillingStack {
       | "ack_loss_once"
       | "unavailable"
       | "count_ack_loss_once"
+      | "count_reserve_ack_loss_once"
       | "count_unavailable",
   ) => void;
   close: () => Promise<void>;
@@ -170,6 +171,7 @@ async function startBillingStack(): Promise<BillingStack> {
     | "ack_loss_once"
     | "unavailable"
     | "count_ack_loss_once"
+    | "count_reserve_ack_loss_once"
     | "count_unavailable" = "normal";
   const proxyServer: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -179,6 +181,7 @@ async function startBillingStack(): Promise<BillingStack> {
     const method = request.method ?? "GET";
     const settle = path.startsWith("/internal/credits/reservations/") && path.endsWith("/settle");
     const countCommit = path === "/internal/counts/commit";
+    const countReserve = path === "/internal/counts/reserve";
     if (
       (settle && proxyMode === "unavailable") ||
       (countCommit && proxyMode === "count_unavailable")
@@ -206,7 +209,8 @@ async function startBillingStack(): Promise<BillingStack> {
     const payload = Buffer.from(await upstream.arrayBuffer());
     if (
       (settle && proxyMode === "ack_loss_once") ||
-      (countCommit && proxyMode === "count_ack_loss_once")
+      (countCommit && proxyMode === "count_ack_loss_once") ||
+      (countReserve && proxyMode === "count_reserve_ack_loss_once")
     ) {
       proxyMode = "normal";
       request.socket.destroy();
@@ -660,6 +664,444 @@ test(
       // Three successful searches settle 5750 micro-USD each; the failed search
       // released its hold and was not charged.
       assert.equal(account.rows[0]?.balance, String(11_000_000n - 17_250n));
+    } finally {
+      await cloud.app.close();
+      await cloud.store.close();
+      await billingPool.end();
+      await stack.close();
+    }
+  },
+);
+
+test(
+  "real BillingClient search count reserve ack loss recovers pending quota after restart, period reset and preserves committed counts",
+  { skip, timeout: 90_000 },
+  async () => {
+    if (!cloudDatabaseUrl || !billingDatabaseUrl) return;
+    const stack = await startBillingStack();
+    const billingPool = new Pool({ connectionString: billingDatabaseUrl });
+    const cloud = await setupCloud(stack);
+    try {
+      await billingPool.query(
+        `UPDATE billing.plan_entitlements pe
+            SET value='2'::jsonb
+           FROM billing.plan_versions v, billing.plans p
+          WHERE pe.plan_version_id=v.id AND v.plan_id=p.id
+            AND p.key='kasitek-starter' AND pe.key='limit.web_search_monthly'`,
+      );
+      cloud.billing.invalidate(cloud.workspaceId);
+      const search = (query: string) =>
+        cloud.app.inject({
+          method: "POST",
+          url: "/v1/search",
+          headers: { authorization: `Bearer ${cloud.token}` },
+          payload: { query },
+        });
+      const accountId = (
+        await billingPool.query<{ billing_account_id: string }>(
+          `SELECT billing_account_id FROM billing.account_links
+            WHERE product='agents' AND tenant_id=$1 AND status='active'`,
+          [cloud.workspaceId],
+        )
+      ).rows[0]!.billing_account_id;
+
+      // First search commits one count in the current period.
+      const first = await search("period committed search");
+      assert.equal(first.statusCode, 200, first.body);
+      const firstId = first.headers["x-kasitek-request-id"] as string;
+      const firstIntent = await cloud.store.getSettlementIntent(cloud.workspaceId, firstId);
+      assert.equal(firstIntent?.status, "settled");
+      assert.equal(firstIntent?.countStatus, "committed");
+      assert.equal(cloud.upstream.searchCalls.length, 1);
+      const firstCountKey = `search-count:${firstId}`;
+      const firstCountRow = await billingPool.query<{ id: string; period_start: string }>(
+        `SELECT id, period_start::text AS period_start FROM billing.count_reservations
+          WHERE idempotency_key=$1`,
+        [firstCountKey],
+      );
+      const committedRowId = firstCountRow.rows[0]!.id;
+      const committedPeriodStart = firstCountRow.rows[0]!.period_start;
+
+      // Fault inject a real Billing reserve commit whose acknowledgement is
+      // lost before Cloud records the local count reservation. The request is
+      // abandoned as if the API process crashed in the reserve window.
+      const crashedId = randomUUID();
+      const crashedKey = `search-count:${crashedId}`;
+      const credit = await cloud.billing.reserveCredits({
+        tenantId: cloud.workspaceId,
+        workspaceId: cloud.workspaceId,
+        amountMicroUsd: "5750",
+        reference: crashedId,
+        idempotencyKey: `search:${crashedId}`,
+        ttlSeconds: 60,
+        metadata: { kind: "web_search", provider: "tavily", queryCount: 1, requestId: crashedId },
+      });
+      assert.equal(credit.reserved, true);
+      assert.ok(credit.reservationId);
+      const crashedIntent = await cloud.store.createSettlementIntent({
+        workspaceId: cloud.workspaceId,
+        kind: "search",
+        reference: crashedId,
+        reservationId: credit.reservationId,
+        reservedMicroUsd: "5750",
+        pricingBasis: {
+          version: "nexus-search-v1",
+          meterKey: "agent_web_search_cost",
+          markupBps: 1500,
+          provider: "tavily",
+          baseCostMicroUsd: 5000,
+        },
+        metadata: {
+          provider: "tavily",
+          queryCount: 1,
+          requestId: crashedId,
+          workspaceId: cloud.workspaceId,
+        },
+        countIdempotencyKey: crashedKey,
+        countUsageIdempotencyKey: crashedKey,
+      });
+      assert.equal(crashedIntent.status, "in_flight");
+      assert.equal(crashedIntent.countStatus, "reserve_pending");
+      assert.equal(crashedIntent.countIdempotencyKey, crashedKey);
+      stack.setProxyMode("count_reserve_ack_loss_once");
+      await assert.rejects(
+        () =>
+          cloud.billing.reserveCount({
+            tenantId: cloud.workspaceId,
+            meterKey: "web_search",
+            quantity: "1",
+            workspaceId: cloud.workspaceId,
+            reference: crashedId,
+            idempotencyKey: crashedKey,
+            usageIdempotencyKey: crashedKey,
+            metadata: {
+              provider: "tavily",
+              queryCount: 1,
+              requestId: crashedId,
+              workspaceId: cloud.workspaceId,
+            },
+          }),
+        /Billing service is unavailable/,
+      );
+      const pendingCrashedRow = await billingPool.query<{ status: string }>(
+        `SELECT status FROM billing.count_reservations WHERE idempotency_key=$1`,
+        [crashedKey],
+      );
+      assert.equal(pendingCrashedRow.rows[0]?.status, "pending");
+      const pausedIntent = await cloud.store.getSettlementIntent(
+        cloud.workspaceId,
+        crashedId,
+      );
+      assert.equal(pausedIntent?.status, "in_flight");
+      assert.equal(pausedIntent?.countStatus, "reserve_pending");
+      assert.equal(pausedIntent?.countReservationId, null);
+      assert.equal(cloud.upstream.searchCalls.length, 1);
+
+      // The leaked pending hold blocks the second (final) slot in this period
+      // until recovery releases it.
+      const blocked = await search("blocked by pending hold");
+      assert.equal(blocked.statusCode, 429, blocked.body);
+      assert.equal(
+        (blocked.json() as { error: { code: string } }).error.code,
+        "SEARCH_QUOTA_EXCEEDED",
+      );
+      assert.equal(cloud.upstream.searchCalls.length, 1);
+      const reservedBefore = await billingPool.query<{ reserved_balance: string }>(
+        `SELECT reserved_balance::text FROM billing.credit_accounts
+          WHERE billing_account_id=$1`,
+        [accountId],
+      );
+      assert.equal(reservedBefore.rows[0]?.reserved_balance, "5750");
+
+      // Move existing counts and usage into the previous period to simulate a
+      // monthly reset before the restarted worker recovers the old hold.
+      await billingPool.query(
+        `UPDATE billing.count_reservations
+            SET period_start = period_start - interval '1 month',
+                period_end = CASE WHEN period_end IS NULL
+                                  THEN NULL ELSE period_end - interval '1 month' END
+          WHERE billing_account_id=$1 AND meter_key='web_search'`,
+        [accountId],
+      );
+      await billingPool.query(
+        `UPDATE billing.usage_events
+            SET occurred_at = occurred_at - interval '1 month'
+          WHERE billing_account_id=$1 AND meter_key='web_search'`,
+        [accountId],
+      );
+      const shiftedCommitted = await billingPool.query<{
+        status: string;
+        period_start: string;
+      }>(
+        `SELECT status, period_start::text AS period_start
+           FROM billing.count_reservations WHERE id=$1`,
+        [committedRowId],
+      );
+      assert.equal(shiftedCommitted.rows[0]?.status, "committed");
+      const previousPeriodStart = shiftedCommitted.rows[0]!.period_start;
+
+      // Restart: fresh Cloud Postgres store and real Billing client recover the
+      // stale pre-provider hold using the persisted stable keys.
+      const restartedPool = new Pool({
+        connectionString: cloudDatabaseUrl,
+        connectionTimeoutMillis: 5_000,
+      });
+      const restartedStore = new PostgresCloudStore(restartedPool);
+      const restartedBilling = createCloudBillingClient(cloud.config);
+      assert.ok(restartedBilling);
+      try {
+        const { runSettlementWorkerOnce } = await import("../src/billing/settlement-worker.js");
+        const recovered = await runSettlementWorkerOnce({
+          store: restartedStore,
+          billing: restartedBilling,
+          now: new Date(Date.now() + 15 * 60_000),
+          staleAfterMs: 1_000,
+        });
+        assert.equal(recovered.released, 1);
+        assert.equal(recovered.countsReleased, 1);
+        assert.equal(recovered.ambiguous, 0);
+        assert.equal(recovered.countsCommitted, 0);
+        const recoveredIntent = await restartedStore.getSettlementIntent(
+          cloud.workspaceId,
+          crashedId,
+        );
+        assert.equal(recoveredIntent?.status, "released");
+        assert.equal(recoveredIntent?.releaseReason, "provider_not_started");
+        assert.equal(recoveredIntent?.countStatus, "released");
+        assert.equal(recoveredIntent?.countReleaseReason, "provider_not_started");
+      } finally {
+        await restartedStore.close();
+      }
+      const crashedRowAfter = await billingPool.query<{ status: string }>(
+        `SELECT status FROM billing.count_reservations WHERE idempotency_key=$1`,
+        [crashedKey],
+      );
+      assert.equal(crashedRowAfter.rows[0]?.status, "released");
+      const crashedCredit = await billingPool.query<{ status: string }>(
+        `SELECT status FROM billing.credit_reservations WHERE id=$1`,
+        [credit.reservationId],
+      );
+      assert.equal(crashedCredit.rows[0]?.status, "released");
+      const reservedAfter = await billingPool.query<{ reserved_balance: string }>(
+        `SELECT reserved_balance::text FROM billing.credit_accounts
+          WHERE billing_account_id=$1`,
+        [accountId],
+      );
+      assert.equal(reservedAfter.rows[0]?.reserved_balance, "0");
+      assert.equal(cloud.upstream.searchCalls.length, 1);
+      assert.equal(
+        (
+          await billingPool.query(
+            `SELECT id FROM billing.usage_events
+              WHERE billing_account_id=$1 AND meter_key='web_search'`,
+            [accountId],
+          )
+        ).rowCount,
+        1,
+      );
+
+      // The new period admits and commits a fresh search. The older committed
+      // count and its usage event remain intact in the previous period.
+      const current = await search("new period search");
+      assert.equal(current.statusCode, 200, current.body);
+      const currentId = current.headers["x-kasitek-request-id"] as string;
+      const currentIntent = await cloud.store.getSettlementIntent(
+        cloud.workspaceId,
+        currentId,
+      );
+      assert.equal(currentIntent?.status, "settled");
+      assert.equal(currentIntent?.countStatus, "committed");
+      assert.equal(cloud.upstream.searchCalls.length, 2);
+
+      const countRows = await billingPool.query<{
+        id: string;
+        status: string;
+        idempotency_key: string;
+        period_start: string;
+      }>(
+        `SELECT id, status, idempotency_key, period_start::text AS period_start
+           FROM billing.count_reservations
+          WHERE billing_account_id=$1 AND meter_key='web_search'
+          ORDER BY created_at ASC`,
+        [accountId],
+      );
+      assert.equal(countRows.rows.length, 3);
+      assert.equal(
+        countRows.rows.filter((row) => row.status === "committed").length,
+        2,
+      );
+      assert.equal(
+        countRows.rows.filter((row) => row.status === "released").length,
+        1,
+      );
+      assert.equal(
+        countRows.rows.filter((row) => row.status === "pending").length,
+        0,
+      );
+      const oldCommitted = countRows.rows.find((row) => row.id === committedRowId);
+      assert.equal(oldCommitted?.status, "committed");
+      assert.equal(oldCommitted?.period_start, previousPeriodStart);
+      const newCommitted = countRows.rows.find(
+        (row) => row.idempotency_key === `search-count:${currentId}`,
+      );
+      assert.ok(newCommitted);
+      assert.equal(newCommitted.period_start, committedPeriodStart);
+      assert.notEqual(newCommitted.period_start, previousPeriodStart);
+
+      const usageRows = await billingPool.query<{
+        idempotency_key: string;
+        occurred_at: string;
+      }>(
+        `SELECT idempotency_key, occurred_at::text AS occurred_at
+           FROM billing.usage_events
+          WHERE billing_account_id=$1 AND meter_key='web_search'
+          ORDER BY occurred_at ASC`,
+        [accountId],
+      );
+      assert.equal(usageRows.rows.length, 2);
+      assert.equal(usageRows.rows[0]!.idempotency_key, firstCountKey);
+      assert.equal(
+        usageRows.rows[1]!.idempotency_key,
+        `search-count:${currentId}`,
+      );
+
+      const { runSettlementWorkerOnce } = await import("../src/billing/settlement-worker.js");
+      const replay = await runSettlementWorkerOnce({
+        store: cloud.store,
+        billing: cloud.billing,
+        now: new Date(Date.now() + 30 * 60_000),
+        staleAfterMs: 1_000,
+      });
+      assert.equal(replay.released, 0);
+      assert.equal(replay.countsReleased, 0);
+      assert.equal(replay.countsCommitted, 0);
+      assert.equal(replay.ambiguous, 0);
+      assert.equal(cloud.upstream.searchCalls.length, 2);
+    } finally {
+      await cloud.app.close();
+      await cloud.store.close();
+      await billingPool.end();
+      await stack.close();
+    }
+  },
+);
+
+test(
+  "real BillingClient stale provider-started search stays reconciliation_required without releasing holds",
+  { skip, timeout: 90_000 },
+  async () => {
+    if (!cloudDatabaseUrl || !billingDatabaseUrl) return;
+    const stack = await startBillingStack();
+    const billingPool = new Pool({ connectionString: billingDatabaseUrl });
+    const cloud = await setupCloud(stack);
+    try {
+      const requestId = randomUUID();
+      const countKey = `search-count:${requestId}`;
+      const credit = await cloud.billing.reserveCredits({
+        tenantId: cloud.workspaceId,
+        workspaceId: cloud.workspaceId,
+        amountMicroUsd: "5750",
+        reference: requestId,
+        idempotencyKey: `search:${requestId}`,
+        ttlSeconds: 60,
+        metadata: { kind: "web_search", provider: "tavily", queryCount: 1, requestId },
+      });
+      assert.equal(credit.reserved, true);
+      const intent = await cloud.store.createSettlementIntent({
+        workspaceId: cloud.workspaceId,
+        kind: "search",
+        reference: requestId,
+        reservationId: credit.reservationId!,
+        reservedMicroUsd: "5750",
+        pricingBasis: {
+          version: "nexus-search-v1",
+          meterKey: "agent_web_search_cost",
+          markupBps: 1500,
+          provider: "tavily",
+          baseCostMicroUsd: 5000,
+        },
+        metadata: {
+          provider: "tavily",
+          queryCount: 1,
+          requestId,
+          workspaceId: cloud.workspaceId,
+        },
+        countIdempotencyKey: countKey,
+        countUsageIdempotencyKey: countKey,
+      });
+      assert.equal(intent.countStatus, "reserve_pending");
+      const admission = await cloud.billing.reserveCount({
+        tenantId: cloud.workspaceId,
+        meterKey: "web_search",
+        quantity: "1",
+        workspaceId: cloud.workspaceId,
+        reference: requestId,
+        idempotencyKey: countKey,
+        usageIdempotencyKey: countKey,
+        metadata: {
+          provider: "tavily",
+          queryCount: 1,
+          requestId,
+          workspaceId: cloud.workspaceId,
+        },
+      });
+      assert.equal(admission.admitted, true);
+      assert.equal(
+        (
+          await cloud.store.recordSettlementCountReservation({
+            workspaceId: cloud.workspaceId,
+            reference: requestId,
+            countReservationId: admission.reservationId!,
+            countIdempotencyKey: countKey,
+            countUsageIdempotencyKey: countKey,
+          })
+        )?.countStatus,
+        "held",
+      );
+      const started = await cloud.store.markSettlementCountProviderStarted(
+        cloud.workspaceId,
+        requestId,
+      );
+      assert.equal(started?.countStatus, "provider_active");
+
+      const { runSettlementWorkerOnce } = await import("../src/billing/settlement-worker.js");
+      const recovered = await runSettlementWorkerOnce({
+        store: cloud.store,
+        billing: cloud.billing,
+        now: new Date(Date.now() + 15 * 60_000),
+        staleAfterMs: 1_000,
+      });
+      assert.equal(recovered.ambiguous, 1);
+      assert.equal(recovered.released, 0);
+      assert.equal(recovered.countsReleased, 0);
+      const stale = await cloud.store.getSettlementIntent(
+        cloud.workspaceId,
+        requestId,
+      );
+      assert.equal(stale?.status, "reconciliation_required");
+      assert.equal(stale?.lastError, "provider_outcome_ambiguous");
+      assert.equal(stale?.countStatus, "reconciliation_required");
+      assert.equal(stale?.countLastError, "provider_outcome_ambiguous");
+
+      const countRow = await billingPool.query<{ status: string }>(
+        `SELECT status FROM billing.count_reservations WHERE idempotency_key=$1`,
+        [countKey],
+      );
+      assert.equal(countRow.rows[0]?.status, "pending");
+      const creditRow = await billingPool.query<{ status: string }>(
+        `SELECT status FROM billing.credit_reservations WHERE id=$1`,
+        [credit.reservationId],
+      );
+      assert.equal(creditRow.rows[0]?.status, "reserved");
+      const usageEvents = await billingPool.query(
+        `SELECT id FROM billing.usage_events
+          WHERE billing_account_id=(SELECT billing_account_id FROM billing.account_links
+                                     WHERE product='agents' AND tenant_id=$1 AND status='active')
+            AND meter_key='web_search'`,
+        [cloud.workspaceId],
+      );
+      assert.equal(usageEvents.rowCount, 0);
+      assert.equal(cloud.upstream.searchCalls.length, 0);
     } finally {
       await cloud.app.close();
       await cloud.store.close();

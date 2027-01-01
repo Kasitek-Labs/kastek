@@ -1802,10 +1802,10 @@ export class PostgresCloudStore implements CloudStore {
     const inserted = await this.query<SettlementIntentRow>(
       `INSERT INTO cloud_control.billing_settlement_intents(
          id, workspace_id, kind, reference, status, reservation_id,
-         reserved_micro_usd, pricing_basis, metadata,
+         reserved_micro_usd, pricing_basis, metadata, count_status,
          count_idempotency_key, count_usage_idempotency_key,
          next_attempt_at, count_next_attempt_at, created_at, updated_at
-       ) VALUES($1, $2, $3, $4, 'in_flight', $5, $6, $7::jsonb, $8::jsonb,
+       ) VALUES($1, $2, $3, $4, 'in_flight', $5, $6, $7::jsonb, $8::jsonb, $11,
                 $9, $10, now(), now(), now(), now())
        ON CONFLICT (workspace_id, reference) DO NOTHING
        RETURNING *`,
@@ -1820,6 +1820,7 @@ export class PostgresCloudStore implements CloudStore {
         JSON.stringify(input.metadata ?? {}),
         input.countIdempotencyKey ?? null,
         input.countUsageIdempotencyKey ?? null,
+        input.countIdempotencyKey ? "reserve_pending" : "none",
       ],
     );
     if (inserted[0]) return mapSettlementIntent(inserted[0]);
@@ -1853,10 +1854,10 @@ export class PostgresCloudStore implements CloudStore {
               usage = CASE WHEN $7::boolean THEN $8::jsonb ELSE usage END,
               metadata = metadata || $9::jsonb,
               count_status = CASE WHEN $11::boolean AND count_reservation_id IS NOT NULL
-                                       AND count_status IN ('held', 'reconciliation_required')
+                                       AND count_status IN ('held', 'provider_active', 'reconciliation_required')
                                   THEN 'commit_pending' ELSE count_status END,
               count_next_attempt_at = CASE WHEN $11::boolean AND count_reservation_id IS NOT NULL
-                                                AND count_status IN ('held', 'reconciliation_required')
+                                                AND count_status IN ('held', 'provider_active', 'reconciliation_required')
                                            THEN $10::timestamptz ELSE count_next_attempt_at END,
               next_attempt_at = $10::timestamptz,
               last_error = NULL,
@@ -1890,16 +1891,16 @@ export class PostgresCloudStore implements CloudStore {
           SET status = 'release_pending',
               release_reason = $3,
               count_status = CASE WHEN $5::boolean AND count_idempotency_key IS NOT NULL
-                                       AND count_status IN ('none', 'held', 'commit_pending')
+                                       AND count_status IN ('none', 'reserve_pending', 'held', 'provider_active', 'commit_pending')
                                   THEN 'release_pending' ELSE count_status END,
               count_release_reason = CASE WHEN $5::boolean AND count_idempotency_key IS NOT NULL
-                                               AND count_status IN ('none', 'held', 'commit_pending')
+                                               AND count_status IN ('none', 'reserve_pending', 'held', 'provider_active', 'commit_pending')
                                           THEN $3 ELSE count_release_reason END,
               count_next_attempt_at = CASE WHEN $5::boolean AND count_idempotency_key IS NOT NULL
-                                                AND count_status IN ('none', 'held', 'commit_pending')
+                                                AND count_status IN ('none', 'reserve_pending', 'held', 'provider_active', 'commit_pending')
                                            THEN $4::timestamptz ELSE count_next_attempt_at END,
               count_last_error = CASE WHEN $5::boolean AND count_idempotency_key IS NOT NULL
-                                           AND count_status IN ('none', 'held', 'commit_pending')
+                                           AND count_status IN ('none', 'reserve_pending', 'held', 'provider_active', 'commit_pending')
                                       THEN NULL ELSE count_last_error END,
               next_attempt_at = $4::timestamptz,
               last_error = NULL,
@@ -2025,30 +2026,52 @@ export class PostgresCloudStore implements CloudStore {
     const limit = Math.min(500, Math.max(1, Math.trunc(input.limit) || 1));
     const timestamp = input.now.toISOString();
     const staleBefore = input.staleBefore.toISOString();
-    const result = await this.pool.query(
+    const rows = await this.query<{ status: SettlementIntentRecord["status"] }>(
       `WITH stale AS (
-         SELECT id FROM cloud_control.billing_settlement_intents
+         SELECT id,
+                (count_idempotency_key IS NOT NULL
+                 AND count_status IN ('none', 'reserve_pending', 'held')) AS pre_provider
+           FROM cloud_control.billing_settlement_intents
           WHERE status = 'in_flight'
             AND updated_at <= $2::timestamptz
           ORDER BY updated_at ASC, id ASC
           FOR UPDATE SKIP LOCKED
           LIMIT $3
+       ),
+       updated AS (
+         UPDATE cloud_control.billing_settlement_intents intent
+            SET status = CASE WHEN stale.pre_provider
+                              THEN 'release_pending' ELSE 'reconciliation_required' END,
+                release_reason = CASE WHEN stale.pre_provider
+                                      THEN 'provider_not_started' ELSE intent.release_reason END,
+                last_error = CASE WHEN stale.pre_provider
+                                  THEN NULL
+                                  ELSE COALESCE(intent.last_error, 'provider_outcome_ambiguous') END,
+                count_status = CASE WHEN stale.pre_provider
+                                    THEN 'release_pending'
+                                    WHEN intent.count_status IN ('held', 'provider_active', 'commit_pending')
+                                    THEN 'reconciliation_required'
+                                    ELSE intent.count_status END,
+                count_release_reason = CASE WHEN stale.pre_provider
+                                            THEN 'provider_not_started'
+                                            ELSE intent.count_release_reason END,
+                count_last_error = CASE WHEN stale.pre_provider
+                                        THEN NULL
+                                        WHEN intent.count_status IN ('held', 'provider_active', 'commit_pending')
+                                        THEN COALESCE(intent.count_last_error, 'provider_outcome_ambiguous')
+                                        ELSE intent.count_last_error END,
+                count_next_attempt_at = CASE WHEN stale.pre_provider
+                                             THEN $1::timestamptz ELSE intent.count_next_attempt_at END,
+                next_attempt_at = $1::timestamptz,
+                updated_at = $1::timestamptz
+           FROM stale
+          WHERE intent.id = stale.id
+         RETURNING intent.status
        )
-       UPDATE cloud_control.billing_settlement_intents intent
-          SET status = 'reconciliation_required',
-              last_error = COALESCE(intent.last_error, 'provider_outcome_ambiguous'),
-              count_status = CASE WHEN intent.count_status IN ('held', 'commit_pending')
-                                  THEN 'reconciliation_required' ELSE intent.count_status END,
-              count_last_error = CASE WHEN intent.count_status IN ('held', 'commit_pending')
-                                      THEN COALESCE(intent.count_last_error, 'provider_outcome_ambiguous')
-                                      ELSE intent.count_last_error END,
-              next_attempt_at = $1::timestamptz,
-              updated_at = $1::timestamptz
-         FROM stale
-        WHERE intent.id = stale.id`,
+       SELECT status FROM updated`,
       [timestamp, staleBefore, limit],
     );
-    return result.rowCount ?? 0;
+    return rows.filter((row) => row.status === "reconciliation_required").length;
   }
 
   async recordSettlementCountReservation(
@@ -2065,6 +2088,7 @@ export class PostgresCloudStore implements CloudStore {
               count_last_error = NULL,
               updated_at = $6::timestamptz
         WHERE workspace_id = $1 AND reference = $2
+          AND count_status IN ('none', 'reserve_pending', 'held')
         RETURNING *`,
       [
         input.workspaceId,
@@ -2074,6 +2098,26 @@ export class PostgresCloudStore implements CloudStore {
         input.countUsageIdempotencyKey,
         timestamp,
       ],
+    );
+    return rows[0] ? mapSettlementIntent(rows[0]) : null;
+  }
+
+  async markSettlementCountProviderStarted(
+    workspaceId: string,
+    reference: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    const rows = await this.query<SettlementIntentRow>(
+      `UPDATE cloud_control.billing_settlement_intents
+          SET count_status = 'provider_active',
+              count_next_attempt_at = $3::timestamptz,
+              count_last_error = NULL,
+              updated_at = $3::timestamptz
+        WHERE workspace_id = $1 AND reference = $2
+          AND count_status = 'held'
+        RETURNING *`,
+      [workspaceId, reference, timestamp],
     );
     return rows[0] ? mapSettlementIntent(rows[0]) : null;
   }
@@ -2091,7 +2135,7 @@ export class PostgresCloudStore implements CloudStore {
               count_last_error = NULL,
               updated_at = $3::timestamptz
         WHERE workspace_id = $1 AND reference = $2
-          AND count_status IN ('none', 'held')
+          AND count_status IN ('none', 'reserve_pending', 'held', 'provider_active')
         RETURNING *`,
       [workspaceId, reference, timestamp],
     );
