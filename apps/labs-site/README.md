@@ -31,9 +31,9 @@ Company and project enquiries stay on Labs routes. Legacy links to `/playground`
 
 ## Configuration
 
-- The retired Agents publication widget is not mounted on the homepage. Its configuration was
-  removed from `site-config.ts` and `.env.example`; the Labs landing site has no public runtime
-  configuration.
+- `NEXT_PUBLIC_KASITEK_WIDGET_SCRIPT_URL` sets the public Agents website widget script
+  mounted in the root layout. Leave it unset to disable the widget. Production uses
+  `https://nexus-agents.kasitek.co.za/v1/public/widgets/wk_m6Sp2x11zaaO1r3JwF_dRo24/widget.js`.
 - `NEXT_PUBLIC_KASITEK_CONTACT_EMAIL` sets the displayed contact address. It defaults to
   `hello@kasitek.co.za`.
 - `CORE_API_BASE_URL`, `NEXT_PUBLIC_API_BASE_URL`, and `NEXT_PUBLIC_KASITEK_PUBLIC_API_URL` set

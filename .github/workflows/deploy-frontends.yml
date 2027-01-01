@@ -118,8 +118,8 @@ jobs:
           '
           vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
           # Vercel sensitive variables are pulled as the literal "[SENSITIVE]"
-          # placeholder. Restore the documented public Nexus and Spectra origins
-          # so the prebuilt package can generate same-origin API rewrites.
+          # placeholder. Restore the documented public frontend values so the
+          # prebuilt package has genuine build-time configuration.
           node -e '
             const fs = require("node:fs");
             const projectValues = {
@@ -138,20 +138,29 @@ jobs:
                 FRONTEND_URL: "https://spectra.kasitek.co.za",
                 VITE_CONSOLE_URL: "https://console.kasitek.co.za",
               },
+              "kasitek-app": {
+                NEXT_PUBLIC_KASITEK_WIDGET_SCRIPT_URL:
+                  "https://nexus-agents.kasitek.co.za/v1/public/widgets/wk_m6Sp2x11zaaO1r3JwF_dRo24/widget.js",
+              },
             };
             const publicValues = projectValues[process.env.PROJECT_NAME];
             const path = ".vercel/.env.production.local";
             if (!publicValues || !fs.existsSync(path)) process.exit(0);
+            const seen = new Set();
             const lines = fs.readFileSync(path, "utf8").split("\n").map((line) => {
               const index = line.indexOf("=");
               if (index < 0) return line;
               const key = line.slice(0, index).trim();
+              seen.add(key);
               const raw = line.slice(index + 1).trim().replace(/^["\x27]|["\x27]$/g, "");
               if (raw !== "[SENSITIVE]") return line;
               if (key === "VITE_CLOUD_API_BASE" || key === "VITE_SPECTRA_API_BASE") return `${key}=""`;
               if (key in publicValues) return `${key}="${publicValues[key]}"`;
               return line;
             });
+            for (const [key, value] of Object.entries(publicValues)) {
+              if (!seen.has(key)) lines.push(`${key}="${value}"`);
+            }
             fs.writeFileSync(path, lines.join("\n"));
           '
           vercel build --prod --yes --token="$VERCEL_TOKEN"
