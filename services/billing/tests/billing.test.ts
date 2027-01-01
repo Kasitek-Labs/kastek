@@ -1984,6 +1984,14 @@ test("credit pack checkout, refund revocation, and VAT-exclusive invoice calcula
     name: "Pack Org",
     email,
   });
+  // Enable the catalog top-up capability for this isolated account through
+  // the normal admin grant API before purchasing a pack on the Free baseline.
+  const topupGrant = await adminRequest("POST", `/admin/accounts/${accountId}/grants`, {
+    key: "platform.feature.credit_topups",
+    value: true,
+    reason: "Credit pack fixture capability",
+  });
+  assert.equal(topupGrant.statusCode, 200, topupGrant.body);
   // Purchase kasitek-credits-10usd (R249, 0% tax)
   const chk = await productRequest("agents", "POST", "/internal/checkout/credit-pack", {
     tenantId,

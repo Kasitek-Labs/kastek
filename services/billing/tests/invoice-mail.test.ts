@@ -427,6 +427,19 @@ async function startCheckout(
   return { reference, subscriptionId: body.subscriptionId, invoiceId: body.invoiceId };
 }
 
+async function enableCreditTopups(tenantId: string, reason: string): Promise<void> {
+  const grant = await adminRequest(
+    "POST",
+    `/admin/tenants/growth/${encodeURIComponent(tenantId)}/grants`,
+    {
+      key: "platform.feature.credit_topups",
+      value: true,
+      reason,
+    },
+  );
+  assert.equal(grant.statusCode, 200, grant.body);
+}
+
 async function startPackCheckout(
   tenantId: string,
   email: string,
@@ -1210,6 +1223,7 @@ test("cancel, reactivate, downgrade, refund and low/exhausted balance notices in
     name: "Refund Mail Org",
     email: refundEmail,
   });
+  await enableCreditTopups(refundTenant, "Refund mail fixture credit-pack capability");
   const pack = await startPackCheckout(refundTenant, refundEmail);
   await deliver(new Date(Date.now() + 6_000));
   const refundPayload = {

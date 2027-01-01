@@ -330,6 +330,27 @@ async function createPackCheckout(
   });
 }
 
+async function assignPaidPlan(
+  org: { accountId: string },
+  planKey = "kasitek-starter",
+): Promise<void> {
+  const assigned = await adminRequest(
+    "POST",
+    `/admin/accounts/${org.accountId}/subscriptions/assign`,
+    { planKey, status: "active", reason: "Credit pack fixture paid plan" },
+  );
+  assert.equal(assigned.statusCode, 200, assigned.body);
+}
+
+async function enableCreditTopups(accountId: string, reason: string): Promise<void> {
+  const grant = await adminRequest("POST", `/admin/accounts/${accountId}/grants`, {
+    key: "platform.feature.credit_topups",
+    value: true,
+    reason,
+  });
+  assert.equal(grant.statusCode, 200, grant.body);
+}
+
 async function publishSeededPaidPlans(): Promise<void> {
   const codes: Record<string, string> = {
     "kasitek-starter": "PLN_KASITEK_STARTER",
@@ -730,6 +751,7 @@ test("admin catalog validates, publishes, schedules, retires plans and packs, pi
     name: "Pack Org",
     email: `pack-focus-${randomUUID()}@kasitek.test`,
   });
+  await assignPaidPlan(packOrg);
   assert.equal((await createPackCheckout(packOrg, packKey)).statusCode, 200);
   const packRetire = await adminRequest("DELETE", `/admin/credit-packs/${packKey}`);
   assert.equal(packRetire.statusCode, 200, packRetire.body);
@@ -1004,6 +1026,7 @@ test("published tiers and packs validate genuine checkout mapping and reject mis
       name: `Pack ${pack.packKey}`,
       email: `pack-${pack.packKey}-${randomUUID()}@kasitek.test`,
     });
+    await assignPaidPlan(org);
     const publicPacks = await productRequest("growth", "GET", "/internal/credit-packs?currency=ZAR");
     assert.equal(publicPacks.statusCode, 200, publicPacks.body);
     const listed = (publicPacks.json() as {
@@ -1072,6 +1095,7 @@ test("published tiers and packs validate genuine checkout mapping and reject mis
       name: "Declined Pack Org",
       email: `declined-pack-${randomUUID()}@kasitek.test`,
     });
+    await assignPaidPlan(declineOrg);
     const declineRef = (await createPackCheckout(declineOrg, pack.packKey)).json() as unknown as {
       reference: string;
     };
@@ -1103,6 +1127,385 @@ test("published tiers and packs validate genuine checkout mapping and reject mis
   });
   assert.equal(forgedReturn.statusCode, 400, forgedReturn.body);
   assert.match(String((forgedReturn.json() as { error: string }).error), /origin is not allowed/);
+});
+
+test("credit-pack admission enforces current catalog entitlement, paid grace, and fulfills paid checkouts after later plan changes", { skip }, async () => {
+  // The published commercial catalog keeps Free disabled and all paid plans enabled.
+  const catalogRes = await adminRequest("GET", "/admin/catalog", undefined, "viewer");
+  assert.equal(catalogRes.statusCode, 200, catalogRes.body);
+  const catalog = catalogRes.json() as {
+    capabilities: Array<{
+      key: string;
+      kind: string;
+      active: boolean;
+      implementationStatus: string;
+    }>;
+    versions: Array<{
+      planKey: string;
+      entitlements: Array<{ key: string; value: unknown }>;
+    }>;
+  };
+  const capability = catalog.capabilities.find(
+    (item) => item.key === "platform.feature.credit_topups",
+  );
+  assert.ok(capability);
+  assert.equal(capability.active, true);
+  assert.equal(capability.kind, "feature");
+  assert.equal(capability.implementationStatus, "implemented");
+  for (const planKey of ["kasitek-free", "kasitek-starter", "kasitek-pro", "kasitek-scale"]) {
+    const version = catalog.versions.find((item) => item.planKey === planKey);
+    assert.ok(version, `Expected catalog version for ${planKey}`);
+    const entitlement = version.entitlements.find(
+      (item) => item.key === "platform.feature.credit_topups",
+    );
+    assert.equal(
+      entitlement?.value,
+      planKey !== "kasitek-free",
+      `${planKey} credit_topups catalog target`,
+    );
+  }
+
+  // Free is explicitly denied before any checkout row or provider I/O.
+  const freeOrg = await ensureOrg({
+    name: "Free Pack Denied Org",
+    email: `pack-free-denied-${randomUUID()}@kasitek.test`,
+  });
+  const initializedBeforeFree = paystack.initialized.length;
+  const deniedFree = await createPackCheckout(freeOrg, "kasitek-credits-10usd");
+  assert.equal(deniedFree.statusCode, 403, deniedFree.body);
+  assert.match(
+    String((deniedFree.json() as { error: string }).error),
+    /credit top-ups are not included/i,
+  );
+  assert.equal(paystack.initialized.length, initializedBeforeFree);
+  const freeCheckoutRows = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM billing.checkouts
+      WHERE billing_account_id=$1`,
+    [freeOrg.accountId],
+  );
+  assert.equal(freeCheckoutRows.rows[0]?.count, "0");
+
+  // Missing, zero and null catalog values also deny rather than defaulting open.
+  for (const variant of [
+    { label: "missing", entitlements: [] as Array<{ key: string; value: unknown }> },
+    {
+      label: "zero",
+      entitlements: [{ key: "platform.feature.credit_topups", value: 0 }],
+    },
+    {
+      label: "null",
+      entitlements: [{ key: "platform.feature.credit_topups", value: null }],
+    },
+  ]) {
+    const planKey = `kasitek-topup-${variant.label}-${randomUUID().slice(0, 8)}`;
+    const draft = await adminRequest("POST", "/admin/plans", {
+      product: "kasitek",
+      key: planKey,
+      name: `Topup ${variant.label}`,
+      amountMinor: "1000",
+      currency: "ZAR",
+      taxInclusive: false,
+      taxRateBps: 0,
+      creditsPerPeriod: "0",
+      paystackPlanCode: `PLN_TOPUP_${variant.label.toUpperCase()}_${randomUUID().slice(0, 8).toUpperCase()}`,
+      entitlements: variant.entitlements,
+    });
+    assert.equal(draft.statusCode, 200, draft.body);
+    const versionId = (draft.json() as { versionId: string }).versionId;
+    const published = await adminRequest(
+      "POST",
+      `/admin/plan-versions/${versionId}/publish`,
+      {},
+    );
+    assert.equal(published.statusCode, 200, published.body);
+    const org = await ensureOrg({
+      name: `Topup ${variant.label} Org`,
+      email: `topup-${variant.label}-${randomUUID()}@kasitek.test`,
+    });
+    const assigned = await adminRequest(
+      "POST",
+      `/admin/accounts/${org.accountId}/subscriptions/assign`,
+      {
+        planKey,
+        status: "active",
+        reason: `Top-up ${variant.label} denial fixture`,
+      },
+    );
+    assert.equal(assigned.statusCode, 200, assigned.body);
+    const initializedBefore = paystack.initialized.length;
+    const denied = await createPackCheckout(org, "kasitek-credits-10usd");
+    assert.equal(denied.statusCode, 403, denied.body);
+    assert.equal(paystack.initialized.length, initializedBefore);
+  }
+
+  // A valid paid plan allows a new checkout; an initialized payment still
+  // replays and fulfills once after a later downgrade to Free.
+  const paidOrg = await ensureOrg({
+    name: "Paid Pack Org",
+    email: `pack-paid-${randomUUID()}@kasitek.test`,
+  });
+  await assignPaidPlan(paidOrg);
+  const paidSnapshotRes = await productRequest(
+    "growth",
+    "GET",
+    `/internal/entitlements?product=growth&tenantId=${encodeURIComponent(paidOrg.tenantId)}`,
+  );
+  assert.equal(paidSnapshotRes.statusCode, 200, paidSnapshotRes.body);
+  const paidSnapshot = parseBillingSnapshotToken(
+    (paidSnapshotRes.json() as { token: string }).token,
+    SNAPSHOT_SECRET,
+  );
+  assert.equal(paidSnapshot.access, "active");
+  assert.equal(paidSnapshot.features["platform.feature.credit_topups"], true);
+
+  const paidKey = `pack-paid-${randomUUID()}`;
+  const initializedBeforePaid = paystack.initialized.length;
+  const paidCheckout = await createPackCheckout(
+    paidOrg,
+    "kasitek-credits-10usd",
+    paidKey,
+  );
+  assert.equal(paidCheckout.statusCode, 200, paidCheckout.body);
+  const paidCheckoutBody = paidCheckout.json() as {
+    reference: string;
+    reused: boolean;
+  };
+  assert.equal(paidCheckoutBody.reused, false);
+  assert.equal(paystack.initialized.length, initializedBeforePaid + 1);
+  const paidRef = paidCheckoutBody.reference;
+
+  const downgraded = await adminRequest(
+    "POST",
+    `/admin/accounts/${paidOrg.accountId}/subscriptions/assign`,
+    {
+      planKey: "kasitek-free",
+      status: "active",
+      reason: "Downgrade after pack checkout initialized",
+    },
+  );
+  assert.equal(downgraded.statusCode, 200, downgraded.body);
+  const initializedAfterDowngrade = paystack.initialized.length;
+  const replayed = await createPackCheckout(
+    paidOrg,
+    "kasitek-credits-10usd",
+    paidKey,
+  );
+  assert.equal(replayed.statusCode, 200, replayed.body);
+  assert.equal((replayed.json() as { reference: string }).reference, paidRef);
+  assert.equal((replayed.json() as { reused: boolean }).reused, true);
+  assert.equal(paystack.initialized.length, initializedAfterDowngrade);
+  const deniedAfterDowngrade = await createPackCheckout(
+    paidOrg,
+    "kasitek-credits-10usd",
+    `pack-free-after-${randomUUID()}`,
+  );
+  assert.equal(deniedAfterDowngrade.statusCode, 403, deniedAfterDowngrade.body);
+  assert.equal(paystack.initialized.length, initializedAfterDowngrade);
+
+  const [verifyA, verifyB, chargeWebhook] = await Promise.all([
+    verifyCheckout(paidOrg, paidRef),
+    verifyCheckout(paidOrg, paidRef),
+    sendWebhook({
+      event: "charge.success",
+      data: {
+        id: fakeTransactionId(`pack-race-${paidRef}`),
+        status: "success",
+        reference: paidRef,
+        amount: 24900,
+        currency: "ZAR",
+        customer: { customer_code: "CUS_TEST", id: 987654 },
+      },
+    }),
+  ]);
+  for (const response of [verifyA, verifyB, chargeWebhook])
+    assert.equal(response.statusCode, 200, response.body);
+  assert.equal((verifyA.json() as { status: string }).status, "completed");
+  assert.equal((verifyB.json() as { status: string }).status, "completed");
+  const paidPurchaseGrants = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count
+       FROM billing.credit_grants g
+       JOIN billing.credit_accounts c ON c.id=g.account_id
+      WHERE c.billing_account_id=$1 AND g.source='PURCHASE'`,
+    [paidOrg.accountId],
+  );
+  assert.equal(paidPurchaseGrants.rows[0]?.count, "1");
+  const paidInvoices = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM billing.invoices
+      WHERE billing_account_id=$1`,
+    [paidOrg.accountId],
+  );
+  assert.equal(paidInvoices.rows[0]?.count, "1");
+  const paidCheckoutRows = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM billing.checkouts
+      WHERE billing_account_id=$1`,
+    [paidOrg.accountId],
+  );
+  assert.equal(paidCheckoutRows.rows[0]?.count, "1");
+
+  // A declined checkout grants nothing; concurrent verify/webhook recovery
+  // after authentic success still grants exactly once.
+  const declinedRaceOrg = await ensureOrg({
+    name: "Declined Race Pack Org",
+    email: `pack-race-declined-${randomUUID()}@kasitek.test`,
+  });
+  await assignPaidPlan(declinedRaceOrg);
+  const raceCheckout = await createPackCheckout(
+    declinedRaceOrg,
+    "kasitek-credits-10usd",
+  );
+  assert.equal(raceCheckout.statusCode, 200, raceCheckout.body);
+  const raceRef = (raceCheckout.json() as { reference: string }).reference;
+  paystack.transactions.get(raceRef)!.status = "failed";
+  const declined = await verifyCheckout(declinedRaceOrg, raceRef);
+  assert.equal(declined.statusCode, 200, declined.body);
+  assert.equal((declined.json() as { status: string }).status, "pending");
+  const beforeRecovery = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count
+       FROM billing.credit_grants g
+       JOIN billing.credit_accounts c ON c.id=g.account_id
+      WHERE c.billing_account_id=$1 AND g.source='PURCHASE'`,
+    [declinedRaceOrg.accountId],
+  );
+  assert.equal(beforeRecovery.rows[0]?.count, "0");
+  paystack.transactions.get(raceRef)!.status = "success";
+  const [raceVerifyA, raceVerifyB, raceWebhook] = await Promise.all([
+    verifyCheckout(declinedRaceOrg, raceRef),
+    verifyCheckout(declinedRaceOrg, raceRef),
+    sendWebhook({
+      event: "charge.success",
+      data: {
+        id: fakeTransactionId(`pack-recovered-${raceRef}`),
+        status: "success",
+        reference: raceRef,
+        amount: 24900,
+        currency: "ZAR",
+        customer: { customer_code: "CUS_TEST", id: 987654 },
+      },
+    }),
+  ]);
+  for (const response of [raceVerifyA, raceVerifyB, raceWebhook])
+    assert.equal(response.statusCode, 200, response.body);
+  const raceGrants = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count
+       FROM billing.credit_grants g
+       JOIN billing.credit_accounts c ON c.id=g.account_id
+      WHERE c.billing_account_id=$1 AND g.source='PURCHASE'`,
+    [declinedRaceOrg.accountId],
+  );
+  assert.equal(raceGrants.rows[0]?.count, "1");
+  const raceInvoices = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM billing.invoices
+      WHERE billing_account_id=$1`,
+    [declinedRaceOrg.accountId],
+  );
+  assert.equal(raceInvoices.rows[0]?.count, "1");
+
+  // Paid grace is allowed when the catalog feature is true, even with a zero
+  // wallet balance and a zero account spend cap (packs are not wallet admission).
+  const graceOrg = await ensureOrg({
+    name: "Grace Pack Org",
+    email: `pack-grace-${randomUUID()}@kasitek.test`,
+  });
+  await assignPaidPlan(graceOrg, "kasitek-pro");
+  const zeroBalance = await adminRequest(
+    "POST",
+    `/admin/accounts/${graceOrg.accountId}/credits/balance`,
+    {
+      product: "kasitek",
+      targetBalance: "0",
+      reason: "Grace fixture zero wallet",
+      idempotencyKey: `grace-zero-${graceOrg.accountId}`,
+    },
+  );
+  assert.equal(zeroBalance.statusCode, 200, zeroBalance.body);
+  assert.equal((zeroBalance.json() as { balance: string }).balance, "0");
+  const zeroCap = await productRequest("growth", "PUT", "/internal/spend-caps", {
+    tenantId: graceOrg.tenantId,
+    targetProduct: "growth",
+    workspaceId: null,
+    monthlyLimitMicroUsd: "0",
+    active: true,
+  });
+  assert.equal(zeroCap.statusCode, 200, zeroCap.body);
+  const graceSubscription = await pool.query<{ id: string }>(
+    `SELECT id FROM billing.subscriptions
+      WHERE billing_account_id=$1 AND product_key='kasitek' AND status='active'
+      ORDER BY created_at DESC LIMIT 1`,
+    [graceOrg.accountId],
+  );
+  const graceSubscriptionId = graceSubscription.rows[0]?.id;
+  assert.ok(graceSubscriptionId);
+  await pool.query(
+    `UPDATE billing.subscriptions
+        SET status='past_due', grace_ends_at=now() + interval '7 days', updated_at=now()
+      WHERE id=$1`,
+    [graceSubscriptionId],
+  );
+  const graceSnapshotRes = await productRequest(
+    "growth",
+    "GET",
+    `/internal/entitlements?product=growth&tenantId=${encodeURIComponent(graceOrg.tenantId)}`,
+  );
+  assert.equal(graceSnapshotRes.statusCode, 200, graceSnapshotRes.body);
+  const graceSnapshot = parseBillingSnapshotToken(
+    (graceSnapshotRes.json() as { token: string }).token,
+    SNAPSHOT_SECRET,
+  );
+  assert.equal(graceSnapshot.access, "grace");
+  assert.equal(graceSnapshot.features["platform.feature.credit_topups"], true);
+  assert.equal(graceSnapshot.credits.available, "0");
+  const initializedBeforeGrace = paystack.initialized.length;
+  const graceCheckout = await createPackCheckout(graceOrg, "kasitek-credits-10usd");
+  assert.equal(graceCheckout.statusCode, 200, graceCheckout.body);
+  assert.equal(paystack.initialized.length, initializedBeforeGrace + 1);
+  await pool.query(
+    `UPDATE billing.subscriptions
+        SET grace_ends_at=now() - interval '1 minute', updated_at=now()
+      WHERE id=$1`,
+    [graceSubscriptionId],
+  );
+  const initializedAfterGrace = paystack.initialized.length;
+  const expiredGraceDenied = await createPackCheckout(
+    graceOrg,
+    "kasitek-credits-10usd",
+  );
+  assert.equal(expiredGraceDenied.statusCode, 403, expiredGraceDenied.body);
+  assert.equal(paystack.initialized.length, initializedAfterGrace);
+
+  // A trial on a plan with the feature allows pack purchase.
+  const trialOrg = await ensureOrg({
+    name: "Trial Pack Org",
+    email: `pack-trial-${randomUUID()}@kasitek.test`,
+  });
+  const startedTrial = await productRequest("growth", "POST", "/internal/trials", {
+    tenantId: trialOrg.tenantId,
+  });
+  assert.equal(startedTrial.statusCode, 200, startedTrial.body);
+  const initializedBeforeTrial = paystack.initialized.length;
+  const trialCheckout = await createPackCheckout(trialOrg, "kasitek-credits-10usd");
+  assert.equal(trialCheckout.statusCode, 200, trialCheckout.body);
+  assert.equal(paystack.initialized.length, initializedBeforeTrial + 1);
+
+  // A scoped account grant enables only that account, never other Free accounts.
+  const scopedOrg = await ensureOrg({
+    name: "Scoped Pack Org",
+    email: `pack-scoped-${randomUUID()}@kasitek.test`,
+  });
+  await enableCreditTopups(scopedOrg.accountId, "Scoped top-up capability fixture");
+  const initializedBeforeScoped = paystack.initialized.length;
+  const scopedCheckout = await createPackCheckout(
+    scopedOrg,
+    "kasitek-credits-10usd",
+  );
+  assert.equal(scopedCheckout.statusCode, 200, scopedCheckout.body);
+  assert.equal(paystack.initialized.length, initializedBeforeScoped + 1);
+  const initializedAfterScoped = paystack.initialized.length;
+  const stillDeniedFree = await createPackCheckout(
+    freeOrg,
+    "kasitek-credits-10usd",
+  );
+  assert.equal(stillDeniedFree.statusCode, 403, stillDeniedFree.body);
+  assert.equal(paystack.initialized.length, initializedAfterScoped);
 });
 
 test("webhooks persist before ack, quarantine invalid or unmatched events, retry failed work, and expose audited admin recovery", { skip }, async () => {
@@ -1405,6 +1808,7 @@ test("webhooks persist before ack, quarantine invalid or unmatched events, retry
     name: "Invoice Recovery Org",
     email: `invoice-recovery-${randomUUID()}@kasitek.test`,
   });
+  await enableCreditTopups(packOrg.accountId, "Invoice recovery fixture credit-pack capability");
   const packCheckout = await createPackCheckout(packOrg, "kasitek-credits-10usd");
   assert.equal(packCheckout.statusCode, 200, packCheckout.body);
   const packRef = (packCheckout.json() as { reference: string }).reference;

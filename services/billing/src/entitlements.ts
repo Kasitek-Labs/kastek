@@ -166,6 +166,68 @@ export async function resolveEntitlementSnapshot(
   };
 }
 
+export interface CurrentFeatureEntitlement {
+  allowed: boolean;
+  access: BillingAccessState;
+  value: boolean;
+}
+
+/**
+ * Resolve one current feature entitlement using the same catalog plan,
+ * scoped grants, and access state as the signed snapshot. Values must be
+ * strictly boolean true; false, missing, 0, null and other values deny.
+ */
+export async function currentFeatureEntitlement(
+  pool: Pool | PoolClient,
+  accountId: string,
+  product: BillingProduct,
+  featureKey: string,
+): Promise<CurrentFeatureEntitlement> {
+  const account = await getAccountById(pool, accountId);
+  const subscription = await currentSubscription(pool, accountId, "kasitek");
+  const plan = subscription
+    ? await getPlanVersionById(pool, subscription.plan_version_id)
+    : null;
+  const capability = await pool.query<{ key: string }>(
+    product === "kasitek"
+      ? `SELECT key FROM billing.capabilities
+          WHERE key=$1 AND active=true AND kind='feature'`
+      : `SELECT key FROM billing.capabilities
+          WHERE key=$1 AND active=true AND kind='feature'
+            AND product IN ($2, 'platform')`,
+    product === "kasitek" ? [featureKey] : [featureKey, product],
+  );
+  const values = new Map<string, unknown>();
+  if (capability.rows[0] && plan) {
+    for (const item of await getPlanEntitlements(pool, plan.id)) {
+      if (item.key === featureKey)
+        values.set(item.key, mergeValue(values.get(item.key), item.value));
+    }
+  }
+  if (capability.rows[0]) {
+    const grants = await pool.query<{ key: string; value: unknown; source: string }>(
+      `SELECT key, value, source FROM billing.account_grants
+        WHERE billing_account_id=$1 AND key=$2 AND starts_at<=now()
+          AND (ends_at IS NULL OR ends_at>now())
+        ORDER BY CASE WHEN source='MANUAL' THEN 2 ELSE 1 END, created_at`,
+      [accountId, featureKey],
+    );
+    for (const item of grants.rows) {
+      if (item.source === "MANUAL") values.set(item.key, item.value);
+      else values.set(item.key, mergeValue(values.get(item.key), item.value));
+    }
+  }
+  const access = accessState(subscription, account.status);
+  const value = values.get(featureKey) === true;
+  return {
+    allowed:
+      value &&
+      (access === "active" || access === "trialing" || access === "grace"),
+    access,
+    value,
+  };
+}
+
 function accessState(
   subscription: Awaited<ReturnType<typeof currentSubscription>>,
   accountStatus: string,

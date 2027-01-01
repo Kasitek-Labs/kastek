@@ -304,6 +304,19 @@ async function startPackCheckout(
   email: string,
   packKey = "kasitek-credits-10usd",
 ): Promise<{ reference: string; invoiceId: string }> {
+  // These refund/dispute fixtures keep the Free baseline so credit math stays
+  // exact; enable the catalog top-up capability for this isolated account
+  // through the normal admin grant API before creating the pack checkout.
+  const grant = await adminRequest(
+    "POST",
+    `/admin/tenants/growth/${encodeURIComponent(tenantId)}/grants`,
+    {
+      key: "platform.feature.credit_topups",
+      value: true,
+      reason: "Refund and dispute fixture credit-pack capability",
+    },
+  );
+  assert.equal(grant.statusCode, 200, grant.body);
   const chk = await productRequest("growth", "POST", "/internal/checkout/credit-pack", {
     tenantId,
     packKey,
