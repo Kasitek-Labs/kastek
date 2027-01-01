@@ -241,6 +241,12 @@ export interface BillingAccountEnsureInput {
   /** Shared OIDC issuer and subject for the workspace owner. */
   ownerIssuer?: string | null;
   ownerSubject?: string | null;
+  /**
+   * Canonical verified paying organization resolved server-side by the product
+   * from its organization membership or tenant mapping. Shared logins and
+   * billing emails never link accounts on their own.
+   */
+  payerOrganizationId?: string | null;
   currency?: string;
   metadata?: Record<string, unknown>;
 }

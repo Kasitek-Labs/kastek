@@ -9,6 +9,7 @@ import type {
 } from "@kasitek-labs/contracts";
 import type { BillingConfig } from "./config.js";
 import {
+  detectPayerLinkConflicts,
   ensureAccount,
   getAccountById,
   getAccountForTenant,
@@ -230,6 +231,7 @@ export async function buildApi(
         billingEmail: text(body.billingEmail, "Billing email", 320),
         ownerIssuer: optionalText(body.ownerIssuer, 255),
         ownerSubject: optionalText(body.ownerSubject, 255),
+        payerOrganizationId: optionalText(body.payerOrganizationId, 256),
         currency: optionalText(body.currency, 3) ?? undefined,
         metadata: jsonObject(body.metadata),
       },
@@ -988,6 +990,7 @@ export async function buildApi(
         billingEmail: text(body.billingEmail, "Billing email", 320),
         ownerIssuer: optionalText(body.ownerIssuer, 255),
         ownerSubject: optionalText(body.ownerSubject, 255),
+        payerOrganizationId: optionalText(body.payerOrganizationId, 256),
         currency: optionalText(body.currency, 3) ?? undefined,
         metadata: jsonObject(body.metadata),
       },
@@ -1166,6 +1169,7 @@ export async function buildApi(
     const limit = Math.min(500, Math.max(1, Number(query.limit ?? 50) || 50));
     const result = await pool.query(
       `SELECT a.id, a.name, a.status, a.currency, a.billing_email,
+              a.payer_organization_id,
               a.entitlements_revision::text,
               COALESCE(c.balance,0)::text AS balance,
               COALESCE(c.reserved_balance,0)::text AS reserved_balance,
@@ -1193,11 +1197,25 @@ export async function buildApi(
         status: row.status,
         currency: row.currency,
         billingEmail: row.billing_email,
+        payerOrganizationId: row.payer_organization_id,
         entitlementsRevision: row.entitlements_revision,
         balance: row.balance,
         reservedBalance: row.reserved_balance,
         links: row.links,
       })),
+    };
+  });
+
+  app.get("/admin/accounts/conflicts", async (request) => {
+    await adminRequest(request as RawBodyRequest, "admin:read");
+    const conflicts = await detectPayerLinkConflicts(pool);
+    return {
+      ok:
+        conflicts.legacyUnmappedSharedAccounts.length === 0 &&
+        conflicts.singleModeDuplicateLinks.length === 0 &&
+        conflicts.duplicatePayerOrganizations.length === 0 &&
+        conflicts.ambiguousLegacyTenants.length === 0,
+      conflicts,
     };
   });
 

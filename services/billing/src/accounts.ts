@@ -22,11 +22,17 @@ export interface AccountRow {
   billing_email_normalized: string;
   owner_issuer: string | null;
   owner_subject: string | null;
+  payer_organization_id: string | null;
   billing_address: unknown;
   provider_customer_id: string | null;
   entitlements_revision: string;
   metadata: unknown;
 }
+
+const ACCOUNT_SELECT = `a.id, a.name, a.status, a.currency, a.tax_rate_bps, a.vat_number,
+  a.billing_email, a.billing_email_normalized, a.owner_issuer, a.owner_subject,
+  a.payer_organization_id, a.billing_address, a.provider_customer_id,
+  a.entitlements_revision::text, a.metadata`;
 
 export async function getProductTenantMode(
   pool: Pool | PoolClient,
@@ -48,11 +54,7 @@ export async function getAccountForTenant(
 ): Promise<{ account: AccountRow; linkId: string; role: string }> {
   const cleanTenantId = text(tenantId, "Tenant id", 256);
   const result = await pool.query<AccountRow & { link_id: string; role: string }>(
-    `SELECT a.id, a.name, a.status, a.currency, a.tax_rate_bps, a.vat_number,
-            a.billing_email, a.billing_email_normalized, a.owner_issuer,
-            a.owner_subject, a.billing_address, a.provider_customer_id,
-            a.entitlements_revision::text, a.metadata,
-            l.id AS link_id, l.role
+    `SELECT ${ACCOUNT_SELECT}, l.id AS link_id, l.role
        FROM billing.account_links l
        JOIN billing.accounts a ON a.id=l.billing_account_id
       WHERE l.product=$1 AND l.tenant_id=$2 AND l.status='active'`,
@@ -64,12 +66,9 @@ export async function getAccountForTenant(
   }
   if (product === "kasitek") {
     const direct = await pool.query<AccountRow>(
-      `SELECT id, name, status, currency, tax_rate_bps, vat_number,
-              billing_email, billing_email_normalized, owner_issuer,
-              owner_subject, billing_address, provider_customer_id,
-              entitlements_revision::text, metadata
-         FROM billing.accounts
-        WHERE id=$1 AND status='active'`,
+      `SELECT ${ACCOUNT_SELECT}
+         FROM billing.accounts a
+        WHERE a.id=$1 AND a.status='active'`,
       [cleanTenantId],
     );
     if (direct.rows[0]) {
@@ -84,10 +83,7 @@ export async function getAccountById(
   accountId: string,
 ): Promise<AccountRow> {
   const result = await pool.query<AccountRow>(
-    `SELECT id, name, status, currency, tax_rate_bps, vat_number, billing_email,
-            billing_email_normalized, owner_issuer, owner_subject, billing_address,
-            provider_customer_id, entitlements_revision::text, metadata
-       FROM billing.accounts WHERE id=$1`,
+    `SELECT ${ACCOUNT_SELECT} FROM billing.accounts a WHERE a.id=$1`,
     [accountId],
   );
   if (!result.rows[0]) missing("Billing account not found");
@@ -106,6 +102,54 @@ export async function bumpEntitlementRevision(
   );
 }
 
+async function bindPayerOrganizationTx(
+  client: PoolClient,
+  account: AccountRow,
+  payerOrganizationId: string,
+): Promise<void> {
+  if (account.payer_organization_id === payerOrganizationId) return;
+  if (account.payer_organization_id)
+    conflict(
+      "Billing account is already linked to another verified paying organization",
+    );
+  const duplicate = await client.query<{ id: string }>(
+    `SELECT id FROM billing.accounts
+      WHERE payer_organization_id=$1 AND id<>$2 LIMIT 1`,
+    [payerOrganizationId, account.id],
+  );
+  if (duplicate.rows[0])
+    conflict(
+      "Verified paying organization is already linked to another billing account",
+    );
+  await client.query(
+    `UPDATE billing.accounts
+        SET payer_organization_id=$2, updated_at=now()
+      WHERE id=$1 AND payer_organization_id IS NULL`,
+    [account.id, payerOrganizationId],
+  );
+  account.payer_organization_id = payerOrganizationId;
+}
+
+async function assertSingleProductSlotTx(
+  client: PoolClient,
+  tenantMode: "single" | "multi",
+  accountId: string,
+  product: BillingProduct,
+  tenantId: string,
+): Promise<void> {
+  if (tenantMode !== "single") return;
+  const productLink = await client.query(
+    `SELECT 1 FROM billing.account_links
+      WHERE billing_account_id=$1 AND product=$2 AND status='active'
+        AND tenant_id<>$3`,
+    [accountId, product, tenantId],
+  );
+  if (productLink.rowCount)
+    conflict(
+      `This billing account already has a ${product} workspace; use a different billing account`,
+    );
+}
+
 export async function ensureAccount(
   pool: Pool,
   input: BillingAccountEnsureInput,
@@ -122,85 +166,109 @@ export async function ensureAccount(
   const ownerSubject = optionalText(input.ownerSubject, 255);
   if (Boolean(ownerIssuer) !== Boolean(ownerSubject))
     bad("Owner issuer and subject must be provided together");
+  const payerOrganizationId = optionalText(input.payerOrganizationId, 256);
 
   return transaction(pool, async (client) => {
     const tenantMode = await getProductTenantMode(client, product);
+    // Lock order: payer organization -> product tenant link -> account product.
+    // Cross-product first activation for one verified organization serializes
+    // on the payer organization lock; unrelated organizations never share it.
+    if (payerOrganizationId) {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `account-payer:${payerOrganizationId}`,
+      ]);
+    }
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `account-link:${product}:${tenantId}`,
     ]);
     const existing = await client.query<AccountRow & { link_id: string }>(
-      `SELECT a.id, a.name, a.status, a.currency, a.tax_rate_bps, a.vat_number,
-              a.billing_email, a.billing_email_normalized, a.owner_issuer,
-              a.owner_subject, a.billing_address, a.provider_customer_id,
-              a.entitlements_revision::text, a.metadata, l.id AS link_id
+      `SELECT ${ACCOUNT_SELECT}, l.id AS link_id
          FROM billing.account_links l
          JOIN billing.accounts a ON a.id=l.billing_account_id
         WHERE l.product=$1 AND l.tenant_id=$2 AND l.status='active'`,
       [product, tenantId],
     );
     if (existing.rows[0]) {
+      const account = existing.rows[0];
+      if (payerOrganizationId)
+        await bindPayerOrganizationTx(client, account, payerOrganizationId);
       return {
-        accountId: existing.rows[0].id,
+        accountId: account.id,
         product,
         tenantId,
-        revision: existing.rows[0].entitlements_revision,
+        revision: account.entitlements_revision,
+      };
+    }
+
+    let account: AccountRow | null = null;
+    if (payerOrganizationId) {
+      const byPayer = await client.query<AccountRow>(
+        `SELECT ${ACCOUNT_SELECT}
+           FROM billing.accounts a
+          WHERE a.payer_organization_id=$1 AND a.status='active'
+          ORDER BY a.created_at LIMIT 1`,
+        [payerOrganizationId],
+      );
+      account = byPayer.rows[0] ?? null;
+      if (!account && tenantId === payerOrganizationId) {
+        // A legacy Core-linked account may predate payer_organization_id.
+        // Adopt it only when exactly one account is mapped to this canonical
+        // tenant; duplicates stay open for operator review instead of merging.
+        const legacy = await client.query<AccountRow>(
+          `SELECT ${ACCOUNT_SELECT}
+             FROM billing.accounts a
+            WHERE a.status='active' AND a.payer_organization_id IS NULL
+              AND EXISTS (
+                SELECT 1 FROM billing.account_links l
+                 WHERE l.billing_account_id=a.id
+                   AND l.tenant_id=$1 AND l.status='active'
+              )
+            ORDER BY a.created_at LIMIT 2`,
+          [tenantId],
+        );
+        if (legacy.rows.length > 1)
+          conflict(
+            "Multiple billing accounts map to this verified organization; resolve duplicate links before continuing",
+          );
+        if (legacy.rows[0]) {
+          await bindPayerOrganizationTx(client, legacy.rows[0], payerOrganizationId);
+          account = legacy.rows[0];
+        }
+      }
+    }
+
+    if (account) {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `account-product:${account.id}:${product}`,
+      ]);
+      await assertSingleProductSlotTx(client, tenantMode, account.id, product, tenantId);
+      await client.query(
+        `INSERT INTO billing.account_links(id, billing_account_id, product, tenant_id)
+         VALUES($1,$2,$3,$4)`,
+        [`lnk_${randomUUID()}`, account.id, product, tenantId],
+      );
+      await ensureFreePlanTx(client, config, account.id, account.currency);
+      await bumpEntitlementRevision(client, account.id);
+      const revision = await client.query<{ entitlements_revision: string }>(
+        `SELECT entitlements_revision::text FROM billing.accounts WHERE id=$1`,
+        [account.id],
+      );
+      return {
+        accountId: account.id,
+        product,
+        tenantId,
+        revision: revision.rows[0]!.entitlements_revision,
       };
     }
 
     const currency = (input.currency ?? config.defaultCurrency).toUpperCase();
-    if (ownerIssuer && ownerSubject) {
-      const candidate = await client.query<AccountRow>(
-        `SELECT id, name, status, currency, tax_rate_bps, vat_number, billing_email,
-                billing_email_normalized, owner_issuer, owner_subject, billing_address,
-                provider_customer_id, entitlements_revision::text, metadata
-           FROM billing.accounts
-          WHERE billing_email_normalized=$1 AND owner_issuer=$2
-            AND owner_subject=$3 AND status='active'
-          ORDER BY created_at LIMIT 1`,
-        [normalizedEmail, ownerIssuer, ownerSubject],
-      );
-      const account = candidate.rows[0];
-      if (account) {
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-          `account-product:${account.id}:${product}`,
-        ]);
-        if (tenantMode === "single") {
-          const productLink = await client.query(
-            `SELECT 1 FROM billing.account_links
-              WHERE billing_account_id=$1 AND product=$2 AND status='active'`,
-            [account.id, product],
-          );
-          if (productLink.rowCount)
-            conflict(
-              `This billing email is already linked to another ${product} workspace; use a different billing email`,
-            );
-        }
-        await client.query(
-          `INSERT INTO billing.account_links(id, billing_account_id, product, tenant_id)
-           VALUES($1,$2,$3,$4)`,
-          [`lnk_${randomUUID()}`, account.id, product, tenantId],
-        );
-        await ensureFreePlanTx(client, config, account.id, account.currency);
-        await bumpEntitlementRevision(client, account.id);
-        const revision = await client.query<{ entitlements_revision: string }>(
-          `SELECT entitlements_revision::text FROM billing.accounts WHERE id=$1`,
-          [account.id],
-        );
-        return {
-          accountId: account.id,
-          product,
-          tenantId,
-          revision: revision.rows[0]!.entitlements_revision,
-        };
-      }
-    }
-
     const accountId = `acct_${randomUUID()}`;
     await client.query(
       `INSERT INTO billing.accounts(
          id, name, currency, tax_rate_bps, billing_email,
-         billing_email_normalized, owner_issuer, owner_subject, metadata
-       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+         billing_email_normalized, owner_issuer, owner_subject,
+         payer_organization_id, metadata
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [
         accountId,
         name,
@@ -210,6 +278,7 @@ export async function ensureAccount(
         normalizedEmail,
         ownerIssuer,
         ownerSubject,
+        payerOrganizationId,
         JSON.stringify(input.metadata ?? {}),
       ],
     );
@@ -311,6 +380,10 @@ export async function linkTenant(
   const tenantId = text(input.tenantId, "Tenant id", 256);
   return transaction(pool, async (client) => {
     const tenantMode = await getProductTenantMode(client, product);
+    // Match ensureAccount lock order: tenant link before account product.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `account-link:${product}:${tenantId}`,
+    ]);
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `account-product:${input.accountId}:${product}`,
     ]);
@@ -368,4 +441,120 @@ export async function hasTenantRole(
     [product, tenantId, roles],
   );
   return (result.rowCount ?? 0) > 0;
+}
+
+export interface PayerLinkConflictReport {
+  legacyUnmappedSharedAccounts: Array<{
+    accountId: string;
+    name: string;
+    products: string[];
+    tenantIds: string[];
+  }>;
+  singleModeDuplicateLinks: Array<{
+    accountId: string;
+    product: string;
+    tenantIds: string[];
+  }>;
+  duplicatePayerOrganizations: Array<{
+    payerOrganizationId: string;
+    accountIds: string[];
+  }>;
+  ambiguousLegacyTenants: Array<{
+    tenantId: string;
+    accountIds: string[];
+  }>;
+}
+
+/**
+ * Report existing payer-link ambiguity without modifying rows. Operators decide
+ * whether a legacy shared account represents one organization or needs a
+ * preserving split.
+ */
+export async function detectPayerLinkConflicts(
+  pool: Pool,
+): Promise<PayerLinkConflictReport> {
+  const [legacy, singleMode, duplicates, ambiguous] = await Promise.all([
+    pool.query<{
+      account_id: string;
+      name: string;
+      products: string[];
+      tenant_ids: string[];
+    }>(
+      `SELECT a.id AS account_id, a.name,
+              array_agg(DISTINCT l.product ORDER BY l.product) AS products,
+              array_agg(DISTINCT l.tenant_id ORDER BY l.tenant_id) AS tenant_ids
+         FROM billing.accounts a
+         JOIN billing.account_links l
+           ON l.billing_account_id=a.id AND l.status='active'
+        WHERE a.status='active' AND a.payer_organization_id IS NULL
+        GROUP BY a.id, a.name
+       HAVING COUNT(DISTINCT l.product) > 1
+        ORDER BY a.id`,
+    ),
+    pool.query<{
+      account_id: string;
+      product: string;
+      tenant_ids: string[];
+    }>(
+      `SELECT a.id AS account_id, l.product,
+              array_agg(l.tenant_id ORDER BY l.tenant_id) AS tenant_ids
+         FROM billing.accounts a
+         JOIN billing.account_links l
+           ON l.billing_account_id=a.id AND l.status='active'
+         JOIN billing.catalog_products p
+           ON p.key=l.product AND p.tenant_mode='single'
+        GROUP BY a.id, l.product
+       HAVING COUNT(*) > 1
+        ORDER BY a.id, l.product`,
+    ),
+    pool.query<{
+      payer_organization_id: string;
+      account_ids: string[];
+    }>(
+      `SELECT payer_organization_id,
+              array_agg(id ORDER BY id) AS account_ids
+         FROM billing.accounts
+        WHERE payer_organization_id IS NOT NULL
+        GROUP BY payer_organization_id
+       HAVING COUNT(*) > 1
+        ORDER BY payer_organization_id`,
+    ),
+    pool.query<{
+      tenant_id: string;
+      account_ids: string[];
+    }>(
+      `SELECT l.tenant_id,
+              array_agg(DISTINCT l.billing_account_id ORDER BY l.billing_account_id) AS account_ids
+         FROM billing.account_links l
+        WHERE l.status='active'
+          AND l.tenant_id IN (
+            SELECT payer_organization_id FROM billing.accounts
+             WHERE payer_organization_id IS NOT NULL
+          )
+        GROUP BY l.tenant_id
+       HAVING COUNT(DISTINCT l.billing_account_id) > 1
+        ORDER BY l.tenant_id`,
+    ),
+  ]);
+  return {
+    legacyUnmappedSharedAccounts: legacy.rows.map((row) => ({
+      accountId: row.account_id,
+      name: row.name,
+      products: row.products,
+      tenantIds: row.tenant_ids,
+    })),
+    singleModeDuplicateLinks: singleMode.rows.map((row) => ({
+      accountId: row.account_id,
+      product: row.product,
+      tenantIds: row.tenant_ids,
+    })),
+    duplicatePayerOrganizations: duplicates.rows.map((row) => ({
+      payerOrganizationId: row.payer_organization_id,
+      accountIds: row.account_ids,
+    })),
+    ambiguousLegacyTenants: ambiguous.rows.map((row) => ({
+      tenantId: row.tenant_id,
+      accountIds: row.account_ids,
+    })),
+  };
 }

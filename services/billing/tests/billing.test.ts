@@ -273,6 +273,7 @@ async function ensureOrg(input: {
   email: string;
   ownerIssuer?: string;
   ownerSubject?: string;
+  payerOrganizationId?: string;
 }): Promise<string> {
   const res = await productRequest(input.product, "POST", "/internal/accounts/ensure", {
     tenantId: input.tenantId,
@@ -280,6 +281,7 @@ async function ensureOrg(input: {
     billingEmail: input.email,
     ownerIssuer: input.ownerIssuer ?? "https://id.kasitek.test",
     ownerSubject: input.ownerSubject ?? `usr_${randomUUID()}`,
+    ...(input.payerOrganizationId ? { payerOrganizationId: input.payerOrganizationId } : {}),
   });
   assert.equal(res.statusCode, 200, res.body);
   return (res.json() as { accountId: string }).accountId;
@@ -470,12 +472,14 @@ test("unified catalog lists only kasitek tiers, hides unlisted $0 plans, and use
 test("entitlement snapshots project only surface + platform capabilities and honor MANUAL overrides", { skip }, async () => {
   const ownerSub = `usr_proj_${randomUUID()}`;
   const email = `proj-${randomUUID()}@kasitek.test`;
+  const payerOrganizationId = `core_org_${randomUUID()}`;
   const accountId = await ensureOrg({
     product: "growth",
     tenantId: `gr_${randomUUID()}`,
     name: "Projection Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   const agentsTenant = `ag_${randomUUID()}`;
   await ensureOrg({
@@ -484,6 +488,7 @@ test("entitlement snapshots project only surface + platform capabilities and hon
     name: "Projection Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   const agencyTenant1 = `vc_${randomUUID()}`;
   const agencyTenant2 = `vc_${randomUUID()}`;
@@ -493,6 +498,7 @@ test("entitlement snapshots project only surface + platform capabilities and hon
     name: "Projection Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   // Vessel is tenant_mode='multi': linking a second client workspace under the same Org succeeds.
   const secondAgency = await ensureOrg({
@@ -501,6 +507,7 @@ test("entitlement snapshots project only surface + platform capabilities and hon
     name: "Projection Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   assert.equal(secondAgency, accountId);
 
@@ -511,6 +518,7 @@ test("entitlement snapshots project only surface + platform capabilities and hon
     billingEmail: email,
     ownerIssuer: "https://id.kasitek.test",
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   assert.equal(dupAgent.statusCode, 409);
 
@@ -572,12 +580,14 @@ test("shared fungible wallet drains PROMOTION -> PLAN -> PURCHASE across surface
   const email = `wal-${randomUUID()}@kasitek.test`;
   const agTenant = `ag_w_${randomUUID()}`;
   const spTenant = `sp_w_${randomUUID()}`;
+  const payerOrganizationId = `core_org_${randomUUID()}`;
   const accountId = await ensureOrg({
     product: "agents",
     tenantId: agTenant,
     name: "Wallet Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   await ensureOrg({
     product: "spectra",
@@ -585,6 +595,7 @@ test("shared fungible wallet drains PROMOTION -> PLAN -> PURCHASE across surface
     name: "Wallet Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
 
   // Add a PLAN grant ($2) and a PURCHASE grant ($3) alongside the $1 starter PROMOTION grant.
