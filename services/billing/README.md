@@ -123,12 +123,18 @@ Migration `009_credit_reservations_and_topups.sql` adds:
   reverse twice.
 - Open disputes freeze only the remaining credits funded by the disputed payment up to the
   disputed amount, preserving unrelated credits, active reservations and paid access. Duplicate
-  create events do not double-freeze. Verified provider resolution or audited operator resolution
-  (`GET /admin/disputes`, `POST /admin/disputes/:id/resolve`) releases or finalizes the freeze
-  idempotently; finalization applies only the incremental loss beyond any refunds already
-  reversed, so refunds and disputes never subtract the same credits twice. Consumed disputed
-  amounts record `credit_pack_dispute_consumed_credits` / `subscription_dispute_consumed_credits`
-  reconciliation issues.
+  create events do not double-freeze. Freeze capacity is reconciled under the credit account lock
+  whenever reservations release, expire or settle (including partial settlement), grants are
+  added or revoked, grants expire, or the account balance is adjusted. Released disputed capacity
+  refreezes to the original payment grants without freezing unrelated top-ups or promotions;
+  delivered settlement still settles before any freed hold is refrozen. Overlapping open disputes
+  share the aggregate freeze, and resolving one dispute reallocates the freeze to remaining open
+  disputes instead of unfreezing their credits. Consumed disputed amounts record
+  `credit_pack_dispute_consumed_credits` / `subscription_dispute_consumed_credits` reconciliation
+  issues. Verified provider resolution or audited operator resolution (`GET /admin/disputes`,
+  `POST /admin/disputes/:id/resolve`) releases or finalizes the freeze idempotently; finalization
+  applies only the incremental loss beyond any refunds already reversed, so refunds and disputes
+  never subtract the same credits twice.
 - Migration `017_refund_dispute_credit_notes.sql` adds grant `frozen`/`reversed` columns,
   `billing.payment_adjustments`, `billing.payment_disputes`, `billing.payment_dispute_freezes`
   and immutable `billing.credit_notes` linked to the original invoice. Existing invoices keep
@@ -286,12 +292,13 @@ BILLING_TEST_DATABASE_URL=postgresql://.../kasitek_billing_test pnpm test:billin
 The integration fixture covers signed product authority, free-plan assignment, cross-product
 account linking, checkout, VAT invoice math, AI usage debit and daily usage aggregation,
 recurring charge visibility, refund/dispute proportional reversal, cumulative partial refunds,
-dispute freeze/resolution/operator recovery, consumed-credit reconciliation, linked immutable
-credit notes, amount mismatch reconciliation,
-dynamic plan publication, plan-version pinning, trial administration, display-only limit
-validation, invalid webhook signatures, credit-pack checkout/webhook activation and refund
-reconciliation, starter-credit idempotency and promo cap, concurrent reservation races,
-settlement shortfall clamping, release and expiry sweeping. `tests/invoice-mail.test.ts` adds
+dispute freeze/resolution/operator recovery, open-dispute freeze reconciliation across reservation
+release, partial settlement, expiry, multiple holds, concurrent release, overlapping disputes,
+top-ups and balance adjustments, consumed-credit reconciliation, linked immutable credit notes,
+amount mismatch reconciliation, dynamic plan publication, plan-version pinning, trial
+administration, display-only limit validation, invalid webhook signatures, credit-pack
+checkout/webhook activation and refund reconciliation, starter-credit idempotency and promo cap,
+concurrent reservation races, settlement shortfall clamping, release and expiry sweeping. `tests/invoice-mail.test.ts` adds
 immutable invoice snapshots, historical tax retention, PDF rendering, signed lookup/download/resend
 authorization, cross-tenant and revoked-link denial, mail-capture receipts, outage retry, lifecycle
 notice deduplication, atomic concurrent worker claims, acceptance-before-ack idempotency with the
