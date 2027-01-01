@@ -70,6 +70,11 @@ USD-capable provider.
 - An entitlement-only change may reuse a Paystack plan code. A price, currency, or interval change
   requires a new code.
 - Seeding creates defaults only for missing plan keys and never overwrites admin edits.
+- Unavailable rollout capabilities remain catalog rows with implementation status
+  `product_pending` and `visible_to_customer=false`; Vessel migration `016` and Nexus migration `020`
+  roll active plan versions forward without them while preserving historical versions, price codes
+  and pinned subscriptions/invoices. `platform.feature.byok`, `platform.feature.managed_models` and
+  Growth's `limit.agent_deployments`/`agent_deployments` are marked `display_only` declarations.
 - `pnpm exec tsx src/apply-plans.ts` publishes the seeded plan definitions as new versions when
   `BILLING_PLAN_CODES_JSON` supplies a Paystack plan code for each paid plan. Existing subscribers
   stay pinned to the version they bought.

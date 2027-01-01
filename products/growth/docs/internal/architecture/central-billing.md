@@ -232,17 +232,23 @@ Ripple, Nexus, Vessel and Spectra, with 0% configured tax:
 | Plan | Price | AI usage | Notes |
 | --- | --- | --- | --- |
 | Free (`kasitek-free`) | R0 | $1 starter credit once | One seat and one channel; no repeat plan allowance |
-| Starter (`kasitek-starter`) | R499 | $10 / month | 3 seats, 2 channels, 100 crawl pages and 250 searches |
-| Pro (`kasitek-pro`) | R1,299 | $25 / month | 10 seats, 5 channels, 500 crawl pages and 1,000 searches |
-| Scale (`kasitek-scale`) | R3,999 | $75 / month | 25 seats, 10 channels, 2,000 crawl pages and 3,000 searches |
+| Starter (`kasitek-starter`) | R499 | $10 / month | 3 seats, 2 channels and 250 searches |
+| Pro (`kasitek-pro`) | R1,299 | $25 / month | 10 seats, 5 channels and 1,000 searches |
+| Scale (`kasitek-scale`) | R3,999 | $75 / month | 25 seats, 10 channels and 3,000 searches |
 
 Product-specific Growth, Nexus and Agency tier names in older release records are historical.
 Product keys remain `growth`, `agents`, `spectra` and `agency`; plan versions remain pinned to the
 version each subscriber purchased.
 
-Growth seats, channels, campaign recipients, social publishes and public API requests are enforced.
-Nexus (`agents`) agent, channel, crawl-page, handoff, assignment, badge-removal and team-seat
-limits are enforced. Agency limits remain `display_only` while Agency is deferred.
+Growth seats, channels, campaign recipients, social publishes and public API requests are enforced;
+`limit.agent_deployments` and `agent_deployments` are display-only because no Growth deployment
+caller exists. Nexus (`agents`) agent, channel, badge-removal, managed-web-search and team-seat
+limits are enforced. Per the 2027-01-01 owner decision, Nexus human handoff, inbox assignment,
+inbox analytics and website crawl pages are unavailable this rollout: their capability rows stay
+cataloged as `product_pending` and customer-hidden, and migration `020` rolls active plan versions
+forward without them while preserving historical plan versions and pinned subscriptions/invoices.
+Agency bulk templates and agent commands are unavailable in the same way via migration `016`;
+Vessel workspace/client-portal/white-label capabilities and workspace limits are enforced.
 
 ## AI usage credits
 

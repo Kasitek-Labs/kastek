@@ -81,10 +81,12 @@ API from the owning member-removal surface.
 ## Not reworked
 
 Managed web search provisioning/revocation and settlement (`POST /v1/search`,
-credits, counts and durable intents) keep their existing behavior. Agent Server
-capability gaps (human handoff inbox, assignment, inbox analytics and website
-crawling) are documented in the Agent Server operations documentation and the
-subscription catalog matrix rather than implemented in Cloud. The commercial
-catalog still lists those capabilities as implemented/hard-limit offers, which
-conflicts with their absence; that conflict is reported for owner decision rather
-than invented in code.
+credits, counts and durable intents) keep their existing behavior. Per the
+2027-01-01 owner decision, Nexus human shared-inbox handoff, inbox assignment,
+inbox analytics and website crawl-page allowances are unavailable for this
+rollout. No missing product APIs were invented in Cloud or Agent Server. Billing
+migration `020` marks those capability rows `product_pending` and customer-hidden
+and rolls active plan versions forward without those entitlements, preserving
+historical plan versions, price codes, pinned subscriptions and invoice
+snapshots. `agents.feature.manage`, managed web search, branding and the offered
+agent/channel limits remain unchanged.

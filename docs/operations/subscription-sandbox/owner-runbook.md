@@ -214,8 +214,11 @@ The concise owner checklist is:
    `SPECTRA_MANAGED_GRADER_API_URL`/`_API_KEY`/`_MODEL`/rates, and Ripple
    provider keys. Missing keys leave the managed path disabled; explicit
    `*_ALLOW_UNBILLED=true` is only for intentional local/self-hosted unbilled
-   operation. Vessel bulk templates/agent commands stay unavailable per owner
-   decision.
+   operation. Vessel bulk templates/agent commands and Nexus human handoff,
+   inbox assignment, inbox analytics and crawl-page allowances stay unavailable
+   per owner decision (Billing migrations 016 and 020 hide their capability rows
+   and roll active offers forward while preserving historical plan versions and
+   invoices).
 7. **Account approvals and first live checks.** Confirm Paystack live account
    approval and any provider account approvals. Buy Starter with a real card:
    verify one billing account/customer, one paid invoice, active subscription,
