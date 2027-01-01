@@ -205,8 +205,12 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
   decide whether to implement a deployment operation or retire the declaration.
 - `feature.agents.manage` on Growth has no current execution route; decide its
   relationship to Nexus Agent Server ownership.
-- Hosted Paystack provider delivery/live rollback remains 7.4/7.5 owner-gated;
-  provider fixtures simulate Paystack/model/search/grader/publish boundaries.
+- Hosted Paystack test-mode delivery, closed-browser fulfillment, duplicate
+  replay, refund and period-end cancellation were verified on 2027-01-01 (7.4
+  accepted; genuine signed HTTPS webhooks captured). Live production rollout
+  and the full 7.5 four-product fresh-user browser journey with bounded managed
+  model/search calls remain owner/provider-input gated; provider fixtures
+  simulate model/search/grader/publish boundaries where real keys are absent.
 - Marketing Phase 5 planning campaigns remain on the content capability surface;
   WhatsApp messaging campaigns use `feature.campaigns.manage/send`.
 

@@ -509,16 +509,16 @@ readiness evidence, official test-card details, exact Paystack Test Mode
 dashboard steps and owner actions are recorded in
 [`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md).
 
-`WHK_755958b7` was created for the current sandbox route and a Paystack-signed
-`ping` was delivered over public HTTPS and stored by sandbox Billing
-(`event_type=ping`, `status=ignored`). That is a genuine signed delivery but
-not a payment event. The hosted subscription and credit-pack purchases,
-genuine `charge.success` deliveries, closed-browser fulfillment, duplicate
-replay, cancellation and provider refund API call were executed on 2027-01-01
-and are recorded in
-[`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md). Never
-point the public webhook at production, switch to a live key, or send
-synthetic events to the shared dev deployment.
+`WHK_755958b7` was created for the hosted window, received a Paystack-signed
+`ping`, then the two genuine `charge.success` deliveries, `subscription.create`
+(ignored), `subscription.not_renew` and `refund.processed`; it was deleted after
+the journey. The hosted subscription and credit-pack purchases, closed-browser
+fulfillment, duplicate replay, cancellation and provider refund API call were
+executed on 2027-01-01 and are recorded in
+[`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md). The
+shared `WHK_9839f174` test endpoint was restored enabled. Never point the
+public webhook at production, switch to a live key, or send synthetic events
+to the shared dev deployment.
 
 ## Synthetic fixtures (1.5)
 
@@ -572,13 +572,15 @@ explicit preserving migration and rehearsal.
 
 ## Focused remaining audit and owner runbook
 
-The 2026-01-01 remaining-ID audit is recorded in
+The focused acceptance record is updated in
 [`remaining-acceptance.md`](remaining-acceptance.md) with per-ID evidence and
-essential gaps (hosted Paystack mailbox/webhook isolation, provider-owned
-payment-method confirmation, owner-managed provider keys). The concise manual
-walkthrough, production setup and rollback checklist is in
-[`owner-runbook.md`](owner-runbook.md). No root-plan checkbox is marked by
-those records.
+remaining gaps. Root-plan status at this 2027-01-01 handoff is **43/46
+complete**; the open items are **1.3** (owner-provided managed model/search
+provider keys and live managed calls), **4.3** (provider-owned
+payment-method-update notice; no verified Paystack event), and **7.5** (full
+four-product fresh-user browser/managed journey with owner provider keys).
+The concise manual walkthrough, production setup and rollback checklist is in
+[`owner-runbook.md`](owner-runbook.md).
 
 ## Package 1 verification evidence
 
@@ -666,32 +668,33 @@ data/keys seeded by scripts or route tests.
   were traced to the sandbox Core process that predated commit `7e8a95752`;
   restarting only the sandbox Core process loaded the existing routes and the
   fixture owner now receives 200s. No broad route rewrite was needed.
-- The isolated sandbox HTTPS webhook route and test-mode webhook endpoint
-  (`WHK_755958b7`) are prepared and a genuine Paystack-signed ping has been
-  delivered. Sandbox-only routing still needs the owner to set the Paystack
-  Test Mode dashboard webhook URL to the prepared sandbox URL and temporarily
-  pause the shared dev test endpoint `WHK_9839f174` during the hosted-payment
-  window (or explicitly authorize the sandbox agent to pause/re-enable it via
-  the test-mode API). The existing `cloudflared` dev tunnel was not repurposed.
-  See [`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md).
-- Paystack-originated receipts require a controlled test mailbox owned by the
-  owner; they cannot be captured locally. Paystack test API also rejects
-  `*.kasitek.test` checkout emails, so the fresh hosted-checkout product user
-  needs that owner-controlled mailbox address. The hosted subscription/pack
-  purchase and refund remain open until the mailbox and webhook isolation steps
-  are provided.
-- Owner decision recorded for active subscription offers at 0% tax
-  (`tax_rate_bps=0`, `tax_inclusive=false`); older internal 15% VAT wording and
-  historical snapshots need alignment in their owning docs/tests.
-- Trial configuration: the lifecycle reads the singular `BILLING_TRIAL_PLAN_KEY`
-  (one unified trial plan, duration `BILLING_TRIAL_DAYS`, default 14); the older
-  plural `BILLING_FREE_PLANS_JSON` and `BILLING_TRIAL_PLANS_JSON` names are not read.
-  The sandbox template and ignored runtime env now set
-  `BILLING_TRIAL_PLAN_KEY=kasitek-pro` per the existing documented policy (no new
-  offer). Verified through standard Core `GET`/`POST /api/billing/trial`: eligible,
-  started `trialing`, then `trial_active` / duplicate 409.
+- Hosted Paystack test-mode journey executed 2027-01-01: Starter and `$10`
+  credit-pack purchases, genuine signed HTTPS `charge.success`/`refund.processed`
+  deliveries, closed-browser fulfillment, duplicate replay, supported refund
+  and period-end cancellation with hosted management page. Ephemeral endpoint
+  `WHK_755958b7` was deleted and shared dev `WHK_9839f174` restored enabled; see
+  [`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md). Owner
+  readback of Paystack-originated receipts in the controlled Gmail mailbox is
+  still requested; application receipts/cancellation were captured in Mailpit.
+- Payment-method update confirmation remains provider-owned: no verified
+  Paystack payment-method-update event exists in this release, so the
+  `payment_method_updated` template stays untriggered; Console/Growth open
+  Paystack's hosted management link. This is the remaining gap on 4.3.
+- Managed model/search/grader provider keys are owner-supplied and absent from
+  the sandbox template. Paid/free-credit managed calls and managed search stay
+  disabled and fail closed until supplied; live managed model/search calls,
+  BYOK exemption and Nexus-in-Spectra evaluation remain open for 1.3 and 7.5.
+- Owner decisions for 0% current-offer tax, Vessel bulk templates/agent commands
+  and Nexus handoff/assignment/analytics/crawl are applied in
+  [`catalog-matrix.md`](catalog-matrix.md) and Billing migrations 016/020;
+  historical plan versions and invoice snapshots are preserved.
+- Trial configuration uses the singular `BILLING_TRIAL_PLAN_KEY` (`kasitek-pro`,
+  14 days; older plural JSON keys are not read). Verified through standard Core
+  `GET`/`POST /api/billing/trial`: eligible, started `trialing`, then
+  `trial_active` / duplicate 409.
 - Live credentials, production deployment, real payments and external email are
-  out of scope and were not touched.
+  out of scope and were not touched; production CORS and live Paystack/catalog
+  setup remain owner-gated in `owner-runbook.md`.
 
 ## Payment, webhook and Admin recovery verification (3.1, 3.3, 3.4, 6.3)
 

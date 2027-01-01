@@ -10,9 +10,13 @@ No secrets belong in this file or in git.
 
 Current build heads at this record:
 
-- `kastek`: `ca3c23e27d8300313282446d50a48e1798a1fb51` (`0.9.11`), plus focused sandbox handoff commits `4f27d8d54` (trial/identity-link checks) and `d500b1707` (remaining acceptance + owner runbook)
-- `agents`: `5f6ceedf51a527d1839ca08cd4ad9c4379cdea0b`
+- `kastek`: `54820bf04a754823ebd12560465c0b091ddc03b0` (`VERSION` `0.9.11`), subscription sandbox/implementation head including catalog migrations 016/020, Growth enforcement and channel-capacity admission, hosted Paystack test-mode journey, and Agency test alignment
+- `agents`: `3407172d4eb5` (unavailable Nexus catalog documentation and migration 020 handoff)
 - `runtime`: `915290a930e06bc312b5948bc39a204069cc4f70`
+
+The last executed hosted test-mode journey evidence is read-only verified by
+`infra/subscription-sandbox/sandbox.sh hosted-journey-check` and recorded in
+[`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md).
 
 Local runtime secrets live only in ignored
 `kastek/.runtime/subscription-sandbox/env` (mode `0600`); Ory clients are in
@@ -66,7 +70,7 @@ shared environment.
 | Spectra API | `http://127.0.0.1:4180/health` |
 | Vessel/Agency API | `http://127.0.0.1:8090/health` |
 | Agent Server API | `http://127.0.0.1:3100/health` by default; use the port in that checkout's runtime env if overridden |
-| Prepared isolated Paystack test webhook | see `infra/subscription-sandbox/sandbox.sh webhook-tunnel url`; prepared endpoint `WHK_755958b7` |
+| Paystack test-mode hosted journey | executed 2027-01-01; evidence and repeat procedure in [`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md) (ephemeral `WHK_755958b7` deleted, shared `WHK_9839f174` restored enabled) |
 
 Fixture accounts are local only: `owner-a@kasitek.test`,
 `billing-admin-a@kasitek.test`, `member-a@kasitek.test`,
@@ -134,11 +138,17 @@ infra/subscription-sandbox/sandbox.sh reset
 - **Real local stack:** Ory signup/verification/recovery/invitation capture,
   Console OIDC sign-in and provider logout, Billing/Core/Console HTTP and
   browser flows, local Mailpit capture, signed test webhook handling, and
-  genuine Paystack-signed `ping` delivery to the isolated sandbox endpoint.
+  genuine Paystack-signed HTTPS `ping`/`charge.success`/`subscription.not_renew`/
+  `refund.processed` delivery to the isolated sandbox endpoint.
 - **Simulated/provider fixtures:** deterministic Paystack, managed model,
   search, caption, grader and publish responses in package tests; locally
   signed `sandbox.sh webhook-test` deliveries are signature/duplicate checks
   only, not genuine Paystack deliveries.
+- **Blocked/owner inputs:** live production credentials/deployment; bounded
+  managed model/search/grader calls in the sandbox (provider keys absent, so
+  managed paths remain disabled/fail-closed); owner Gmail readback of
+  Paystack-originated receipts; and the provider-owned payment-method-update
+  notice (no verified Paystack event in this release).
 - **Hosted test-mode journey (7.4/7.5, executed 2027-01-01):** the
   owner-controlled receipt mailbox is recorded in ignored `0600` runtime state
   and the mail bridge was restarted. With explicit owner authorization the
