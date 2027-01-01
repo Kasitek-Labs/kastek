@@ -9,6 +9,10 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { readConfig } from "../src/config.js";
 import { registerOrganizationRoutes } from "../src/routes/orgs.js";
+import {
+  processGrowthSeatOutbox,
+  reconcileGrowthSeats,
+} from "../src/services/seat-admission.js";
 
 const databaseUrl = process.env.CORE_ORGS_TEST_DATABASE_URL ?? process.env.TENANT_TEST_DATABASE_URL;
 const skip = databaseUrl
@@ -28,6 +32,8 @@ async function startBilling(limit: number) {
     releaseCalls: [] as Array<Record<string, unknown>>,
     holders: new Map<string, { id: string; email: string | null; status: "active" | "released" }>(),
     memberships: new Map<string, { id: string; holderId: string; status: "active" | "pending" | "released" }>(),
+    failAdmit: false,
+    failRelease: false,
   };
   const keyFor = (identity: Record<string, unknown>) =>
     identity.issuer && identity.subject
@@ -51,11 +57,12 @@ async function startBilling(limit: number) {
     const body = Buffer.concat(chunks).toString("utf8")
       ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>)
       : {};
-    const send = (value: unknown) => {
-      response.writeHead(200, { "content-type": "application/json" });
+    const send = (value: unknown, status = 200) => {
+      response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(value));
     };
     if (url.pathname === "/internal/seats/admit") {
+      if (state.failAdmit) return send({ error: "billing service unavailable" }, 503);
       state.admitCalls.push(body);
       const ref = String(body.membershipRef ?? "");
       const identity = (body.identity ?? {}) as Record<string, unknown>;
@@ -121,6 +128,7 @@ async function startBilling(limit: number) {
       });
     }
     if (url.pathname === "/internal/seats/release") {
+      if (state.failRelease) return send({ error: "billing service unavailable" }, 503);
       state.releaseCalls.push(body);
       const ref = String(body.membershipRef ?? "");
       const existing = state.memberships.get(ref);
@@ -250,6 +258,17 @@ test(
         scope_external_id text,idempotency_key text,envelope jsonb,
         payload_hash text,source_sequence bigserial,
         UNIQUE(source_service,record_category,record_id)
+      )`);
+      await pool.query(`CREATE TABLE "BillingSeatOutbox"(
+        id text PRIMARY KEY,"tenantId" text NOT NULL,"membershipRef" text NOT NULL,
+        action text NOT NULL CHECK (action IN ('admit','release')),
+        status text NOT NULL CHECK (status IN ('active','pending')),role text,
+        "sourceType" text NOT NULL CHECK ("sourceType" IN ('member','invitation')),
+        "sourceId" text NOT NULL,reason text,metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+        revision integer NOT NULL DEFAULT 1,attempts integer NOT NULL DEFAULT 0,
+        "nextAttemptAt" timestamptz NOT NULL DEFAULT now(),"deliveredAt" timestamptz,
+        "lastError" text,"createdAt" timestamptz NOT NULL DEFAULT now(),
+        "updatedAt" timestamptz NOT NULL DEFAULT now(),UNIQUE("tenantId","membershipRef")
       )`);
       await pool.query(
         await readFile(
@@ -435,6 +454,365 @@ test(
       await pool.end().catch(() => undefined);
       await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
       await admin.end().catch(() => undefined);
+    }
+  },
+);
+
+async function setupGrowthSeatFixture(limit: number) {
+  const suffix = randomUUID().replaceAll("-", "").slice(0, 10);
+  const admin = new pg.Pool({ connectionString: databaseUrl! });
+  const schema = `growth_recovery_${suffix}`;
+  await admin.query(`CREATE SCHEMA "${schema}"`);
+  const pool = new pg.Pool({
+    connectionString: databaseUrl!,
+    options: `-c search_path=${schema} -c timezone=UTC`,
+  });
+  const billing = await startBilling(limit);
+  const mail = await startMailSink();
+  const saved = new Map(
+    ["BILLING_SERVICE_URL", "BILLING_SERVICE_SECRET", "BILLING_SNAPSHOT_SECRET"].map(
+      (key) => [key, process.env[key]],
+    ),
+  );
+  process.env.BILLING_SERVICE_URL = billing.url;
+  process.env.BILLING_SERVICE_SECRET = BILLING_SECRET;
+  process.env.BILLING_SNAPSHOT_SECRET = SNAPSHOT_SECRET;
+  let app: FastifyInstance | undefined;
+  try {
+    await pool.query(`CREATE TYPE "OrgRole" AS ENUM('OWNER','ADMIN','MEMBER')`);
+    await pool.query(`CREATE TABLE "User"(
+      id text PRIMARY KEY,name text,email text,phone text,image text,"emailVerified" timestamp,
+      password text,"createdAt" timestamp,"updatedAt" timestamp
+    )`);
+    await pool.query(`CREATE TABLE "ExternalIdentity"(
+      issuer text NOT NULL,subject text NOT NULL,"userId" text NOT NULL,
+      PRIMARY KEY (issuer,subject), UNIQUE("userId")
+    )`);
+    await pool.query(`CREATE TABLE "Session"(
+      id text PRIMARY KEY,"userId" text NOT NULL,"sessionToken" text NOT NULL,
+      "refreshToken" text NOT NULL,"identityCheckedAt" timestamp NOT NULL,
+      "providerRefreshedAt" timestamp NOT NULL,expires timestamp NOT NULL,
+      "lastActivityAt" timestamp NOT NULL
+    )`);
+    await pool.query(`CREATE TABLE "Organization"(
+      id text PRIMARY KEY,name text,slug text UNIQUE,logo text,"ownerId" text,
+      "reportingTimezone" text,"createdAt" timestamp,"updatedAt" timestamp
+    )`);
+    await pool.query(`CREATE TABLE "OrganizationMember"(
+      id text PRIMARY KEY,"orgId" text,"userId" text,role "OrgRole",
+      "joinedAt" timestamp,"createdAt" timestamp,"updatedAt" timestamp,
+      UNIQUE("orgId","userId")
+    )`);
+    await pool.query(`CREATE TABLE "OrganizationInvitation"(
+      id text PRIMARY KEY,"orgId" text,email text,role "OrgRole",
+      "tokenHash" text,"invitedById" text,"expiresAt" timestamp,
+      "acceptedAt" timestamp,"revokedAt" timestamp,
+      "createdAt" timestamp,"updatedAt" timestamp
+    )`);
+    await pool.query(`CREATE TABLE analytics_outbox(
+      outbox_id text PRIMARY KEY,source_service text,source_domain text,
+      source_stream_key text,record_category text,record_id text,
+      contract_name text,schema_version integer,scope_kind text,
+      scope_external_id text,idempotency_key text,envelope jsonb,
+      payload_hash text,source_sequence bigserial,
+      UNIQUE(source_service,record_category,record_id)
+    )`);
+    await pool.query(`CREATE TABLE "BillingSeatOutbox"(
+      id text PRIMARY KEY,"tenantId" text NOT NULL,"membershipRef" text NOT NULL,
+      action text NOT NULL CHECK (action IN ('admit','release')),
+      status text NOT NULL CHECK (status IN ('active','pending')),role text,
+      "sourceType" text NOT NULL CHECK ("sourceType" IN ('member','invitation')),
+      "sourceId" text NOT NULL,reason text,metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+      revision integer NOT NULL DEFAULT 1,attempts integer NOT NULL DEFAULT 0,
+      "nextAttemptAt" timestamptz NOT NULL DEFAULT now(),"deliveredAt" timestamptz,
+      "lastError" text,"createdAt" timestamptz NOT NULL DEFAULT now(),
+      "updatedAt" timestamptz NOT NULL DEFAULT now(),UNIQUE("tenantId","membershipRef")
+    )`);
+    await pool.query(
+      await readFile(
+        new URL(
+          "../../database/prisma/migrations/20261023170000_growth_agent_setup/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    const ownerToken = `owner-${suffix}`;
+    const inviteeToken = `invitee-${suffix}`;
+    await pool.query(
+      `INSERT INTO "User"(id,name,email,"emailVerified","createdAt","updatedAt") VALUES
+         ('owner-user','Owner','owner@example.test',NOW(),NOW(),NOW()),
+         ('invitee-user','Invitee','invitee@example.test',NOW(),NOW(),NOW())`,
+    );
+    await pool.query(
+      `INSERT INTO "ExternalIdentity"(issuer,subject,"userId") VALUES
+         ('https://id.kasitek.test','sub-owner','owner-user'),
+         ('https://id.kasitek.test','sub-invitee','invitee-user')`,
+    );
+    for (const [id, userId, token] of [
+      ["owner-session", "owner-user", ownerToken],
+      ["invitee-session", "invitee-user", inviteeToken],
+    ] as const) {
+      await pool.query(
+        `INSERT INTO "Session"(id,"userId","sessionToken","refreshToken","identityCheckedAt","providerRefreshedAt",expires,"lastActivityAt")
+         VALUES($1,$2,$3,'refresh',NOW(),NOW(),NOW()+INTERVAL '1 day',NOW())`,
+        [id, userId, sessionHash(token)],
+      );
+    }
+    const config = readConfig({
+      DATABASE_URL: databaseUrl!,
+      FRONTEND_URL: "http://localhost:3000",
+      LOG_LEVEL: "silent",
+      LOCAL_MAILPIT_URL: mail.url,
+    });
+    app = await buildApp({ pool, config }, [registerOrganizationRoutes]);
+    const call = (
+      method: "GET" | "POST" | "DELETE",
+      url: string,
+      token: string,
+      payload?: unknown,
+    ) =>
+      app!.inject({
+        method,
+        url,
+        headers: {
+          cookie: `kasitek_session=${token}`,
+          origin: "http://localhost:3000",
+        },
+        ...(payload === undefined ? {} : { payload }),
+      });
+    const cleanup = async () => {
+      await app?.close().catch(() => undefined);
+      await billing.close();
+      await mail.close();
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await pool.end().catch(() => undefined);
+      await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+      await admin.end().catch(() => undefined);
+    };
+    return { pool, billing, mail, call, ownerToken, inviteeToken, cleanup };
+  } catch (error) {
+    await app?.close().catch(() => undefined);
+    await billing.close();
+    await mail.close();
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await pool.end().catch(() => undefined);
+    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+    await admin.end().catch(() => undefined);
+    throw error;
+  }
+}
+
+test(
+  "member removal commits locally, retries a failed seat release and frees the seat",
+  { skip },
+  async () => {
+    const f = await setupGrowthSeatFixture(2);
+    try {
+      const created = await f.call("POST", "/api/orgs", f.ownerToken, {
+        name: "Recovery Org",
+        slug: "recovery-org",
+        logo: null,
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const orgId = created.json().org.id as string;
+      const invited = await f.call("POST", `/api/orgs/${orgId}/invitations`, f.ownerToken, {
+        email: "invitee@example.test",
+        role: "MEMBER",
+      });
+      assert.equal(invited.statusCode, 201, invited.body);
+      const inviteText = f.mail.messages.at(-1)!.Text;
+      const inviteToken = inviteText.match(/\/invite\/([A-Za-z0-9_-]+)/)?.[1];
+      assert.ok(inviteToken);
+      const accepted = await f.call(
+        "POST",
+        `/api/invitations/${inviteToken}/accept`,
+        f.inviteeToken,
+      );
+      assert.equal(accepted.statusCode, 200, accepted.body);
+      const memberRef = `growth:member:${orgId}:invitee-user`;
+
+      f.billing.state.failRelease = true;
+      const removed = await f.call(
+        "DELETE",
+        `/api/orgs/${orgId}/members/invitee-user`,
+        f.ownerToken,
+      );
+      assert.equal(removed.statusCode, 200, removed.body);
+      const member = await f.pool.query(
+        `SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+        [orgId],
+      );
+      assert.equal(member.rowCount, 0);
+      const pending = await f.pool.query<{ delivered_at: Date | null; attempts: number }>(
+        `SELECT "deliveredAt" AS delivered_at, attempts FROM "BillingSeatOutbox"
+          WHERE "membershipRef"=$1`,
+        [memberRef],
+      );
+      assert.equal(pending.rows[0]?.delivered_at, null);
+      assert.ok((pending.rows[0]?.attempts ?? 0) >= 1);
+      assert.equal(
+        [...f.billing.state.holders.values()].filter((holder) => holder.status === "active").length,
+        2,
+      );
+
+      f.billing.state.failRelease = false;
+      await f.pool.query(
+        `UPDATE "BillingSeatOutbox" SET "nextAttemptAt"=NOW() WHERE "membershipRef"=$1`,
+        [memberRef],
+      );
+      await processGrowthSeatOutbox(f.pool, { membershipRef: memberRef });
+      assert.ok(
+        f.billing.state.releaseCalls.some(
+          (entry) => entry.membershipRef === memberRef && entry.reason === "member_removed",
+        ),
+      );
+      assert.equal(
+        [...f.billing.state.holders.values()].filter((holder) => holder.status === "active").length,
+        1,
+      );
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+test(
+  "expired invitations release only their pending seat and leave active members admitted",
+  { skip },
+  async () => {
+    const f = await setupGrowthSeatFixture(2);
+    try {
+      const created = await f.call("POST", "/api/orgs", f.ownerToken, {
+        name: "Expiry Org",
+        slug: "expiry-org",
+        logo: null,
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const orgId = created.json().org.id as string;
+      const invited = await f.call("POST", `/api/orgs/${orgId}/invitations`, f.ownerToken, {
+        email: "invitee@example.test",
+        role: "MEMBER",
+      });
+      assert.equal(invited.statusCode, 201, invited.body);
+      const invitationId = invited.json().invitation.id as string;
+      await f.pool.query(
+        `UPDATE "OrganizationInvitation" SET "expiresAt"=NOW()-INTERVAL '1 hour' WHERE id=$1`,
+        [invitationId],
+      );
+      const result = await reconcileGrowthSeats(f.pool);
+      assert.equal(result.expiredInvitations, 1);
+      assert.ok(
+        f.billing.state.releaseCalls.some(
+          (entry) =>
+            entry.membershipRef === `growth:invitation:${invitationId}` &&
+            entry.reason === "invitation_expired",
+        ),
+      );
+      const invite = await f.pool.query<{ revoked_at: Date | null }>(
+        `SELECT "revokedAt" AS revoked_at FROM "OrganizationInvitation" WHERE id=$1`,
+        [invitationId],
+      );
+      assert.ok(invite.rows[0]?.revoked_at);
+      assert.equal(
+        [...f.billing.state.holders.values()].filter((holder) => holder.status === "active").length,
+        1,
+      );
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+test(
+  "failed invitation acceptance rolls back local member and invite state and retries idempotently",
+  { skip },
+  async () => {
+    const f = await setupGrowthSeatFixture(2);
+    try {
+      const created = await f.call("POST", "/api/orgs", f.ownerToken, {
+        name: "Rollback Org",
+        slug: "rollback-org",
+        logo: null,
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const orgId = created.json().org.id as string;
+      const invited = await f.call("POST", `/api/orgs/${orgId}/invitations`, f.ownerToken, {
+        email: "invitee@example.test",
+        role: "MEMBER",
+      });
+      assert.equal(invited.statusCode, 201, invited.body);
+      const invitationId = invited.json().invitation.id as string;
+      const inviteText = f.mail.messages.at(-1)!.Text;
+      const inviteToken = inviteText.match(/\/invite\/([A-Za-z0-9_-]+)/)?.[1];
+      assert.ok(inviteToken);
+      const holderId = [...f.billing.state.holders.keys()][0]!;
+
+      f.billing.state.failAdmit = true;
+      const failed = await f.call(
+        "POST",
+        `/api/invitations/${inviteToken}/accept`,
+        f.inviteeToken,
+      );
+      assert.equal(failed.statusCode, 503, failed.body);
+      const member = await f.pool.query(
+        `SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+        [orgId],
+      );
+      assert.equal(member.rowCount, 0);
+      const invite = await f.pool.query<{ accepted_at: Date | null }>(
+        `SELECT "acceptedAt" AS accepted_at FROM "OrganizationInvitation" WHERE id=$1`,
+        [invitationId],
+      );
+      assert.equal(invite.rows[0]?.accepted_at, null);
+      const outbox = await f.pool.query<{
+        action: string;
+        status: string;
+        delivered_at: Date | null;
+      }>(
+        `SELECT action, status, "deliveredAt" AS delivered_at FROM "BillingSeatOutbox"
+          WHERE "membershipRef"=$1`,
+        [`growth:invitation:${invitationId}`],
+      );
+      assert.equal(outbox.rows[0]?.action, "admit");
+      assert.equal(outbox.rows[0]?.status, "pending");
+      assert.equal(outbox.rows[0]?.delivered_at, null);
+      assert.equal(
+        [...f.billing.state.holders.values()].filter((holder) => holder.status === "active").length,
+        2,
+      );
+
+      f.billing.state.failAdmit = false;
+      const retried = await f.call(
+        "POST",
+        `/api/invitations/${inviteToken}/accept`,
+        f.inviteeToken,
+      );
+      assert.equal(retried.statusCode, 200, retried.body);
+      const active = await f.pool.query(
+        `SELECT 1 FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"='invitee-user'`,
+        [orgId],
+      );
+      assert.equal(active.rowCount, 1);
+      assert.equal([...f.billing.state.holders.keys()][0], holderId);
+      assert.equal(
+        [...f.billing.state.holders.values()].filter((holder) => holder.status === "active").length,
+        2,
+      );
+      const activeAdmit = f.billing.state.admitCalls.find(
+        (entry) =>
+          entry.membershipRef === `growth:member:${orgId}:invitee-user` &&
+          entry.status === "active",
+      );
+      assert.ok(activeAdmit);
+    } finally {
+      await f.cleanup();
     }
   },
 );

@@ -6,6 +6,7 @@ import { workerSpan } from "../observability/operations.js";
 import { billingServiceConfig } from "../services/billing-service.js";
 import { forwardPendingUsage } from "../services/billing.js";
 import { recoverPendingCaptionSettlements } from "../services/caption-operations.js";
+import { reconcileGrowthSeats } from "../services/seat-admission.js";
 import type { WorkerLogger } from "./runtime.js";
 
 export async function runBillingUsageForwarder(
@@ -36,12 +37,17 @@ export async function runBillingUsageForwarder(
       const forwarded = await workerSpan("billing_usage_forwarder.process_batch", () =>
         forwardPendingUsage(pool, config, 100),
       );
+      const seats = await workerSpan("billing_usage_forwarder.seat_reconcile", () =>
+        reconcileGrowthSeats(pool),
+      );
       const recovered = await workerSpan(
         "billing_usage_forwarder.caption_recovery",
         () => recoverPendingCaptionSettlements(pool, billingClient, log, 100),
       );
       if (
         forwarded > 0 ||
+        seats.processed > 0 ||
+        seats.expiredInvitations > 0 ||
         recovered.settled > 0 ||
         recovered.failed > 0 ||
         recovered.ambiguous > 0
@@ -50,6 +56,8 @@ export async function runBillingUsageForwarder(
           event: "queue.item.completed",
           worker: "billing_usage_forwarder",
           forwarded,
+          seatProcessed: seats.processed,
+          seatExpiredInvitations: seats.expiredInvitations,
           captionSettled: recovered.settled,
           captionFailed: recovered.failed,
           captionAmbiguous: recovered.ambiguous,
