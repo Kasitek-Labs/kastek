@@ -14,6 +14,8 @@ IDENTITY_DIR="$ROOT/infra/identity-ory"
 IDENTITY_COMPOSE="$IDENTITY_DIR/docker-compose.yml"
 IDENTITY_CERTS_DIR="$IDENTITY_DIR/dev/certs"
 CORE_ENV="$RUNTIME_DIR/core.env"
+AGENCY_ENV="$RUNTIME_DIR/agency.env"
+VESSEL_ENV="$RUNTIME_DIR/vessel.env"
 
 # shellcheck source=../../products/growth/scripts/node24.sh
 source "$ROOT/products/growth/scripts/node24.sh"
@@ -70,6 +72,7 @@ const replacements = {
   CLOUD_BILLING_SERVICE_SECRET: internal,
   CLOUD_BILLING_SNAPSHOT_SECRET: snapshot,
   PAYSTACK_TEST_SECRET_KEY: testKey || "",
+  CORE_AGENCY_SERVICE_TOKEN: secret(),
 };
 if (dbValues.BILLING_SANDBOX_DATABASE_URL) replacements.BILLING_DATABASE_URL = dbValues.BILLING_SANDBOX_DATABASE_URL;
 for (const key of [
@@ -299,6 +302,8 @@ for (const key of [
   "RESEND_API_URL",
   "RESEND_FROM_EMAIL",
   "AUTH_RESEND_KEY",
+  "AGENCY_API_URL",
+  "CORE_AGENCY_SERVICE_TOKEN",
 ]) {
   if (!env[key]) throw new Error(`${key} is missing from the sandbox env file`);
 }
@@ -330,6 +335,8 @@ const values = {
   BILLING_SERVICE_SECRET: env.BILLING_SERVICE_SECRET,
   BILLING_SNAPSHOT_SECRET: env.BILLING_SNAPSHOT_SECRET,
   KASITEK_ADMIN_SERVICE_SECRET: env.KASITEK_ADMIN_SERVICE_SECRET,
+  AGENCY_API_URL: env.AGENCY_API_URL,
+  CORE_AGENCY_SERVICE_TOKEN: env.CORE_AGENCY_SERVICE_TOKEN,
 };
 const body = Object.entries(values)
   .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
@@ -359,6 +366,129 @@ start_core() {
     return 1
   fi
   echo "core api http://127.0.0.1:4000 pid $(cat "$RUNTIME_DIR/core.pid")"
+}
+
+write_agency_env() {
+  use_node24
+  load_env
+  node - "$AGENCY_ENV" "$ROOT/products/agency/api/.env" <<'NODE'
+const fs = require("fs");
+const env = process.env;
+const [target, localEnvPath] = process.argv.slice(2);
+function localValue(key) {
+  if (!fs.existsSync(localEnvPath)) return "";
+  for (const line of fs.readFileSync(localEnvPath, "utf8").split(/\r?\n/)) {
+    const match = new RegExp(`^\\s*${key}\\s*=\\s*(.*)$`).exec(line);
+    if (!match) continue;
+    let value = match[1].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    return value;
+  }
+  return "";
+}
+for (const key of [
+  "AGENCY_SANDBOX_DATABASE_URL",
+  "BILLING_SERVICE_URL",
+  "BILLING_SERVICE_SECRET",
+  "BILLING_SNAPSHOT_SECRET",
+  "CORE_AGENCY_SERVICE_TOKEN",
+]) {
+  if (!env[key]) throw new Error(`${key} is missing from the sandbox env file`);
+}
+const partnerClientSecret =
+  env.TENANT_PARTNER_OIDC_CLIENT_SECRET || localValue("TENANT_PARTNER_OIDC_CLIENT_SECRET");
+if (!partnerClientSecret) throw new Error("TENANT_PARTNER_OIDC_CLIENT_SECRET is missing");
+const values = {
+  KASITEK_TENANTS_DATABASE_URL: env.AGENCY_SANDBOX_DATABASE_URL,
+  TENANT_SERVER_ENVIRONMENT: "development",
+  TENANT_SERVER_PORT: "8090",
+  TENANT_ALLOWED_ORIGINS: "http://localhost:3010,http://127.0.0.1:3010,http://localhost:5180,http://127.0.0.1:5180",
+  TENANT_APP_BASE_URL: "http://localhost:3010",
+  TENANT_PARTNER_APP_BASE_URL: "http://localhost:3010",
+  TENANT_PARTNER_OIDC_ISSUER_URL: "http://localhost:4444",
+  TENANT_PARTNER_OIDC_CLIENT_ID: "agency-partner",
+  TENANT_PARTNER_OIDC_CLIENT_SECRET: partnerClientSecret,
+  TENANT_PARTNER_OIDC_REDIRECT_URI: "http://localhost:3010/api/tenant/api/partner/auth/callback",
+  TENANT_SESSION_COOKIE_SECURE: "false",
+  KRATOS_ADMIN_URL: "http://127.0.0.1:4434",
+  HYDRA_ADMIN_URL: "http://127.0.0.1:4445",
+  CORE_AGENCY_SERVICE_TOKEN: env.CORE_AGENCY_SERVICE_TOKEN,
+  BILLING_SERVICE_URL: env.BILLING_SERVICE_URL,
+  BILLING_SERVICE_SECRET: env.BILLING_SERVICE_SECRET,
+  BILLING_SNAPSHOT_SECRET: env.BILLING_SNAPSHOT_SECRET,
+};
+const body = Object.entries(values)
+  .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+  .join("\n");
+fs.writeFileSync(target, `${body}\n`, { mode: 0o600 });
+fs.chmodSync(target, 0o600);
+NODE
+}
+
+start_agency() {
+  use_node24
+  if pid_alive "$RUNTIME_DIR/agency.pid"; then
+    echo "agency api already running (pid $(cat "$RUNTIME_DIR/agency.pid"))"
+    return
+  fi
+  write_agency_env
+  local node_path
+  node_path=$(command -v node)
+  ( cd "$ROOT/products/agency/api" && exec setsid env -i \
+      PATH="$PATH" HOME="${HOME:-/tmp}" USER="${USER:-$(id -un)}" LOGNAME="${LOGNAME:-$(id -un)}" \
+      KASITEK_ENV_FILE="$AGENCY_ENV" \
+      "$node_path" --import tsx src/bootstrap.ts </dev/null ) \
+    >>"$RUNTIME_DIR/agency.log" 2>&1 &
+  echo $! > "$RUNTIME_DIR/agency.pid"
+  if ! wait_for_url "Agency API" "http://127.0.0.1:8090/health"; then
+    stop_pid agency
+    return 1
+  fi
+  echo "agency api http://127.0.0.1:8090 pid $(cat "$RUNTIME_DIR/agency.pid")"
+}
+
+write_vessel_env() {
+  use_node24
+  load_env
+  node - "$VESSEL_ENV" <<'NODE'
+const fs = require("fs");
+const env = process.env;
+const values = {
+  VITE_CONSOLE_URL: env.VITE_CONSOLE_URL || "http://127.0.0.1:5180",
+  TENANT_BACKEND_URL: "http://127.0.0.1:8090",
+  PORTAL_PUBLIC_PROTOCOL: "http",
+};
+const body = Object.entries(values)
+  .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+  .join("\n");
+fs.writeFileSync(process.argv[2], `${body}\n`, { mode: 0o600 });
+fs.chmodSync(process.argv[2], 0o600);
+NODE
+}
+
+start_vessel() {
+  use_node24
+  if pid_alive "$RUNTIME_DIR/vessel.pid"; then
+    echo "vessel web already running (pid $(cat "$RUNTIME_DIR/vessel.pid"))"
+    return
+  fi
+  write_vessel_env
+  load_env
+  local node_path
+  node_path=$(command -v node)
+  ( cd "$ROOT/products/agency/web" && exec setsid env -i \
+      PATH="$PATH" HOME="${HOME:-/tmp}" USER="${USER:-$(id -un)}" LOGNAME="${LOGNAME:-$(id -un)}" \
+      VITE_CONSOLE_URL="${VITE_CONSOLE_URL:-http://127.0.0.1:5180}" \
+      TENANT_BACKEND_URL="http://127.0.0.1:8090" \
+      PORTAL_PUBLIC_PROTOCOL="http" \
+      "$node_path" node_modules/vite/bin/vite.js --host 127.0.0.1 --port 3010 --strictPort </dev/null ) \
+    >>"$RUNTIME_DIR/vessel.log" 2>&1 &
+  echo $! > "$RUNTIME_DIR/vessel.pid"
+  if ! wait_for_status "Vessel" "http://127.0.0.1:3010/" 200; then
+    stop_pid vessel
+    return 1
+  fi
+  echo "vessel http://127.0.0.1:3010 pid $(cat "$RUNTIME_DIR/vessel.pid")"
 }
 
 start_console() {
@@ -422,10 +552,14 @@ health_identity() {
     failed=1
   fi
   check_ok "Console" "http://127.0.0.1:5180/"
+  check_ok "Agency API" "http://127.0.0.1:8090/health"
+  check_ok "Vessel" "http://127.0.0.1:3010/"
   return "$failed"
 }
 
 stop_all() {
+  stop_pid vessel
+  stop_pid agency
   stop_pid console
   stop_pid core
   stop_pid billing-api
@@ -519,8 +653,19 @@ case "${1:-help}" in
   start-console)
     start_console
     ;;
+  start-agency)
+    start_agency
+    ;;
+  start-vessel)
+    start_vessel
+    ;;
   identity-check)
     identity_check
+    ;;
+  partner-check)
+    use_node24
+    load_env
+    ( cd "$ROOT" && exec pnpm --filter @kasitek/growth-core exec tsx "$SCRIPT_DIR/scripts/verify-vessel-console-partner.mjs" )
     ;;
   identity-links-check)
     identity_links_check
@@ -595,12 +740,15 @@ Usage: $0 <command>
   stop-identity          Stop local Ory containers; volumes retained
   start-core             Start Growth Core on port 4000 with the sandbox Core env
   start-console          Start Console (Vite) on http://127.0.0.1:5180
+  start-agency           Start Agency API on port 8090 with the sandbox Agency env
+  start-vessel           Start Vessel dashboard (Vite) on http://127.0.0.1:3010 with VITE_CONSOLE_URL
   start                  Start mail capture, Billing API and Billing worker
   stop                   Stop sandbox processes and the sandbox Mailpit container
   reset                  Stop, reset only disposable databases and clear captured mail
   health                 Check Billing API/worker readiness and mail capture
   health-identity        Check Ory, Growth Core and Console sandbox endpoints
   identity-check         Run real signup/verification, Console sign-in and provider logout check
+  partner-check          Run the real Vessel partner Console billing bridge check (genuine Ory session + PROBE partner org)
   identity-links-check   Run real expired verification-link, recovery-code and captured invitation checks
   webhook-test           Send signed, invalid and duplicate Paystack webhook deliveries
   migrate-growth         Apply Growth migrations to the disposable Growth database

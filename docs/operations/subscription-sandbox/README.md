@@ -21,7 +21,8 @@ to support later packages without rewriting current product docs.
 | `docs/operations/subscription-sandbox/paystack-test-mode-readiness.md` | Current test-mode readiness evidence, prepared HTTPS URL, dashboard steps, test cards and owner actions. |
 | `infra/subscription-sandbox/scripts/verify-identity.mjs` | Real browser signup, captured-mail verification, Console OIDC sign-in and provider backchannel logout check with probe cleanup. |
 | `infra/subscription-sandbox/scripts/verify-console-onboarding.mjs` | Real fixture-owner HTTP/browser billing read check plus new-user signup, first-organisation creation via Core seat admission, Console billing reads and cross-organisation denial with probe cleanup. |
-| `infra/subscription-sandbox/scripts/verify-console-financials.mjs` | Isolated Billing/Growth databases on `127.0.0.1:55432` with local fake Paystack, signed refund/dispute events, real Core billing routes and Console browser verification of linked credit notes and frozen balance. |
+| `infra/subscription-sandbox/scripts/verify-console-financials.mjs` | Isolated Billing/Growth databases on `127.0.0.1:55432` with a normal-Admin-API paid fixture plan, local fake Paystack, signed refund/dispute events, real Core billing routes and Console browser verification of linked credit notes and frozen balance. |
+| `infra/subscription-sandbox/scripts/verify-vessel-console-partner.mjs` | Real local-stack Vessel partner Console billing check: genuine Ory verified signup, Vessel partner OIDC login, Core session -> Agency issuer/subject context -> real Billing/Postgres -> Console UI, one shared client wallet, authorized spend-cap write, portal/cross-partner denials. |
 | `infra/subscription-sandbox/scripts/verify-identity-links.mjs` | Real local Ory/Mailpit/Core check for captured recovery code, expired verification link and captured organization invitation + acceptance with probe cleanup. |
 | `infra/subscription-sandbox/scripts/seed-fixtures.mjs` | Synthetic organizations A/B and Vessel partner/client fixtures. |
 | `docs/operations/subscription-sandbox/catalog-matrix.md` | Published catalog to enforcement matrix, policy decisions and gaps. |
@@ -34,9 +35,19 @@ Runtime files live in `kastek/.runtime/subscription-sandbox/` (ignored by git):
   copied Paystack test key; mode `0600`.
 - `databases.env`: safe connection strings without secrets.
 - `core.env`: generated sandbox-only Growth Core environment pointing at the
-  disposable Growth/Billing databases and local Ory/mail endpoints; mode `0600`.
+  disposable Growth/Billing databases and local Ory/mail endpoints plus
+  `AGENCY_API_URL` and `CORE_AGENCY_SERVICE_TOKEN` for the verified Vessel
+  partner Console bridge; mode `0600`.
   Core is started with `KASITEK_ENV_FILE` pointing here so the interactive
   `products/growth/api/.env` real provider credentials are not loaded.
+- `agency.env`: generated sandbox-only Agency API environment with the
+  disposable Agency database, matching `CORE_AGENCY_SERVICE_TOKEN`, Billing
+  service connection, local Ory partner OIDC client settings (secret copied
+  in-process from ignored local configuration and never printed) and local
+  origins; mode `0600`.
+- `vessel.env`: generated sandbox-only Vessel dashboard launch environment with
+  `VITE_CONSOLE_URL=http://127.0.0.1:5180`, local Agency proxy target and HTTP
+  portal protocol; mode `0600`.
 - `identity-clients-report.json`: local-only output from local Hydra client
   registration; mode `0600`.
 - `plan-codes.json`: local-only Paystack test plan codes for publishing the
@@ -180,6 +191,8 @@ infra/subscription-sandbox/sandbox.sh migrate-agency
 infra/subscription-sandbox/sandbox.sh fixtures
 infra/subscription-sandbox/sandbox.sh start-core
 infra/subscription-sandbox/sandbox.sh start-console
+infra/subscription-sandbox/sandbox.sh start-agency
+infra/subscription-sandbox/sandbox.sh start-vessel
 infra/subscription-sandbox/sandbox.sh health-identity
 infra/subscription-sandbox/sandbox.sh identity-check
 infra/subscription-sandbox/sandbox.sh identity-links-check
@@ -191,10 +204,18 @@ the running stack and removes only its probe rows. Verified 2027-01-01 with
 completed `true`; output is statuses only.
 
 `start-core` generates `.runtime/subscription-sandbox/core.env` with
-sandbox-only values, disables background workers and launches Growth Core with
-`KASITEK_ENV_FILE` pointing at that file. It does not load the interactive
-`products/growth/api/.env` secrets. `start-console` starts Vite with the public
-OIDC client and Core API URLs only. `identity-check` uses Playwright with a
+sandbox-only values (including the verified Vessel partner Console bridge
+`AGENCY_API_URL` and `CORE_AGENCY_SERVICE_TOKEN`), disables background workers
+and launches Growth Core with `KASITEK_ENV_FILE` pointing at that file. It does
+not load the interactive `products/growth/api/.env` secrets. `start-console`
+starts Vite with the public OIDC client and Core API URLs only. `start-agency`
+generates `.runtime/subscription-sandbox/agency.env`, launches the real Agency
+API on port 8090 with the matching bridge token and local Billing/OIDC settings,
+and relies on the existing startup migrations. `start-vessel` generates
+`.runtime/subscription-sandbox/vessel.env` with `VITE_CONSOLE_URL` and launches
+the Vessel dashboard Vite server on port 3010; the partner sidebar Billing link
+then targets the sandbox Console with the canonical partner context and return
+URL. `identity-check` uses Playwright with a
 unique `probe-*@kasitek.test` identity: it registers through the auth UI,
 reads the captured verification code from Mailpit, verifies the email, signs
 in to Console through Hydra OIDC, checks the Core session, calls Hydra
@@ -238,12 +259,42 @@ pnpm --filter @kasitek/growth-core exec tsx "$PWD/infra/subscription-sandbox/scr
 ```
 
 It starts real Billing migrations/seed and a local fake Paystack provider,
-creates a disposable organization with two credit-pack checkouts, delivers
-signed `refund.processed` and `charge.dispute.create` events, then starts the
-real Growth Core Console billing routes and Console UI to verify the linked
-credit-note detail, the wallet `balance - reserved - frozen = available`
-breakdown, invoice PDF download and billing route statuses. It drops only its
-disposable `console_fin_*` databases.
+creates a disposable organization, creates/publishes/assigns an isolated paid
+fixture plan through the normal Billing Admin API so credit top-ups are
+entitled, buys two credit packs through normal Billing checkout/verify against
+the fake provider HTTP boundary, delivers signed `refund.processed` and
+`charge.dispute.create` events, then starts the real Growth Core Console
+billing routes and Console UI to verify the linked credit-note detail, the
+wallet `balance - reserved - frozen = available` breakdown, invoice PDF
+download and billing route statuses. It drops only its disposable
+`console_fin_*` databases and labels its fixture OIDC identity and fake
+provider separately from the real-identity partner check.
+
+The real Vessel partner Console billing check runs against the already running
+sandbox (do not reset or delete fixtures):
+
+```sh
+source products/growth/scripts/node24.sh
+kasitek_use_node24
+set -a
+source .runtime/subscription-sandbox/env
+set +a
+infra/subscription-sandbox/sandbox.sh partner-check
+```
+
+It creates a fresh `probe-vessel-partner-*@kasitek.test` identity through real
+Ory signup and captured Mailpit verification, signs in through real Vessel
+partner OIDC to create an isolated `PROBE` Agency partner and two client
+workspaces, signs in to Console through real OIDC, and verifies the Core
+`/api/orgs` partner context, real Billing/Postgres reads, wallet, subscription
+plan assignment through the normal Billing Admin API (no provider payment and no
+direct SQL financial writes), authorized spend-cap write through the Console UI,
+same payer account/wallet for both client workspaces, and unauthenticated,
+client-portal and cross-partner denials. It prints statuses and synthetic probe
+identifiers only, never tokens, cookies or secrets. The isolated probe partner,
+workspaces and Ory identity are retained rather than deleting financial rows with
+SQL. Invoice PDF and credit-note rendering beyond the live empty invoice list are
+covered by the isolated fake-Paystack financial run above.
 
 ## Product commands and sandbox isolation
 
