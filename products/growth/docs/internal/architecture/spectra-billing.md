@@ -36,24 +36,37 @@ configuration; when it is unset, `llm_rubric` grading still fails closed with
   and environment execution. Deterministic graders and workflows with no `llm_rubric` grader keep
   their existing behavior and do not require a Billing client or entitlement snapshot.
 - **Enforced bounds**: before the provider request, the worker rejects prompts over
-  `SPECTRA_MANAGED_GRADER_MAX_PROMPT_CHARS` and over the conservative UTF-8 byte input bound
-  (`SPECTRA_MANAGED_GRADER_MAX_INPUT_TOKENS`), sends the fixed configured model and
+  `SPECTRA_MANAGED_GRADER_MAX_PROMPT_CHARS` and over the conservative input token bound: content
+  UTF-8 bytes plus the explicit configured `SPECTRA_MANAGED_GRADER_INPUT_TOKEN_OVERHEAD`
+  (default 256) for chat message framing and model special tokens, which must stay within
+  `SPECTRA_MANAGED_GRADER_MAX_INPUT_TOKENS`. It sends the fixed configured model and
   `max_tokens = SPECTRA_MANAGED_GRADER_MAX_OUTPUT_TOKENS`, and reserves the marked-up ceiling
-  computed from the configured input/output rates and maximum token bounds. Before admission it
-  resolves the current signed Billing snapshot with a forced refresh and requires active, trialing
-  or grace access with `feature.spectra.access=true`. Admission checks the run's remaining budget
-  atomically in the Spectra store under the workspace/run locks; missing Billing configuration or a
-  failed freshness check fails closed before provider HTTP.
-- **Settlement and durability**: provider usage (`prompt_tokens`, `completion_tokens`) is the only
-  cost source. Base cost is metered from the configured per-million rates and the single
-  `SPECTRA_AI_MARKUP_BPS` markup (default 1500 = 15%) is applied once by
+  computed from the configured input/output rates and total maximum token bounds (so the input
+  ceiling covers content plus framing/special tokens without a tokenizer dependency). After the
+  provider responds, measured provider usage (`prompt_tokens`, `completion_tokens`) is the exact
+  cost source. Before admission it resolves the current signed Billing snapshot with a forced
+  refresh and requires active, trialing or grace access with `feature.spectra.access=true`.
+  Admission checks the run's remaining budget atomically in the Spectra store under the
+  workspace/run locks; missing Billing configuration or a failed freshness check fails closed
+  before provider HTTP.
+- **Settlement and durability**: base cost is metered from the configured per-million rates and
+  the single `SPECTRA_AI_MARKUP_BPS` markup (default 1500 = 15%) is applied once by
   `chargeManagedGraderWithWallet`. Provider results are persisted in
   `spectra.workflow_records` (`collection = managed_grader_results`, id = operation reference)
-  before settlement, so a retry or restart returns the durable judge response and settles/replays
-  the original operation without issuing another provider HTTP call. Missing or invalid usage,
-  usage beyond configured input/output bounds, HTTP/network/ambiguous provider failures and
-  settlement failures keep the reservation hold in `reconciliation_required` or
-  `settlement_pending` as appropriate; the provider is never repeated blindly.
+  before settlement, bound to the original workspace, run, trial, grader key, provider, model,
+  request hash (rubric, output and transcript digest) and original pricing snapshot. A retry or
+  restart validates that binding before replaying a stored judge response, so a reused reference
+  with a different rubric, output, model or original pricing cannot replay the wrong grade. On
+  cache replay, an original `in_flight` operation with a persisted completed result is safely
+  promoted to `settlement_pending` from the saved measured usage and the original operation's
+  recorded markup and bounds/rates (never current worker config), then settled without repeating
+  provider HTTP. Missing or invalid usage, usage beyond the original configured input/output
+  bounds, persisted-cost mismatches, cost above the reserved ceiling, HTTP/network/ambiguous
+  provider failures and settlement failures never fabricate a debit: they keep the reservation
+  hold in `reconciliation_required` or `settlement_pending` as appropriate, and a persisted
+  reconciliation result can promote an `in_flight` operation to `reconciliation_required` without
+  charging. Ambiguous outcomes with no persisted result remain reconciliation-required, and the
+  provider is never repeated blindly.
 - **Managed helpers**: `chargeManagedOperation` and `chargeManagedGraderWithWallet` are no longer
   helper-only; the managed rubric provider is their production caller. They still fail closed
   unless explicit `spectra_managed` provenance, a Billing client, durable store admission and a
@@ -105,9 +118,13 @@ started, settled, released or reconciliation-required operation for provider wor
 ## Recovery and worker behavior
 
 `recoverSpectraBillingOperations` recovers `reserving`, `reserved`, `release_pending` and
-`settlement_pending` operations. Stale `in_flight` operations become `reconciliation_required`
-instead of being released. Billing settlement failures keep `settlement_pending` for retry on
-transient errors and move to `reconciliation_required` on permanent 400/404/409 responses. A
+`settlement_pending` operations. Cached judge replay promotes an original `in_flight` operation
+when a valid persisted result with measured usage exists, using the original recorded pricing
+basis and markup. Stale or ambiguous `in_flight` operations with no safe cached recovery become
+`reconciliation_required` instead of being released. Settlement intent transitions are only
+allowed from `in_flight`, so concurrent replay/recovery cannot overwrite committed settlement,
+reconciliation or release state. Billing settlement failures keep `settlement_pending` for retry
+on transient errors and move to `reconciliation_required` on permanent 400/404/409 responses. A
 settlement replay uses the same reservation identity and returns Billing's original receipt.
 
 ## Budgets and `maxCostUsd` semantics
@@ -149,16 +166,22 @@ Core entitlement and grace behavior is unchanged.
   provider request model/max_tokens/prompt bounds, forced freshness entitlement denial, missing
   Billing fail-closed, prompt-bound rejection before provider/billing, ambiguous provider failure
   hold, missing/over-bound usage reconciliation holds, durable result replay after settlement
-  acknowledgement loss, runtime CLI target reuse with BYOK target zero-debit, and case/concurrency
-  run-route limits.
+  acknowledgement loss, fault injection precisely after provider result persistence before billing
+  intent with cached in-flight recovery using original pricing/markup, reused-reference request
+  binding rejection (rubric/output/model/pricing), cached crash reconciliation for missing/over-bound
+  usage without auto-debit, configured framing/special-token overhead in input-bound validation and
+  pricing, runtime CLI target reuse with BYOK target zero-debit, and case/concurrency run-route
+  limits.
 - Real Billing API plus isolated Billing and Spectra PostgreSQL databases in
   `products/spectra/api/tests/managed-grader.postgres.test.ts`: real run route with a Nexus target
   (nonzero reported target cost stays external/not billable with its upstream reference) and
-  managed rubric grader producing exactly one marked-up grader debit, parallel same-run managed
-  grader calls where only the last-budget winner proceeds and the loser is rejected before
-  provider HTTP, insufficient run budget rejected before provider HTTP with no hold, and
-  settlement acknowledgement loss recovered on worker restart without repeating provider HTTP or
-  debit.
+  managed rubric grader producing exactly one marked-up grader debit, a real Billing/PostgreSQL
+  crash after provider result persistence before settlement intent recovered on worker restart
+  with current config deliberately changed while proving one ledger charge, one usage row and no
+  provider repeat, parallel same-run managed grader calls where only the last-budget winner
+  proceeds and the loser is rejected before provider HTTP, insufficient run budget rejected before
+  provider HTTP with no hold, and settlement acknowledgement loss recovered on worker restart
+  without repeating provider HTTP or debit.
 - Existing helper coverage: fake Billing HTTP server plus real PostgreSQL in
   `billing-charge-postgres.test.ts`, real Billing API settlement replay in
   `billing-real-billing-api.postgres.test.ts`, and core tenant mapping/Nexus target coverage in
@@ -167,17 +190,17 @@ Core entitlement and grace behavior is unchanged.
 ## Release record
 
 ```text
-Change: Wire one bounded Spectra-funded managed rubric grader provider through the canonical async rubric judge and worker execution paths, enforce server-side model/input/output/prompt bounds and fresh entitlement admission before provider HTTP, meter settlement from measured provider usage with 15% markup once, persist durable provider results, and retain reconciliation holds for missing/over-ceiling/ambiguous outcomes without repeating provider work.
+Change: Wire one bounded Spectra-funded managed rubric grader provider through the canonical async rubric judge and worker execution paths, enforce server-side model/input/output/prompt/framing-overhead bounds and fresh entitlement admission before provider HTTP, meter settlement from measured provider usage with 15% markup once, persist request-bound durable provider results, recover original in-flight operations from saved measured usage and original pricing/markup after a crash before settlement intent, and retain reconciliation holds for missing/over-bound/over-ceiling/ambiguous outcomes without repeating provider work.
 Owner: iamenochchirima
 Risk: standard
 Affected services and user surfaces: Spectra API worker/config/runtime/environment/Nexus/hosted execution and managed-grader billing callers; central Billing reservation/settlement and snapshot calls; vendored evals-host package (rubric judge pass-through).
 Platform release version or release ID: pending; local implementation and verification only, not deployed.
-API/schema/migration changes: no new schema migration; uses existing additive migration 012 billing_operations and existing workflow_records collection for durable provider results. Evals-host vendored tarball and lockfile integrity updated.
+API/schema/migration changes: no new schema migration; uses existing additive migration 012 billing_operations and existing workflow_records collection for request-bound durable provider results. Settlement-intent transitions are guarded to original in_flight operations in the existing store methods. Evals-host vendored tarball and lockfile integrity updated.
 Feature flag or rollout method: opt-in server-only `SPECTRA_MANAGED_GRADER_*` configuration; leave unset to keep llm_rubric grading disabled. No browser exposure.
 Analytics events and success metrics: not applicable; no new Analytics contract event. Success is one marked-up managed grader debit per delivered rubric call, zero extra Spectra target debit for Nexus/BYOK/external targets, and explicit reconciliation state for missing/over-bound/ambiguous cost.
 Logs, metrics, dashboards, and alerts: billing operation rows persist status, bounded last_error, measured usage metadata and reconciliation reasons; durable provider result records retain judge responses without credentials. No new dashboard or alert.
 User, API, internal, and operational documentation: this document and Spectra API/worker .env examples updated; central-billing.md and subscription sandbox catalog matrix remain owned by their existing package updates.
-Validation evidence: Node 24 focused managed-grader memory and real Billing API/PostgreSQL suites, existing Spectra billing/nexus/config suites, typechecks, builds and internal docs verification are recorded in the commit message.
+Validation evidence: Node 24 focused managed-grader memory and real Billing API/PostgreSQL suites including fault-injection crash recovery, request binding, token-overhead and no-provider-repeat checks, existing Spectra billing/nexus/config suites, typechecks, builds and internal docs verification are recorded in the commit message.
 Rollback or disable plan: unset `SPECTRA_MANAGED_GRADER_*` and `SPECTRA_MANAGED_GRADER_API_KEY` to disable llm_rubric grading immediately, or revert the code commits; existing reconciliation_required operations and held reservations require explicit operator reconciliation before changing settlement behavior.
 Post-release review date: 2027-04-01 or after first production managed grader deployment.
 ```
