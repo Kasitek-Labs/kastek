@@ -836,7 +836,7 @@ function receiptFromSettlement(
     balance: result.balance,
     ledgerId: result.ledgerId,
     settlementMethod: "reservation",
-    reconciliationRequired: false,
+    reconciliationRequired: BigInt(result.shortfallMicroUsd) > 0n,
   };
 }
 
