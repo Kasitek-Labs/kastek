@@ -198,11 +198,25 @@ test("Ory + Core identity maps org memberships and entitlements, handles concurr
   assert.equal(bobOrg1.role, "viewer");
   assert.equal(aliceWorkspaces.some((ws) => ws.name === "Disabled"), false, "disabled Spectra entitlement is not provisioned");
   assert.notEqual(aliceOrg2.id, bobOrg1.id);
+  assert.equal(aliceOrg1.billingOrganizationId, "org-1");
+  assert.equal(aliceOrg1.billingTenantId, "org-1");
+  assert.notEqual(aliceOrg1.id, aliceOrg1.billingOrganizationId, "local workspace id stays separate from the Core billing org");
+  assert.equal(aliceOrg2.billingOrganizationId, "org-2");
+  assert.equal(aliceOrg2.billingTenantId, "org-2");
+  assert.equal(bobOrg1.billingOrganizationId, "org-1");
 
   const alicePersonal = aliceWorkspaces.find((ws) => ws.kind === "personal");
   const bobPersonal = bobWorkspaces.find((ws) => ws.kind === "personal");
   assert.ok(alicePersonal && bobPersonal);
   assert.notEqual(alicePersonal.id, bobPersonal.id);
+  assert.equal(alicePersonal.billingOrganizationId, null);
+  assert.equal(alicePersonal.billingTenantId, alicePersonal.id);
+  const workspacesResponse = (await app.inject({ method: "GET", url: "/api/workspaces", headers: { cookie: aliceCookie } })).json();
+  const listedOrg1 = (workspacesResponse.workspaces as any[]).find((ws) => ws.id === aliceOrg1.id);
+  assert.equal(listedOrg1?.billingOrganizationId, "org-1");
+  const workspaceResponse = (await app.inject({ method: "GET", url: `/api/workspaces/${aliceOrg1.id}`, headers: { cookie: aliceCookie } })).json();
+  assert.equal(workspaceResponse.workspace.billingOrganizationId, "org-1");
+  assert.equal(workspaceResponse.workspace.billingTenantId, "org-1");
 
   // Cross-tenant denial by ID: Bob cannot read or mutate Alice's personal workspace or Beta org workspace.
   const crossRead = await app.inject({ method: "GET", url: `/api/workspaces/${alicePersonal.id}/suites`, headers: { cookie: bobCookie } });

@@ -78,6 +78,15 @@ Operation references keep target and grader charges separate:
 tenant, workspace, run, trial, funding source, charge owner, credential source, basis, markup,
 upstream charge reference and provider metadata.
 
+Spectra workspace responses (`/api/session`, `/api/workspaces`, workspace create/get/update)
+expose the server-resolved `billingTenantId` and nullable `billingOrganizationId`. A Core-linked
+workspace maps `billingOrganizationId` to the verified Core organization id; personal or locally
+created standalone workspaces keep the local workspace id as the billing tenant and return
+`null` for the Core organization. The local workspace id remains unchanged for product
+attribution, and Spectra web billing links pass only `billingOrganizationId` as the Console
+`org` parameter so an unlinked workspace cannot send a local id that Console might replace with
+an unrelated organization.
+
 ## Managed helper lifecycle
 
 1. Admission reserves the marked-up maximum atomically against the run budget. Billing
@@ -201,6 +210,10 @@ Analytics events and success metrics: not applicable; no new Analytics contract 
 Logs, metrics, dashboards, and alerts: billing operation rows persist status, bounded last_error, measured usage metadata and reconciliation reasons; durable provider result records retain judge responses without credentials. No new dashboard or alert.
 User, API, internal, and operational documentation: this document and Spectra API/worker .env examples updated; central-billing.md and subscription sandbox catalog matrix remain owned by their existing package updates.
 Validation evidence: Node 24 focused managed-grader memory and real Billing API/PostgreSQL suites including fault-injection crash recovery, request binding, token-overhead and no-provider-repeat checks, existing Spectra billing/nexus/config suites, typechecks, builds and internal docs verification are recorded in the commit message.
+
+## Workspace billing-organization response
+
+Change: Expose `billingTenantId` and nullable `billingOrganizationId` on Spectra workspace responses and use only the Core-mapped organization in Spectra's Console billing links. Owner: engineering. Risk: standard additive response contract; no migration. Affected surfaces: Spectra API session/workspace responses, Spectra web managed session types and App/Settings billing links. Analytics/logging/metrics: not applicable; no new events or fields in logs. Documentation: this document. Validation: Spectra API identity/mapping tests including real PostgreSQL plus Spectra web link unit tests and typechecks; Console deep-link coverage validates unverified organizations never fall back. Rollback: remove the additive workspace fields and restore the previous web link builder; no data migration or external state.
 Rollback or disable plan: unset `SPECTRA_MANAGED_GRADER_*` and `SPECTRA_MANAGED_GRADER_API_KEY` to disable llm_rubric grading immediately, or revert the code commits; existing reconciliation_required operations and held reservations require explicit operator reconciliation before changing settlement behavior.
 Post-release review date: 2027-04-01 or after first production managed grader deployment.
 ```

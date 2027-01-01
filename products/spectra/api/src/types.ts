@@ -142,6 +142,13 @@ export interface SpectraWorkspace {
   createdAt: string;
 }
 
+export interface SpectraWorkspaceResponse extends SpectraWorkspace {
+  /** Canonical billing tenant used for product charges; local workspace id when unmapped. */
+  billingTenantId: string;
+  /** Verified Core organization id when the workspace is linked; null for standalone workspaces. */
+  billingOrganizationId: string | null;
+}
+
 export interface WorkspaceMember {
   accountId: string;
   email: string;

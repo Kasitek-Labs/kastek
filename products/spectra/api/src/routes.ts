@@ -36,6 +36,8 @@ import type {
   SuiteRecord,
   SuiteRequirement,
   TargetKind,
+  SpectraWorkspace,
+  SpectraWorkspaceResponse,
   WorkspaceLimits,
   WorkspaceRole,
 } from "./types.js";
@@ -332,6 +334,21 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     return decryptSecret(ciphertext, secretKey);
   };
 
+  const workspaceWithBilling = async (
+    workspace: SpectraWorkspace,
+  ): Promise<SpectraWorkspaceResponse> => {
+    const billingTenantId = await store.getBillingTenantId(workspace.id);
+    return {
+      ...workspace,
+      billingTenantId,
+      billingOrganizationId: billingTenantId === workspace.id ? null : billingTenantId,
+    };
+  };
+  const workspacesWithBilling = (
+    workspaces: SpectraWorkspace[],
+  ): Promise<SpectraWorkspaceResponse[]> =>
+    Promise.all(workspaces.map(workspaceWithBilling));
+
   // ------------------------------------------------------------------ session
   const ensurePersonalSeat = async (account: Awaited<ReturnType<PrincipalResolver>>) => {
     const workspace = await store.ensurePersonalWorkspace(account.id);
@@ -350,20 +367,19 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       account.id,
       await store.listWorkspaces(account.id),
     );
-    return { account, workspaces, authMode: "ory" };
+    return { account, workspaces: await workspacesWithBilling(workspaces), authMode: "ory" };
   });
 
   // --------------------------------------------------------------- workspaces
   app.get("/api/workspaces", async (request) => {
     const account = await principalFor(request);
     await ensurePersonalSeat(account);
-    return {
-      workspaces: await filterSpectraAdmittedWorkspaces(
-        store,
-        account.id,
-        await store.listWorkspaces(account.id),
-      ),
-    };
+    const workspaces = await filterSpectraAdmittedWorkspaces(
+      store,
+      account.id,
+      await store.listWorkspaces(account.id),
+    );
+    return { workspaces: await workspacesWithBilling(workspaces) };
   });
 
   app.post("/api/workspaces", async (request, reply) => {
@@ -381,13 +397,13 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       spectraSeatFailure(outcome);
     }
     await store.recordAudit({ workspaceId: workspace.id, accountId: account.id, action: "workspace.created", targetType: "workspace", targetId: workspace.id });
-    return reply.code(201).send({ workspace });
+    return reply.code(201).send({ workspace: await workspaceWithBilling(workspace) });
   });
 
   app.get("/api/workspaces/:workspaceId", async (request) => {
     const workspaceId = idParam((request.params as Record<string, unknown>).workspaceId, "Workspace");
     const ctx = await canRead(request, workspaceId);
-    return { workspace: ctx.workspace, usage: await store.getUsage(workspaceId) };
+    return { workspace: await workspaceWithBilling(ctx.workspace), usage: await store.getUsage(workspaceId) };
   });
 
   app.patch("/api/workspaces/:workspaceId", async (request) => {
@@ -412,7 +428,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
     });
     if (!updated) throw notFound("Workspace");
     await audit(ctx, "workspace.updated", "workspace", workspaceId, { name: body.name, limits: body.limits });
-    return { workspace: { ...updated, role: ctx.role } };
+    return { workspace: { ...(await workspaceWithBilling(updated)), role: ctx.role } };
   });
 
   // ------------------------------------------------- members + invitations

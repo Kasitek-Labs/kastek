@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Sidebar, type SidebarSection } from "@kasitek-labs/ui/sidebar";
 import { useSpectra } from "./state/session";
 import { useWorkflow } from "./state/workflow";
+import { consoleBillingUrl } from "./lib/console-billing";
 import { Loading } from "./components/ui";
 import { ConfirmDialog, SearchPalette, type PaletteLink } from "./components/workflow";
 import { NewRunModalProvider, useNewRunModal } from "./components/NewRunModal";
@@ -275,14 +276,11 @@ function ManagedShellContent() {
     />
   );
 
-  const consoleUrl = (import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "");
-  const consoleBillingHref = (() => {
-    const params = new URLSearchParams();
-    if (activeWorkspace?.id) params.set("org", activeWorkspace.id);
-    if (typeof window !== "undefined") params.set("return", window.location.href);
-    const query = params.toString();
-    return `${consoleUrl}/${query ? `?${query}` : ""}#subscriptions`;
-  })();
+  const consoleBillingHref = consoleBillingUrl({
+    baseUrl: import.meta.env.VITE_CONSOLE_URL,
+    organizationId: activeWorkspace?.billingOrganizationId,
+    returnUrl: typeof window !== "undefined" ? window.location.href : null,
+  });
   const accountItems: AccountMenuItem[] = [
     { id: "account", label: "Account", icon: <Icon name="UserRound" size={16} strokeWidth={1.7} aria-hidden="true" /> },
     { id: "workspace", label: "Workspace", icon: <Icon name="Settings" size={16} strokeWidth={1.7} aria-hidden="true" /> },

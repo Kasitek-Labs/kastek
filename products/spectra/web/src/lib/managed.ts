@@ -233,6 +233,8 @@ export interface SessionResponse {
     role: WorkspaceRole;
     limits: WorkspaceLimits;
     createdAt: string;
+    billingTenantId: string;
+    billingOrganizationId: string | null;
   }>;
 }
 
