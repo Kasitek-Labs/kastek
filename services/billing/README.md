@@ -205,6 +205,44 @@ limits, current-month meter usage, credit balance, revision, and expiry. It is s
 - `read_only`: local provider state is not yet reconciled.
 - `none`: no access.
 
+## Invoices and customer notifications
+
+Migration `012_invoice_snapshots_and_notifications.sql` adds an immutable JSON snapshot to each
+invoice and a durable notification outbox.
+
+- Each invoice captures issuer details (`BILLING_ISSUER_NAME`, pipe-separated
+  `BILLING_ISSUER_ADDRESS`, `BILLING_ISSUER_TAX_ID`, `BILLING_ISSUER_EMAIL`,
+  `BILLING_ISSUER_WEBSITE`), payer name/email/billing address/tax ID, currency, itemized lines,
+  service period, configured tax rate and inclusive flag, subtotal/tax/total, paid date and
+  payment reference at issuance. Existing invoices are backfilled once. Price or contact edits
+  never rewrite historical invoices; a database trigger rejects changes to the snapshot and
+  financial columns, allowing only `status` and `updated_at` updates for refund markers.
+- The active catalog keeps 0% tax. Generic tax calculation remains for historical and future
+  configured plan versions, and each invoice retains its stored tax treatment and currency.
+- Invoice PDFs render from the stored snapshot with a small built-in PDF operation builder. Admin
+  invoices remain a separate source and are not imported or joined.
+- Notices are durable `billing.notifications` rows keyed by `(event_key, recipient, channel)` and
+  are enqueued in the same transaction as the financial effect. The worker delivers them through
+  the existing Resend-shaped mail configuration (`RESEND_API_URL`, `AUTH_RESEND_KEY`,
+  `RESEND_FROM_EMAIL`); sandbox mode rejects non-loopback mail endpoints. Delivery failure never
+  rolls back payment or duplicates financial state. Retries use backoff, and terminal failures
+  remain visible through the admin notification endpoints.
+- Events: invoice receipt for initial purchase, credit pack and renewal; trial expiry; renewal
+  failure and recovery; cancellation; reactivation; scheduled and applied plan change; refund;
+  low and exhausted AI balance. Links open `BILLING_APP_URL` (defaults to the first return
+  origin), an authenticated billing surface. Messages contain no API keys or internal secrets.
+  A payment-method-update template exists, but no self-serve payment-method update flow triggers
+  it in this release.
+- Paystack sends its own successful-charge receipt and failed-payment notices to the billing
+  email when those emails are enabled in the Paystack dashboard. The application suppresses a
+  separate generic "payment received" or renewal-success notice: it sends one invoice receipt per
+  invoice plus the lifecycle notices above. Webhook, callback and reconciliation duplicates are
+  deduplicated by event key and recipient. The owner controls provider payment-attempt mail in
+  Paystack and should expect application billing notices in the local Mailpit inbox in sandbox.
+- Configuration: `BILLING_LOW_BALANCE_MICRO_USD` (default `1000000`, $1) controls the low-balance
+  threshold, and `BILLING_NOTIFICATION_MAX_ATTEMPTS` (default `8`) controls when a pending notice
+  becomes visibly failed.
+
 ## Tests
 
 ```sh
@@ -217,8 +255,11 @@ recurring charge visibility, full-refund credit revocation, amount mismatch reco
 dynamic plan publication, plan-version pinning, trial administration, display-only limit
 validation, invalid webhook signatures, credit-pack checkout/webhook activation and refund
 reconciliation, starter-credit idempotency and promo cap, concurrent reservation races,
-settlement shortfall clamping, release and expiry sweeping. It uses a local fake Paystack HTTP
-server; no real payment is made.
+settlement shortfall clamping, release and expiry sweeping. `tests/invoice-mail.test.ts` adds
+immutable invoice snapshots, historical tax retention, PDF rendering, signed lookup/download/resend
+authorization, cross-tenant and revoked-link denial, mail-capture receipts, outage retry and
+lifecycle notice deduplication. It uses local fake Paystack and mail HTTP servers; no real payment
+or external email is made.
 
 The seeded paid Nexus plans under the `agents` product key (`agents-starter`, etc.) start as
 drafts without Paystack plan codes. Publish them with `apply:plans` and

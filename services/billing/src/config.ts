@@ -1,3 +1,19 @@
+export interface BillingIssuerConfig {
+  name: string;
+  addressLines: string[];
+  taxId: string | null;
+  email: string | null;
+  website: string | null;
+}
+
+export interface BillingMailConfig {
+  endpoint: string;
+  apiKey: string;
+  from: string;
+  appUrl: string;
+  maxAttempts: number;
+}
+
 export interface BillingConfig {
   environment: string;
   sandbox: boolean;
@@ -9,6 +25,9 @@ export interface BillingConfig {
   snapshotSecret: string;
   adminSecret: string | null;
   adminAudience: string;
+  issuer: BillingIssuerConfig;
+  mail: BillingMailConfig | null;
+  lowBalanceThresholdMicroUsd: number;
   paystack: {
     mode: "test" | "live";
     secret: string;
@@ -120,6 +139,53 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
     .map(origin);
   if (!returnOrigins.length)
     throw new Error("BILLING_RETURN_ORIGINS must contain at least one origin");
+  const appUrl = origin(env.BILLING_APP_URL?.trim() || returnOrigins[0]!);
+  const issuerName = env.BILLING_ISSUER_NAME?.trim() || "KasiTek";
+  if (issuerName.length > 200) throw new Error("BILLING_ISSUER_NAME is too long");
+  const issuerAddressLines = (env.BILLING_ISSUER_ADDRESS ?? "")
+    .split(/\r?\n|\|/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (issuerAddressLines.length > 10 || issuerAddressLines.some((line) => line.length > 200))
+    throw new Error("BILLING_ISSUER_ADDRESS is invalid");
+  const mailApiKey =
+    env.AUTH_RESEND_KEY?.trim() || env.BILLING_MAIL_API_KEY?.trim() || "";
+  const mailEndpoint = (
+    env.BILLING_MAIL_URL?.trim() ||
+    env.RESEND_API_URL?.trim() ||
+    "https://api.resend.com/emails"
+  );
+  let mail: BillingMailConfig | null = null;
+  if (mailApiKey) {
+    let parsedMailUrl: URL;
+    try {
+      parsedMailUrl = new URL(mailEndpoint);
+    } catch {
+      throw new Error("Billing mail endpoint must be an absolute HTTP(S) URL");
+    }
+    if (!["http:", "https:"].includes(parsedMailUrl.protocol))
+      throw new Error("Billing mail endpoint must be an absolute HTTP(S) URL");
+    if (
+      sandbox &&
+      !["localhost", "127.0.0.1", "[::1]", "::1"].includes(parsedMailUrl.hostname)
+    )
+      throw new Error(
+        "Sandbox mail delivery must use the local mail capture endpoint",
+      );
+    mail = {
+      endpoint: parsedMailUrl.toString(),
+      apiKey: mailApiKey,
+      from: env.RESEND_FROM_EMAIL?.trim() || "KasiTek <noreply@kasitek.co.za>",
+      appUrl,
+      maxAttempts: integer(
+        env.BILLING_NOTIFICATION_MAX_ATTEMPTS,
+        8,
+        1,
+        50,
+        "BILLING_NOTIFICATION_MAX_ATTEMPTS",
+      ),
+    };
+  }
 
   return {
     environment,
@@ -132,6 +198,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
     snapshotSecret: secret(env, "BILLING_SNAPSHOT_SECRET"),
     adminSecret: env.KASITEK_ADMIN_SERVICE_SECRET?.trim() || null,
     adminAudience: env.BILLING_ADMIN_AUDIENCE ?? "billing",
+    issuer: {
+      name: issuerName,
+      addressLines: issuerAddressLines,
+      taxId: env.BILLING_ISSUER_TAX_ID?.trim() || null,
+      email: env.BILLING_ISSUER_EMAIL?.trim() || null,
+      website: env.BILLING_ISSUER_WEBSITE?.trim() || null,
+    },
+    mail,
+    lowBalanceThresholdMicroUsd: integer(
+      env.BILLING_LOW_BALANCE_MICRO_USD,
+      1_000_000,
+      0,
+      9_000_000_000_000,
+      "BILLING_LOW_BALANCE_MICRO_USD",
+    ),
     paystack: paystackKey
       ? {
           mode,

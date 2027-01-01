@@ -14,6 +14,8 @@ import type {
   BillingCreditSettlementResult,
   BillingCreditSummary,
   BillingEntitlementSnapshot,
+  BillingInvoicePdf,
+  BillingInvoiceResendResult,
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingProduct,
@@ -516,5 +518,44 @@ export class BillingClient {
     );
     this.cache.delete(tenantId);
     return result;
+  }
+
+  async invoice(
+    tenantId: string,
+    invoiceId: string,
+  ): Promise<BillingInvoiceSummary> {
+    const result = await this.json<{ invoice: BillingInvoiceSummary }>(
+      await this.request(
+        "GET",
+        `/internal/invoices/${encodeURIComponent(invoiceId)}?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+      ),
+    );
+    return result.invoice;
+  }
+
+  async invoicePdf(
+    tenantId: string,
+    invoiceId: string,
+  ): Promise<BillingInvoicePdf> {
+    return this.json<BillingInvoicePdf>(
+      await this.request(
+        "GET",
+        `/internal/invoices/${encodeURIComponent(invoiceId)}/pdf?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+      ),
+    );
+  }
+
+  async resendInvoice(
+    tenantId: string,
+    invoiceId: string,
+    idempotencyKey: string,
+  ): Promise<BillingInvoiceResendResult> {
+    return this.json<BillingInvoiceResendResult>(
+      await this.request(
+        "POST",
+        `/internal/invoices/${encodeURIComponent(invoiceId)}/resend`,
+        { tenantId, idempotencyKey, product: this.config.product },
+      ),
+    );
   }
 }

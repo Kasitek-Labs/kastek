@@ -14,6 +14,9 @@ const BILLING_ROUTES = [
   ["POST", "/api/billing/checkout"],
   ["POST", "/api/billing/checkout/:reference/verify"],
   ["POST", "/api/billing/subscriptions/:id/:action"],
+  ["GET", "/api/billing/invoices/:id"],
+  ["GET", "/api/billing/invoices/:id/pdf"],
+  ["POST", "/api/billing/invoices/:id/resend"],
 ] as const;
 
 export function registerBillingRoutes(

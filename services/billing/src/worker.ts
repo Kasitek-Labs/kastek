@@ -11,6 +11,10 @@ import {
 import { expireCreditGrants, expireCreditReservations } from "./credits.js";
 import { retryFailedWebhooks } from "./webhooks.js";
 import { activateDueScheduledPlanVersions } from "./catalog.js";
+import {
+  enqueueBalanceNotifications,
+  processNotificationOutbox,
+} from "./notifications.js";
 import type { BillingProvider } from "./paystack.js";
 import { CHECKOUT_COLUMNS, type CheckoutRow } from "./types.js";
 import { jsonObject } from "./util.js";
@@ -69,6 +73,10 @@ export async function runWorker(
           provider,
           config.reconciliationBatchSize,
         );
+        const balanceNotifications = await enqueueBalanceNotifications(pool, config);
+        const notifications = await processNotificationOutbox(pool, config, {
+          limit: config.reconciliationBatchSize,
+        });
         const result = {
           webhooks,
           expiredCredits,
@@ -80,6 +88,9 @@ export async function runWorker(
           scheduledPlans,
           checkouts,
           subscriptions,
+          balanceNotifications,
+          notificationsSent: notifications.sent,
+          notificationsFailed: notifications.failed,
           durationMs: Date.now() - started,
         };
         if (Object.values(result).some((value) => typeof value === "number" && value > 0))

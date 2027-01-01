@@ -80,6 +80,7 @@ import {
   usageSummary,
 } from "./entitlements.js";
 import { listInvoices } from "./invoices.js";
+import { registerInvoiceApi } from "./invoice-api.js";
 import {
   assignPlan,
   cancelScheduledDowngrade,
@@ -205,6 +206,8 @@ export async function buildApi(
       tenantId: text(body.tenantId, "Tenant id", 256),
     };
   }
+
+  registerInvoiceApi(app, { pool, config, productRequest, adminRequest });
 
   app.get("/health/live", async () => ({ status: "alive" }));
   app.get("/health/ready", async (_request, reply) => {
@@ -1475,7 +1478,7 @@ export async function buildApi(
 
   app.get("/admin/metrics", async (request) => {
     await adminRequest(request as RawBodyRequest, "admin:read");
-    const [subscriptions, issues, credits] = await Promise.all([
+    const [subscriptions, issues, credits, notifications] = await Promise.all([
       pool.query<{
         product_key: string;
         active: string;
@@ -1498,11 +1501,18 @@ export async function buildApi(
       pool.query<{ balance: string }>(
         `SELECT COALESCE(SUM(balance),0)::text AS balance FROM billing.credit_accounts`,
       ),
+      pool.query<{ failed: string; pending: string }>(
+        `SELECT COUNT(*) FILTER (WHERE status='failed')::text AS failed,
+                COUNT(*) FILTER (WHERE status='pending')::text AS pending
+           FROM billing.notifications`,
+      ),
     ]);
     return {
       subscriptions: subscriptions.rows,
       openIssues: Number(issues.rows[0]?.count ?? "0"),
       creditBalance: credits.rows[0]?.balance ?? "0",
+      failedNotifications: Number(notifications.rows[0]?.failed ?? "0"),
+      pendingNotifications: Number(notifications.rows[0]?.pending ?? "0"),
     };
   });
 

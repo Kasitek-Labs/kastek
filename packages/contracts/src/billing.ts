@@ -316,6 +316,23 @@ export interface BillingInvoiceLine {
   planKey: string | null;
 }
 
+export interface BillingInvoiceParty {
+  name: string;
+  email: string | null;
+  taxId: string | null;
+  address: string | null;
+}
+
+export interface BillingInvoiceIssuer extends BillingInvoiceParty {
+  addressLines: string[];
+  website: string | null;
+}
+
+export interface BillingInvoicePayer extends BillingInvoiceParty {
+  billingAccountId: string;
+  payerOrganizationId: string | null;
+}
+
 export interface BillingInvoiceSummary {
   id: string;
   invoiceNumber: string;
@@ -331,6 +348,28 @@ export interface BillingInvoiceSummary {
   issuedAt: string;
   paidAt: string | null;
   lines: BillingInvoiceLine[];
+  /** Immutable issuer snapshot captured when the invoice was issued. */
+  issuer?: BillingInvoiceIssuer;
+  /** Immutable payer snapshot captured when the invoice was issued. */
+  payer?: BillingInvoicePayer;
+  billingAddress?: Record<string, unknown>;
+  taxIdentifiers?: { issuer: string | null; customer: string | null };
+  provider?: string | null;
+  paymentReference?: string | null;
+  subscriptionId?: string | null;
+  checkoutId?: string | null;
+}
+
+export interface BillingInvoicePdf {
+  filename: string;
+  contentType: "application/pdf";
+  base64: string;
+}
+
+export interface BillingInvoiceResendResult {
+  queued: boolean;
+  notificationId: string | null;
+  replayed: boolean;
 }
 
 // The payload is signed by the billing service. Products verify it with the

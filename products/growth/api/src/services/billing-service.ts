@@ -3,6 +3,8 @@ import type {
   BillingCheckoutResult,
   BillingCheckoutVerification,
   BillingEntitlementSnapshot,
+  BillingInvoicePdf,
+  BillingInvoiceResendResult,
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingProduct,
@@ -359,6 +361,55 @@ export async function serviceInvoices(
       ),
     )
   ).invoices;
+}
+
+export async function serviceInvoice(
+  config: BillingServiceConfig,
+  orgId: string,
+  invoiceId: string,
+): Promise<BillingInvoiceSummary> {
+  return (
+    await json<{ invoice: BillingInvoiceSummary }>(
+      await request(
+        config,
+        "growth",
+        "GET",
+        `/internal/invoices/${encodeURIComponent(invoiceId)}?product=growth&tenantId=${encodeURIComponent(orgId)}`,
+      ),
+    )
+  ).invoice;
+}
+
+export async function serviceInvoicePdf(
+  config: BillingServiceConfig,
+  orgId: string,
+  invoiceId: string,
+): Promise<BillingInvoicePdf> {
+  return json<BillingInvoicePdf>(
+    await request(
+      config,
+      "growth",
+      "GET",
+      `/internal/invoices/${encodeURIComponent(invoiceId)}/pdf?product=growth&tenantId=${encodeURIComponent(orgId)}`,
+    ),
+  );
+}
+
+export async function resendServiceInvoice(
+  config: BillingServiceConfig,
+  orgId: string,
+  invoiceId: string,
+  idempotencyKey: string,
+): Promise<BillingInvoiceResendResult> {
+  return json<BillingInvoiceResendResult>(
+    await request(
+      config,
+      "growth",
+      "POST",
+      `/internal/invoices/${encodeURIComponent(invoiceId)}/resend`,
+      { product: "growth", tenantId: orgId, idempotencyKey },
+    ),
+  );
 }
 
 export async function serviceCredits(

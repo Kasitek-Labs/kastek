@@ -18,6 +18,7 @@ import {
 import { getCreditPackByKey } from "./credit-packs.js";
 import { createInvoiceTx, findInvoiceByCheckout, markInvoiceRefunded } from "./invoices.js";
 import { addMonth, taxBreakdown } from "./money.js";
+import { enqueueNotificationTx } from "./notifications.js";
 import type { BillingProvider, ProviderEvent, VerifiedTransaction } from "./paystack.js";
 import {
   bumpEntitlementRevision,
@@ -49,6 +50,59 @@ function planGross(plan: PlanVersionRow): bigint {
     plan.tax_inclusive,
     plan.tax_rate_bps,
   ).totalMinor;
+}
+
+async function planNotificationDetails(
+  db: Pool | PoolClient,
+  planVersionId: string,
+): Promise<{ name: string; totalMinor: string; currency: string } | null> {
+  const result = await db.query<{
+    name: string;
+    amount_minor: string;
+    currency: string;
+    tax_inclusive: boolean;
+    tax_rate_bps: number;
+  }>(
+    `SELECT p.name, v.amount_minor::text, v.currency, v.tax_inclusive, v.tax_rate_bps
+       FROM billing.plan_versions v
+       JOIN billing.plans p ON p.id=v.plan_id
+      WHERE v.id=$1`,
+    [planVersionId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    name: row.name,
+    totalMinor: taxBreakdown(
+      BigInt(row.amount_minor),
+      row.tax_inclusive,
+      row.tax_rate_bps,
+    ).totalMinor.toString(),
+    currency: row.currency,
+  };
+}
+
+async function planNameByKey(
+  db: Pool | PoolClient,
+  planKey: string,
+): Promise<string | null> {
+  const result = await db.query<{ name: string }>(
+    `SELECT p.name FROM billing.plans p WHERE p.key=$1 LIMIT 1`,
+    [planKey],
+  );
+  return result.rows[0]?.name ?? null;
+}
+
+async function invoiceNotificationDetails(
+  db: Pool | PoolClient,
+  invoiceId: string,
+): Promise<{ invoiceNumber: string; currency: string } | null> {
+  const result = await db.query<{ invoice_number: string; currency: string }>(
+    `SELECT invoice_number, currency FROM billing.invoices WHERE id=$1`,
+    [invoiceId],
+  );
+  const row = result.rows[0];
+  return row ? { invoiceNumber: row.invoice_number, currency: row.currency } : null;
 }
 
 const GRACE_PERIOD_DAYS = 7;
@@ -314,7 +368,7 @@ export async function activateCheckout(
         status: "paid",
         metadata: { checkoutReference: current.reference },
       },
-      config.invoicePrefix,
+      config,
     );
     await client.query(
       `UPDATE billing.checkouts
@@ -500,7 +554,7 @@ async function activateCreditPackCheckout(
           creditsMicroUsd: pack.credits_micro_usd,
         },
       },
-      config.invoicePrefix,
+      config,
     );
     await client.query(
       `UPDATE billing.checkouts
@@ -964,6 +1018,18 @@ export async function cancelSubscription(
           "Trial canceled",
         );
     }
+    const plan = await planNotificationDetails(client, locked.plan_version_id);
+    await enqueueNotificationTx(client, {
+      billingAccountId: accountId,
+      eventKey: `subscription:${locked.id}:canceled:${cancelAtPeriodEnd ? (locked.current_period_end?.toISOString() ?? "period_end") : "immediate"}`,
+      kind: "subscription_canceled",
+      payload: {
+        planName: plan?.name ?? null,
+        effectiveAt: cancelAtPeriodEnd
+          ? (locked.current_period_end?.toISOString() ?? null)
+          : now.toISOString(),
+      },
+    });
     await bumpEntitlementRevision(client, accountId);
     return cancelAtPeriodEnd;
   });
@@ -1047,6 +1113,18 @@ export async function reactivateSubscription(
           WHERE id=$1 AND billing_account_id=$2`,
         [subscriptionId, accountId, nextProviderSubId],
       );
+      if (locked.cancel_at_period_end || locked.scheduled_plan_version_id) {
+        const plan = await planNotificationDetails(client, locked.plan_version_id);
+        await enqueueNotificationTx(client, {
+          billingAccountId: accountId,
+          eventKey: `subscription:${locked.id}:reactivated:${locked.updated_at.toISOString()}`,
+          kind: "subscription_reactivated",
+          payload: {
+            planName: plan?.name ?? null,
+            renewsAt: locked.current_period_end?.toISOString() ?? null,
+          },
+        });
+      }
       await bumpEntitlementRevision(client, accountId);
     });
   } catch (error) {
@@ -1155,6 +1233,20 @@ export async function scheduleDowngrade(
         WHERE id=$1 AND billing_account_id=$3`,
       [subscriptionId, targetPlan.id, accountId],
     );
+    const currentPlan = await planNotificationDetails(client, locked.plan_version_id);
+    await enqueueNotificationTx(client, {
+      billingAccountId: accountId,
+      eventKey: `subscription:${locked.id}:plan_change:scheduled:${targetPlan.id}:${locked.current_period_end?.toISOString() ?? "period_end"}`,
+      kind: "plan_change",
+      payload: {
+        action: "scheduled",
+        fromPlanName: currentPlan?.name ?? null,
+        toPlanName: targetPlan.plan_name,
+        effectiveAt: locked.current_period_end?.toISOString() ?? null,
+        amountDueMinor: planGross(targetPlan).toString(),
+        currency: targetPlan.currency,
+      },
+    });
     await bumpEntitlementRevision(client, accountId);
     return locked.current_period_end?.toISOString() ?? null;
   });
@@ -1305,6 +1397,7 @@ export async function applyDueScheduledDowngrades(
         const targetPlan = await getPlanVersionById(client, sub.scheduled_plan_version_id);
         const currentPlan = await getPlanVersionById(client, sub.plan_version_id);
         const targetIsPaid = BigInt(targetPlan.amount_minor) > 0n;
+        const planChangeEventKey = `subscription:${sub.id}:plan_change:applied:${targetPlan.id}:${sub.current_period_end.toISOString()}`;
         if (targetIsPaid) {
           if (BigInt(currentPlan.amount_minor) <= 0n) return false;
           // Paystack has no safe per-subscription in-place plan change API.
@@ -1337,6 +1430,19 @@ export async function applyDueScheduledDowngrades(
                 effectiveAt: sub.current_period_end.toISOString(),
               },
             });
+            await enqueueNotificationTx(client, {
+              billingAccountId: sub.billing_account_id,
+              eventKey: planChangeEventKey,
+              kind: "plan_change",
+              payload: {
+                action: "applied",
+                fromPlanName: currentPlan.plan_name,
+                toPlanName: targetPlan.plan_name,
+                effectiveAt: sub.current_period_end.toISOString(),
+                amountDueMinor: planGross(targetPlan).toString(),
+                currency: targetPlan.currency,
+              },
+            });
             await bumpEntitlementRevision(client, sub.billing_account_id);
             return true;
           }
@@ -1348,6 +1454,20 @@ export async function applyDueScheduledDowngrades(
             periodEnd: sub.current_period_end,
             scheduledPlanVersionId: targetPlan.id,
             reason: "Scheduled downgrade pending payment",
+          });
+          await enqueueNotificationTx(client, {
+            billingAccountId: sub.billing_account_id,
+            eventKey: planChangeEventKey,
+            kind: "plan_change",
+            payload: {
+              action: "scheduled",
+              fromPlanName: currentPlan.plan_name,
+              toPlanName: targetPlan.plan_name,
+              fallbackPlanName: await planNameByKey(client, config.freePlanKey),
+              effectiveAt: sub.current_period_end.toISOString(),
+              amountDueMinor: planGross(targetPlan).toString(),
+              currency: targetPlan.currency,
+            },
           });
           return true;
         }
@@ -1374,6 +1494,19 @@ export async function applyDueScheduledDowngrades(
            ) VALUES($1,$2,$3,'kasitek','active',NULL,$4,NULL,false)`,
           [newSubId, sub.billing_account_id, targetPlan.id, periodStart],
         );
+        await enqueueNotificationTx(client, {
+          billingAccountId: sub.billing_account_id,
+          eventKey: planChangeEventKey,
+          kind: "plan_change",
+          payload: {
+            action: "applied",
+            fromPlanName: currentPlan.plan_name,
+            toPlanName: targetPlan.plan_name,
+            effectiveAt: periodStart.toISOString(),
+            amountDueMinor: "0",
+            currency: targetPlan.currency,
+          },
+        });
         await bumpEntitlementRevision(client, sub.billing_account_id);
         return true;
       });
@@ -1569,7 +1702,8 @@ export async function processRecurringCharge(
       return byPeriod.rows[0]?.id ?? null;
     };
 
-    if (await existingInvoice()) {
+    const existingInvoiceId = await existingInvoice();
+    if (existingInvoiceId) {
       // A retry can arrive after the period was already invoiced. It still has
       // to clear a past-due state; otherwise a recovered payment leaves the
       // workspace read-only. Preserve a cancellation requested at period end.
@@ -1590,6 +1724,19 @@ export async function processRecurringCharge(
             WHERE id=$1`,
           [sub.id, cancelAtPeriodEnd],
         );
+        const invoiceDetails = await invoiceNotificationDetails(client, existingInvoiceId);
+        await enqueueNotificationTx(client, {
+          billingAccountId: sub.billing_account_id,
+          eventKey: `subscription:${sub.id}:renewal_recovered:${existingInvoiceId}`,
+          kind: "renewal_recovery",
+          payload: {
+            planName: plan.plan_name,
+            amountMinor: expected.toString(),
+            currency: plan.currency,
+            invoiceId: existingInvoiceId,
+            invoiceNumber: invoiceDetails?.invoiceNumber ?? null,
+          },
+        });
         await bumpEntitlementRevision(client, sub.billing_account_id);
       }
       return { processed: true };
@@ -1626,7 +1773,7 @@ export async function processRecurringCharge(
         status: "paid",
         metadata: { recurring: true, reference: event.reference },
       },
-      config.invoicePrefix,
+      config,
     );
     await client.query(
       `UPDATE billing.subscriptions
@@ -1683,6 +1830,25 @@ export async function processRecurringCharge(
         periodEnd,
         `plan:${sub.id}:${periodStart.toISOString()}`,
       );
+    if (
+      sub.status === "past_due" ||
+      sub.status === "grace" ||
+      sub.grace_ends_at != null ||
+      sub.status === "canceled"
+    ) {
+      await enqueueNotificationTx(client, {
+        billingAccountId: sub.billing_account_id,
+        eventKey: `subscription:${sub.id}:renewal_recovered:${invoice.id}`,
+        kind: "renewal_recovery",
+        payload: {
+          planName: plan.plan_name,
+          amountMinor: expected.toString(),
+          currency: plan.currency,
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoice_number,
+        },
+      });
+    }
     await bumpEntitlementRevision(client, sub.billing_account_id);
     return { processed: true };
   });
@@ -1727,6 +1893,20 @@ export async function processRefund(
   if (refunded == null || refunded < total) {
     await transaction(pool, async (client) => {
       await markInvoiceRefunded(client, original.invoice_id!, "partially_refunded");
+      const invoiceDetails = await invoiceNotificationDetails(client, original.invoice_id!);
+      await enqueueNotificationTx(client, {
+        billingAccountId: original.billing_account_id,
+        eventKey: `invoice:${original.invoice_id}:refund:${event.transactionReference}:${refunded?.toString() ?? "partial"}`,
+        kind: "refund",
+        payload: {
+          invoiceId: original.invoice_id,
+          invoiceNumber: invoiceDetails?.invoiceNumber ?? null,
+          amountMinor: (refunded ?? 0n).toString(),
+          currency: original.currency,
+          status: "partially_refunded",
+          reference: event.transactionReference,
+        },
+      });
       await bumpEntitlementRevision(client, original.billing_account_id);
     });
     await recordIssue(pool, {
@@ -1805,6 +1985,20 @@ export async function processRefund(
         jsonStringify(event),
       ],
     );
+    const invoiceDetails = await invoiceNotificationDetails(client, original.invoice_id!);
+    await enqueueNotificationTx(client, {
+      billingAccountId: original.billing_account_id,
+      eventKey: `invoice:${original.invoice_id}:refund:${event.transactionReference}:full`,
+      kind: "refund",
+      payload: {
+        invoiceId: original.invoice_id,
+        invoiceNumber: invoiceDetails?.invoiceNumber ?? null,
+        amountMinor: total.toString(),
+        currency: original.currency,
+        status: "refunded",
+        reference: event.transactionReference,
+      },
+    });
     await bumpEntitlementRevision(client, original.billing_account_id);
   });
   for (const revocation of purchaseRevocations) {
@@ -2104,6 +2298,18 @@ async function applyPaymentFailure(
           WHERE id=$1`,
         [sub.id, deadline],
       );
+      const plan = await planNotificationDetails(client, sub.plan_version_id);
+      await enqueueNotificationTx(client, {
+        billingAccountId: sub.billing_account_id,
+        eventKey: `subscription:${sub.id}:renewal_failed:${deadline.toISOString()}`,
+        kind: "renewal_failure",
+        payload: {
+          planName: plan?.name ?? null,
+          amountMinor: plan?.totalMinor ?? null,
+          currency: plan?.currency ?? null,
+          graceEndsAt: deadline.toISOString(),
+        },
+      });
       await bumpEntitlementRevision(client, sub.billing_account_id);
     }
     return true;
@@ -2235,6 +2441,11 @@ export async function reconcileSubscription(
             sub.current_period_end.getTime() - 60_000 &&
             verifiedEnd.getTime() > sub.current_period_end.getTime())),
     );
+    let recoveryInvoiceId: string | null = null;
+    let recoveryInvoiceNumber: string | null = null;
+    let recoveryPlanName: string | null = null;
+    let recoveryAmount: string | null = null;
+    let recoveryCurrency: string | null = null;
     if (
       periodAdvanced &&
       config &&
@@ -2243,8 +2454,11 @@ export async function reconcileSubscription(
       (verified.state === "active" || verified.state === "non-renewing")
     ) {
       const plan = await getPlanVersionById(client, sub.plan_version_id);
-      const existingInvoice = await client.query<{ id: string }>(
-        `SELECT id FROM billing.invoices
+      recoveryPlanName = plan.plan_name;
+      recoveryAmount = planGross(plan).toString();
+      recoveryCurrency = plan.currency;
+      const existingInvoice = await client.query<{ id: string; invoice_number: string }>(
+        `SELECT id, invoice_number FROM billing.invoices
           WHERE ($1::text IS NOT NULL AND provider=$2 AND provider_invoice_id=$1)
              OR (subscription_id=$3 AND period_start=$4)
           LIMIT 1`,
@@ -2255,7 +2469,10 @@ export async function reconcileSubscription(
           verifiedStart,
         ],
       );
-      if (!existingInvoice.rows[0]) {
+      if (existingInvoice.rows[0]) {
+        recoveryInvoiceId = existingInvoice.rows[0].id;
+        recoveryInvoiceNumber = existingInvoice.rows[0].invoice_number;
+      } else {
         const expected = planGross(plan);
         const invoice = await createInvoiceTx(
           client,
@@ -2276,8 +2493,10 @@ export async function reconcileSubscription(
               providerInvoiceId: verified.providerInvoiceId,
             },
           },
-          config.invoicePrefix,
+          config,
         );
+        recoveryInvoiceId = invoice.id;
+        recoveryInvoiceNumber = invoice.invoice_number;
         await client.query(
           `INSERT INTO billing.provider_transactions(
              id, billing_account_id, provider, provider_transaction_id, reference,
@@ -2366,6 +2585,24 @@ export async function reconcileSubscription(
       ],
     );
     if (
+      (sub.status === "past_due" || sub.status === "grace") &&
+      targetStatus === "active" &&
+      recoveryInvoiceId
+    ) {
+      await enqueueNotificationTx(client, {
+        billingAccountId: sub.billing_account_id,
+        eventKey: `subscription:${sub.id}:renewal_recovered:${recoveryInvoiceId}`,
+        kind: "renewal_recovery",
+        payload: {
+          planName: recoveryPlanName,
+          amountMinor: recoveryAmount,
+          currency: recoveryCurrency,
+          invoiceId: recoveryInvoiceId,
+          invoiceNumber: recoveryInvoiceNumber,
+        },
+      });
+    }
+    if (
       normalized.status !== sub.status ||
       verified.currentPeriodEnd?.getTime() !== sub.current_period_end?.getTime()
     )
@@ -2428,8 +2665,9 @@ export async function expireTrialsAndGrace(
           const locked = await client.query<{
             status: string;
             trial_ends_at: Date | null;
+            plan_version_id: string;
           }>(
-            `SELECT status, trial_ends_at FROM billing.subscriptions
+            `SELECT status, trial_ends_at, plan_version_id FROM billing.subscriptions
               WHERE id=$1 FOR UPDATE`,
             [trial.id],
           );
@@ -2441,11 +2679,22 @@ export async function expireTrialsAndGrace(
             sub.trial_ends_at.getTime() > Date.now()
           )
             return false;
+          const plan = await planNotificationDetails(client, sub.plan_version_id);
           await assignPlanTx(client, {
             accountId: trial.billing_account_id,
             planKey: freePlan,
             status: "active",
             reason: "Trial ended",
+          });
+          await enqueueNotificationTx(client, {
+            billingAccountId: trial.billing_account_id,
+            eventKey: `subscription:${trial.id}:trial_expired:${sub.trial_ends_at.toISOString()}`,
+            kind: "trial_expiry",
+            payload: {
+              planName: plan?.name ?? null,
+              endedAt: sub.trial_ends_at.toISOString(),
+              fallbackPlanName: await planNameByKey(client, freePlan),
+            },
           });
           return true;
         });
@@ -2460,8 +2709,9 @@ export async function expireTrialsAndGrace(
           status: string;
           trial_ends_at: Date | null;
           product_key: BillingProduct;
+          plan_version_id: string;
         }>(
-          `SELECT status, trial_ends_at, product_key FROM billing.subscriptions
+          `SELECT status, trial_ends_at, product_key, plan_version_id FROM billing.subscriptions
             WHERE id=$1 FOR UPDATE`,
           [trial.id],
         );
@@ -2473,6 +2723,7 @@ export async function expireTrialsAndGrace(
           sub.trial_ends_at.getTime() > Date.now()
         )
           return false;
+        const plan = await planNotificationDetails(client, sub.plan_version_id);
         await client.query(
           `UPDATE billing.subscriptions
               SET status='canceled', canceled_at=now(),
@@ -2487,6 +2738,16 @@ export async function expireTrialsAndGrace(
           trial.id,
           "Trial ended",
         );
+        await enqueueNotificationTx(client, {
+          billingAccountId: trial.billing_account_id,
+          eventKey: `subscription:${trial.id}:trial_expired:${sub.trial_ends_at.toISOString()}`,
+          kind: "trial_expiry",
+          payload: {
+            planName: plan?.name ?? null,
+            endedAt: sub.trial_ends_at.toISOString(),
+            fallbackPlanName: null,
+          },
+        });
         await bumpEntitlementRevision(client, trial.billing_account_id);
         return true;
       });
@@ -2506,8 +2767,9 @@ export async function expireTrialsAndGrace(
       const locked = await client.query<{
         status: string;
         grace_ends_at: Date | null;
+        plan_version_id: string;
       }>(
-        `SELECT status, grace_ends_at FROM billing.subscriptions
+        `SELECT status, grace_ends_at, plan_version_id FROM billing.subscriptions
           WHERE id=$1 FOR UPDATE`,
         [subscription.id],
       );
@@ -2519,6 +2781,7 @@ export async function expireTrialsAndGrace(
         sub.grace_ends_at.getTime() > Date.now()
       )
         return false;
+      const plan = await planNotificationDetails(client, sub.plan_version_id);
       await client.query(
         `UPDATE billing.subscriptions
             SET status='canceled', canceled_at=now(),
@@ -2526,6 +2789,15 @@ export async function expireTrialsAndGrace(
           WHERE id=$1`,
         [subscription.id],
       );
+      await enqueueNotificationTx(client, {
+        billingAccountId: subscription.billing_account_id,
+        eventKey: `subscription:${subscription.id}:canceled:grace_expired:${sub.grace_ends_at.toISOString()}`,
+        kind: "subscription_canceled",
+        payload: {
+          planName: plan?.name ?? null,
+          effectiveAt: sub.grace_ends_at.toISOString(),
+        },
+      });
       await bumpEntitlementRevision(client, subscription.billing_account_id);
       return true;
     });

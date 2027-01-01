@@ -15,10 +15,14 @@ import {
   deleteServiceSpendCap,
   getBillingSnapshot,
   reactivateServiceSubscription,
+  resendServiceInvoice,
   scheduleServiceDowngrade,
   serviceActivations,
   serviceCreditPacks,
   serviceCredits,
+  serviceInvoice,
+  serviceInvoicePdf,
+  serviceInvoices,
   serviceSpendCaps,
   serviceTrialEligibility,
   serviceUsage,
@@ -435,5 +439,52 @@ export function registerBillingServiceRoutes(
       return { updated: true, cancelAtPeriodEnd: false };
     }
     throw new ApiError(400, "bad_request", "Unsupported subscription action");
+  });
+
+  app.get("/api/billing/invoices/:id", async (request) => {
+    const { org } = await access(request);
+    const invoiceId = (request.params as { id: string }).id?.trim();
+    if (!invoiceId || invoiceId.length > 120)
+      throw new ApiError(400, "bad_request", "Invoice id is invalid");
+    return { invoice: await serviceInvoice(service, org, invoiceId) };
+  });
+
+  app.get("/api/billing/invoices/:id/pdf", async (request, reply) => {
+    const { org } = await access(request);
+    const invoiceId = (request.params as { id: string }).id?.trim();
+    if (!invoiceId || invoiceId.length > 120)
+      throw new ApiError(400, "bad_request", "Invoice id is invalid");
+    const file = await serviceInvoicePdf(service, org, invoiceId);
+    const filename = file.filename.replace(/[^A-Za-z0-9._-]+/g, "_");
+    return reply
+      .header("content-type", "application/pdf")
+      .header("content-disposition", `attachment; filename="${filename}"`)
+      .header("cache-control", "no-store")
+      .send(Buffer.from(file.base64, "base64"));
+  });
+
+  app.post("/api/billing/invoices/:id/resend", async (request) => {
+    const { user, org } = await access(request);
+    await requireAdmin(context.pool, org, user.id);
+    const invoiceId = (request.params as { id: string }).id?.trim();
+    if (!invoiceId || invoiceId.length > 120)
+      throw new ApiError(400, "bad_request", "Invoice id is invalid");
+    const body = request.body as { idempotencyKey?: unknown } | null;
+    if (
+      typeof body?.idempotencyKey !== "string" ||
+      !body.idempotencyKey.trim() ||
+      body.idempotencyKey.length > 200
+    )
+      throw new ApiError(
+        400,
+        "bad_request",
+        "Resend idempotency key is required",
+      );
+    return resendServiceInvoice(
+      service,
+      org,
+      invoiceId,
+      body.idempotencyKey.trim(),
+    );
   });
 }

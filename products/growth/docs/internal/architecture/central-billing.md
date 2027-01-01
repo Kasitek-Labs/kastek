@@ -20,7 +20,10 @@ service. The retired standalone Agents product no longer has a billing tenant; N
 - Catalog products, capabilities, plans, plan versions, prices, and Paystack plan codes.
 - Paystack checkout, verified transactions, signed webhooks, refunds, and disputes.
 - Subscriptions, periods, cancellation, past-due state, and grace.
-- Invoices, invoice lines, VAT breakdown, and sequential invoice numbers.
+- Invoices, immutable invoice snapshots, invoice lines, VAT breakdown, sequential invoice numbers,
+  and PDF rendering from the stored snapshot.
+- Durable customer notification intents for receipts and lifecycle notices, retried by the worker
+  through the configured mail delivery endpoint.
 - AI usage credit accounts, grants, ledger entries, expiry, and usage debits.
 - Usage events and reconciliation issues.
 - Admin audit records for catalog and account changes.
@@ -127,6 +130,44 @@ conversion.
 Paystack South Africa settles ZAR only. A USD plan version can be configured and priced, but
 checkout needs a USD-capable provider before it can be activated. Product plan lists filter by the
 billing account currency so customers do not see a currency that cannot be charged.
+
+## Invoices and customer notices
+
+Each issued invoice stores an immutable snapshot of issuer details, payer name/email/billing
+address/tax ID, currency, itemized lines, service period, configured tax, subtotal/tax/total,
+status, paid date and payment reference. Configuration uses `BILLING_ISSUER_NAME`,
+`BILLING_ISSUER_ADDRESS` (pipe or newline separated), `BILLING_ISSUER_TAX_ID`,
+`BILLING_ISSUER_EMAIL`, `BILLING_ISSUER_WEBSITE` and `BILLING_APP_URL` (defaults to the first
+return origin). Later account or catalog edits do not change stored invoices; database triggers
+reject changes to snapshot and financial columns, allowing only status/refund markers. PDFs are
+rendered from the snapshot by the billing service and downloaded through signed product authority.
+The separate Admin custom-invoice source is not joined or imported.
+
+Customer notices are durable rows in `billing.notifications`, uniquely keyed by event key,
+recipient and channel, and inserted in the same transaction as the financial effect. The worker
+delivers them through the existing Resend-shaped mail endpoint (`RESEND_API_URL`,
+`AUTH_RESEND_KEY`, `RESEND_FROM_EMAIL`); sandbox mode refuses non-loopback endpoints. Delivery
+failure is retried with backoff and never rolls back a payment or duplicates an invoice, grant or
+credit. `BILLING_LOW_BALANCE_MICRO_USD` sets the low-balance threshold and
+`BILLING_NOTIFICATION_MAX_ATTEMPTS` sets the terminal failure point. Failed notices remain visible
+through `GET /admin/notifications` and can be retried with `POST /admin/notifications/:id/retry`.
+
+Application notices cover invoice receipts (initial purchase, credit pack, renewal), trial expiry,
+renewal failure and recovery, cancellation, reactivation, scheduled/applied plan change, refund,
+and low/exhausted AI balance. Links open the authenticated billing surface at `BILLING_APP_URL`
+and messages contain no credentials or internal secrets.
+
+| Event | Paystack provider email | Application notice |
+| --- | --- | --- |
+| Successful payment | Paystack receipt when enabled in the Paystack dashboard | One invoice receipt per invoice (no separate generic payment notice) |
+| Renewal payment failure | Paystack failure notice when enabled | One renewal failure notice per grace deadline |
+| Renewal recovery | Paystack receipt for the recovered charge | One invoice receipt plus one recovery notice |
+| Trial expiry, plan change, cancel/reactivate, refund, low/exhausted balance | None | Application notice to the billing contact |
+| Payment-method update | Provider-managed where supported | Template exists; no self-serve flow triggers it in this release |
+
+Duplicate webhook, callback and reconciliation processing is deduplicated by event key and
+recipient. In sandbox, owner verification should use the local Mailpit inbox; Paystack-originated
+mail requires the controlled test address documented in 1.4.
 
 ## Dynamic plan catalog
 
@@ -315,7 +356,16 @@ Product-facing:
 | `POST /internal/subscriptions/:id/reactivate` | Re-enable renewal when Paystack still permits it. |
 | `GET /internal/account` | Account, links, subscriptions, invoices, open issues, and AI usage. |
 | `GET /internal/invoices` | All invoices, including recurring invoices. |
+| `GET /internal/invoices/:id` | Immutable invoice detail including issuer, payer, address, tax identifiers and payment reference. |
+| `GET /internal/invoices/:id/pdf` | PDF download payload rendered from the stored invoice snapshot. |
+| `POST /internal/invoices/:id/resend` | Queue an authorized, idempotent invoice receipt resend to the billing contact. |
 | `GET /internal/credits` | AI usage balance and ledger. |
+
+Product routes reuse these signed calls: Growth exposes `GET /api/billing/invoices/:id`,
+`GET /api/billing/invoices/:id/pdf` and owner/admin-only `POST /api/billing/invoices/:id/resend`
+through its existing organization membership session. The shared `BillingClient` also exposes
+`invoice`, `invoicePdf` and `resendInvoice` for other products. Console UI integration is tracked
+under 4.2.
 
 Public webhook: `POST /webhooks/paystack` with the raw body and `x-paystack-signature`.
 The service handles `charge.success`, `subscription.create`, `subscription.not_renew`,
@@ -325,6 +375,10 @@ the worker. The development endpoint is `https://billing-dev.kasitek.co.za/webho
 live endpoint is recorded in the production rollout runbook.
 
 Admin catalog endpoints:
+
+- `GET /admin/notifications` lists pending, sent and failed customer notices for support.
+- `POST /admin/notifications/:id/retry` resets a failed notice for worker retry and writes an audit
+  record.
 
 - `GET /admin/catalog`: offerings, capabilities, plans, versions, entitlements, access definitions.
 - `POST /admin/products`, `POST /admin/capabilities`.
@@ -485,3 +539,20 @@ credit grants, and transitions expired trials and grace periods. Agency usage ou
 | Documentation | This page, `services/billing/README.md`, `ARCHITECTURE.md`, and product billing support runbooks. |
 | Validation | Billing typecheck/build and integration tests; Growth typecheck/build and 180 passing tests; Agents, Agency, Admin, Growth web, Agents web, and Agency web typecheck/build; fresh billing migrate and seed; boundary check; Paystack sandbox plans published and Growth Starter checkout completed with paid invoice, active subscription and USD 10.00 AI usage. |
 | Open decisions | Live Paystack keys and a public webhook URL, a USD-capable provider, self-serve top-ups, Agents and Agency product guards for currently display-only limits, and custom-work invoice migration. |
+
+### Invoice and notification package record
+
+| Field | Decision |
+| --- | --- |
+| Change | Immutable invoice snapshots, snapshot PDF rendering, signed invoice lookup/download/resend, durable customer notification outbox and worker delivery. |
+| Owner | Platform engineering (billing package 4.1, 4.3, 4.4). |
+| Risk | Standard: financial document immutability, PII in billing email, and mail delivery retries; no commercial lifecycle rule changed. |
+| Affected surfaces | Billing migration 012, Billing API/worker, Growth invoice routes, shared contracts/BillingClient, sandbox env example. Console UI (4.2) remains later work. |
+| Migration | `012_invoice_snapshots_and_notifications.sql` adds invoice snapshots, immutable triggers and `billing.notifications`; backfills existing invoices once. Additive and non-destructive. |
+| Rollout | Apply migration with normal Billing release, configure issuer fields and `BILLING_APP_URL`, keep sandbox mail on the local bridge, and verify one receipt in Mailpit. |
+| Rollback | Stop worker notice delivery by removing mail configuration; invoice snapshots remain readable. Reverting triggers/columns requires a forward migration; do not drop historical snapshots. |
+| Analytics | Not applicable; no analytics event contract added. |
+| Logs | Structured worker counts only; notice failures store bounded error codes (`mail_http_*`, `mail_timeout`, `mail_request_failed`) and never log message bodies, recipients or secrets. |
+| Documentation | This page, `services/billing/README.md`, `billing-support.md`, feature map and sandbox env example. |
+| Validation | Billing typecheck, 51 Billing tests including `invoice-mail.test.ts`, Growth typecheck, internal-docs verification, and real local Mailpit delivery evidence. |
+| Open limitations | Payment-method update has a template but no self-serve trigger; invoice links point to the authenticated billing surface without embedding tokens; SMTP acceptance is not confirmed delivery; Console invoice UI and browser journey remain 4.2/7.5. |

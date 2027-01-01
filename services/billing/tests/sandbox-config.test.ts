@@ -81,3 +81,25 @@ test("BILLING_SANDBOX=true applies the same guard in development", () => {
     /Sandbox requires a Paystack test secret key/,
   );
 });
+
+test("sandbox mail delivery stays on the local capture endpoint", () => {
+  assert.throws(
+    () =>
+      loadConfig({
+        ...base,
+        BILLING_ENVIRONMENT: "sandbox",
+        AUTH_RESEND_KEY: "local-key",
+        RESEND_API_URL: "https://api.resend.com/emails",
+      }),
+    /Sandbox mail delivery must use the local mail capture endpoint/,
+  );
+  const config = loadConfig({
+    ...base,
+    BILLING_ENVIRONMENT: "sandbox",
+    AUTH_RESEND_KEY: "local-key",
+    RESEND_API_URL: "http://127.0.0.1:4500/emails",
+    RESEND_FROM_EMAIL: "KasiTek Sandbox <sandbox@kasitek.test>",
+  });
+  assert.equal(config.mail?.endpoint, "http://127.0.0.1:4500/emails");
+  assert.equal(config.issuer.name, "KasiTek");
+});
