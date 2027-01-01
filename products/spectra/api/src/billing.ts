@@ -191,7 +191,7 @@ export function deterministicGraderProvenance(grader: { type?: string } | undefi
   return resolveGraderCostProvenance({ graderType: grader?.type });
 }
 
-function billingSummaryFromOperation(
+export function billingSummaryFromOperation(
   operation: BillingOperationRecord,
   fallback: { basis?: string; upstreamChargeReference?: string | null } = {},
 ): TrialBillingProvenance {
@@ -289,6 +289,10 @@ export interface ExecuteBilledOperationOptions<T> {
    * reconciliation because provider delivery or cost may be unknown.
    */
   classifyExecutionFailure?: (error: unknown) => BillingExecutionFailureDisposition;
+  /** Test-only fault seam after provider result persistence before any billing intent. */
+  faultInjection?: {
+    afterProviderResultPersistedBeforeIntent?: (info: { reference: string }) => void | Promise<void>;
+  };
   execute: () => Promise<BilledOperationOutcome<T>>;
 }
 
@@ -610,6 +614,12 @@ export async function executeBilledOperation<T>(
   const upstreamReference = outcome.upstreamChargeReference ?? provenance.upstreamReference ?? null;
   const reportedCostUsd = finiteCost(outcome.reportedCostUsd ?? outcome.actualBaseCostUsd);
 
+  // Fault-injection boundary used by crash-recovery tests: provider work is
+  // persisted but no settlement/reconciliation/release intent is committed.
+  if (options.faultInjection?.afterProviderResultPersistedBeforeIntent) {
+    await options.faultInjection.afterProviderResultPersistedBeforeIntent({ reference });
+  }
+
   if (outcome.reconciliation) {
     const reconciliation = await store
       .markBillingOperationReconciliationRequired(reference, {
@@ -749,7 +759,9 @@ export async function executeBilledOperation<T>(
     },
   });
   options.onBilling?.(billingSummaryFromOperation(operation, { basis: provenance.basis, upstreamChargeReference: upstreamReference }));
-  await settleBillingOperation({ store, billing, operation }).catch(() => undefined);
+  if (operation.status === "settlement_pending") {
+    await settleBillingOperation({ store, billing, operation }).catch(() => undefined);
+  }
   const settled = await store.getBillingOperation(reference).catch(() => null);
   const finalOperation = settled ?? operation;
   const summary = billingSummaryFromOperation(finalOperation, {
@@ -1076,6 +1088,9 @@ export interface ManagedOperationOptions<T> {
   metadata?: Record<string, unknown>;
   onBilling?: (summary: TrialBillingProvenance) => void;
   classifyExecutionFailure?: (error: unknown) => BillingExecutionFailureDisposition;
+  faultInjection?: {
+    afterProviderResultPersistedBeforeIntent?: (info: { reference: string }) => void | Promise<void>;
+  };
   execute: () => Promise<BilledOperationOutcome<T>>;
 }
 
@@ -1138,6 +1153,7 @@ export async function chargeManagedOperation<T>(
     ...(options.metadata ? { metadata: options.metadata } : {}),
     ...(options.onBilling ? { onBilling: options.onBilling } : {}),
     ...(options.classifyExecutionFailure ? { classifyExecutionFailure: options.classifyExecutionFailure } : {}),
+    ...(options.faultInjection ? { faultInjection: options.faultInjection } : {}),
     execute: options.execute,
   });
   return {

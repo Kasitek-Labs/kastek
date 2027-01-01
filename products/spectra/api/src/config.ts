@@ -37,6 +37,7 @@ const configurationSchema = z.object({
   SPECTRA_MANAGED_GRADER_INPUT_MICRO_USD_PER_MILLION: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(1_000_000_000).optional()),
   SPECTRA_MANAGED_GRADER_OUTPUT_MICRO_USD_PER_MILLION: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(1_000_000_000).optional()),
   SPECTRA_MANAGED_GRADER_MAX_INPUT_TOKENS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(256).max(500_000).default(16_384)),
+  SPECTRA_MANAGED_GRADER_INPUT_TOKEN_OVERHEAD: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(8192).default(256)),
   SPECTRA_MANAGED_GRADER_MAX_OUTPUT_TOKENS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(8192).default(512)),
   SPECTRA_MANAGED_GRADER_MAX_PROMPT_CHARS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(256).max(100_000).default(12_000)),
   SPECTRA_MANAGED_GRADER_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1_000).max(120_000).default(30_000)),
@@ -63,6 +64,8 @@ export interface SpectraManagedGraderConfig {
   inputMicroUsdPerMillion: number;
   outputMicroUsdPerMillion: number;
   maxInputTokens: number;
+  /** Conservative token allowance for chat message framing and model special tokens. */
+  inputTokenOverhead: number;
   maxOutputTokens: number;
   maxPromptChars: number;
   timeoutMs: number;
@@ -270,6 +273,7 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, 
       inputMicroUsdPerMillion: parsed.SPECTRA_MANAGED_GRADER_INPUT_MICRO_USD_PER_MILLION!,
       outputMicroUsdPerMillion: parsed.SPECTRA_MANAGED_GRADER_OUTPUT_MICRO_USD_PER_MILLION!,
       maxInputTokens: parsed.SPECTRA_MANAGED_GRADER_MAX_INPUT_TOKENS,
+      inputTokenOverhead: parsed.SPECTRA_MANAGED_GRADER_INPUT_TOKEN_OVERHEAD,
       maxOutputTokens: parsed.SPECTRA_MANAGED_GRADER_MAX_OUTPUT_TOKENS,
       maxPromptChars: parsed.SPECTRA_MANAGED_GRADER_MAX_PROMPT_CHARS,
       timeoutMs: parsed.SPECTRA_MANAGED_GRADER_TIMEOUT_MS,
