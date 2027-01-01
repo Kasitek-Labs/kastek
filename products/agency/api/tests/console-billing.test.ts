@@ -55,6 +55,10 @@ function snapshot(product: string, tenantId: string) {
       "agency.feature.agents": true,
       "agency.feature.client_portal": true,
       "agency.feature.white_label": true,
+      "platform.feature.credit_topups": true,
+    },
+    effectiveFeatures: {
+      "platform.feature.credit_topups": true,
     },
     limits: { "limit.agency_workspaces": "2" },
     meters: { agency_agent_commands: { used: "0", limit: "100" } },
@@ -630,6 +634,10 @@ test(
       });
       assert.equal(summary.statusCode, 200, summary.body);
       assert.equal(summary.json().orgId, "agency_partner:prt_a");
+      assert.equal(
+        summary.json().effectiveFeatures["platform.feature.credit_topups"],
+        true,
+      );
       assert.equal(summary.json().invoices[0].invoiceNumber, "KS-2027-000001");
       assert.equal(summary.json().products[0].planKey, "kasitek-pro");
       assert.equal(summary.json().meters[0].key, "agency_agent_commands");

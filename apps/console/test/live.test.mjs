@@ -60,36 +60,43 @@ test('deep-linked organizations require a verified membership and never fall bac
   )
 })
 
-test('credit top-ups require the current plan capability and fail closed', () => {
-  const plans = [
-    {
-      key: 'kasitek-free',
-      entitlements: [
-        { key: 'platform.feature.credit_topups', kind: 'feature', value: false, available: true },
-      ],
-    },
-    {
-      key: 'kasitek-pro',
-      entitlements: [
-        { key: 'platform.feature.credit_topups', kind: 'feature', value: true, available: true },
-      ],
-    },
-    {
-      key: 'kasitek-unavailable',
-      entitlements: [
-        { key: 'platform.feature.credit_topups', kind: 'feature', value: true, available: false },
-      ],
-    },
-    { key: 'kasitek-missing', entitlements: [] },
-  ]
-  assert.equal(currentPlanHasCreditTopups({ plans, subscription: { planKey: 'kasitek-free' } }), false)
-  assert.equal(currentPlanHasCreditTopups({ plans, subscription: { planKey: 'kasitek-pro' } }), true)
+test('credit top-ups follow the effective current entitlement snapshot and fail closed', () => {
+  // Free with a scoped MANUAL true override is effective in the server snapshot.
   assert.equal(
-    currentPlanHasCreditTopups({ plans, subscription: { planKey: 'kasitek-unavailable' } }),
+    currentPlanHasCreditTopups({
+      effectiveFeatures: { 'platform.feature.credit_topups': true },
+    }),
+    true,
+  )
+  // Paid with a MANUAL false override stays hidden even if the catalog plan says true.
+  assert.equal(
+    currentPlanHasCreditTopups({
+      effectiveFeatures: { 'platform.feature.credit_topups': false },
+    }),
     false,
   )
-  assert.equal(currentPlanHasCreditTopups({ plans, subscription: { planKey: 'kasitek-missing' } }), false)
-  assert.equal(currentPlanHasCreditTopups({ plans, subscription: null }), false)
+  // Read-only / expired access is already denied by the server snapshot.
+  assert.equal(currentPlanHasCreditTopups({ effectiveFeatures: {} }), false)
+  // Only strict boolean true allows purchase.
+  for (const value of [1, 'true', null, undefined, {}]) {
+    assert.equal(
+      currentPlanHasCreditTopups({
+        effectiveFeatures: { 'platform.feature.credit_topups': value },
+      }),
+      false,
+    )
+  }
+  // A pinned older plan is honored from the snapshot, never a plans list lookup.
+  assert.equal(
+    currentPlanHasCreditTopups({
+      effectiveFeatures: { 'platform.feature.credit_topups': true },
+      plans: [{ key: 'kasitek-pro', entitlements: [
+        { key: 'platform.feature.credit_topups', kind: 'feature', value: false, available: true },
+      ] }],
+      subscription: { planKey: 'kasitek-pro' },
+    }),
+    true,
+  )
 })
 
 test('plan comparison omits catalog capabilities marked unavailable', () => {
@@ -149,6 +156,7 @@ test('live client sends Bearer and verified organization headers without cookies
     if (path === '/api/billing/console-summary') {
       return jsonResponse({
         orgId: 'org-a',
+        effectiveFeatures: { 'platform.feature.credit_topups': true },
         products: [
           {
             key: 'kasitek',
@@ -239,6 +247,8 @@ test('live client sends Bearer and verified organization headers without cookies
     const client = createConsoleApiClient('http://core.test', 'session-token')
     const hub = await client.loadBillingHub('org-a', 'Org A')
     assert.equal(hub.orgId, 'org-a')
+    assert.equal(currentPlanHasCreditTopups(hub), true)
+    assert.equal(hub.effectiveFeatures['platform.feature.credit_topups'], true)
     assert.equal(hub.subscription?.provider, 'paystack')
     assert.equal(hub.invoices[0]?.id, 'inv_a')
     assert.equal(hub.wallet.balanceMicroUsd, 28_400_000)

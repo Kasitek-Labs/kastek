@@ -199,6 +199,7 @@ export interface BillingHubState {
   orgId?: string
   orgName: string
   plans: UnifiedPlan[]
+  effectiveFeatures: Record<string, boolean>
   creditPacks: CreditPack[]
   subscription: SubscriptionSummary | null
   wallet: WalletSummary
@@ -210,16 +211,9 @@ export interface BillingHubState {
 }
 
 export function currentPlanHasCreditTopups(
-  billing: Pick<BillingHubState, 'plans' | 'subscription'>,
+  billing: Pick<BillingHubState, 'effectiveFeatures'>,
 ): boolean {
-  const planKey = billing.subscription?.planKey
-  if (!planKey) return false
-  const plan = billing.plans.find((entry) => entry.key === planKey)
-  if (!plan) return false
-  const capability = plan.entitlements.find(
-    (entry) => entry.key === 'platform.feature.credit_topups',
-  )
-  return capability?.kind === 'feature' && capability.value === true && capability.available !== false
+  return billing.effectiveFeatures?.['platform.feature.credit_topups'] === true
 }
 
 export interface BillingHubActions {
@@ -1009,6 +1003,13 @@ export function createConsoleApiClient(apiUrl: string, token: string) {
         errors.activations = messageOf(activationsResult.reason, 'Product activations unavailable')
       }
 
+      const effectiveFeatures: Record<string, boolean> = {}
+      if (isRecord(summary.effectiveFeatures)) {
+        for (const [key, value] of Object.entries(summary.effectiveFeatures)) {
+          if (typeof value === 'boolean') effectiveFeatures[key] = value
+        }
+      }
+
       const rawProducts = Array.isArray(summary.products)
         ? (summary.products as Array<Record<string, unknown>>)
         : []
@@ -1069,6 +1070,7 @@ export function createConsoleApiClient(apiUrl: string, token: string) {
         orgId: typeof summary.orgId === 'string' ? summary.orgId : orgId,
         orgName: fallbackOrgName,
         plans,
+        effectiveFeatures,
         creditPacks,
         subscription,
         wallet,

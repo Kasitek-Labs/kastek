@@ -977,6 +977,11 @@ async function startLiveFixture() {
         }))
         return send(200, {
           orgId,
+          effectiveFeatures: {
+            'platform.feature.credit_topups':
+              org.effectiveFeatures?.['platform.feature.credit_topups'] ??
+              (org.planKey !== 'kasitek-free'),
+          },
           products: [
             {
               key: 'kasitek',
@@ -1266,6 +1271,7 @@ async function verifyLiveJourney(consolePort) {
     // Usage: wallet split, meters by product and spend-cap write.
     await page.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Usage', exact: true }).click()
     await page.getByRole('heading', { level: 1, name: 'Usage' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: /Buy credits/ }).count(), 1)
     assert.match(
       await page.getByTestId('wallet-equation').innerText(),
       /\$28\.40 balance[\s\S]*\$0\.50 reserved[\s\S]*\$1\.00 frozen[\s\S]*\$26\.90 available/,

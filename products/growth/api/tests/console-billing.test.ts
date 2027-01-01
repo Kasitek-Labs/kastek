@@ -190,7 +190,8 @@ function snapshot(product: string, tenantId: string, meters: Record<string, { us
       cancelAtPeriodEnd: false,
       provider: "paystack",
     },
-    features: {},
+    features: { "platform.feature.credit_topups": true },
+    effectiveFeatures: { "platform.feature.credit_topups": true },
     limits: {},
     meters,
     credits: {
@@ -555,11 +556,16 @@ test(
       assert.equal(summaryA.statusCode, 200, summaryA.body);
       const summaryABody = summaryA.json() as {
         orgId: string;
+        effectiveFeatures: Record<string, boolean>;
         invoices: Array<{ id: string }>;
         meters: Array<{ key: string; product: string; used: number }>;
         products: Array<{ subscriptionId: string; provider: string }>;
       };
       assert.equal(summaryABody.orgId, "org-a");
+      assert.equal(
+        summaryABody.effectiveFeatures["platform.feature.credit_topups"],
+        true,
+      );
       assert.equal(summaryABody.invoices[0]?.id, "inv_a");
       assert.ok(summaryABody.meters.some((meter) => meter.product === "growth" && meter.key === "social_publishes" && meter.used === 2));
       assert.ok(summaryABody.meters.some((meter) => meter.product === "agents" && meter.key === "web_search" && meter.used === 3));

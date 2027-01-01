@@ -109,6 +109,7 @@ export async function resolveEntitlementSnapshot(
     if (capability.kind === "limit" && !(capability.key in limits))
       limits[capability.key] = null;
   }
+  const effectiveFeatures = effectiveFeatureMap(features, access);
 
   const [monthlyUsage, dailyUsage] = await Promise.all([
     pool.query<{ meter_key: string; used: string }>(
@@ -158,6 +159,7 @@ export async function resolveEntitlementSnapshot(
       : null,
     subscription: subscription ? subscriptionSummary(subscription, plan, scheduledPlan) : null,
     features,
+    effectiveFeatures,
     limits,
     meters,
     credits,
@@ -170,6 +172,22 @@ export interface CurrentFeatureEntitlement {
   allowed: boolean;
   access: BillingAccessState;
   value: boolean;
+}
+
+export function featureAccessAllowed(access: BillingAccessState): boolean {
+  return access === "active" || access === "trialing" || access === "grace";
+}
+
+export function effectiveFeatureMap(
+  features: Record<string, boolean>,
+  access: BillingAccessState,
+): Record<string, boolean> {
+  const allowed = featureAccessAllowed(access);
+  const effective: Record<string, boolean> = {};
+  for (const [key, value] of Object.entries(features)) {
+    effective[key] = allowed && value === true;
+  }
+  return effective;
 }
 
 /**
@@ -220,9 +238,7 @@ export async function currentFeatureEntitlement(
   const access = accessState(subscription, account.status);
   const value = values.get(featureKey) === true;
   return {
-    allowed:
-      value &&
-      (access === "active" || access === "trialing" || access === "grace"),
+    allowed: value && featureAccessAllowed(access),
     access,
     value,
   };

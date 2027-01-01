@@ -220,6 +220,9 @@ export function createInitialDemoBillingState(): BillingHubState {
   return {
     orgName: 'KasiTek Labs',
     plans: DEMO_PLANS,
+    effectiveFeatures: {
+      'platform.feature.credit_topups': true,
+    },
     creditPacks: DEMO_CREDIT_PACKS,
     subscription: {
       id: 'sub_demo_pro',
@@ -340,6 +343,12 @@ export function applyDemoPlanChange(
       cancelAtPeriodEnd: false,
       scheduledPlanKey: null,
       scheduledPlanName: null,
+    },
+    effectiveFeatures: {
+      ...current.effectiveFeatures,
+      'platform.feature.credit_topups':
+        target.entitlements.find((item) => item.key === 'platform.feature.credit_topups')?.value ===
+        true,
     },
     wallet: {
       ...current.wallet,

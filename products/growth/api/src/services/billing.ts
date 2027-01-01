@@ -641,6 +641,7 @@ export async function getBillingSummary(
     orgId,
     accountId: snapshot.accountId,
     features,
+    effectiveFeatures: snapshot.effectiveFeatures ?? {},
     meters,
     products,
     manualGrants: [],

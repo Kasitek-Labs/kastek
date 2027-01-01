@@ -41,10 +41,12 @@ product. An `org` that is not one of the caller's verified memberships never fal
 stored or active organization; Console shows a verified organization chooser and preserves the
 return destination. Organization switching clears the previous organization's data before loading
 the newly verified membership. Unavailable sections show a retryable error instead of an empty
-state. Credit top-ups follow the current plan's `platform.feature.credit_topups` capability:
-eligible plans show `Buy credits`, while plans without it show an `Upgrade plan` action to
-Subscriptions. Payment-method management opens the Paystack hosted subscription management link
-when the subscription has a Paystack subscription code.
+state. Credit top-ups follow the server snapshot's effective current
+`platform.feature.credit_topups` entitlement (pinned plan version, account grants/MANUAL
+overrides, and active/trialing/grace access) rather than a published plan-list lookup. Strict
+boolean true shows `Buy credits`; denied or missing snapshots hide it and owners/admins see an
+`Upgrade plan` action to Subscriptions. Payment-method management opens the Paystack hosted
+subscription management link when the subscription has a Paystack subscription code.
 
 Verified Vessel partner payer contexts appear in the same organization chooser as Core
 organizations when Core returns them from Agency's verified issuer/subject lookup. Selecting the

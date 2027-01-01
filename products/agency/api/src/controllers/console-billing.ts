@@ -396,6 +396,7 @@ async function consoleSummary(context: TenantContext, partner: ConsolePartner) {
     orgId: payerOrganizationId,
     accountId: snapshot.accountId,
     features: [],
+    effectiveFeatures: snapshot.effectiveFeatures ?? {},
     meters,
     meterErrors: [],
     products,

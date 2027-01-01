@@ -1545,6 +1545,193 @@ test("credit-pack admission enforces current catalog entitlement, paid grace, an
   assert.equal(paystack.initialized.length, initializedBeforeRevoked);
 });
 
+test("effective snapshot entitlement honors pinned plans, MANUAL overrides and active/trial/grace access", { skip }, async () => {
+  const snapshotFor = async (org: { product: string; tenantId: string }) => {
+    const response = await productRequest(
+      org.product,
+      "GET",
+      `/internal/entitlements?product=${org.product}&tenantId=${encodeURIComponent(org.tenantId)}`,
+    );
+    assert.equal(response.statusCode, 200, response.body);
+    return parseBillingSnapshotToken(
+      (response.json() as { token: string }).token,
+      SNAPSHOT_SECRET,
+    );
+  };
+
+  // Free with a scoped MANUAL true override is effective while access is active.
+  const freeManualOrg = await ensureOrg({
+    name: "Free Manual Effective Org",
+    email: `free-manual-effective-${randomUUID()}@kasitek.test`,
+  });
+  await enableCreditTopups(freeManualOrg.accountId, "Effective snapshot MANUAL true");
+  const freeManualSnapshot = await snapshotFor(freeManualOrg);
+  assert.equal(freeManualSnapshot.access, "active");
+  assert.equal(freeManualSnapshot.features["platform.feature.credit_topups"], true);
+  assert.equal(freeManualSnapshot.effectiveFeatures?.["platform.feature.credit_topups"], true);
+
+  // Paid with an active MANUAL false override is not effective.
+  const paidRevokedOrg = await ensureOrg({
+    name: "Paid Revoked Effective Org",
+    email: `paid-revoked-effective-${randomUUID()}@kasitek.test`,
+  });
+  await assignPaidPlan(paidRevokedOrg, "kasitek-pro");
+  const paidRevocation = await adminRequest(
+    "POST",
+    `/admin/accounts/${paidRevokedOrg.accountId}/grants`,
+    {
+      key: "platform.feature.credit_topups",
+      value: false,
+      source: "MANUAL",
+      reason: "Effective snapshot MANUAL false",
+    },
+  );
+  assert.equal(paidRevocation.statusCode, 200, paidRevocation.body);
+  const paidRevokedSnapshot = await snapshotFor(paidRevokedOrg);
+  assert.equal(paidRevokedSnapshot.access, "active");
+  assert.equal(paidRevokedSnapshot.features["platform.feature.credit_topups"], false);
+  assert.equal(paidRevokedSnapshot.effectiveFeatures?.["platform.feature.credit_topups"], false);
+
+  // Trialing access keeps the effective feature true.
+  const trialOrg = await ensureOrg({
+    name: "Trial Effective Org",
+    email: `trial-effective-${randomUUID()}@kasitek.test`,
+  });
+  const startedTrial = await productRequest("growth", "POST", "/internal/trials", {
+    tenantId: trialOrg.tenantId,
+  });
+  assert.equal(startedTrial.statusCode, 200, startedTrial.body);
+  const trialSnapshot = await snapshotFor(trialOrg);
+  assert.equal(trialSnapshot.access, "trialing");
+  assert.equal(trialSnapshot.features["platform.feature.credit_topups"], true);
+  assert.equal(trialSnapshot.effectiveFeatures?.["platform.feature.credit_topups"], true);
+
+  // Paid grace keeps the effective feature true; expired grace becomes read_only and denies.
+  const graceOrg = await ensureOrg({
+    name: "Grace Effective Org",
+    email: `grace-effective-${randomUUID()}@kasitek.test`,
+  });
+  await assignPaidPlan(graceOrg, "kasitek-pro");
+  const graceSubscription = await pool.query<{ id: string }>(
+    `SELECT id FROM billing.subscriptions
+      WHERE billing_account_id=$1 AND product_key='kasitek' AND status='active'
+      ORDER BY created_at DESC LIMIT 1`,
+    [graceOrg.accountId],
+  );
+  const graceSubscriptionId = graceSubscription.rows[0]?.id;
+  assert.ok(graceSubscriptionId);
+  await pool.query(
+    `UPDATE billing.subscriptions
+        SET status='past_due', grace_ends_at=now() + interval '7 days', updated_at=now()
+      WHERE id=$1`,
+    [graceSubscriptionId],
+  );
+  const graceSnapshot = await snapshotFor(graceOrg);
+  assert.equal(graceSnapshot.access, "grace");
+  assert.equal(graceSnapshot.features["platform.feature.credit_topups"], true);
+  assert.equal(graceSnapshot.effectiveFeatures?.["platform.feature.credit_topups"], true);
+
+  await pool.query(
+    `UPDATE billing.subscriptions
+        SET grace_ends_at=now() - interval '1 minute', updated_at=now()
+      WHERE id=$1`,
+    [graceSubscriptionId],
+  );
+  const readOnlySnapshot = await snapshotFor(graceOrg);
+  assert.equal(readOnlySnapshot.access, "read_only");
+  assert.equal(readOnlySnapshot.features["platform.feature.credit_topups"], true);
+  assert.equal(readOnlySnapshot.effectiveFeatures?.["platform.feature.credit_topups"], false);
+  const initializedBeforeReadOnly = paystack.initialized.length;
+  const readOnlyCheckout = await createPackCheckout(graceOrg, "kasitek-credits-10usd");
+  assert.equal(readOnlyCheckout.statusCode, 403, readOnlyCheckout.body);
+  assert.equal(paystack.initialized.length, initializedBeforeReadOnly);
+
+  await pool.query(
+    `UPDATE billing.subscriptions SET status='canceled', updated_at=now() WHERE id=$1`,
+    [graceSubscriptionId],
+  );
+  const noneSnapshot = await snapshotFor(graceOrg);
+  assert.equal(noneSnapshot.access, "none");
+  assert.equal(noneSnapshot.effectiveFeatures?.["platform.feature.credit_topups"], false);
+
+  // Subscribers pinned to an older plan version keep its effective feature after
+  // the new published catalog version turns it off.
+  const planKey = `kasitek-effective-pin-${randomUUID().slice(0, 8)}`;
+  const planCode = `PLN_EFFECTIVE_${randomUUID().slice(0, 8).toUpperCase()}`;
+  const draft = await adminRequest("POST", "/admin/plans", {
+    product: "kasitek",
+    key: planKey,
+    name: "Effective Pin Plan",
+    amountMinor: "1000",
+    currency: "ZAR",
+    taxInclusive: false,
+    taxRateBps: 0,
+    creditsPerPeriod: "0",
+    paystackPlanCode: planCode,
+    entitlements: [{ key: "platform.feature.credit_topups", value: true }],
+  });
+  assert.equal(draft.statusCode, 200, draft.body);
+  const versionOne = (draft.json() as { versionId: string }).versionId;
+  const publishedOne = await adminRequest(
+    "POST",
+    `/admin/plan-versions/${versionOne}/publish`,
+    {},
+  );
+  assert.equal(publishedOne.statusCode, 200, publishedOne.body);
+
+  const pinnedOrg = await ensureOrg({
+    name: "Pinned Effective Org",
+    email: `pinned-effective-${randomUUID()}@kasitek.test`,
+  });
+  const assignedPinned = await adminRequest(
+    "POST",
+    `/admin/accounts/${pinnedOrg.accountId}/subscriptions/assign`,
+    { planKey, status: "active", reason: "Pinned effective entitlement fixture" },
+  );
+  assert.equal(assignedPinned.statusCode, 200, assignedPinned.body);
+
+  const versionTwoDraft = await adminRequest("POST", `/admin/plans/${planKey}/versions`, {
+    amountMinor: "1000",
+    entitlements: [{ key: "platform.feature.credit_topups", value: false }],
+  });
+  assert.equal(versionTwoDraft.statusCode, 200, versionTwoDraft.body);
+  const versionTwo = (versionTwoDraft.json() as { versionId: string }).versionId;
+  const publishedTwo = await adminRequest(
+    "POST",
+    `/admin/plan-versions/${versionTwo}/publish`,
+    {},
+  );
+  assert.equal(publishedTwo.statusCode, 200, publishedTwo.body);
+
+  const pinnedSnapshot = await snapshotFor(pinnedOrg);
+  assert.equal(pinnedSnapshot.plan?.version, 1);
+  assert.equal(pinnedSnapshot.features["platform.feature.credit_topups"], true);
+  assert.equal(pinnedSnapshot.effectiveFeatures?.["platform.feature.credit_topups"], true);
+  const initializedBeforePinned = paystack.initialized.length;
+  const pinnedCheckout = await createPackCheckout(pinnedOrg, "kasitek-credits-10usd");
+  assert.equal(pinnedCheckout.statusCode, 200, pinnedCheckout.body);
+  assert.equal(paystack.initialized.length, initializedBeforePinned + 1);
+
+  const newCatalogOrg = await ensureOrg({
+    name: "New Catalog Effective Org",
+    email: `new-catalog-effective-${randomUUID()}@kasitek.test`,
+  });
+  const assignedNew = await adminRequest(
+    "POST",
+    `/admin/accounts/${newCatalogOrg.accountId}/subscriptions/assign`,
+    { planKey, status: "active", reason: "New catalog effective entitlement fixture" },
+  );
+  assert.equal(assignedNew.statusCode, 200, assignedNew.body);
+  const newCatalogSnapshot = await snapshotFor(newCatalogOrg);
+  assert.equal(newCatalogSnapshot.plan?.version, 2);
+  assert.equal(newCatalogSnapshot.features["platform.feature.credit_topups"], false);
+  assert.equal(newCatalogSnapshot.effectiveFeatures?.["platform.feature.credit_topups"], false);
+  const initializedBeforeNewCatalog = paystack.initialized.length;
+  const newCatalogCheckout = await createPackCheckout(newCatalogOrg, "kasitek-credits-10usd");
+  assert.equal(newCatalogCheckout.statusCode, 403, newCatalogCheckout.body);
+  assert.equal(paystack.initialized.length, initializedBeforeNewCatalog);
+});
+
 test("webhooks persist before ack, quarantine invalid or unmatched events, retry failed work, and expose audited admin recovery", { skip }, async () => {
   const provider = providerFromConfig(config);
 

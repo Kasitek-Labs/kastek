@@ -228,6 +228,12 @@ export interface BillingEntitlementSnapshot {
   } | null;
   subscription: BillingSubscriptionSummary | null;
   features: Record<string, boolean>;
+  /**
+   * Features whose resolved value is strictly boolean true and whose account
+   * access is active, trialing or grace. Billing always populates this field;
+   * missing values fail closed in consumers.
+   */
+  effectiveFeatures?: Record<string, boolean>;
   limits: Record<string, string | number | null>;
   meters: Record<string, { used: string; limit: string | null }>;
   credits: BillingCreditSummary;

@@ -67,10 +67,12 @@ reachable from the organisation and profile controls.
   available and expiring/purchased grants) with an explicit
   `balance - reserved - frozen = available` breakdown, spend caps and usage meters grouped by
   product from the verified product links. Owners/admins can write spend caps; ordinary members
-  have read-only access. Credit top-ups require the current plan's
-  `platform.feature.credit_topups` capability (fail closed when the plan or capability is
-  unavailable); eligible plans show `Buy credits`, otherwise owners/admins get an `Upgrade plan`
-  action to Subscriptions.
+  have read-only access. Credit top-ups use the effective current
+  `platform.feature.credit_topups` entitlement from the Billing/Core/Agency snapshot response
+  (pinned plan version, scoped grants/MANUAL overrides, strict boolean true with active, trialing
+  or grace access); Console does not look up the published plan list for this permission and fails
+  closed when the field is missing. Effective access shows `Buy credits`; otherwise owners/admins
+  get an `Upgrade plan` action to Subscriptions.
 - Invoices lists stored invoice snapshots, loads detail from the authorized invoice route
   (including immutable linked credit notes from the Billing contract), downloads the
   server-rendered PDF and allows owners/admins to queue an idempotent resend. Ordinary members
@@ -256,4 +258,4 @@ Post-release review date: Not scheduled. Review after phase 7 real Paystack sand
 
 ## Release record — canonical organization deep links and capability-gated top-ups
 
-Change: Reject unmatched product `org` deep links without stored/active fallback, expose a verified organization chooser, follow the current plan's `platform.feature.credit_topups` capability for Console top-ups, and unmount the development root on HMR update. Owner: engineering. Risk: standard; additive UI and navigation behavior. Affected services and user surfaces: `apps/console` navigation, Usage wallet pack CTA and entry HMR lifecycle; no Core or Billing API changes in this change. Platform release version or release ID: not applicable, local package changes only. API/schema/migration changes: none. Feature flag or rollout method: use existing catalog entitlement `platform.feature.credit_topups`; no new flag. Analytics events and success metrics: not applicable. Logs, metrics, dashboards, and alerts: existing browser/API error reporting unchanged; no new log field. Documentation: this document and `apps/console/README.md`. Validation evidence: Console typecheck, 31/31 unit tests and Playwright `test:e2e` including unmatched/valid two-organization deep links and Free upgrade CTA; Spectra web link tests and API identity/mapping tests; Cloud browser billing test. Rollback: revert the Console change; no persisted state or migration is affected. Post-release review date: not scheduled.
+Change: Reject unmatched product `org` deep links without stored/active fallback, expose a verified organization chooser, follow the effective current `platform.feature.credit_topups` snapshot entitlement for Console top-ups (Billing snapshot + Core/Agency response; pinned plans, MANUAL overrides, active/trial/grace access; no published plan lookup), and unmount the development root on HMR update. Owner: engineering. Risk: standard; additive UI and navigation behavior. Affected services and user surfaces: `apps/console` navigation, Usage wallet pack CTA and entry HMR lifecycle; Billing signed snapshot adds `effectiveFeatures`, and Core/Agency console summaries expose it. Platform release version or release ID: not applicable, local package changes only. API/schema/migration changes: additive snapshot field `effectiveFeatures` and console-summary response field; no schema migration. Feature flag or rollout method: use existing catalog entitlement `platform.feature.credit_topups`; no new flag. Analytics events and success metrics: not applicable. Logs, metrics, dashboards, and alerts: existing browser/API error reporting unchanged; no new log field. Documentation: this document and `apps/console/README.md`. Validation evidence: Console typecheck, 31/31 unit tests and Playwright `test:e2e` including unmatched/valid two-organization deep links and Free upgrade CTA; Spectra web link tests and API identity/mapping tests; Cloud browser billing test. Rollback: revert the Console change; no persisted state or migration is affected. Post-release review date: not scheduled.
