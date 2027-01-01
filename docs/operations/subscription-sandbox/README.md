@@ -13,6 +13,12 @@ to support later packages without rewriting current product docs.
 | `infra/subscription-sandbox/scripts/databases.sh` | Creates/resets only `kasitek_subscription_*` databases on the local PostgreSQL cluster. |
 | `infra/subscription-sandbox/mail-capture/server.mjs` | Restricted local mail bridge for Ory courier, application mail and the Mailpit test API. |
 | `infra/subscription-sandbox/scripts/verify-webhook.mjs` | Local signed/unsigned/duplicate Paystack webhook check. |
+| `infra/subscription-sandbox/webhook-tunnel/proxy.mjs` | Path-filtered local proxy exposing only `POST /webhooks/paystack` to the isolated quick tunnel. |
+| `infra/subscription-sandbox/scripts/webhook-tunnel.sh` | Dedicated ephemeral Cloudflare quick tunnel for the sandbox webhook route (no token, no DNS, no existing named tunnel). |
+| `infra/subscription-sandbox/scripts/paystack-webhook-endpoint.mjs` | Manages only the sandbox Paystack test webhook endpoint through the test-mode Webhook Endpoints API. |
+| `infra/subscription-sandbox/scripts/verify-paystack-readiness.mjs` | Redacted Paystack test-mode readiness report for 1.2/7.4/7.5. |
+| `infra/subscription-sandbox/scripts/paystack-test-mailbox.mjs` | Records the owner-controlled receipt mailbox and adds it to the local mail bridge allowlist. |
+| `docs/operations/subscription-sandbox/paystack-test-mode-readiness.md` | Current test-mode readiness evidence, prepared HTTPS URL, dashboard steps, test cards and owner actions. |
 | `infra/subscription-sandbox/scripts/verify-identity.mjs` | Real browser signup, captured-mail verification, Console OIDC sign-in and provider backchannel logout check with probe cleanup. |
 | `infra/subscription-sandbox/scripts/verify-console-onboarding.mjs` | Real fixture-owner HTTP/browser billing read check plus new-user signup, first-organisation creation via Core seat admission, Console billing reads and cross-organisation denial with probe cleanup. |
 | `infra/subscription-sandbox/scripts/verify-console-financials.mjs` | Isolated Billing/Growth databases on `127.0.0.1:55432` with local fake Paystack, signed refund/dispute events, real Core billing routes and Console browser verification of linked credit notes and frozen balance. |
@@ -32,6 +38,14 @@ Runtime files live in `kastek/.runtime/subscription-sandbox/` (ignored by git):
   registration; mode `0600`.
 - `plan-codes.json`: local-only Paystack test plan codes for publishing the
   paid catalog in the disposable sandbox database; mode `0600`.
+- `webhook-tunnel/`: sandbox-only quick tunnel/proxy PID files, logs and the
+  current ephemeral `url`; mode `0600`/`0700`.
+- `paystack-webhook-endpoint.json`: the sandbox test webhook endpoint code/URL
+  created via the Webhook Endpoints API; mode `0600`.
+- `paystack-readiness.json`: redacted readiness report written by
+  `verify-paystack-readiness.mjs`; mode `0600`.
+- `controlled-mailbox.json` and `paystack-email-probe.json`: owner-controlled
+  receipt mailbox state and provider email-domain probe result; mode `0600`.
 
 Never commit `.runtime/` files or copy live credentials into this sandbox.
 
@@ -309,11 +323,39 @@ infra/subscription-sandbox/sandbox.sh webhook-test
 
 The check sends an invalid signature (expect 401), a valid HMAC-SHA512 delivery
 (expect 200 `received: true, duplicate: false`) and the same delivery again
-(expect `duplicate: true`). The public HTTPS test webhook URL and Paystack
-dashboard registration remain an owner/dashboard task: this host has no
-Paystack dashboard credential and the existing `cloudflared` tunnel belongs to
-the dev-client route. Do not point the public webhook at production or send
-synthetic events to the shared dev deployment.
+(expect `duplicate: true`). Those locally signed fixtures are not genuine
+Paystack deliveries.
+
+For genuine test-mode webhook delivery, the sandbox uses its own isolated
+ephemeral Cloudflare quick tunnel (no token, no DNS, no named tunnel and no
+reuse of the existing dev-client tunnel) in front of a path-filtered proxy that
+only exposes `POST /webhooks/paystack`:
+
+```sh
+infra/subscription-sandbox/sandbox.sh webhook-tunnel start
+infra/subscription-sandbox/sandbox.sh webhook-tunnel status
+infra/subscription-sandbox/sandbox.sh webhook-tunnel url
+infra/subscription-sandbox/sandbox.sh paystack-webhook ensure \
+  --url "$(infra/subscription-sandbox/sandbox.sh webhook-tunnel url)"
+infra/subscription-sandbox/sandbox.sh paystack-webhook ping
+infra/subscription-sandbox/sandbox.sh paystack-readiness
+```
+
+`paystack-webhook` uses only the test secret key against Paystack's test-mode
+Webhook Endpoints API and only touches the endpoint named
+`KasiTek Subscription Sandbox (ephemeral)`; the shared dev endpoint
+`WHK_9839f174` and the dev tunnel are left untouched. The prepared URL, current
+readiness evidence, official test-card details, exact Paystack Test Mode
+dashboard steps and owner actions are recorded in
+[`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md).
+
+`WHK_755958b7` was created for the current sandbox route and a Paystack-signed
+`ping` was delivered over public HTTPS and stored by sandbox Billing
+(`event_type=ping`, `status=ignored`). That is a genuine signed delivery but
+not a payment event. Hosted purchases, duplicate payment webhooks, receipt
+email and refunds remain pending the owner steps listed in the readiness
+document. Never point the public webhook at production, switch to a live key,
+or send synthetic events to the shared dev deployment.
 
 ## Synthetic fixtures (1.5)
 
@@ -440,11 +482,20 @@ data/keys seeded by scripts or route tests.
   were traced to the sandbox Core process that predated commit `7e8a95752`;
   restarting only the sandbox Core process loaded the existing routes and the
   fixture owner now receives 200s. No broad route rewrite was needed.
-- Public HTTPS Paystack test webhook registration and any tunnel/dashboard
-  changes require owner Paystack dashboard access (or an approved tunnel route).
-  The existing `cloudflared` tunnel was not repurposed.
+- The isolated sandbox HTTPS webhook route and test-mode webhook endpoint
+  (`WHK_755958b7`) are prepared and a genuine Paystack-signed ping has been
+  delivered. Sandbox-only routing still needs the owner to set the Paystack
+  Test Mode dashboard webhook URL to the prepared sandbox URL and temporarily
+  pause the shared dev test endpoint `WHK_9839f174` during the hosted-payment
+  window (or explicitly authorize the sandbox agent to pause/re-enable it via
+  the test-mode API). The existing `cloudflared` dev tunnel was not repurposed.
+  See [`paystack-test-mode-readiness.md`](paystack-test-mode-readiness.md).
 - Paystack-originated receipts require a controlled test mailbox owned by the
-  owner; they cannot be captured locally.
+  owner; they cannot be captured locally. Paystack test API also rejects
+  `*.kasitek.test` checkout emails, so the fresh hosted-checkout product user
+  needs that owner-controlled mailbox address. The hosted subscription/pack
+  purchase and refund remain open until the mailbox and webhook isolation steps
+  are provided.
 - Owner decision recorded for active subscription offers at 0% tax
   (`tax_rate_bps=0`, `tax_inclusive=false`); older internal 15% VAT wording and
   historical snapshots need alignment in their owning docs/tests.

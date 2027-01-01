@@ -467,6 +467,31 @@ case "${1:-help}" in
   start-mail)
     start_mail
     ;;
+  restart-mail-bridge)
+    stop_pid mail-bridge
+    start_mail
+    ;;
+  webhook-tunnel)
+    shift
+    exec "$SCRIPT_DIR/scripts/webhook-tunnel.sh" "${@:-status}"
+    ;;
+  paystack-webhook)
+    use_node24
+    load_env
+    shift
+    exec node "$SCRIPT_DIR/scripts/paystack-webhook-endpoint.mjs" "$@"
+    ;;
+  paystack-readiness)
+    use_node24
+    load_env
+    shift
+    exec node "$SCRIPT_DIR/scripts/verify-paystack-readiness.mjs" "$@"
+    ;;
+  paystack-test-mailbox)
+    use_node24
+    shift
+    exec node "$SCRIPT_DIR/scripts/paystack-test-mailbox.mjs" "$@"
+    ;;
   start-billing-api)
     start_billing_api
     ;;
@@ -545,6 +570,15 @@ Usage: $0 <command>
   seed-billing           Seed the Billing catalog into the disposable sandbox database
   apply-billing-plans    Publish paid plans using .runtime/subscription-sandbox/plan-codes.json
   start-mail             Start local Mailpit and the capture bridge
+  restart-mail-bridge    Restart only the local mail capture bridge (reload allowlist)
+  webhook-tunnel <start|restart|status|url|verify|stop>
+                         Isolated public HTTPS quick tunnel + path-filtered proxy for /webhooks/paystack
+  paystack-webhook <list|ensure --url URL|ping|enable|disable|delete>
+                         Manage only the sandbox Paystack test webhook endpoint
+  paystack-readiness [--probe-email]
+                         Write the redacted Paystack test-mode readiness report
+  paystack-test-mailbox --email ADDRESS
+                         Record the owner-controlled receipt mailbox and allowlist it for local capture
   start-billing-api      Start Billing API on the sandbox port (default 4510)
   start-billing-worker   Start the Billing worker/reconciliation loop
   start-identity         Start local Ory Kratos, Hydra, bridge and auth UI containers
