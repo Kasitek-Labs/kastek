@@ -10,7 +10,7 @@ No secrets belong in this file or in git.
 
 Current build heads at this record:
 
-- `kastek`: `ca3c23e27d8300313282446d50a48e1798a1fb51` (`0.9.11`), plus the focused sandbox ops/script commits
+- `kastek`: `ca3c23e27d8300313282446d50a48e1798a1fb51` (`0.9.11`), plus focused sandbox handoff commits `4f27d8d54` (trial/identity-link checks) and `d500b1707` (remaining acceptance + owner runbook)
 - `agents`: `5f6ceedf51a527d1839ca08cd4ad9c4379cdea0b`
 - `runtime`: `915290a930e06bc312b5948bc39a204069cc4f70`
 
