@@ -1,5 +1,6 @@
 export interface BillingConfig {
   environment: string;
+  sandbox: boolean;
   databaseUrl: string;
   host: string;
   port: number;
@@ -97,6 +98,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
     mode === "live" ? env.PAYSTACK_LIVE_SECRET_KEY?.trim() : env.PAYSTACK_TEST_SECRET_KEY?.trim();
   if (mode === "live" && !paystackKey)
     throw new Error("PAYSTACK_LIVE_SECRET_KEY is required in live mode");
+  const sandbox =
+    environment === "sandbox" || env.BILLING_SANDBOX?.trim().toLowerCase() === "true";
+  if (sandbox) {
+    if (mode !== "test")
+      throw new Error("PAYSTACK_MODE=live is not allowed in sandbox");
+    if (env.PAYSTACK_LIVE_SECRET_KEY?.trim())
+      throw new Error("PAYSTACK_LIVE_SECRET_KEY must not be set in sandbox");
+    if (paystackKey && !/^sk_test_/i.test(paystackKey))
+      throw new Error("Sandbox requires a Paystack test secret key (sk_test_...)");
+  }
+  if (mode === "test" && paystackKey && /^(sk|pk)_live_/i.test(paystackKey))
+    throw new Error("PAYSTACK_TEST_SECRET_KEY must not contain a live key");
 
   const port = integer(env.BILLING_PORT ?? env.PORT, 4500, 1, 65_535, "BILLING_PORT");
   const publicUrl = origin(env.BILLING_PUBLIC_URL ?? `http://localhost:${port}`);
@@ -110,6 +123,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
 
   return {
     environment,
+    sandbox,
     databaseUrl,
     host: env.BILLING_HOST ?? "127.0.0.1",
     port,

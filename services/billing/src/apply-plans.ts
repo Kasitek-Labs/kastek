@@ -3,6 +3,19 @@ import { createPool } from "./db.js";
 import { getActivePlanVersion, getPlanEntitlements, upsertPlan } from "./catalog.js";
 import { PLANS } from "./seed-main.js";
 
+const sandbox =
+  process.env.BILLING_ENVIRONMENT === "sandbox" ||
+  process.env.BILLING_SANDBOX?.trim().toLowerCase() === "true";
+if (sandbox) {
+  if ((process.env.PAYSTACK_MODE ?? "test").trim().toLowerCase() === "live")
+    throw new Error("PAYSTACK_MODE=live is not allowed in sandbox");
+  if (process.env.PAYSTACK_LIVE_SECRET_KEY?.trim())
+    throw new Error("PAYSTACK_LIVE_SECRET_KEY must not be set in sandbox");
+  const testKey = process.env.PAYSTACK_TEST_SECRET_KEY?.trim();
+  if (testKey && !/^sk_test_/i.test(testKey))
+    throw new Error("Sandbox requires a Paystack test secret key (sk_test_...)");
+}
+
 const databaseUrl = process.env.BILLING_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("BILLING_DATABASE_URL is required");
 
