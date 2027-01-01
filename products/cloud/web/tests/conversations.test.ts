@@ -24,7 +24,7 @@ test("conversation filters default to the last seven active days and round-trip 
 
   const parsed = parseConversationFilters(
     new URLSearchParams(
-      "agent=agent_1&channel=telegram&channelId=chan_1&range=24h&status=paused_handoff&deliveryFailed=1&awaiting=1&unanswered=1&flagged=1&review=needs_review&archived=archived&q=shipping",
+      "agentId=agent_1&channel=telegram&channelId=chan_1&range=24h&status=paused_handoff&deliveryFailed=1&awaiting=1&unanswered=1&flagged=1&review=needs_review&archived=archived&q=shipping",
     ),
   );
   assert.deepEqual(parsed, {
@@ -49,12 +49,12 @@ test("conversation filters default to the last seven active days and round-trip 
   assert.equal(new URLSearchParams(query).get("tab"), "all");
 
   const fixed = parseConversationFilters(
-    new URLSearchParams("agent=someone-else&channel=website"),
+    new URLSearchParams("agentId=someone-else&channel=website"),
     { fixedAgentId: "agent_scope" },
   );
   assert.equal(fixed.agentId, "agent_scope");
   const fixedQuery = conversationFilterQuery(fixed, { fixedAgentId: "agent_scope" });
-  assert.equal(new URLSearchParams(fixedQuery).get("agent"), null);
+  assert.equal(new URLSearchParams(fixedQuery).get("agentId"), null);
 });
 
 test("conversation API paths share filters between lists and analytics", () => {

@@ -282,7 +282,7 @@ export function parseConversationFilters(
         : (options.defaultArchived ?? "active");
   const flag = (key: string) => search.get(key) === "1" || search.get(key) === "true";
   return {
-    agentId: options.fixedAgentId ?? search.get("agent") ?? "",
+    agentId: options.fixedAgentId ?? search.get("agentId") ?? "",
     channelKind,
     channelId: search.get("channelId") ?? "",
     range,
@@ -305,7 +305,7 @@ export function conversationFilterQuery(
   if (options.tab && options.tab !== "overview") params.set("tab", options.tab);
   if (options.conversationId) params.set("thread", options.conversationId);
   const agentId = options.fixedAgentId ?? filters.agentId;
-  if (!options.fixedAgentId && agentId) params.set("agent", agentId);
+  if (!options.fixedAgentId && agentId) params.set("agentId", agentId);
   if (filters.channelKind) params.set("channel", filters.channelKind);
   if (filters.channelId) params.set("channelId", filters.channelId);
   if (filters.range !== "7d") params.set("range", filters.range);
