@@ -49,6 +49,50 @@ export function agencySeatSyncEnabled(context: TenantContext): boolean {
   );
 }
 
+export function agencyStaffSeatAccessSql(
+  enabled: boolean,
+  workspaceExpr: string,
+  userExpr: string,
+): string {
+  if (!enabled) return "TRUE";
+  return `NOT EXISTS (
+    SELECT 1 FROM billing_seat_outbox seat_guard
+     WHERE seat_guard.tenant_id=${workspaceExpr}
+       AND seat_guard.membership_ref='agency:staff:'||${workspaceExpr}||':'||${userExpr}
+       AND NOT (seat_guard.action='admit' AND seat_guard.status='active' AND seat_guard.delivered_at IS NOT NULL)
+  )`;
+}
+
+async function withAgencySeatRefLock<T>(
+  pool: Pool,
+  tenantId: string,
+  membershipRef: string,
+  run: (db: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      [`agency-seat:${tenantId}:${membershipRef}`],
+    );
+    const result = await run(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function agencyAcceptedInviteId(row: AgencySeatOutboxRow): string | null {
+  if (row.source_type !== "member" || row.action !== "admit") return null;
+  const inviteId = row.metadata?.acceptedInviteId;
+  return typeof inviteId === "string" && inviteId.length > 0 ? inviteId : null;
+}
+
 function seatFailure(outcome: AgencySeatSyncOutcome): never {
   if (outcome.state === "limit_exceeded")
     throw new TenantError(
@@ -176,13 +220,117 @@ async function loadOutboxRow(
   db: Pool | PoolClient,
   tenantId: string,
   membershipRef: string,
+  lock = false,
 ): Promise<AgencySeatOutboxRow | null> {
   const result = await db.query<AgencySeatOutboxRow>(
     `SELECT ${OUTBOX_COLUMNS} FROM billing_seat_outbox
-      WHERE tenant_id=$1 AND membership_ref=$2`,
+      WHERE tenant_id=$1 AND membership_ref=$2${lock ? " FOR UPDATE" : ""}`,
     [tenantId, membershipRef],
   );
   return result.rows[0] ?? null;
+}
+
+async function rollbackAgencyAcceptanceDb(
+  db: Pool | PoolClient,
+  input: {
+    workspaceId: string;
+    userId: string;
+    inviteId?: string | null;
+    previous?: {
+      status: string;
+      password_hash: string | null;
+      name: string | null;
+    } | null;
+    sessionTokenHash?: string | null;
+    role?: string | null;
+    reason: string;
+  },
+): Promise<boolean> {
+  let inviteId = input.inviteId ?? null;
+  if (!inviteId) {
+    const accepted = await db.query<{ id: string }>(
+      `SELECT id FROM tenant_user_invites
+        WHERE workspace_id=$1 AND tenant_user_id=$2 AND accepted_at IS NOT NULL
+        ORDER BY accepted_at DESC LIMIT 1`,
+      [input.workspaceId, input.userId],
+    );
+    inviteId = accepted.rows[0]?.id ?? null;
+  }
+  let restoredInvite = false;
+  if (inviteId) {
+    const updated = await db.query(
+      `UPDATE tenant_user_invites
+          SET accepted_at=NULL, updated_at=NOW()
+        WHERE id=$1 AND workspace_id=$2 AND tenant_user_id=$3
+          AND accepted_at IS NOT NULL
+        RETURNING id`,
+      [inviteId, input.workspaceId, input.userId],
+    );
+    restoredInvite = (updated.rowCount ?? 0) > 0;
+  }
+  let restoredUser = false;
+  if (input.previous) {
+    const updated = await db.query(
+      `UPDATE tenant_users
+          SET status=$1, password_hash=$2, name=$3, updated_at=NOW()
+        WHERE id=$4 AND workspace_id=$5
+        RETURNING id`,
+      [
+        input.previous.status,
+        input.previous.password_hash,
+        input.previous.name,
+        input.userId,
+        input.workspaceId,
+      ],
+    );
+    restoredUser = (updated.rowCount ?? 0) > 0;
+  } else {
+    const updated = await db.query(
+      `UPDATE tenant_users
+          SET status='pending', updated_at=NOW()
+        WHERE id=$1 AND workspace_id=$2 AND status='active'
+        RETURNING id`,
+      [input.userId, input.workspaceId],
+    );
+    restoredUser = (updated.rowCount ?? 0) > 0;
+  }
+  if (input.sessionTokenHash) {
+    await db.query(`DELETE FROM tenant_sessions WHERE token_hash=$1`, [
+      input.sessionTokenHash,
+    ]);
+  } else if (restoredInvite || restoredUser) {
+    await db.query(
+      `DELETE FROM tenant_sessions WHERE tenant_user_id=$1 AND workspace_id=$2`,
+      [input.userId, input.workspaceId],
+    );
+  }
+  if (restoredInvite || restoredUser) {
+    const role =
+      input.role ??
+      (
+        await db.query<{ role: string }>(
+          `SELECT role FROM tenant_user_roles WHERE tenant_user_id=$1
+            ORDER BY role ASC LIMIT 1`,
+          [input.userId],
+        )
+      ).rows[0]?.role ??
+      null;
+    await db.query(
+      `UPDATE billing_seat_outbox
+          SET action='admit', status='pending', role=COALESCE(role,$3),
+              reason=NULL, revision=revision+1, attempts=0,
+              next_attempt_at=NOW(), delivered_at=NULL, last_error=NULL,
+              metadata=metadata - 'acceptedInviteId', updated_at=NOW()
+        WHERE tenant_id=$1 AND membership_ref=$2
+          AND NOT (action='admit' AND status='pending' AND delivered_at IS NULL)`,
+      [
+        input.workspaceId,
+        agencyStaffMembershipRef(input.workspaceId, input.userId),
+        role,
+      ],
+    );
+  }
+  return restoredInvite || restoredUser;
 }
 
 async function markDelivered(
@@ -251,7 +399,7 @@ async function convertToRelease(
 }
 
 async function resolveLocalStaffSeat(
-  pool: Pool,
+  pool: Pool | PoolClient,
   workspaceId: string,
   tenantUserId: string,
 ): Promise<
@@ -294,24 +442,24 @@ async function resolveLocalStaffSeat(
 }
 
 async function processOutboxRow(
-  pool: Pool,
+  db: Pool | PoolClient,
   client: BillingClient,
   initial: AgencySeatOutboxRow,
 ): Promise<AgencySeatSyncOutcome> {
   let row = initial;
   if (row.action === "admit") {
     const local = await resolveLocalStaffSeat(
-      pool,
+      db,
       row.tenant_id,
       row.source_id,
     );
     if (!local.ok) {
-      const converted = await convertToRelease(pool, row, local.reason);
+      const converted = await convertToRelease(db, row, local.reason);
       if (!converted) return { state: "noop" };
       row = converted;
     } else {
       try {
-        await ensureAgencyWorkspaceBillingAccount(pool, client, row.tenant_id);
+        await ensureAgencyWorkspaceBillingAccount(db, client, row.tenant_id);
         const result = await client.admitSeat({
           tenantId: row.tenant_id,
           membershipRef: row.membership_ref,
@@ -319,19 +467,35 @@ async function processOutboxRow(
           status: local.status,
           role: row.role ?? null,
           metadata: row.metadata,
+          revision: row.revision,
         });
+        if (result.stale) return { state: "noop" };
         if (result.admitted) {
-          await markDelivered(pool, row);
+          await markDelivered(db, row);
           return { state: "admitted", replayed: result.replayed };
         }
-        await markLimitExceeded(pool, row);
+        if (agencyAcceptedInviteId(row)) {
+          await rollbackAgencyAcceptanceDb(db, {
+            workspaceId: row.tenant_id,
+            userId: row.source_id,
+            inviteId: agencyAcceptedInviteId(row),
+            role: row.role,
+            reason: "admission_rejected",
+          });
+          return {
+            state: "limit_exceeded",
+            limit: result.limit,
+            used: result.used,
+          };
+        }
+        await markLimitExceeded(db, row);
         return {
           state: "limit_exceeded",
           limit: result.limit,
           used: result.used,
         };
       } catch (error) {
-        await markFailed(pool, row, error);
+        await markFailed(db, row, error);
         return { state: "error", error };
       }
     }
@@ -341,8 +505,10 @@ async function processOutboxRow(
       tenantId: row.tenant_id,
       membershipRef: row.membership_ref,
       reason: row.reason ?? "released",
+      revision: row.revision,
     });
-    await markDelivered(pool, row);
+    if (result.stale) return { state: "noop" };
+    await markDelivered(db, row);
     return {
       state: "released",
       replayed: result.replayed,
@@ -350,12 +516,36 @@ async function processOutboxRow(
     };
   } catch (error) {
     if (error instanceof BillingRequestError && error.status === 404) {
-      await markDelivered(pool, row);
+      await markDelivered(db, row);
       return { state: "released", replayed: true, seatReleased: false };
     }
-    await markFailed(pool, row, error);
+    await markFailed(db, row, error);
     return { state: "error", error };
   }
+}
+
+async function processAgencySeatRefLocked(
+  context: TenantContext,
+  client: BillingClient,
+  tenantId: string,
+  membershipRef: string,
+  options: { requireDue: boolean },
+): Promise<AgencySeatSyncOutcome> {
+  return withAgencySeatRefLock(
+    context.pool,
+    tenantId,
+    membershipRef,
+    async (db) => {
+      const row = await loadOutboxRow(db, tenantId, membershipRef, true);
+      if (!row || row.delivered_at) return { state: "noop" };
+      if (
+        options.requireDue &&
+        new Date(row.next_attempt_at).getTime() > Date.now()
+      )
+        return { state: "noop" };
+      return processOutboxRow(db, client, row);
+    },
+  );
 }
 
 export async function settleAgencySeatAdmission(
@@ -365,9 +555,53 @@ export async function settleAgencySeatAdmission(
 ): Promise<AgencySeatSyncOutcome> {
   const client = agencyBillingClient(context);
   if (!context.config.billing_enforcement || !client) return { state: "noop" };
-  const row = await loadOutboxRow(context.pool, tenantId, membershipRef);
-  if (!row || row.delivered_at) return { state: "noop" };
-  return processOutboxRow(context.pool, client, row);
+  return processAgencySeatRefLocked(
+    context,
+    client,
+    tenantId,
+    membershipRef,
+    { requireDue: false },
+  );
+}
+
+export async function rollbackAgencySeatAcceptance(
+  context: TenantContext,
+  input: {
+    workspaceId: string;
+    userId: string;
+    inviteId?: string | null;
+    previous?: {
+      status: string;
+      password_hash: string | null;
+      name: string | null;
+    } | null;
+    sessionTokenHash?: string | null;
+    role?: string | null;
+    reason: string;
+  },
+): Promise<void> {
+  if (!agencySeatSyncEnabled(context)) return;
+  const membershipRef = agencyStaffMembershipRef(input.workspaceId, input.userId);
+  await withAgencySeatRefLock(
+    context.pool,
+    input.workspaceId,
+    membershipRef,
+    async (db) => {
+      const row = await loadOutboxRow(
+        db,
+        input.workspaceId,
+        membershipRef,
+        true,
+      );
+      const inviteId =
+        input.inviteId ?? (row ? agencyAcceptedInviteId(row) : null);
+      await rollbackAgencyAcceptanceDb(db, {
+        ...input,
+        inviteId,
+        role: input.role ?? row?.role ?? null,
+      });
+    },
+  );
 }
 
 export async function compensateAgencySeatAdmission(
@@ -378,11 +612,20 @@ export async function compensateAgencySeatAdmission(
 ): Promise<void> {
   const client = agencyBillingClient(context);
   if (!context.config.billing_enforcement || !client) return;
-  const row = await loadOutboxRow(context.pool, tenantId, membershipRef);
-  if (!row) return;
-  const converted = await convertToRelease(context.pool, row, reason);
-  if (!converted) return;
-  await processOutboxRow(context.pool, client, converted);
+  await withAgencySeatRefLock(
+    context.pool,
+    tenantId,
+    membershipRef,
+    async (db) => {
+      const row = await loadOutboxRow(db, tenantId, membershipRef, true);
+      if (!row) return;
+      if (row.action === "release" && row.delivered_at) return;
+      const converted =
+        row.action === "admit" ? await convertToRelease(db, row, reason) : row;
+      if (!converted) return;
+      await processOutboxRow(db, client, converted);
+    },
+  );
 }
 
 export async function restoreAgencySeatPending(
@@ -408,13 +651,21 @@ export async function cancelAgencySeatAdmission(
   membershipRef: string,
   reason: string,
 ): Promise<void> {
-  if (!agencySeatSyncEnabled(context)) return;
-  await context.pool.query(
-    `UPDATE billing_seat_outbox
-        SET action='release', reason=$3, delivered_at=NOW(), last_error=$3,
-            revision=revision+1, updated_at=NOW()
-      WHERE tenant_id=$1 AND membership_ref=$2 AND delivered_at IS NULL`,
-    [tenantId, membershipRef, reason],
+  const client = agencyBillingClient(context);
+  if (!context.config.billing_enforcement || !client) return;
+  await withAgencySeatRefLock(
+    context.pool,
+    tenantId,
+    membershipRef,
+    async (db) => {
+      const row = await loadOutboxRow(db, tenantId, membershipRef, true);
+      if (!row) return;
+      if (row.action === "release" && row.delivered_at) return;
+      const converted =
+        row.action === "admit" ? await convertToRelease(db, row, reason) : row;
+      if (!converted) return;
+      await processOutboxRow(db, client, converted);
+    },
   );
 }
 
@@ -431,8 +682,8 @@ export async function processAgencySeatOutboxWithClient(
   }>;
 }> {
   const limit = Math.min(500, Math.max(1, options.limit ?? 100));
-  const rows = await pool.query<AgencySeatOutboxRow>(
-    `SELECT ${OUTBOX_COLUMNS} FROM billing_seat_outbox
+  const rows = await pool.query<{ tenant_id: string; membership_ref: string }>(
+    `SELECT tenant_id, membership_ref FROM billing_seat_outbox
       WHERE delivered_at IS NULL AND next_attempt_at<=NOW()
         AND ($2::text IS NULL OR membership_ref=$2)
       ORDER BY next_attempt_at, created_at
@@ -445,7 +696,23 @@ export async function processAgencySeatOutboxWithClient(
     outcome: AgencySeatSyncOutcome;
   }> = [];
   for (const row of rows.rows) {
-    const outcome = await processOutboxRow(pool, client, row);
+    const outcome = await withAgencySeatRefLock(
+      pool,
+      row.tenant_id,
+      row.membership_ref,
+      async (db) => {
+        const current = await loadOutboxRow(
+          db,
+          row.tenant_id,
+          row.membership_ref,
+          true,
+        );
+        if (!current || current.delivered_at) return { state: "noop" as const };
+        if (new Date(current.next_attempt_at).getTime() > Date.now())
+          return { state: "noop" as const };
+        return processOutboxRow(db, client, current);
+      },
+    );
     outcomes.push({
       tenantId: row.tenant_id,
       membershipRef: row.membership_ref,

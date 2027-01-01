@@ -17,11 +17,10 @@ import { transaction } from '../db.js';
 import { bad, missing, internal } from '../error.js';
 import { tokenHash } from '../middleware.js';
 import { workspacePortalUrl, sendTenantAdminInviteEmail } from '../mail.js';
-import { agencyStaffMembershipRef } from '../capabilities/billing.js';
 import {
   admitAgencyStaffSeatTx,
   assertAgencySeatOutcome,
-  restoreAgencySeatPending,
+  rollbackAgencySeatAcceptance,
   settleAgencyStaffSeat,
 } from '../capabilities/seat-sync.js';
 import { createId } from '@paralleldrive/cuid2';
@@ -163,6 +162,8 @@ export function registerAdminInvitesRoutes(
           workspaceId: i.workspace_id,
           tenantUserId: i.tenant_user_id,
           status: 'active',
+          role: typeof roles[0] === 'string' ? roles[0] : null,
+          metadata: { acceptedInviteId: i.invite_id },
         });
         return { roles, previous };
       });
@@ -172,38 +173,21 @@ export function registerAdminInvitesRoutes(
         i.tenant_user_id,
       );
       if (outcome.state !== 'admitted' && outcome.state !== 'noop') {
-        await transaction(context.pool, async (tx) => {
-          if (accepted.previous)
-            await tx.query(
-              `UPDATE tenant_users
-                  SET status=$1, password_hash=$2, name=$3, updated_at=NOW()
-                WHERE id=$4`,
-              [
-                accepted.previous.status,
-                accepted.previous.password_hash,
-                accepted.previous.name,
-                i.tenant_user_id,
-              ],
-            );
-          await tx.query(
-            `UPDATE tenant_user_invites
-                SET accepted_at=NULL, updated_at=NOW()
-              WHERE id=$1`,
-            [i.invite_id],
-          );
-          await tx.query(`DELETE FROM tenant_sessions WHERE token_hash=$1`, [
-            tokenHash(session),
-          ]);
+        await rollbackAgencySeatAcceptance(context, {
+          workspaceId: i.workspace_id,
+          userId: i.tenant_user_id,
+          inviteId: i.invite_id,
+          previous: accepted.previous,
+          sessionTokenHash: tokenHash(session),
+          role:
+            Array.isArray(accepted.roles) && typeof accepted.roles[0] === 'string'
+              ? accepted.roles[0]
+              : null,
+          reason:
+            outcome.state === 'limit_exceeded'
+              ? 'admission_rejected'
+              : 'admission_failed',
         }).catch(() => undefined);
-        await restoreAgencySeatPending(
-          context,
-          i.workspace_id,
-          agencyStaffMembershipRef(i.workspace_id, i.tenant_user_id),
-          i.tenant_user_id,
-          Array.isArray(accepted.roles) && typeof accepted.roles[0] === 'string'
-            ? accepted.roles[0]
-            : null,
-        ).catch(() => undefined);
         assertAgencySeatOutcome(outcome);
       }
       const roles = accepted.roles;

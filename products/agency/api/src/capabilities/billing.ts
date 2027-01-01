@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
 import type { BillingSeatIdentity } from "@kasitek-labs/contracts";
 import { BillingClient, BillingRequestError } from "@kasitek-labs/server-support/billing-client";
 import type { TenantContext } from "../context.js";
@@ -32,7 +33,7 @@ export function agencyPartnerPayerOrganizationId(partnerId: string): string {
  * partners on one workspace are reported instead of guessing the payer.
  */
 export async function resolveAgencyWorkspacePartner(
-  pool: TenantContext["pool"],
+  pool: Pool | PoolClient,
   workspaceId: string,
 ): Promise<AgencyWorkspacePartner | null> {
   const rows = await pool.query<AgencyWorkspacePartner>(
@@ -82,7 +83,7 @@ export async function ensureAgencyBillingAccount(
 }
 
 export async function ensureAgencyWorkspaceBillingAccount(
-  pool: TenantContext["pool"],
+  pool: Pool | PoolClient,
   client: BillingClient,
   workspaceId: string,
 ): Promise<void> {
