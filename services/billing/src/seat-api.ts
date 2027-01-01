@@ -6,6 +6,13 @@ import type { RawBodyRequest } from "./auth.js";
 import { admitSeat, releaseSeat, seatSummary } from "./seats.js";
 import { bad, jsonObject, optionalText, text } from "./util.js";
 
+function optionalRevision(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
+    bad("Seat revision must be a positive integer");
+  return value;
+}
+
 export function registerSeatApi(
   app: FastifyInstance,
   options: {
@@ -36,6 +43,7 @@ export function registerSeatApi(
       status,
       role: optionalText(body.role, 120),
       metadata: jsonObject(body.metadata),
+      revision: optionalRevision(body.revision),
     });
   });
 
@@ -49,6 +57,7 @@ export function registerSeatApi(
       tenantId,
       membershipRef: text(body.membershipRef, "Membership reference", 240),
       reason: optionalText(body.reason, 240),
+      revision: optionalRevision(body.revision),
     });
   });
 

@@ -340,6 +340,18 @@ release intent after a committed local delete so an HTTP outage cannot leak a se
 Acceptance replays idempotently for the same holder and releases only the invitation
 reference, preserving any other product membership.
 
+Each product outbox row carries a monotonically increasing revision. Billing records
+the latest applied revision per product/tenant/membership reference in
+`billing.seat_membership_revisions`, including release tombstones for references that
+never admitted, and ignores older admit or release requests with a `stale` result.
+Products also serialize remote work per membership reference (row/advisory locking) so
+outbox workers, direct settlement, compensation and recovery paths do not race. A new
+release cannot be overwritten by a delayed older admit, and a delayed older release
+cannot remove a newer active admission. Pending local memberships created by invitation
+acceptance are excluded from product authorization until their active admission is
+delivered; a definitive background rejection restores the pending invitation and
+removes the unadmitted local member so the invitation remains usable.
+
 Nexus and Spectra Core organization members are the same Core `OrganizationMember`
 rows counted through Growth and are therefore covered by Core admission. Standalone
 and self-hosted Nexus/Spectra deployments without central billing keep independent
@@ -455,8 +467,8 @@ Product-facing:
 | `POST /internal/counts/reserve` | Atomically reserve whole count units against a published hard-limit meter for its current reset period. |
 | `POST /internal/counts/commit` | Commit a pending count reservation once and write its usage event. |
 | `POST /internal/counts/release` | Release a pending count reservation after a definitive failure. |
-| `POST /internal/seats/admit` | Atomically admit or attach a distinct member/invite to a shared organization seat, enforcing `platform.limit.seats` per billing account. |
-| `POST /internal/seats/release` | Release a product membership reference; the seat is released only when no active or pending membership remains for that holder. |
+| `POST /internal/seats/admit` | Atomically admit or attach a distinct member/invite to a shared organization seat, enforcing `platform.limit.seats` per billing account. Accepts an optional monotonic outbox `revision` and ignores stale revisions. |
+| `POST /internal/seats/release` | Release a product membership reference; the seat is released only when no active or pending membership remains for that holder. Accepts an optional monotonic outbox `revision`, records a tombstone for never-admitted references, and ignores stale revisions. |
 | `GET /internal/seats` | Inspect the current shared seat limit, usage and active/pending memberships for a product tenant. |
 | `GET /internal/plans?currency=ZAR` | Active public plans for the authenticated product, filtered by currency. |
 | `GET /internal/plans/:planKey?currency=ZAR` | Current plan version and customer-visible entitlements. |

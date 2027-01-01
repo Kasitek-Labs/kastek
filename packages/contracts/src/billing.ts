@@ -484,6 +484,12 @@ export interface BillingSeatAdmissionInput {
   status: "active" | "pending";
   role?: string | null;
   metadata?: Record<string, unknown>;
+  /**
+   * Monotonic desired-state revision from the product's durable outbox.
+   * Billing ignores operations older than the stored revision for this
+   * membership reference so delayed requests cannot override newer intent.
+   */
+  revision?: number | null;
 }
 
 export interface BillingSeatAdmissionResult {
@@ -497,12 +503,16 @@ export interface BillingSeatAdmissionResult {
   used: string;
   remaining: string | null;
   rejectionReason?: "limit_exceeded" | null;
+  /** The request revision is older than Billing's stored desired state. */
+  stale?: boolean;
 }
 
 export interface BillingSeatReleaseInput {
   tenantId: string;
   membershipRef: string;
   reason?: string | null;
+  /** Monotonic product outbox revision; see BillingSeatAdmissionInput.revision. */
+  revision?: number | null;
 }
 
 export interface BillingSeatReleaseResult {
@@ -510,11 +520,13 @@ export interface BillingSeatReleaseResult {
   replayed: boolean;
   seatId: string | null;
   membershipId: string | null;
-  membershipStatus: "released";
+  membershipStatus: "active" | "pending" | "released";
   seatReleased: boolean;
   limit: string | null;
   used: string;
   remaining: string | null;
+  /** The request revision is older than Billing's stored desired state. */
+  stale?: boolean;
 }
 
 export interface BillingSeatMembershipSummary {

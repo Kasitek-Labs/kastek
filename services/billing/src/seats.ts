@@ -48,6 +48,70 @@ interface MembershipRow {
   email_normalized: string | null;
 }
 
+interface SeatRevisionRow {
+  revision: string;
+  action: "admit" | "release";
+  membership_id: string | null;
+}
+
+function seatRevision(value: number | null | undefined): bigint | null {
+  if (value === null || value === undefined) return null;
+  if (!Number.isSafeInteger(value) || value < 1)
+    bad("Seat revision must be a positive integer");
+  return BigInt(value);
+}
+
+async function loadSeatRevision(
+  client: PoolClient,
+  product: BillingProduct,
+  tenantId: string,
+  membershipRef: string,
+): Promise<SeatRevisionRow | null> {
+  const result = await client.query<SeatRevisionRow>(
+    `SELECT revision::text AS revision, action, membership_id
+       FROM billing.seat_membership_revisions
+      WHERE product_key=$1 AND tenant_id=$2 AND membership_ref=$3
+      FOR UPDATE`,
+    [product, tenantId, membershipRef],
+  );
+  return result.rows[0] ?? null;
+}
+
+async function recordSeatRevision(
+  client: PoolClient,
+  input: {
+    billingAccountId: string;
+    product: BillingProduct;
+    tenantId: string;
+    membershipRef: string;
+    revision: bigint;
+    action: "admit" | "release";
+    membershipId: string | null;
+  },
+): Promise<void> {
+  await client.query(
+    `INSERT INTO billing.seat_membership_revisions(
+       product_key, tenant_id, membership_ref, billing_account_id, revision,
+       action, membership_id, updated_at
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,now())
+     ON CONFLICT (product_key, tenant_id, membership_ref) DO UPDATE SET
+       billing_account_id=EXCLUDED.billing_account_id,
+       revision=EXCLUDED.revision,
+       action=EXCLUDED.action,
+       membership_id=EXCLUDED.membership_id,
+       updated_at=now()`,
+    [
+      input.product,
+      input.tenantId,
+      input.membershipRef,
+      input.billingAccountId,
+      input.revision.toString(),
+      input.action,
+      input.membershipId,
+    ],
+  );
+}
+
 const HOLDER_COLUMNS = `id, billing_account_id, identity_key, identity_kind,
   issuer, subject, email_normalized, status`;
 const MEMBERSHIP_COLUMNS = `id, billing_account_id, seat_holder_id, product_key,
@@ -335,6 +399,7 @@ export async function admitSeat(
   const role = optionalText(input.role, 120);
   const metadata = jsonObject(input.metadata);
   const identity = normalizeIdentity(input.identity ?? {});
+  const revision = seatRevision(input.revision);
 
   return transaction(pool, async (client) => {
     await client.query(
@@ -354,6 +419,39 @@ export async function admitSeat(
       existingRow.billing_account_id !== input.billingAccountId
     )
       conflict("Seat membership reference belongs to another billing account");
+    const heldRevision =
+      revision === null
+        ? null
+        : await loadSeatRevision(
+            client,
+            input.product,
+            tenantId,
+            membershipRef,
+          );
+    if (revision !== null && heldRevision) {
+      const stored = BigInt(heldRevision.revision);
+      if (stored > revision) {
+        const usedNow = await countActiveSeats(
+          client,
+          input.billingAccountId,
+        );
+        return {
+          admitted: false,
+          replayed: false,
+          stale: true,
+          seatId: existingRow?.seat_holder_id ?? null,
+          identityKey: identity.identityKey,
+          membershipId: existingRow?.id ?? null,
+          status: existingRow?.status ?? null,
+          limit: limit === null ? null : limit.toString(),
+          used: usedNow.toString(),
+          remaining: remaining(limit, usedNow),
+          rejectionReason: null,
+        } satisfies BillingSeatAdmissionResult;
+      }
+      if (stored === revision && heldRevision.action !== "admit")
+        conflict("Seat membership revision was already used for release");
+    }
 
     let holder: HolderRow | null = null;
     if (existingRow) {
@@ -441,6 +539,16 @@ export async function admitSeat(
     const existingMembership = existingRow;
     if (existingMembership) {
       if (existingMembership.status === status && existingMembership.seat_holder_id === holder.id) {
+        if (revision !== null)
+          await recordSeatRevision(client, {
+            billingAccountId: input.billingAccountId,
+            product: input.product,
+            tenantId,
+            membershipRef,
+            revision,
+            action: "admit",
+            membershipId: existingMembership.id,
+          });
         const usedNow = await countActiveSeats(client, input.billingAccountId);
         return membershipResult(holder, existingMembership, limit, usedNow, true);
       }
@@ -473,6 +581,16 @@ export async function admitSeat(
             [existingMembership.seat_holder_id],
           );
       }
+      if (revision !== null)
+        await recordSeatRevision(client, {
+          billingAccountId: input.billingAccountId,
+          product: input.product,
+          tenantId,
+          membershipRef,
+          revision,
+          action: "admit",
+          membershipId: updated.rows[0]!.id,
+        });
       const usedNow = await countActiveSeats(client, input.billingAccountId);
       return membershipResult(holder, updated.rows[0]!, limit, usedNow, false);
     }
@@ -497,6 +615,16 @@ export async function admitSeat(
         JSON.stringify(metadata),
       ],
     );
+    if (revision !== null)
+      await recordSeatRevision(client, {
+        billingAccountId: input.billingAccountId,
+        product: input.product,
+        tenantId,
+        membershipRef,
+        revision,
+        action: "admit",
+        membershipId: inserted.rows[0]!.id,
+      });
     const usedNow = await countActiveSeats(client, input.billingAccountId);
     return membershipResult(holder, inserted.rows[0]!, limit, usedNow, false);
   });
@@ -514,6 +642,7 @@ export async function releaseSeat(
   const tenantId = text(input.tenantId, "Tenant id", 256);
   const membershipRef = text(input.membershipRef, "Membership reference", 240);
   const reason = optionalText(input.reason, 240);
+  const revision = seatRevision(input.revision);
 
   return transaction(pool, async (client) => {
     await client.query(
@@ -528,7 +657,54 @@ export async function releaseSeat(
       [input.product, tenantId, membershipRef],
     );
     const row = existing.rows[0] ?? null;
+    if (
+      row &&
+      row.billing_account_id !== input.billingAccountId
+    )
+      conflict("Seat membership reference belongs to another billing account");
+    const heldRevision =
+      revision === null
+        ? null
+        : await loadSeatRevision(
+            client,
+            input.product,
+            tenantId,
+            membershipRef,
+          );
+    if (revision !== null && heldRevision) {
+      const stored = BigInt(heldRevision.revision);
+      if (stored > revision) {
+        const usedNow = await countActiveSeats(
+          client,
+          input.billingAccountId,
+        );
+        return {
+          released: false,
+          replayed: false,
+          stale: true,
+          seatId: row?.seat_holder_id ?? null,
+          membershipId: row?.id ?? null,
+          membershipStatus: row?.status ?? "released",
+          seatReleased: false,
+          limit: limit === null ? null : limit.toString(),
+          used: usedNow.toString(),
+          remaining: remaining(limit, usedNow),
+        } satisfies BillingSeatReleaseResult;
+      }
+      if (stored === revision && heldRevision.action !== "release")
+        conflict("Seat membership revision was already used for admission");
+    }
     if (!row) {
+      if (revision !== null)
+        await recordSeatRevision(client, {
+          billingAccountId: input.billingAccountId,
+          product: input.product,
+          tenantId,
+          membershipRef,
+          revision,
+          action: "release",
+          membershipId: null,
+        });
       const usedNow = await countActiveSeats(client, input.billingAccountId);
       return {
         released: false,
@@ -542,9 +718,17 @@ export async function releaseSeat(
         remaining: remaining(limit, usedNow),
       };
     }
-    if (row.billing_account_id !== input.billingAccountId)
-      conflict("Seat membership reference belongs to another billing account");
     if (row.status === "released") {
+      if (revision !== null)
+        await recordSeatRevision(client, {
+          billingAccountId: input.billingAccountId,
+          product: input.product,
+          tenantId,
+          membershipRef,
+          revision,
+          action: "release",
+          membershipId: row.id,
+        });
       const usedNow = await countActiveSeats(client, input.billingAccountId);
       return {
         released: false,
@@ -578,6 +762,16 @@ export async function releaseSeat(
       );
       seatReleased = true;
     }
+    if (revision !== null)
+      await recordSeatRevision(client, {
+        billingAccountId: input.billingAccountId,
+        product: input.product,
+        tenantId,
+        membershipRef,
+        revision,
+        action: "release",
+        membershipId: row.id,
+      });
     const usedNow = await countActiveSeats(client, input.billingAccountId);
     return {
       released: true,
