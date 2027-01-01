@@ -1,0 +1,150 @@
+# Subscription catalog and enforcement matrix
+
+Snapshot: 2026-01-01, from `services/billing/src/seed-main.ts`, the seeded
+disposable sandbox (`kasitek_subscription_sandbox`), and source inspection of
+product routes/workers. This is a sidecar record; it is not part of the live
+documentation navigation. Do not treat a capability marked `implemented` in the
+Billing capability table as proof of product enforcement; the actual gaps are
+listed below.
+
+## Owner policy decisions (2026-01-01)
+
+- Remote and local Ripple voice transcription is included in the subscription
+  and does not charge the AI wallet. Ripple caption generation managed AI remains
+  wallet-funded; the caption owner implements the matching config/docs.
+- Wallet-funded managed AI uses a **15% markup (1500 bps)** across products.
+  This overrides older Ripple zero-markup documentation.
+- BYOK is exempt from the AI wallet markup/charge.
+- Genuinely unresolved commercial policy is listed under "Unresolved policy"
+  and must be decided by the owner before charging under it.
+
+## Published catalog
+
+Published seed defaults are monthly, currency `ZAR`, `tax_inclusive=false`,
+`tax_rate_bps=0`. The disposable sandbox was seeded and the three paid plans
+were published as version 2 active using local Paystack test plan codes (not
+committed). Fresh seed-only databases keep paid plans as drafts until published
+through Admin or `apply-plans`.
+
+| Plan key | Name | Monthly ZAR (minor) | Included AI credit (micro-USD) | Seats | Credit top-ups |
+| --- | --- | ---: | ---: | ---: | --- |
+| `kasitek-free` | Free | R0.00 (0) | $1.00 (1,000,000) | 1 | No |
+| `kasitek-starter` | Starter | R499.00 (49,900) | $10.00 (10,000,000) | 3 | Yes |
+| `kasitek-pro` | Pro | R1,299.00 (129,900) | $25.00 (25,000,000) | 10 | Yes |
+| `kasitek-scale` | Scale | R3,999.00 (399,900) | $75.00 (75,000,000) | 25 | Yes |
+
+The Free starter credit is a one-time `PROMOTION` grant per billing account
+(`starter:kasitek:<accountId>`), bounded by the daily promo ceiling. Paid plan
+credits are `PLAN` grants for the current period.
+
+### Credit packs (product `kasitek`, ZAR, non-expiring)
+
+| Pack key | Price ZAR (minor) | Credit value micro-USD | Expiry |
+| --- | ---: | ---: | --- |
+| `kasitek-credits-10usd` | R249.00 (24,900) | $10.00 (10,000,000) | None |
+| `kasitek-credits-25usd` | R599.00 (59,900) | $25.00 (25,000,000) | None |
+| `kasitek-credits-50usd` | R1,149.00 (114,900) | $50.00 (50,000,000) | None |
+| `kasitek-credits-100usd` | R2,199.00 (219,900) | $100.00 (100,000,000) | None |
+
+Tax policy conflict: these seeded/sandbox versions have 0 bps tax, while older
+internal billing documentation describes 15% VAT. Recorded as unresolved policy
+below, not silently changed.
+
+## Feature capability matrix
+
+Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
+`true` for the plans shown unless marked `—`.
+
+| Capability key | Product | F | S | P | Sc | Actual enforcement and gaps |
+| --- | --- | --- | --- | --- | --- | --- |
+| `platform.feature.byok` | platform | ✓ | ✓ | ✓ | ✓ | No code reads this key. BYOK exemption is product/Agent-Server behavior; confirm each product boundary in package 5. Key enforcement gap. |
+| `platform.feature.managed_models` | platform | ✓ | ✓ | ✓ | ✓ | No code reads this key. Nexus inference uses its own config/billing checks; other products must enforce at their managed-model boundary. Gap. |
+| `platform.feature.credit_topups` | platform | — | ✓ | ✓ | ✓ | No code reads this key. Billing credit-pack checkout/list does not check the plan flag; Free could request a pack checkout unless guarded elsewhere. Gap (package 3/6). |
+| `feature.inbox.access` | growth | ✓ | ✓ | ✓ | ✓ | Direct inbox routes (`routes/inbox.ts`) check membership/org only, not `requireCapability`; embedded operations catalog lists it as a required entitlement. Direct-route gap. |
+| `feature.contacts.access` | growth | ✓ | ✓ | ✓ | ✓ | `routes/customers.ts` checks membership/org only; embedded operations catalog requires it. Direct-route gap. |
+| `feature.bookings.access` | growth | ✓ | ✓ | ✓ | ✓ | `routes/bookings.ts` checks product context/membership only; no `requireCapability`. Gap. |
+| `feature.templates.manage` | growth | ✓ | ✓ | ✓ | ✓ | WhatsApp template routes scope with `requireCapability(..., "feature.templates.manage")`; other template endpoints need audit in package 5.5. |
+| `feature.campaigns.manage` | growth | — | ✓ | ✓ | ✓ | WhatsApp campaign routes scope with `requireCapability(..., "feature.campaigns.manage")`; marketing campaign routes currently use `feature.content.manage`/`publish`. Cross-surface mapping gap. |
+| `feature.campaigns.send` | growth | — | ✓ | ✓ | ✓ | Enforced on WhatsApp send route and worker (`campaigns.ts`); scheduled/queued send rechecks before provider call. Good base; concurrency/recovery in 5.5. |
+| `feature.content.manage` | growth | — | ✓ | ✓ | ✓ | Enforced in social, marketing, social-oauth and caption-assist routes (`requireCapability`); embedded operations catalog also requires it. Good base. |
+| `feature.content.publish` | growth | — | ✓ | ✓ | ✓ | Enforced in social publish, marketing manage, operations delegation and connection capability mapping. Good base; worker recheck in 5.5. |
+| `feature.analytics.view` | growth | — | ✓ | ✓ | ✓ | Enforced on plan-required analytics queries; overview summary is intentionally free. Connection analytics capability maps to it. Good base. |
+| `feature.agents.manage` | growth | — | ✓ | ✓ | ✓ | Connection capability mapping and embedded operation catalog require it; verify all embedded agent execution routes in package 5.5. |
+| `agents.feature.manage` | agents | ✓ | ✓ | ✓ | ✓ | No Nexus API route reads this key; Cloud entitlement endpoint returns a stub (`fetchEntitlementsStub`) instead of the signed snapshot. Major gap for 5.1. |
+| `agents.feature.handoff` | agents | — | ✓ | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
+| `agents.feature.assignment` | agents | — | ✓ | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
+| `agents.feature.analytics` | agents | — | — | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
+| `agents.feature.branding` | agents | — | — | ✓ | ✓ | No runtime enforcement found in Cloud API. Gap for 5.1. |
+| `agents.feature.web_search` | agents | — | ✓ | ✓ | ✓ | Enforced in Cloud `POST /v1/search` via `canUseManagedWebSearch`; requires billing. Monthly limit bug below. |
+| `agency.feature.agents` | agency | ✓ | ✓ | ✓ | ✓ | Checked in `assertAgencyBillingAccess`, but that helper has no caller in Agency API routes; only workspace limit and usage outbox are wired. Gap for 5.8. |
+| `agency.feature.client_portal` | agency | ✓ | ✓ | ✓ | ✓ | No runtime route guard found in Agency API. Gap for 5.8. |
+| `agency.feature.white_label` | agency | — | — | ✓ | ✓ | No runtime route guard found; partner branding route exists. Gap for 5.8. |
+| `agency.feature.bulk_templates` | agency | — | — | — | ✓ | No runtime enforcement found. Gap for 5.8. |
+| `feature.spectra.access` | spectra | ✓ | ✓ | ✓ | ✓ | Core `spectraEntitlementFromSnapshot` grants only when access is `active`/`trialing` and feature is true; Spectra `parseCoreOrganisations` fails closed. Grace/read_only denied. Good base; payer mapping in 2.2. |
+
+## Limit capability matrix
+
+| Capability key | Product | F | S | P | Sc | Reset | Actual enforcement and gaps |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| `platform.limit.seats` | platform | 1 | 3 | 10 | 25 | none | Growth checks on invitation create/accept (`orgs.ts`). Nexus workspace seats and Vessel staff seats are not checked against this key; Vessel portal users not implemented as excluded. Gap 2.6/5.8. |
+| `limit.connected_channels` | growth | 1 | 2 | 5 | 15 | none | Growth `services/connections.ts` counts `CONNECTED` connections and rejects above limit. Good base; atomic admission/races in 2.6. |
+| `limit.campaign_recipients` | growth | 0 | 1,000 | 5,000 | 25,000 | monthly | Growth WhatsApp campaign launch calls `requireMeterAvailable` and records `campaign_recipients`; 0 denies any positive count. Concurrency/worker recheck in 5.5. |
+| `limit.social_publishes` | growth | 0 | 50 | 200 | 750 | monthly | Growth social publishing/marketing calls `requireMeterAvailable` and records `social_publishes`; 0 denies. Concurrency/crash recovery in 5.5. |
+| `limit.agent_deployments` | growth | 0 | 50 | 200 | 750 | monthly | Meter definition exists but no writer/admission found in Growth API (matches earlier credit coverage audit). Gap. |
+| `limit.public_api_requests` | growth | 1,000 | 10,000 | 50,000 | 250,000 | monthly | Growth public API `beginRequest` calls `requireMeterAvailable` and records usage in outbox. Good base; action/read classification in 5.5. |
+| `limit.agent_count` | agents | 1 | 3 | 10 | 25 | none | No Nexus API route checks agent count. Gap 5.1. |
+| `limit.agent_channels` | agents | 1 | 2 | 5 | 10 | none | No Nexus API route checks channel count. Gap 5.1. |
+| `limit.crawl_pages` | agents | 0 | 100 | 500 | 2,000 | monthly | No crawler/admission check found in this repository. Gap 5.1. |
+| `limit.web_search_monthly` | agents | 0 | 250 | 1,000 | 3,000 | monthly | Cloud search reads `snapshot.meters.web_search?.limit`, but the snapshot maps meter limits from `limit.web_search` while plans publish `limit.web_search_monthly`; the limit is therefore null and monthly search count is not enforced. Also Cloud treats `Number(limit) > 0` as the only guarded case, so 0 would mean no check. Gap 5.2/2.6. |
+| `limit.agency_workspaces` | agency | 1 | 2 | 5 | 20 | none | Enforced in `assertAgencyWorkspaceLimit` when `AGENCY_BILLING_ENFORCEMENT=true`; partner business creation calls it. Enforcement is off by default. Staff seat counting and client portal exclusions not implemented. Gap 5.8. |
+| `limit.agency_agent_commands` | agency | 1,000 | 25,000 | 100,000 | 500,000 | monthly | `assertAgencyBillingAccess` checks the `agency_agent_commands` meter limit, but the helper has no route caller; `recordAgencyAgentCommand` writes an outbox row only when called. Gap 5.8. |
+| `limit.spectra.max_cases_per_run` | spectra | 25 | 100 | 250 | 500 | none | Core maps `limit.spectra.max_cases_per_run` into workspace limits; Spectra store enforces on run/suite creation. Good base; enforcement at worker/target boundary in 5.7. |
+| `limit.spectra.max_concurrent_runs` | spectra | 1 | 4 | 8 | 16 | none | Mapped and enforced in Spectra store active-run admission. Good base; race proof in 5.7. |
+| `limit.spectra.max_runs_per_day` | spectra | 20 | 250 | 1,000 | 2,500 | daily | Mapped and enforced in Spectra store `runsToday` admission. Good base; time-zone/day boundary in 5.7. |
+| `limit.spectra.max_cost_usd` | spectra | 1 | 5 | 15 | 25 | none | Mapped to workspace limits; Spectra store checks spent+reserved before run admission. Worker `chargeTrialWithWallet` treats `runMaxCostUsd=0` as no limit while store treats 0 as a cap; fixed estimates remain in 5.7. |
+
+## Meter and wallet matrix
+
+| Meter key | Product | Credit cost per unit | Actual settlement and gaps |
+| --- | --- | ---: | --- |
+| `agent_ai_cost` | agents | 1 micro-USD per micro-USD | Cloud inference reserves/settles wallet for free-credit/paid tiers with `CLOUD_INFERENCE_MARKUP_BPS` (default 1500 = 15%). Free-tier models use the free provider key without wallet settlement. Settlement failure is logged but not durably retried (5.3). |
+| `agent_web_search_cost` | agents | 1 micro-USD per micro-USD | Cloud search reserves `CLOUD_SEARCH_BASE_COST_MICRO_USD` with markup and settles on success; failure logs without durable retry (5.3). |
+| `agent_tokens` | agents | 0 | Analytics meter; no Cloud settlement event found in this repository. Gap 5.3. |
+| `web_search` | agents | 0 | Cloud search records one usage event after settlement; not atomic with settlement (5.3). |
+| `growth_ai_cost` | growth | 1 micro-USD per micro-USD | Growth forwards managed usage from Agent Server outbox; `requireAiCredit` checks available balance. 15% wallet markup owner decision must be applied/verified in the managed execution path (5.5); old zero-markup docs are superseded. |
+| `growth_agent_tokens` | growth | 0 | Analytics tokens forwarded from Agent Server. |
+| `campaign_recipients` | growth | 0 | Usage event per accepted campaign recipient; count limit is separate. |
+| `social_publishes` | growth | 0 | Usage event per publish; count limit separate. |
+| `agent_deployments` | growth | 0 | No writer found. Gap. |
+| `public_api_requests` | growth | 0 | Usage event per public API request; count limit separate. |
+| `agency_agent_commands` | agency | 0 | Outbox forwarding implemented; route callers for command recording/access checks incomplete. Gap 5.8. |
+| `spectra_ai_cost` | spectra | 1 micro-USD per micro-USD | Spectra worker reserves/settles wallet for managed targets with `SPECTRA_AI_MARKUP_BPS` default 1500; fixture/BYOK/$0 paths release/no-charge. Target/grader split and provenance gaps in 5.6/5.7. |
+
+## Policy matrix
+
+| Policy | Current code/contract behavior | Status / gap |
+| --- | --- | --- |
+| Zero vs unlimited | Published limits use `0` for no allowance. Growth/Agency treat `null` as no cap and `0` as deny any positive use. Cloud search treats `0` as no check (`Number(monthlyLimit) > 0`); Spectra worker treats run cost `0` as no cap while store treats it as a cap. | Standardize in package 2/5; add tests for 0 vs null vs positive. |
+| Trial eligibility | `trialEligibility` looks at `kasitek` subscriptions for the billing account: active trial -> `trial_active`, prior trial -> `trial_used`, paid provider subscription -> `already_subscribed`; one trial per account/platform, not per product. `startTrial` serializes with an advisory lock and assigns `config.trialPlanKey`. | `BILLING_TRIAL_PLANS_JSON` in `.env.example` is not read; `config.ts` reads `BILLING_TRIAL_PLAN_KEY` only; no trial plan is configured in sandbox seed. Trial expiry via `assignPlan(freePlan)` also grants free plan credits again (see credit expiry), which can replenish the free allowance; verify/fix in package 3.2. |
+| Grace | `invoice_payment_failed` sets `past_due` and `grace_ends_at = now()+7 days` (hardcoded). `accessState` returns `grace` until expiry, then `read_only` for `past_due` until worker cancels. Growth denies write capabilities during grace/read_only; Spectra denies grace (requires active/trialing); Nexus `isPaidPlanSnapshot` includes grace and search only checks feature flag, so paid inference/search can continue during grace. | Inconsistent grace behavior and hardcoded 7 days. Decide/implement shared grace policy in package 3.6/5.9. |
+| Effective dates | Plan versions use `effective_from`/`effective_to`; worker activates due scheduled versions. Scheduled downgrade applies at `current_period_end`. `cancel_at_period_end` leaves local status active, but provider `subscription.disable` webhook sets `canceled` immediately; there is no local end-of-period cancellation sweep. | Verify provider cancel/resume timing and effective dates in package 3.5/3.6. |
+| Credit expiry | Plan `PLAN` grants expire at period end; trial grants expire at trial end; seeded `PURCHASE` packs have `expires_in_days=null` (non-expiring); Free starter `PROMOTION` has no end date. Worker `expireCreditGrants` zeroes remaining and writes expiry ledger. Debits drain `PROMOTION`, `TRIAL`, `PLAN`, `PURCHASE` (then expiry, created order). | Plan/trial expiry order and free-credit replenishment on plan reassignment need regression coverage (2.4/3.2). |
+| Refund / dispute | Full subscription refund marks invoice refunded, cancels subscription immediately, revokes unspent plan credits. Full pack refund revokes unspent `PURCHASE` credits and records consumed-credit issue. Partial refund only marks invoice `partially_refunded` and records issue (no credit adjustment/cancellation). Pack dispute revokes unspent purchase credits; subscription dispute records issue only. No credit notes. | Partial refund/proration, subscription dispute and credit-note policy unresolved; package 3.7/4.1–4.2. Do not invent proration rules. |
+| Transcription | Owner decision (2026-01-01): remote/local Ripple voice transcription included in subscription, no AI-wallet charge. Current Ripple `transcribeCaptionDirection` uses configured remote/local transcription without a wallet reservation; caption delegate owns matching config/docs. | Included/no-charge policy recorded; verify implementation/tests in package 5.4 without editing caption-owned files from package 1. |
+| Managed AI markup / BYOK | Owner decision: wallet-funded managed AI 15% markup (1500 bps) across products; BYOK exempt. Cloud default markup 1500 and Spectra default 1500; Ripple caption delegate updates Ripple; old Ripple zero-markup docs are superseded. | Verify each product charges marked-up amount once and BYOK contributes zero in package 5.9/7.2. |
+| Tax | Seeded/sandbox plan and pack versions: `tax_rate_bps=0`, `tax_inclusive=false`; older internal docs describe 15% VAT and VAT-inclusive examples. | Unresolved commercial policy conflict; do not change prices/tax without owner decision. |
+| Spend caps | `billing.spend_caps` supports per-account/product/workspace monthly micro-USD limits and is enforced in credit reservation (see `credits.ts` reserve path, owned by wallet package). Console/Agency surfaces exist. | Verify all wallet-funded product operations pass workspace attribution and enforce caps in 2.5/5.9; non-credit meters are not spend-capped by credits. |
+| Seats / Vessel portal | Growth counts memberships + pending invitations against `platform.limit.seats`; Agency partner workspaces count against `limit.agency_workspaces`. Vessel client portal users are not counted/excluded by a shared seat guard; cross-product member deduplication is not implemented. | Package 2.6/5.8. |
+
+## Baseline failures observed while bringing up package 1
+
+- Ory courier previously targeted host port `4500`, which collides with the
+  Billing API default port; the sandbox moves Billing to `4510` and uses port
+  `4500` for the mail capture bridge, leaving existing Ory config untouched.
+- `products/growth/scripts/node24.sh` did not select Node 24 when a newer
+  `node` earlier on `PATH` shadowed nvm; fixed to prepend the installed nvm v24
+  bin. No product start failures were observed for the services started in this
+  package (identity, Billing API/worker, Mailpit/bridge).
+- Cloud/Nexus and Vessel/Agency product APIs were not started in package 1;
+  their startup validation is covered by focused config tests and existing
+  package commands. Full-stack startup belongs to integration package 7.
