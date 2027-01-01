@@ -3,7 +3,7 @@ import { epochMicros } from '../analytics/facts.js';
 import { ApiError } from '../error.js';
 import * as sql from '../integrations/connection-sql.js';
 import * as permissions from '../integrations/connection-permissions.js';
-import { resourceLimit } from './billing.js';
+import { billingEnforcementEnabled, resourceLimit } from './billing.js';
 import * as analytics from '../integrations/connection-analytics.js';
 import type { Metadata } from '../integrations/provider-permissions.js';
 type State = analytics.ConnectionState;
@@ -71,9 +71,17 @@ function camelRow(row: Record<string, unknown>): ExternalConnection { return Obj
 export function sanitizeConnectionMetadata(metadata: Metadata): Metadata { if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata))
     return metadata; const safe = { ...metadata }; for (const key of ['permissions', 'scope', 'scopes', 'tasks', 'permissionsInspected', 'capabilityChecks', 'tokenType', 'dpopPrivateKey', 'dpopAuthorizationNonce'])
     delete safe[key]; return safe; }
+export async function requireConnectedChannelCapacity(pool: Pool, orgId: string, additional = 1, excludeId: string | null = null): Promise<void> {
+    if (additional <= 0 || !billingEnforcementEnabled()) return;
+    await syncOrgConnections(pool, orgId);
+    const limit = await resourceLimit(pool, orgId, 'limit.connected_channels');
+    if (limit == null) return;
+    const count = Number((await pool.query<{ count: number }>(`SELECT count(*)::int AS count FROM "ExternalConnection" WHERE "orgId"=$1 AND status='CONNECTED'::"ExternalConnectionStatus" AND ($2::text IS NULL OR id<>$2)`, [orgId, excludeId])).rows[0]?.count ?? 0);
+    if (count + additional > limit) throw new ApiError(403, 'forbidden', 'This workspace has reached its connected channel limit');
+}
 export async function listConnections(pool: Pool, orgId: string): Promise<ExternalConnection[]> { await syncOrgConnections(pool, orgId); await permissions.syncPermissionInventory(pool, orgId); return (await pool.query(sql.LIST_CONNECTIONS_0, [orgId])).rows.map(row => { const connection = camelRow(row); connection.permissions = permissions.permissionSnapshots(connection.provider, connection.metadata).map(v => v.definition); connection.metadata = sanitizeConnectionMetadata(connection.metadata); return connection; }); }
 export async function updateStatus(pool: Pool, orgId: string, id: string, status: string, expectedRevision?: string, expectedAgentRevision?: string): Promise<ExternalConnection> { if (!isMutableStatus(status))
-    throw new ApiError(400, 'bad_request', 'Status must be CONNECTED, DISCONNECTED, or REVOKED'); await transaction(pool, async (tx) => { const previous = (await tx.query<{
+    throw new ApiError(400, 'bad_request', 'Status must be CONNECTED, DISCONNECTED, or REVOKED'); if (status === 'CONNECTED') { const existing = (await pool.query<{ status: string }>(`SELECT status::text AS status FROM "ExternalConnection" WHERE id=$1 AND "orgId"=$2 LIMIT 1`, [id, orgId])).rows[0]; if (!existing) throw new ApiError(404, 'not_found', 'Connection not found'); if (existing.status !== 'CONNECTED') await requireConnectedChannelCapacity(pool, orgId, 1, id); } await transaction(pool, async (tx) => { const previous = (await tx.query<{
     status: string;
     updatedAt: Date;
     agentReviewRevision: string;

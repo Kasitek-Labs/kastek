@@ -1,8 +1,16 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { CoreContext } from "../context.js";
 import { extractUser, resolveActiveOrgId } from "../identity/session.js";
 import { requireMember } from "../services/orgs.js";
-import { billingEnforcementEnabled, requireCapability, requireMeterAvailable } from "../services/billing.js";
+import {
+  billingEnforcementEnabled,
+  countAdmissionMetadata,
+  recordMeterUsage,
+  releaseMeterCount,
+  requireCapability,
+  reserveMeterCount,
+} from "../services/billing.js";
 import { ApiError } from "../error.js";
 import * as marketing from "../services/marketing/store.js";
 
@@ -283,10 +291,86 @@ export function registerMarketingRoutes(
   });
   app.post("/api/marketing/occurrences/:id/dispatch", async (request) => {
     const { user, org, role } = await scope(request, context, true, true);
-    if (billingEnforcementEnabled()) {
-      await requireMeterAvailable(context.pool, org, "social_publishes", 1);
+    const occurrenceId = param(request, "id");
+    const reservationKey = `marketing-occurrence:${occurrenceId}:${randomUUID()}`;
+    const usageKey = `marketing-occurrence-publish:${occurrenceId}`;
+    const metadata = {
+      product: "growth",
+      orgId: org,
+      workspaceId: org,
+      source: "marketing_occurrence",
+      occurrenceId,
+      fundingSource: "managed",
+      chargeOwner: "growth",
+    };
+    const reservation = await reserveMeterCount(
+      context.pool,
+      org,
+      "social_publishes",
+      1,
+      { reservationKey, usageKey, metadata },
+    );
+    try {
+      const result = await marketing.dispatchOccurrence(
+        context.pool,
+        org,
+        user.id,
+        role,
+        occurrenceId,
+      );
+      const occurrence = (
+        result as unknown as { occurrence?: { jobs?: unknown } }
+      ).occurrence;
+      const jobs = Array.isArray(occurrence?.jobs) ? occurrence.jobs : [];
+      const published = jobs.some(
+        (job) => (job as { status?: string }).status === "PUBLISHED",
+      );
+      if (published) {
+        const inserted = await recordMeterUsage(
+          context.pool,
+          org,
+          "social_publishes",
+          1,
+          "marketing_occurrence",
+          occurrenceId,
+          usageKey,
+          reservation
+            ? countAdmissionMetadata(metadata, reservationKey)
+            : metadata,
+        );
+        if (!inserted && reservation?.status === "pending") {
+          await releaseMeterCount(
+            context.pool,
+            org,
+            "social_publishes",
+            reservationKey,
+            "already_recorded",
+            request.log,
+          );
+        }
+      } else if (reservation?.status === "pending") {
+        await releaseMeterCount(
+          context.pool,
+          org,
+          "social_publishes",
+          reservationKey,
+          "no_provider_effect",
+          request.log,
+        );
+      }
+      return result;
+    } catch (error) {
+      if (reservation?.status === "pending")
+        await releaseMeterCount(
+          context.pool,
+          org,
+          "social_publishes",
+          reservationKey,
+          "dispatch_failed",
+          request.log,
+        );
+      throw error;
     }
-    return marketing.dispatchOccurrence(context.pool, org, user.id, role, param(request, "id"));
   });
 
   // Delivery jobs

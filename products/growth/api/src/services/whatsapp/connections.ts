@@ -241,8 +241,6 @@ async function connectConnection(
 ) {
   if (!wabaId.trim() || !phoneId.trim() || !token.trim())
     throw bad("WABA ID, phone number ID, and access token are required");
-  const phone = await fetchPhone(token, phoneId, options);
-  const permissions = await inspectedPermissions(token, authMethod, options);
   const owner = (await pool.query(SQL.connect_connection[0], [phoneId])).rows[0]
     ?.orgId;
   if (owner != null && owner !== orgId)
@@ -251,6 +249,10 @@ async function connectConnection(
       "conflict",
       "This WhatsApp number is already connected to another account",
     );
+  if (owner == null)
+    await projection.requireConnectedChannelCapacity(pool, orgId, 1);
+  const phone = await fetchPhone(token, phoneId, options);
+  const permissions = await inspectedPermissions(token, authMethod, options);
   await pool.query(SQL.connect_connection[1], [
     createId(),
     userId,

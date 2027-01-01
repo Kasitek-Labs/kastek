@@ -20,7 +20,11 @@ const FEATURES = [
   "agency.feature.agents",
 ];
 
-function snapshot(product: string, tenantId: string): BillingEntitlementSnapshot {
+function snapshot(
+  product: string,
+  tenantId: string,
+  featureOverrides?: Record<string, boolean>,
+): BillingEntitlementSnapshot {
   const issuedAt = new Date();
   return {
     version: 1,
@@ -56,7 +60,12 @@ function snapshot(product: string, tenantId: string): BillingEntitlementSnapshot
         : tenantId.startsWith("business-denied")
           ? ["feature.agents.manage"]
           : FEATURES
-      ).map((key) => [key, true]),
+      ).map((key) => [
+        key,
+        featureOverrides && key in featureOverrides
+          ? featureOverrides[key] === true
+          : true,
+      ]),
     ),
     limits: {
       "platform.limit.seats": 3,
@@ -133,6 +142,7 @@ export async function startBillingFixture(): Promise<{
     path: string;
     body: Record<string, unknown>;
   }> = [];
+  const featureOverrides = new Map<string, Record<string, boolean>>();
   const server: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const chunks: Buffer[] = [];
@@ -154,7 +164,7 @@ export async function startBillingFixture(): Promise<{
     if (request.method === "GET" && url.pathname === "/internal/entitlements") {
       const product = url.searchParams.get("product") ?? "growth";
       const tenantId = url.searchParams.get("tenantId") ?? "org";
-      const value = snapshot(product, tenantId);
+      const value = snapshot(product, tenantId, featureOverrides.get(tenantId));
       return send({
         snapshot: value,
         token: billingSnapshotToken(value, TEST_SNAPSHOT_SECRET),
@@ -256,7 +266,7 @@ export async function startBillingFixture(): Promise<{
       const meterKey = String(body.meterKey ?? "");
       const quantity = String(body.quantity ?? "1");
       const idempotencyKey = String(body.idempotencyKey ?? "");
-      const value = snapshot("growth", tenantId);
+      const value = snapshot("growth", tenantId, featureOverrides.get(tenantId));
       const meter = value.meters[meterKey];
       if (
         meter?.limit != null &&
@@ -519,7 +529,7 @@ export async function startBillingFixture(): Promise<{
     throw new Error("Billing fixture failed to listen");
   return {
     url: `http://127.0.0.1:${address.port}`,
-    state: { reservations: countReservations, requests },
+    state: { reservations: countReservations, requests, featureOverrides },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

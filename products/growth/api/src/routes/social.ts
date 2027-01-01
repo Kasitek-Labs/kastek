@@ -122,7 +122,10 @@ import * as auth from "../integrations/provider-auth.js";
 import * as batch from "../capabilities/content-batch.js";
 import * as webhooks from "../services/social/webhooks.js";
 import { resolveProductContext } from "../identity/request-context.js";
-import { syncOrgConnections } from "../services/connections.js";
+import {
+  requireConnectedChannelCapacity,
+  syncOrgConnections,
+} from "../services/connections.js";
 import { createId } from "@paralleldrive/cuid2";
 import {
   requiredFormField,
@@ -155,6 +158,8 @@ export function registerSocialRoutes(
       const status = input.status ?? "CONNECTED";
       if (!CHANNEL_STATUSES.includes(status))
         throw bad("Invalid channel status");
+      if (status === "CONNECTED")
+        await requireConnectedChannelCapacity(context.pool, org, 1);
       const channel = await channels.createSocialChannel(
         context.pool,
         user.id,
@@ -192,6 +197,8 @@ export function registerSocialRoutes(
       if (!isValidPlatform(platform)) throw bad("Invalid platform");
       if (!CHANNEL_STATUSES.includes(status))
         throw bad("Invalid channel status");
+      if (status === "CONNECTED" && existing.status !== "CONNECTED")
+        await requireConnectedChannelCapacity(context.pool, org, 1, `ext_${existing.id}`);
       return {
         channel: await channels.updateSocialChannel(
           context.pool,

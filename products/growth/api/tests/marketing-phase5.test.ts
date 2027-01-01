@@ -52,6 +52,8 @@ async function setupSchema(url: string) {
       CREATE TABLE "SocialPostMedia"(id text PRIMARY KEY,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,"assetId" text,"sortOrder" integer DEFAULT 0,"altText" text,metadata jsonb,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "SocialPublishJob"(id text PRIMARY KEY,"userId" text,"orgId" text,"postId" text REFERENCES "SocialPost" ON DELETE CASCADE,"variantId" text,"channelConnectionId" text,platform "SocialPlatform",status "SocialPublishJobStatus" DEFAULT 'PENDING',"scheduledFor" timestamp,"publishedAt" timestamp,"externalPostId" text,"errorMessage" text,metadata jsonb,"deliverySnapshot" jsonb,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "ContentMediaAsset"(id text PRIMARY KEY,"orgId" text,kind text,"mimeType" text,"fileName" text,"byteSize" bigint,width integer,height integer,"durationMs" integer,"processingStatus" text,"scanStatus" text);
+      CREATE TABLE "BillingUsageOutbox"(id text PRIMARY KEY,"orgId" text,"meterKey" text,quantity numeric,"sourceType" text,"sourceId" text,"idempotencyKey" text UNIQUE,metadata jsonb DEFAULT '{}'::jsonb,attempts integer DEFAULT 0,"nextAttemptAt" timestamp DEFAULT NOW(),"deliveredAt" timestamp,"lastError" text,"updatedAt" timestamp DEFAULT NOW(),"createdAt" timestamp DEFAULT NOW());
+      CREATE TABLE "BillingSeatOutbox"(id text PRIMARY KEY,"tenantId" text,"membershipRef" text,action text,status text,role text,"sourceType" text,"sourceId" text,metadata jsonb DEFAULT '{}'::jsonb,revision integer DEFAULT 1,attempts integer DEFAULT 0,"nextAttemptAt" timestamp DEFAULT NOW(),"deliveredAt" timestamp,"lastError" text,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
     `);
     await pool.query(await readFile(MIGRATION, "utf8"));
     return { schema, admin, pool, close };
@@ -900,6 +902,53 @@ test(
         assert.equal(
           (await pool.query('SELECT COUNT(*)::int AS c FROM "MarketingProviderReceipt" WHERE "orgId"=$1', ["meter-at-limit"])).rows[0].c,
           0,
+        );
+        await insertPost(pool, { id: "post-meter-record" });
+        const recordReview = await app.inject({
+          method: "POST",
+          url: "/api/marketing/posts/post-meter-record/reviews",
+          headers: owner,
+          payload: {},
+        });
+        assert.equal(recordReview.statusCode, 201, recordReview.body);
+        assert.equal(
+          (await app.inject({
+            method: "POST",
+            url: `/api/marketing/reviews/${recordReview.json().review.id}/decision`,
+            headers: owner,
+            payload: { decision: "approve" },
+          })).statusCode,
+          200,
+        );
+        const recordScheduled = await app.inject({
+          method: "POST",
+          url: "/api/marketing/posts/post-meter-record/schedule",
+          headers: owner,
+          payload: { scheduledFor: "2030-01-09T12:00:00.000Z" },
+        });
+        assert.equal(recordScheduled.statusCode, 201, recordScheduled.body);
+        const recordOccurrence = recordScheduled.json().occurrence;
+        const recordDispatch = await app.inject({
+          method: "POST",
+          url: `/api/marketing/occurrences/${recordOccurrence.id}/dispatch`,
+          headers: owner,
+        });
+        assert.equal(recordDispatch.statusCode, 200, recordDispatch.body);
+        assert.equal(recordDispatch.json().providerCalls.length, 1);
+        const recordUsage = await pool.query(
+          'SELECT "meterKey","sourceType","metadata" FROM "BillingUsageOutbox" WHERE "idempotencyKey"=$1',
+          [`marketing-occurrence-publish:${recordOccurrence.id}`],
+        );
+        assert.equal(recordUsage.rowCount, 1);
+        assert.equal(recordUsage.rows[0].meterKey, "social_publishes");
+        assert.equal(
+          [...meterBillingFixture.state.reservations.values()].filter(
+            (entry) =>
+              entry.tenantId === "org" &&
+              entry.meterKey === "social_publishes" &&
+              entry.status === "committed",
+          ).length,
+          1,
         );
       } finally {
         if (savedMeterEnv.url === undefined) delete process.env.BILLING_SERVICE_URL;
