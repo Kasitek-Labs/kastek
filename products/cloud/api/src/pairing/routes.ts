@@ -724,6 +724,9 @@ export function registerNexusPairingRoutes(
       host,
       channel: "direct",
       jkt: proof.jkt,
+      store,
+      config,
+      billing,
     });
     await store.recordAudit({
       workspaceId,

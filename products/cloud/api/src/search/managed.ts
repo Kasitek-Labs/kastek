@@ -122,6 +122,8 @@ async function agentServerJson(
     method: string;
     url: string;
     body?: string;
+    config: CloudConfig;
+    billing?: CloudBillingClient | null;
   },
 ): Promise<{ response: Response; payload: unknown }> {
   const { response } = await agentServerRequest(fetchImpl, tokens, store, {
@@ -137,6 +139,8 @@ async function agentServerJson(
     ...(input.body !== undefined ? { body: input.body } : {}),
     signal: AbortSignal.timeout(10_000),
     redirect: "error",
+    config: input.config,
+    ...(input.billing !== undefined ? { billing: input.billing } : {}),
   });
   const payload = await readJson(response);
   return { response, payload };
@@ -212,6 +216,8 @@ export async function provisionManagedSearchOnHost(input: {
       host,
       method: "GET",
       url: `${endpoint}/v1/capabilities`,
+      config,
+      billing,
     });
     if (!capabilities.response.ok) {
       throw agentError(capabilities.response, capabilities.payload, "HOST_UNREACHABLE");
@@ -240,6 +246,8 @@ export async function provisionManagedSearchOnHost(input: {
       host,
       method: "GET",
       url: `${endpoint}/v1/web-search`,
+      config,
+      billing,
     });
     if (!current.response.ok) {
       throw agentError(current.response, current.payload, "WEB_SEARCH_UNAVAILABLE");
@@ -278,6 +286,8 @@ export async function provisionManagedSearchOnHost(input: {
         host,
         method: "PUT",
         url: `${endpoint}/v1/web-search`,
+        config,
+        billing,
         body: JSON.stringify({
           provider: MANAGED_SEARCH_PROVIDER,
           apiKey: created.token,
@@ -365,12 +375,13 @@ export async function revokeManagedSearchOnHost(input: {
   store: CloudStore;
   tokens: CloudTokenAuthority;
   fetchImpl: FetchLike;
+  billing?: CloudBillingClient | null;
   account: CloudAccount;
   workspace: CloudWorkspace;
   workspaceId: string;
   host: HostRecord;
 }): Promise<{ ok: true; revokedGrants: number; remoteRemoved?: boolean }> {
-  const { store, tokens, fetchImpl, account, workspace, workspaceId, host } = input;
+  const { config, store, tokens, fetchImpl, billing, account, workspace, workspaceId, host } = input;
   return store.withWorkspaceHostLock(workspaceId, host.id, async () => {
     let remoteRemoved: boolean | undefined;
     if (
@@ -387,6 +398,8 @@ export async function revokeManagedSearchOnHost(input: {
           host,
           method: "DELETE",
           url: `${endpoint}/v1/web-search/credentials/${MANAGED_SEARCH_PROVIDER}`,
+          config,
+          billing,
         });
         remoteRemoved = response.ok;
       } catch {

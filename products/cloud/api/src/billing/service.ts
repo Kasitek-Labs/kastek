@@ -27,12 +27,12 @@ export function billingHttpError(error: unknown): CloudHttpError {
   return new CloudHttpError(503, "BILLING_UNAVAILABLE", "Billing service is unavailable");
 }
 
-async function ensureWorkspaceBillingAccount(
+async function ensureWorkspaceBillingAccountSigned(
   store: CloudStore,
   billing: CloudBillingClient,
   workspaceId: string,
   payerOrganizationId?: string,
-): Promise<BillingEntitlementSnapshot> {
+): Promise<{ snapshot: BillingEntitlementSnapshot; token: string }> {
   const contact = await store.getWorkspaceBillingContact(workspaceId);
   if (!contact)
     throw new CloudHttpError(
@@ -49,7 +49,7 @@ async function ensureWorkspaceBillingAccount(
       ...(contact.ownerSubject ? { ownerSubject: contact.ownerSubject } : {}),
       ...(payerOrganizationId ? { payerOrganizationId } : {}),
     });
-    return await billing.snapshot(workspaceId, true);
+    return await billing.signedSnapshot(workspaceId, true);
   } catch (error) {
     throw billingHttpError(error);
   }
@@ -71,18 +71,38 @@ export async function loadWorkspaceBilling(
   workspaceId: string,
   options: { forceFresh?: boolean; config?: CloudConfig } = {},
 ): Promise<BillingEntitlementSnapshot> {
+  return (
+    await loadWorkspaceBillingSigned(store, billing, workspaceId, options)
+  ).snapshot;
+}
+
+/**
+ * Same resolution as loadWorkspaceBilling, returning the raw signed snapshot
+ * token for server-to-server consumers that need the signed product snapshot.
+ */
+export async function loadWorkspaceBillingSigned(
+  store: CloudStore,
+  billing: CloudBillingClient,
+  workspaceId: string,
+  options: { forceFresh?: boolean; config?: CloudConfig } = {},
+): Promise<{ snapshot: BillingEntitlementSnapshot; token: string }> {
   if (options.config?.core) {
     const link = await store.getWorkspaceOrganization(workspaceId);
     assertNexusManagedAdmission(options.config, link);
-    return ensureWorkspaceBillingAccount(store, billing, workspaceId, link!.organizationId);
+    return ensureWorkspaceBillingAccountSigned(
+      store,
+      billing,
+      workspaceId,
+      link!.organizationId,
+    );
   }
   try {
-    return await billing.snapshot(workspaceId, options.forceFresh ?? false);
+    return await billing.signedSnapshot(workspaceId, options.forceFresh ?? false);
   } catch (error) {
     if (!(error instanceof BillingRequestError) || error.status !== 404)
       throw billingHttpError(error);
   }
-  return ensureWorkspaceBillingAccount(store, billing, workspaceId);
+  return ensureWorkspaceBillingAccountSigned(store, billing, workspaceId);
 }
 
 export function isPaidPlanSnapshot(snapshot: BillingEntitlementSnapshot): boolean {

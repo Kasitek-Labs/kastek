@@ -9,6 +9,7 @@ import { registerHostRoutes } from "./hosts/routes.js";
 import { registerHostProxyRoutes } from "./hosts/proxy.js";
 import { registerDeploymentRoutes } from "./deployments/routes.js";
 import { registerEntitlementRoutes } from "./entitlements/routes.js";
+import { registerPairedEntitlementRoutes } from "./entitlements/server.js";
 import { registerUsageRoutes } from "./usage/routes.js";
 import { registerInferenceRoutes } from "./inference/routes.js";
 import { registerNexusPairingRoutes } from "./pairing/routes.js";
@@ -112,11 +113,12 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
       ? createCloudBillingClient(config)
       : options.billingClient;
   registerHostRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
-  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl, tokens });
+  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
   registerNexusPairingRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
   registerNexusEnrollmentRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
   registerDeploymentRoutes(app, { store, principalFor });
-  registerEntitlementRoutes(app, { config, store, principalFor });
+  registerEntitlementRoutes(app, { config, store, principalFor, billing });
+  registerPairedEntitlementRoutes(app, { config, store, tokens, billing });
   registerUsageRoutes(app, { store, principalFor });
   registerBillingRoutes(app, { config, store, principalFor, billing });
   registerInferenceRoutes(app, { config, store, principalFor, fetchImpl, billing });

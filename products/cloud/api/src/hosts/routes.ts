@@ -264,6 +264,8 @@ export function registerHostRoutes(
             url: `${host.endpointUrl}/v1/capabilities`,
             headers: { accept: "application/json" },
             signal: AbortSignal.timeout(8_000),
+            config,
+            billing,
           });
           if (response.status === 401) {
             verification = { ...verificationFailure("unauthorized", "Server rejected the delegated token"), checkedAt };
@@ -349,6 +351,8 @@ export function registerHostRoutes(
           url: `${host.endpointUrl}/v1/workspace/agents?limit=250`,
           headers: { accept: "application/json" },
           signal: AbortSignal.timeout(10_000),
+          config,
+          billing,
         });
         if (!response.ok) {
           throw new Error(`Agent Server returned HTTP ${response.status}`);
@@ -450,6 +454,7 @@ export function registerHostRoutes(
         store,
         tokens,
         fetchImpl,
+        billing,
         account,
         workspace,
         workspaceId,

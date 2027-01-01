@@ -4,9 +4,18 @@ import type {
   CloudWorkspaceRole,
 } from "@kasitek-labs/contracts";
 import type { CloudStore, HostRecord } from "../store/types.js";
+import type { CloudConfig } from "../config.js";
 import { CloudHttpError } from "../http/errors.js";
 import { NotFoundError } from "../store/errors.js";
 import type { FetchLike } from "../hosts/verify.js";
+import {
+  BillingRequestError,
+  type CloudBillingClient,
+} from "../billing/client.js";
+import {
+  billingHttpError,
+  loadWorkspaceBilling,
+} from "../billing/service.js";
 import {
   NEXUS_PRODUCT,
   PAIRING_TOKEN_TTL_SECONDS,
@@ -53,6 +62,65 @@ export interface IssuedDelegatedToken {
   permissions: string[];
 }
 
+/**
+ * Admits the workspace member's shared organization seat before delegated
+ * access is issued. Existing members keep access after a downgrade because
+ * Billing admits the same membership reference idempotently; new members are
+ * rejected when the current plan's shared seat cap is full.
+ */
+export async function admitWorkspaceMemberSeat(input: {
+  store: CloudStore;
+  config: CloudConfig;
+  billing: CloudBillingClient;
+  account: CloudAccount;
+  workspace: CloudWorkspace;
+}): Promise<void> {
+  const { store, config, billing, account, workspace } = input;
+  const identity = await store.getAccountIdentity(account.id);
+  const admission = {
+    tenantId: workspace.id,
+    membershipRef: `nexus:workspace-member:${workspace.id}:${account.id}`,
+    identity: {
+      ...(identity ? { issuer: identity.issuer, subject: identity.subject } : {}),
+      email: account.email,
+    },
+    status: "active" as const,
+    role: workspace.role,
+    metadata: {
+      product: "agents",
+      workspaceId: workspace.id,
+      accountId: account.id,
+    },
+  };
+  let result;
+  try {
+    result = await billing.admitSeat(admission);
+  } catch (error) {
+    if (error instanceof BillingRequestError && error.status === 404) {
+      try {
+        await loadWorkspaceBilling(store, billing, workspace.id, { config });
+      } catch (linkError) {
+        throw billingHttpError(linkError);
+      }
+      try {
+        result = await billing.admitSeat(admission);
+      } catch (retryError) {
+        throw billingHttpError(retryError);
+      }
+    } else {
+      throw billingHttpError(error);
+    }
+  }
+  if (!result.admitted) {
+    throw new CloudHttpError(
+      403,
+      "BILLING_LIMIT_REACHED",
+      `This plan allows up to ${result.limit ?? "0"} organization seats`,
+      { details: { used: result.used, limit: result.limit, remaining: result.remaining } },
+    );
+  }
+}
+
 export async function issueDelegatedAccessToken(
   tokens: CloudTokenAuthority,
   input: {
@@ -61,6 +129,9 @@ export async function issueDelegatedAccessToken(
     host: HostRecord;
     channel: "direct" | "gateway";
     jkt: string;
+    store?: CloudStore;
+    config?: CloudConfig;
+    billing?: CloudBillingClient | null;
   },
 ): Promise<IssuedDelegatedToken> {
   const { account, workspace, host, channel, jkt } = input;
@@ -72,6 +143,15 @@ export async function issueDelegatedAccessToken(
       "NO_PAIRING_PERMISSIONS",
       "This workspace role has no permissions within the server's local ceiling",
     );
+  }
+  if (input.billing && input.store && input.config) {
+    await admitWorkspaceMemberSeat({
+      store: input.store,
+      config: input.config,
+      billing: input.billing,
+      account,
+      workspace,
+    });
   }
   const signed = await tokens.sign(
     {
@@ -139,6 +219,8 @@ export async function agentServerRequest(
     body?: BodyInit;
     signal?: AbortSignal;
     redirect?: RequestRedirect;
+    config?: CloudConfig;
+    billing?: CloudBillingClient | null;
   },
 ): Promise<{ response: Response; token: string; expiresAt: string }> {
   // Re-read live membership and role before every delegated token issuance.
@@ -150,6 +232,9 @@ export async function agentServerRequest(
     host: input.host,
     channel: "gateway",
     jkt: tokens.gatewayDpopJkt,
+    store,
+    ...(input.config ? { config: input.config } : {}),
+    ...(input.billing !== undefined ? { billing: input.billing } : {}),
   });
   const headers = new Headers(input.headers);
   const proof = await tokens.createGatewayDpopProof({

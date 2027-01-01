@@ -9,6 +9,7 @@ import { NotFoundError } from "../store/errors.js";
 import { hostVisibleTo, requestDeviceId } from "./routes.js";
 import { validateEndpointForRouting, type FetchLike } from "./verify.js";
 import type { CloudTokenAuthority } from "../pairing/tokens.js";
+import type { CloudBillingClient } from "../billing/client.js";
 import { agentServerRequest, liveWorkspace, requireActivePairedHost } from "../pairing/delegation.js";
 
 const FORWARD_REQUEST_HEADERS = [
@@ -90,9 +91,10 @@ export function registerHostProxyRoutes(
     principalFor: PrincipalResolver;
     fetchImpl: FetchLike;
     tokens: CloudTokenAuthority;
+    billing?: CloudBillingClient | null;
   },
 ): void {
-  const { store, principalFor, fetchImpl, tokens } = options;
+  const { config, store, principalFor, fetchImpl, tokens, billing } = options;
 
   app.all("/api/v1/workspaces/:workspaceId/hosts/:hostId/server/*", async (request, reply) => {
     const account = await principalFor(request);
@@ -181,6 +183,8 @@ export function registerHostProxyRoutes(
         ...(body !== undefined ? { body } : {}),
         signal,
         redirect: "error",
+        config,
+        billing,
       });
       upstream = result.response;
     } catch (error) {

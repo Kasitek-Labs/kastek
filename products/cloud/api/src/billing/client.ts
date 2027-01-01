@@ -26,6 +26,10 @@ import type {
   BillingEntitlementSnapshot,
   BillingInvoiceSummary,
   BillingPlanSummary,
+  BillingSeatAdmissionInput,
+  BillingSeatAdmissionResult,
+  BillingSeatReleaseInput,
+  BillingSeatReleaseResult,
   BillingUsageEventInput,
   BillingUsageEventResult,
 } from "@kasitek-labs/contracts";
@@ -38,6 +42,10 @@ import type { CloudConfig } from "../config.js";
  */
 export interface CloudBillingClient {
   snapshot(tenantId: string, force?: boolean): Promise<BillingEntitlementSnapshot>;
+  signedSnapshot(
+    tenantId: string,
+    force?: boolean,
+  ): Promise<{ snapshot: BillingEntitlementSnapshot; token: string }>;
   invalidate(tenantId: string): void;
   ensureAccount(
     input: Omit<BillingAccountEnsureInput, "product">,
@@ -93,6 +101,12 @@ export interface CloudBillingClient {
   releaseCount(
     input: Omit<BillingCountReleaseInput, "product">,
   ): Promise<BillingCountReleaseResult>;
+  admitSeat(
+    input: Omit<BillingSeatAdmissionInput, "product">,
+  ): Promise<BillingSeatAdmissionResult>;
+  releaseSeat(
+    input: Omit<BillingSeatReleaseInput, "product">,
+  ): Promise<BillingSeatReleaseResult>;
 }
 
 export function createCloudBillingClient(
