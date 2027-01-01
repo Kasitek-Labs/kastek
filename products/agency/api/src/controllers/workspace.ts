@@ -10,10 +10,17 @@ import { transaction } from "../db.js";
 import { bad, forbidden, missing } from "../error.js";
 import * as middleware from "../middleware.js";
 import { issueAdminInvite } from "./admin-invites.js";
+import { agencyStaffMembershipRef } from "../capabilities/billing.js";
 import {
-  admitAgencyStaffSeat,
-  releaseAgencyStaffSeat,
-} from "../capabilities/billing.js";
+  admitAgencyStaffSeatTx,
+  assertAgencySeatOutcome,
+  cancelAgencySeatAdmission,
+  compensateAgencySeatAdmission,
+  enqueueAgencySeatRelease,
+  processAgencySeatOutbox,
+  restoreAgencySeatPending,
+  settleAgencyStaffSeat,
+} from "../capabilities/seat-sync.js";
 export const asciiLower = (s: string) =>
   s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 export function hostedWorkspaceDomain(slug: string, base: string | null) {
@@ -156,32 +163,111 @@ export async function addStaff(
   } else {
     userId = createId();
   }
-  await admitAgencyStaffSeat(context, {
-    workspaceId: access.workspace_id,
-    tenantUserId: userId,
-    email,
-    status: "pending",
-    role,
+  const previous = existing
+    ? (
+        await context.pool.query<{
+          status: string;
+          password_hash: string | null;
+          name: string | null;
+        }>(
+          `SELECT status,password_hash,name FROM tenant_users WHERE id=$1 AND workspace_id=$2`,
+          [userId, access.workspace_id],
+        )
+      ).rows[0] ?? null
+    : null;
+  const previousRoles = existing
+    ? (
+        await context.pool.query<{ role: string }>(
+          `SELECT role FROM tenant_user_roles WHERE tenant_user_id=$1`,
+          [userId],
+        )
+      ).rows.map((row) => row.role)
+    : [];
+  await transaction(context.pool, async (tx) => {
+    if (existing) {
+      await tx.query(
+        `UPDATE tenant_users SET name=COALESCE($1,name),password_hash=$2,status='pending',updated_at=NOW() WHERE id=$3 AND workspace_id=$4`,
+        [name, password, userId, access.workspace_id],
+      );
+      await tx.query(
+        `DELETE FROM tenant_user_roles WHERE tenant_user_id=$1`,
+        [userId],
+      );
+    } else {
+      await tx.query(
+        `INSERT INTO tenant_users(id,workspace_id,email,password_hash,name,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,'pending',NOW(),NOW())`,
+        [userId, access.workspace_id, email, password, name],
+      );
+    }
+    await tx.query(
+      `INSERT INTO tenant_user_roles(tenant_user_id,role,created_at) VALUES($1,$2,NOW()) ON CONFLICT DO NOTHING`,
+      [userId, role],
+    );
+    await admitAgencyStaffSeatTx(context, tx, {
+      workspaceId: access.workspace_id,
+      tenantUserId: userId,
+      status: "pending",
+      role,
+    });
   });
-  if (existing) {
-    await context.pool.query(
-      `UPDATE tenant_users SET name=COALESCE($1,name),password_hash=$2,status='pending',updated_at=NOW() WHERE id=$3 AND workspace_id=$4`,
-      [name, password, userId, access.workspace_id],
-    );
-    await context.pool.query(
-      `DELETE FROM tenant_user_roles WHERE tenant_user_id=$1`,
-      [userId],
-    );
-  } else {
-    await context.pool.query(
-      `INSERT INTO tenant_users(id,workspace_id,email,password_hash,name,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,'pending',NOW(),NOW())`,
-      [userId, access.workspace_id, email, password, name],
-    );
-  }
-  await context.pool.query(
-    `INSERT INTO tenant_user_roles(tenant_user_id,role,created_at) VALUES($1,$2,NOW())`,
-    [userId, role],
+  const outcome = await settleAgencyStaffSeat(
+    context,
+    access.workspace_id,
+    userId,
   );
+  if (outcome.state !== "admitted" && outcome.state !== "noop") {
+    await transaction(context.pool, async (tx) => {
+      if (existing && previous) {
+        await tx.query(
+          `UPDATE tenant_users SET status=$1,password_hash=$2,name=$3,updated_at=NOW() WHERE id=$4 AND workspace_id=$5`,
+          [
+            previous.status,
+            previous.password_hash,
+            previous.name,
+            userId,
+            access.workspace_id,
+          ],
+        );
+        await tx.query(
+          `DELETE FROM tenant_user_roles WHERE tenant_user_id=$1`,
+          [userId],
+        );
+        for (const previousRole of previousRoles)
+          await tx.query(
+            `INSERT INTO tenant_user_roles(tenant_user_id,role,created_at) VALUES($1,$2,NOW()) ON CONFLICT DO NOTHING`,
+            [userId, previousRole],
+          );
+      } else {
+        await tx.query(
+          `DELETE FROM tenant_users WHERE id=$1 AND workspace_id=$2`,
+          [userId, access.workspace_id],
+        );
+      }
+    }).catch(() => undefined);
+    if (existing && previous?.status === "pending") {
+      await restoreAgencySeatPending(
+        context,
+        access.workspace_id,
+        agencyStaffMembershipRef(access.workspace_id, userId),
+        userId,
+        previousRoles[0] ?? null,
+      ).catch(() => undefined);
+    } else if (outcome.state === "limit_exceeded")
+      await cancelAgencySeatAdmission(
+        context,
+        access.workspace_id,
+        agencyStaffMembershipRef(access.workspace_id, userId),
+        "admission_rejected",
+      ).catch(() => undefined);
+    else
+      await compensateAgencySeatAdmission(
+        context,
+        access.workspace_id,
+        agencyStaffMembershipRef(access.workspace_id, userId),
+        "admission_failed",
+      ).catch(() => undefined);
+    assertAgencySeatOutcome(outcome);
+  }
   const workspace =
     (
       await context.pool.query(
@@ -189,14 +275,66 @@ export async function addStaff(
         [access.workspace_id],
       )
     ).rows[0]?.display_name ?? access.workspace_slug;
-  const issued = await issueAdminInvite(
-    context,
-    access.workspace_id,
-    access.workspace_slug,
-    workspace,
-    userId,
-    email,
-  );
+  let issued;
+  try {
+    issued = await issueAdminInvite(
+      context,
+      access.workspace_id,
+      access.workspace_slug,
+      workspace,
+      userId,
+      email,
+    );
+  } catch (error) {
+    await transaction(context.pool, async (tx) => {
+      if (existing && previous) {
+        await tx.query(
+          `UPDATE tenant_users SET status=$1,password_hash=$2,name=$3,updated_at=NOW() WHERE id=$4 AND workspace_id=$5`,
+          [
+            previous.status,
+            previous.password_hash,
+            previous.name,
+            userId,
+            access.workspace_id,
+          ],
+        );
+        await tx.query(
+          `DELETE FROM tenant_user_roles WHERE tenant_user_id=$1`,
+          [userId],
+        );
+        for (const previousRole of previousRoles)
+          await tx.query(
+            `INSERT INTO tenant_user_roles(tenant_user_id,role,created_at) VALUES($1,$2,NOW()) ON CONFLICT DO NOTHING`,
+            [userId, previousRole],
+          );
+      } else {
+        await tx.query(
+          `DELETE FROM tenant_users WHERE id=$1 AND workspace_id=$2`,
+          [userId, access.workspace_id],
+        );
+      }
+    }).catch(() => undefined);
+    await context.pool
+      .query(`DELETE FROM tenant_user_invites WHERE tenant_user_id=$1`, [userId])
+      .catch(() => undefined);
+    if (existing && previous?.status === "pending") {
+      await restoreAgencySeatPending(
+        context,
+        access.workspace_id,
+        agencyStaffMembershipRef(access.workspace_id, userId),
+        userId,
+        previousRoles[0] ?? null,
+      ).catch(() => undefined);
+    } else {
+      await compensateAgencySeatAdmission(
+        context,
+        access.workspace_id,
+        agencyStaffMembershipRef(access.workspace_id, userId),
+        "local_write_failed",
+      ).catch(() => undefined);
+    }
+    throw error;
+  }
   const invite = {
     activationUrl: issued.activation_url,
     portalUrl: issued.portal_url,
@@ -231,16 +369,26 @@ export async function removeStaff(
   ).rows[0];
   if (target.is_owner || target.is_primary_partner)
     throw bad("owner access must be transferred before this account can be removed");
-  if (
-    !(
-      await context.pool.query(
-        `DELETE FROM tenant_users WHERE id=$1 AND workspace_id=$2 RETURNING id`,
-        [userId, workspaceId],
-      )
-    ).rows[0]
-  )
-    throw missing("staff user not found");
-  await releaseAgencyStaffSeat(context, workspaceId, userId, "staff_removed");
+  await transaction(context.pool, async (tx) => {
+    if (
+      !(
+        await tx.query(
+          `DELETE FROM tenant_users WHERE id=$1 AND workspace_id=$2 RETURNING id`,
+          [userId, workspaceId],
+        )
+      ).rows[0]
+    )
+      throw missing("staff user not found");
+    await enqueueAgencySeatRelease(context, tx, {
+      tenantId: workspaceId,
+      membershipRef: agencyStaffMembershipRef(workspaceId, userId),
+      reason: "staff_removed",
+      sourceId: userId,
+    });
+  });
+  await processAgencySeatOutbox(context, {
+    membershipRef: agencyStaffMembershipRef(workspaceId, userId),
+  }).catch(() => undefined);
   return { deleted: true };
 }
 const domainSelect = `SELECT id,domain,is_primary,dns_status,verified_at,created_at FROM workspace_domains`;

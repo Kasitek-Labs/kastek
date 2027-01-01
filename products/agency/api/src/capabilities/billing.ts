@@ -78,7 +78,15 @@ export async function ensureAgencyBillingAccount(
 ): Promise<void> {
   const client = agencyBillingClient(context);
   if (!client) throw new TenantError(503, "Customer billing is not configured");
-  const partner = await resolveAgencyWorkspacePartner(context.pool, workspaceId);
+  await ensureAgencyWorkspaceBillingAccount(context.pool, client, workspaceId);
+}
+
+export async function ensureAgencyWorkspaceBillingAccount(
+  pool: TenantContext["pool"],
+  client: BillingClient,
+  workspaceId: string,
+): Promise<void> {
+  const partner = await resolveAgencyWorkspacePartner(pool, workspaceId);
   if (partner) {
     const email = partner.email.trim();
     if (!email)
@@ -93,7 +101,7 @@ export async function ensureAgencyBillingAccount(
     });
     return;
   }
-  const row = await context.pool.query<{
+  const row = await pool.query<{
     display_name: string;
     email: string | null;
     issuer: string | null;
@@ -198,116 +206,6 @@ export function agencyStaffMembershipRef(
   tenantUserId: string,
 ): string {
   return `agency:staff:${workspaceId}:${tenantUserId}`;
-}
-
-export async function agencyStaffSeatIdentity(
-  pool: TenantContext["pool"],
-  workspaceId: string,
-  tenantUserId: string,
-  email: string,
-): Promise<BillingSeatIdentity> {
-  const normalizedEmail = email.trim().toLowerCase();
-  const partner = await pool.query<{ issuer: string; subject: string }>(
-    `SELECT p.issuer, p.subject
-       FROM agency_partner_memberships m
-       JOIN agency_partners p ON p.id=m.partner_id
-      WHERE m.workspace_id=$1 AND m.tenant_user_id=$2
-      LIMIT 1`,
-    [workspaceId, tenantUserId],
-  );
-  if (partner.rows[0])
-    return {
-      issuer: partner.rows[0].issuer,
-      subject: partner.rows[0].subject,
-      email: normalizedEmail,
-    };
-  return { email: normalizedEmail };
-}
-
-export async function admitAgencyStaffSeat(
-  context: TenantContext,
-  input: {
-    workspaceId: string;
-    tenantUserId: string;
-    email: string;
-    status: "active" | "pending";
-    role?: string | null;
-    identity?: BillingSeatIdentity;
-    /** Partner-owned tenant used before the workspace link is created. */
-    partner?: AgencyWorkspacePartner;
-  },
-): Promise<void> {
-  if (!context.config.billing_enforcement) return;
-  const client = agencyBillingClient(context);
-  if (!client) return;
-  try {
-    if (input.partner)
-      await ensureAgencyPartnerBillingAccount(
-        context,
-        input.partner,
-        input.partner.id,
-      );
-    else await ensureAgencyBillingAccount(context, input.workspaceId);
-    const identity =
-      input.identity ??
-      (await agencyStaffSeatIdentity(
-        context.pool,
-        input.workspaceId,
-        input.tenantUserId,
-        input.email,
-      ));
-    const result = await client.admitSeat({
-      tenantId: input.partner ? input.partner.id : input.workspaceId,
-      membershipRef: agencyStaffMembershipRef(
-        input.workspaceId,
-        input.tenantUserId,
-      ),
-      identity,
-      status: input.status,
-      role: input.role ?? null,
-      metadata: {
-        workspaceId: input.workspaceId,
-        tenantUserId: input.tenantUserId,
-      },
-    });
-    if (!result.admitted)
-      throw new TenantError(
-        403,
-        `This KasiTek plan allows up to ${result.limit ?? 0} organization seats`,
-      );
-  } catch (error) {
-    if (error instanceof TenantError) throw error;
-    if (error instanceof BillingRequestError && error.status === 403)
-      throw new TenantError(403, error.message);
-    throw new TenantError(
-      503,
-      error instanceof Error ? error.message : "Billing service is unavailable",
-    );
-  }
-}
-
-export async function releaseAgencyStaffSeat(
-  context: TenantContext,
-  workspaceId: string,
-  tenantUserId: string,
-  reason: string,
-): Promise<void> {
-  if (!context.config.billing_enforcement) return;
-  const client = agencyBillingClient(context);
-  if (!client) return;
-  try {
-    await client.releaseSeat({
-      tenantId: workspaceId,
-      membershipRef: agencyStaffMembershipRef(workspaceId, tenantUserId),
-      reason,
-    });
-  } catch (error) {
-    if (error instanceof BillingRequestError && error.status === 404) return;
-    throw new TenantError(
-      503,
-      error instanceof Error ? error.message : "Billing service is unavailable",
-    );
-  }
 }
 
 export async function assertAgencyBillingAccess(

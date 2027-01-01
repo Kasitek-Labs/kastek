@@ -6,10 +6,17 @@ import { transaction } from '../db.js';
 import { TenantError, bad, forbidden, missing } from '../error.js';
 import { createWorkspaceBase } from '../workspace-provisioning.js';
 import {
-  admitAgencyStaffSeat,
+  agencyStaffMembershipRef,
   assertAgencyFeature,
   assertAgencyWorkspaceLimit,
 } from '../capabilities/billing.js';
+import {
+  admitAgencyStaffSeatTx,
+  assertAgencySeatOutcome,
+  cancelAgencySeatAdmission,
+  compensateAgencySeatAdmission,
+  settleAgencyStaffSeat,
+} from '../capabilities/seat-sync.js';
 import {
   requireAgencyPartner,
   requirePartnerSameOrigin,
@@ -131,7 +138,7 @@ async function createBusiness(
   const base = slugBase(name);
   const fingerprint = requestFingerprint(name, reportingTimezone, initialPrimaryColor);
   const time = new Date();
-  return transaction(context.pool, async (tx) => {
+  const result = await transaction(context.pool, async (tx) => {
     const account = (await tx.query(
       "SELECT status FROM agency_partners WHERE id=$1 FOR UPDATE",
       [partner.id],
@@ -181,19 +188,6 @@ async function createBusiness(
       if (inserted) break;
       if (attempt === 5) throw new TenantError(409, 'unable to reserve a business URL');
     }
-    await admitAgencyStaffSeat(context, {
-      workspaceId,
-      tenantUserId: ownerUserId,
-      email: partner.email,
-      status: 'active',
-      role: 'owner',
-      identity: {
-        issuer: partner.issuer,
-        subject: partner.subject,
-        email: partner.email.trim().toLowerCase(),
-      },
-      partner,
-    });
     await tx.query(
       `INSERT INTO tenant_users(id,workspace_id,email,password_hash,name,status,created_at,updated_at)
        VALUES($1,$2,$3,NULL,$4,'active',NOW(),NOW())`,
@@ -218,6 +212,13 @@ async function createBusiness(
        VALUES($1,$2,'agency_partner',$3,'business.created','workspace',$4,$5,NOW())`,
       [createId(), workspaceId, partner.id, workspaceId, JSON.stringify({ slug })],
     );
+    await admitAgencyStaffSeatTx(context, tx, {
+      workspaceId,
+      tenantUserId: ownerUserId,
+      status: 'active',
+      role: 'owner',
+      metadata: { partnerId: partner.id },
+    });
     return {
       row: {
         id: workspaceId,
@@ -230,8 +231,35 @@ async function createBusiness(
         logo_url: null,
       },
       replayed: false,
+      ownerUserId,
     };
   });
+  if (!result.replayed) {
+    const outcome = await settleAgencyStaffSeat(
+      context,
+      String(result.row.id),
+      result.ownerUserId!,
+    );
+    if (outcome.state !== 'admitted' && outcome.state !== 'noop') {
+      await context.pool.query('DELETE FROM workspaces WHERE id=$1', [result.row.id]).catch(() => undefined);
+      if (outcome.state === 'limit_exceeded')
+        await cancelAgencySeatAdmission(
+          context,
+          String(result.row.id),
+          agencyStaffMembershipRef(String(result.row.id), result.ownerUserId!),
+          'admission_rejected',
+        ).catch(() => undefined);
+      else
+        await compensateAgencySeatAdmission(
+          context,
+          String(result.row.id),
+          agencyStaffMembershipRef(String(result.row.id), result.ownerUserId!),
+          'admission_failed',
+        ).catch(() => undefined);
+      assertAgencySeatOutcome(outcome);
+    }
+  }
+  return { row: result.row, replayed: result.replayed };
 }
 
 function businessView(row: Record<string, unknown>) {

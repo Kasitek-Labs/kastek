@@ -15,6 +15,10 @@ import { registerClientPortalRoutes } from "../src/controllers/client-portal.js"
 import { registerAgentsRoutes } from "../src/controllers/agents.js";
 import { registerBillingRoutes } from "../src/controllers/billing.js";
 import { registerAdminInvitesRoutes } from "../src/controllers/admin-invites.js";
+import {
+  processAgencySeatOutbox,
+  reconcileAgencySeats,
+} from "../src/capabilities/seat-sync.js";
 
 const BILLING_SECRET = "agency-seat-feature-billing-secret-000000000000";
 const SNAPSHOT_SECRET = "agency-seat-feature-snapshot-secret-00000000000";
@@ -47,6 +51,8 @@ async function billingServer(options: {
     releaseCalls: [] as Array<Record<string, unknown>>,
     ensureCalls: [] as Array<Record<string, unknown>>,
     entitlementCalls: [] as string[],
+    failAdmit: false,
+    failRelease: false,
   };
   const holderKey = (identity: Record<string, unknown>) =>
     identity.issuer && identity.subject
@@ -116,6 +122,7 @@ async function billingServer(options: {
       });
     }
     if (request.method === "POST" && url.pathname === "/internal/seats/admit") {
+      if (state.failAdmit) return send({ error: "billing service unavailable" }, 503);
       state.admitCalls.push(body);
       const tenantId = String(body.tenantId ?? "");
       const membershipRef = String(body.membershipRef ?? "");
@@ -196,6 +203,7 @@ async function billingServer(options: {
       });
     }
     if (request.method === "POST" && url.pathname === "/internal/seats/release") {
+      if (state.failRelease) return send({ error: "billing service unavailable" }, 503);
       state.releaseCalls.push(body);
       const tenantId = String(body.tenantId ?? "");
       const membershipRef = String(body.membershipRef ?? "");
@@ -560,6 +568,223 @@ test(
         { email: "replacement-staff@agency.test", name: "Replacement", role: "admin" },
       );
       assert.equal(replacement.statusCode, 201, replacement.body);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test(
+  "staff removal commits the local delete, retries the failed seat release and frees the holder",
+  { skip: !process.env.TENANT_TEST_DATABASE_URL },
+  async () => {
+    const f = await appFor({ billingUrl: "http://unused", seatLimit: 1 });
+    try {
+      const added = await inject(
+        f.app,
+        "POST",
+        "/api/workspace/staff",
+        f.staffCookie,
+        { email: "outage-staff@agency.test", name: "Outage Staff", role: "admin" },
+      );
+      assert.equal(added.statusCode, 201, added.body);
+      const staffId = added.json().staff.id as string;
+      const activationUrl = added.json().invite.activationUrl as string;
+      const token = new URL(activationUrl).searchParams.get("token")!;
+      const accepted = await f.app.inject({
+        method: "POST",
+        url: "/api/auth/accept-admin-invite",
+        payload: { token, password: "fixture password 123" },
+      });
+      assert.equal(accepted.statusCode, 200, accepted.body);
+      const membershipRef = String(f.billing.state.admitCalls[0]!.membershipRef);
+
+      f.billing.state.failRelease = true;
+      const removed = await inject(
+        f.app,
+        "DELETE",
+        `/api/workspace/staff/${staffId}`,
+        f.staffCookie,
+      );
+      assert.equal(removed.statusCode, 200, removed.body);
+      const local = await f.pool.query("SELECT 1 FROM tenant_users WHERE id=$1", [staffId]);
+      assert.equal(local.rowCount, 0);
+      const outbox = await f.pool.query<{ delivered_at: Date | null; attempts: number }>(
+        "SELECT delivered_at, attempts FROM billing_seat_outbox WHERE membership_ref=$1",
+        [membershipRef],
+      );
+      assert.equal(outbox.rows[0]?.delivered_at, null);
+      assert.ok((outbox.rows[0]?.attempts ?? 0) >= 1);
+      assert.equal([...f.billing.state.holders.values()][0]!.status, "active");
+
+      f.billing.state.failRelease = false;
+      await f.pool.query(
+        "UPDATE billing_seat_outbox SET next_attempt_at=NOW() WHERE membership_ref=$1",
+        [membershipRef],
+      );
+      const context = { pool: f.pool, config: f.config };
+      await processAgencySeatOutbox(context, { membershipRef });
+      assert.equal(f.billing.state.releaseCalls.length, 1);
+      assert.equal(f.billing.state.releaseCalls[0]!.membershipRef, membershipRef);
+      assert.equal([...f.billing.state.holders.values()][0]!.status, "released");
+      const delivered = await f.pool.query<{ delivered_at: Date | null }>(
+        "SELECT delivered_at FROM billing_seat_outbox WHERE membership_ref=$1",
+        [membershipRef],
+      );
+      assert.ok(delivered.rows[0]?.delivered_at);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test(
+  "expired pending staff invitations release only their pending seat and revoke the invite",
+  { skip: !process.env.TENANT_TEST_DATABASE_URL },
+  async () => {
+    const f = await appFor({ billingUrl: "http://unused", seatLimit: 2 });
+    try {
+      const added = await inject(
+        f.app,
+        "POST",
+        "/api/workspace/staff",
+        f.staffCookie,
+        { email: "expired-staff@agency.test", name: "Expired Staff", role: "admin" },
+      );
+      assert.equal(added.statusCode, 201, added.body);
+      const staffId = added.json().staff.id as string;
+      const membershipRef = String(f.billing.state.admitCalls[0]!.membershipRef);
+      await f.pool.query(
+        "UPDATE tenant_user_invites SET expires_at=NOW()-INTERVAL '1 hour' WHERE tenant_user_id=$1",
+        [staffId],
+      );
+      const context = { pool: f.pool, config: f.config };
+      const result = await reconcileAgencySeats(context);
+      assert.equal(result.expiredInvitations, 1);
+      assert.ok(
+        f.billing.state.releaseCalls.some(
+          (call) =>
+            call.membershipRef === membershipRef &&
+            call.reason === "invitation_expired",
+        ),
+      );
+      const invite = await f.pool.query<{ revoked_at: Date | null }>(
+        "SELECT revoked_at FROM tenant_user_invites WHERE tenant_user_id=$1",
+        [staffId],
+      );
+      assert.ok(invite.rows[0]?.revoked_at);
+      assert.equal([...f.billing.state.holders.values()][0]!.status, "released");
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test(
+  "failed invitation acceptance rolls back local state, keeps the pending seat and retries idempotently",
+  { skip: !process.env.TENANT_TEST_DATABASE_URL },
+  async () => {
+    const f = await appFor({ billingUrl: "http://unused", seatLimit: 1 });
+    try {
+      const added = await inject(
+        f.app,
+        "POST",
+        "/api/workspace/staff",
+        f.staffCookie,
+        { email: "rollback-staff@agency.test", name: "Rollback Staff", role: "admin" },
+      );
+      assert.equal(added.statusCode, 201, added.body);
+      const staffId = added.json().staff.id as string;
+      const membershipRef = String(f.billing.state.admitCalls[0]!.membershipRef);
+      const activationUrl = added.json().invite.activationUrl as string;
+      const token = new URL(activationUrl).searchParams.get("token")!;
+      const pendingHolderId = [...f.billing.state.holders.keys()][0]!;
+
+      f.billing.state.failAdmit = true;
+      const failed = await f.app.inject({
+        method: "POST",
+        url: "/api/auth/accept-admin-invite",
+        payload: { token, password: "fixture password 123" },
+      });
+      assert.equal(failed.statusCode, 503, failed.body);
+      const user = await f.pool.query<{ status: string }>(
+        "SELECT status FROM tenant_users WHERE id=$1",
+        [staffId],
+      );
+      assert.equal(user.rows[0]?.status, "pending");
+      const invite = await f.pool.query<{ accepted_at: Date | null }>(
+        "SELECT accepted_at FROM tenant_user_invites WHERE tenant_user_id=$1",
+        [staffId],
+      );
+      assert.equal(invite.rows[0]?.accepted_at, null);
+      const sessions = await f.pool.query(
+        "SELECT 1 FROM tenant_sessions WHERE tenant_user_id=$1",
+        [staffId],
+      );
+      assert.equal(sessions.rowCount, 0);
+      assert.equal(f.billing.state.releaseCalls.length, 0);
+      assert.equal([...f.billing.state.holders.values()][0]!.status, "active");
+
+      f.billing.state.failAdmit = false;
+      const retried = await f.app.inject({
+        method: "POST",
+        url: "/api/auth/accept-admin-invite",
+        payload: { token, password: "fixture password 123" },
+      });
+      assert.equal(retried.statusCode, 200, retried.body);
+      assert.equal(retried.json().user.id, staffId);
+      const active = await f.pool.query<{ status: string }>(
+        "SELECT status FROM tenant_users WHERE id=$1",
+        [staffId],
+      );
+      assert.equal(active.rows[0]?.status, "active");
+      assert.equal(f.billing.state.releaseCalls.length, 0);
+      assert.equal([...f.billing.state.holders.keys()][0], pendingHolderId);
+      assert.equal(f.billing.state.holders.size, 1);
+      assert.equal(f.billing.state.admitCalls.at(-1)!.status, "active");
+      assert.equal(f.billing.state.admitCalls.at(-1)!.membershipRef, membershipRef);
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test(
+  "a local invite write failure after central admission compensates the pending seat and removes the staff row",
+  { skip: !process.env.TENANT_TEST_DATABASE_URL },
+  async () => {
+    const f = await appFor({ billingUrl: "http://unused", seatLimit: 1 });
+    try {
+      await f.pool.query("ALTER TABLE tenant_user_invites RENAME TO tenant_user_invites_hidden");
+      try {
+        const added = await inject(
+          f.app,
+          "POST",
+          "/api/workspace/staff",
+          f.staffCookie,
+          { email: "fail-after-admit@agency.test", name: "Fail After Admit", role: "admin" },
+        );
+        assert.equal(added.statusCode, 500, added.body);
+      } finally {
+        await f.pool.query("ALTER TABLE tenant_user_invites_hidden RENAME TO tenant_user_invites");
+      }
+      const user = await f.pool.query(
+        "SELECT 1 FROM tenant_users WHERE workspace_id='alpha' AND email='fail-after-admit@agency.test'",
+      );
+      assert.equal(user.rowCount, 0);
+      assert.equal(f.billing.state.admitCalls.length, 1);
+      assert.equal(f.billing.state.admitCalls[0]!.status, "pending");
+      assert.equal(f.billing.state.releaseCalls.length, 1);
+      assert.equal(
+        f.billing.state.releaseCalls[0]!.membershipRef,
+        f.billing.state.admitCalls[0]!.membershipRef,
+      );
+      assert.equal([...f.billing.state.holders.values()][0]!.status, "released");
+      const outbox = await f.pool.query<{ delivered_at: Date | null }>(
+        "SELECT delivered_at FROM billing_seat_outbox WHERE membership_ref=$1",
+        [String(f.billing.state.admitCalls[0]!.membershipRef)],
+      );
+      assert.ok(outbox.rows[0]?.delivered_at);
     } finally {
       await f.close();
     }

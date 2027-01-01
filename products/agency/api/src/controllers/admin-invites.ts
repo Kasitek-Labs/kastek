@@ -17,7 +17,13 @@ import { transaction } from '../db.js';
 import { bad, missing, internal } from '../error.js';
 import { tokenHash } from '../middleware.js';
 import { workspacePortalUrl, sendTenantAdminInviteEmail } from '../mail.js';
-import { admitAgencyStaffSeat } from '../capabilities/billing.js';
+import { agencyStaffMembershipRef } from '../capabilities/billing.js';
+import {
+  admitAgencyStaffSeatTx,
+  assertAgencySeatOutcome,
+  restoreAgencySeatPending,
+  settleAgencyStaffSeat,
+} from '../capabilities/seat-sync.js';
 import { createId } from '@paralleldrive/cuid2';
 import {
   newToken,
@@ -119,13 +125,28 @@ export function registerAdminInvitesRoutes(
         throw internal(`password hash failed: ${(e as Error).message}`);
       }
       const session = newToken();
-      await admitAgencyStaffSeat(context, {
-        workspaceId: i.workspace_id,
-        tenantUserId: i.tenant_user_id,
-        email: i.email,
-        status: 'active',
-      });
-      const roles = await transaction(context.pool, async (tx) => {
+      const accepted = await transaction(context.pool, async (tx) => {
+        const invite = (
+          await tx.query(
+            `SELECT accepted_at, revoked_at, expires_at
+               FROM tenant_user_invites WHERE id=$1 FOR UPDATE`,
+            [i.invite_id],
+          )
+        ).rows[0];
+        if (
+          !invite ||
+          invite.accepted_at ||
+          invite.revoked_at ||
+          invite.expires_at <= new Date()
+        )
+          throw bad('This invite is no longer valid');
+        const previous = (
+          await tx.query(
+            `SELECT status, password_hash, name
+               FROM tenant_users WHERE id=$1 FOR UPDATE`,
+            [i.tenant_user_id],
+          )
+        ).rows[0];
         await tx.query(SQL[3], [hash, name, i.tenant_user_id]);
         await tx.query(SQL[4], [i.invite_id]);
         await insertTenantSession(
@@ -137,8 +158,55 @@ export function registerAdminInvitesRoutes(
           session,
         );
         await tx.query(SQL[6], [i.tenant_user_id]);
-        return tenantRoles(tx, i.tenant_user_id);
+        const roles = await tenantRoles(tx, i.tenant_user_id);
+        await admitAgencyStaffSeatTx(context, tx, {
+          workspaceId: i.workspace_id,
+          tenantUserId: i.tenant_user_id,
+          status: 'active',
+        });
+        return { roles, previous };
       });
+      const outcome = await settleAgencyStaffSeat(
+        context,
+        i.workspace_id,
+        i.tenant_user_id,
+      );
+      if (outcome.state !== 'admitted' && outcome.state !== 'noop') {
+        await transaction(context.pool, async (tx) => {
+          if (accepted.previous)
+            await tx.query(
+              `UPDATE tenant_users
+                  SET status=$1, password_hash=$2, name=$3, updated_at=NOW()
+                WHERE id=$4`,
+              [
+                accepted.previous.status,
+                accepted.previous.password_hash,
+                accepted.previous.name,
+                i.tenant_user_id,
+              ],
+            );
+          await tx.query(
+            `UPDATE tenant_user_invites
+                SET accepted_at=NULL, updated_at=NOW()
+              WHERE id=$1`,
+            [i.invite_id],
+          );
+          await tx.query(`DELETE FROM tenant_sessions WHERE token_hash=$1`, [
+            tokenHash(session),
+          ]);
+        }).catch(() => undefined);
+        await restoreAgencySeatPending(
+          context,
+          i.workspace_id,
+          agencyStaffMembershipRef(i.workspace_id, i.tenant_user_id),
+          i.tenant_user_id,
+          Array.isArray(accepted.roles) && typeof accepted.roles[0] === 'string'
+            ? accepted.roles[0]
+            : null,
+        ).catch(() => undefined);
+        assertAgencySeatOutcome(outcome);
+      }
+      const roles = accepted.roles;
       buildSessionCookie(reply, context.config, session);
       return {
         user: {
