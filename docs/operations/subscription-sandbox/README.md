@@ -13,6 +13,7 @@ to support later packages without rewriting current product docs.
 | `infra/subscription-sandbox/scripts/databases.sh` | Creates/resets only `kasitek_subscription_*` databases on the local PostgreSQL cluster. |
 | `infra/subscription-sandbox/mail-capture/server.mjs` | Restricted local mail bridge for Ory courier, application mail and the Mailpit test API. |
 | `infra/subscription-sandbox/scripts/verify-webhook.mjs` | Local signed/unsigned/duplicate Paystack webhook check. |
+| `infra/subscription-sandbox/scripts/verify-identity.mjs` | Real browser signup, captured-mail verification, Console OIDC sign-in and provider backchannel logout check with probe cleanup. |
 | `infra/subscription-sandbox/scripts/seed-fixtures.mjs` | Synthetic organizations A/B and Vessel partner/client fixtures. |
 | `docs/operations/subscription-sandbox/catalog-matrix.md` | Published catalog to enforcement matrix, policy decisions and gaps. |
 
@@ -21,6 +22,12 @@ Runtime files live in `kastek/.runtime/subscription-sandbox/` (ignored by git):
 - `env`: local-only sandbox values including generated signing secrets and the
   copied Paystack test key; mode `0600`.
 - `databases.env`: safe connection strings without secrets.
+- `core.env`: generated sandbox-only Growth Core environment pointing at the
+  disposable Growth/Billing databases and local Ory/mail endpoints; mode `0600`.
+  Core is started with `KASITEK_ENV_FILE` pointing here so the interactive
+  `products/growth/api/.env` real provider credentials are not loaded.
+- `identity-clients-report.json`: local-only output from local Hydra client
+  registration; mode `0600`.
 - `plan-codes.json`: local-only Paystack test plan codes for publishing the
   paid catalog in the disposable sandbox database; mode `0600`.
 
@@ -101,9 +108,11 @@ Endpoints:
 | Billing worker | process in `.runtime/subscription-sandbox/billing-worker.pid` | reconciliation every 30s in sandbox env |
 | Mailpit UI/API | `http://127.0.0.1:8025` | `/api/v1/info`, inbox UI |
 | Mail bridge / Ory courier target | `http://127.0.0.1:4500` (also bound `0.0.0.0:4500` for Docker) | `/health`, `/api/v1/messages`, `/api/v1/message/:id` |
+| Growth Core | `http://127.0.0.1:4000` | `/api/auth/me` returns 401 without a session |
+| Console | `http://127.0.0.1:5180` | Vite dev server for the real Console UI |
 | Ory Kratos | `https://localhost:4433` public, `http://127.0.0.1:4434` admin | `/health/alive`, `/health/ready` |
 | Ory Hydra | `http://localhost:4444` public, `http://127.0.0.1:4445` admin | `/health/ready` |
-| Ory bridge / auth UI | `https://localhost:4455`, `https://localhost:4456` | `/health` |
+| Ory bridge / auth UI | `https://localhost:4455`, `https://localhost:4456` | `/health`, `/config.json` |
 
 The existing local Ory containers use Docker via
 `DOCKER_HOST=unix:///var/run/docker.sock`; the default Docker Desktop context
@@ -117,33 +126,70 @@ infra/subscription-sandbox/sandbox.sh reset   # stops, resets disposable DBs, cl
 ```
 
 `reset` retains `.runtime/subscription-sandbox/env` and does not touch
-interactive databases. Re-run `migrate-billing`, `seed-billing` and optionally
-`apply-billing-plans` after a reset.
+interactive databases. It stops sandbox Billing/Core/Console/mail processes and
+leaves the local Ory containers and their volumes untouched. Re-run
+`migrate-billing`, `seed-billing` and optionally `apply-billing-plans` after a
+reset; re-run `migrate-growth`, `migrate-agency` and `fixtures` before the
+identity/Console checks.
+
+## Local identity, Core and Console boot (1.1, 1.4, 1.5)
+
+The local Ory stack is managed by `infra/identity-ory/docker-compose.yml`.
+`sandbox.sh` uses the local Docker socket when the Docker Desktop context is
+not running and generates missing local certificates first:
+
+```sh
+infra/subscription-sandbox/sandbox.sh start-identity
+infra/subscription-sandbox/sandbox.sh register-identity-clients
+```
+
+`start-identity` starts Kratos, Hydra, the login/consent bridge and auth UI and
+waits for their health endpoints. `register-identity-clients` runs
+`infra/identity-ory/register-clients.mjs` (including the local
+`kasitek-console-public` client with backchannel logout) and stores the report
+in `.runtime/subscription-sandbox/identity-clients-report.json` mode `0600`.
+Generated client secrets are only counted in command output, never printed.
+Local Hydra enables CORS for the Console loopback origins in
+`infra/identity-ory/hydra/hydra.yml` so browser OIDC discovery and token
+exchange work; that local-only change is not in the production template.
+
+Growth Core and Console run against only sandbox data:
+
+```sh
+infra/subscription-sandbox/sandbox.sh migrate-growth
+infra/subscription-sandbox/sandbox.sh migrate-agency
+infra/subscription-sandbox/sandbox.sh fixtures
+infra/subscription-sandbox/sandbox.sh start-core
+infra/subscription-sandbox/sandbox.sh start-console
+infra/subscription-sandbox/sandbox.sh health-identity
+infra/subscription-sandbox/sandbox.sh identity-check
+```
+
+`start-core` generates `.runtime/subscription-sandbox/core.env` with
+sandbox-only values, disables background workers and launches Growth Core with
+`KASITEK_ENV_FILE` pointing at that file. It does not load the interactive
+`products/growth/api/.env` secrets. `start-console` starts Vite with the public
+OIDC client and Core API URLs only. `identity-check` uses Playwright with a
+unique `probe-*@kasitek.test` identity: it registers through the auth UI,
+reads the captured verification code from Mailpit, verifies the email, signs
+in to Console through Hydra OIDC, checks the Core session, calls Hydra
+end-session to trigger provider backchannel logout, confirms the old Core
+token returns 401, and deletes the probe Kratos/Core rows. It prints statuses
+only (no tokens or secrets).
+
+Stop identity explicitly with `sandbox.sh stop-identity` when needed; the
+sandbox `stop`/`reset` commands do not stop the shared local Ory containers.
 
 ## Product commands and sandbox isolation
 
 Start only the products needed by the current package. Always override product
 database URLs and billing/mail endpoints with sandbox values; do not overwrite
-existing interactive `.env` files. Product processes load their existing local
-`.env` for OIDC client settings; exported environment variables take precedence
-over dotenv values.
-
-Example Growth API overlay (after `migrate-growth`):
-
-```sh
-source .runtime/subscription-sandbox/env
-DATABASE_URL="$GROWTH_SANDBOX_DATABASE_URL" \
-DIRECT_URL="$GROWTH_SANDBOX_DATABASE_URL" \
-BILLING_SERVICE_URL="$BILLING_SERVICE_URL" \
-BILLING_SERVICE_SECRET="$BILLING_SERVICE_SECRET" \
-BILLING_SNAPSHOT_SECRET="$BILLING_SNAPSHOT_SECRET" \
-LOCAL_MAILPIT_URL="$LOCAL_MAILPIT_URL" \
-RESEND_API_URL="$RESEND_API_URL" \
-AUTH_RESEND_KEY="$AUTH_RESEND_KEY" \
-IDENTITY_EMAIL_SECRET="$IDENTITY_EMAIL_SECRET" \
-FRONTEND_URL="http://localhost:3000" \
-pnpm --filter @kasitek/growth-core dev
-```
+existing interactive `.env` files. Other product processes load their existing
+local `.env`; exported environment variables take precedence over dotenv
+values. Growth Core sandbox launch uses `sandbox.sh start-core`, which points
+`KASITEK_ENV_FILE` at the generated sandbox-only `core.env` so interactive
+provider credentials are not loaded. Do not start the interactive root `pnpm
+dev` Growth/Core stack for sandbox checks.
 
 Other existing product commands (use sandbox DB/URL overrides the same way):
 
@@ -155,8 +201,10 @@ Other existing product commands (use sandbox DB/URL overrides the same way):
   `SPECTRA_EMBED_WORKER=false`.
 - Vessel/Agency: `pnpm --filter @kasitek/agency-tenants dev`; migrations run on
   start, or use `sandbox.sh migrate-agency`; health `http://127.0.0.1:8090/health`.
-- Growth/Console/Admin commands remain the repository root `pnpm dev:*` commands
-  documented in `products/growth/docs/internal/development/local-development.md`.
+- Growth Core/Console sandbox commands are `sandbox.sh start-core` and
+  `sandbox.sh start-console` above; interactive Admin/other dev commands remain
+  the repository root `pnpm dev:*` commands documented in
+  `products/growth/docs/internal/development/local-development.md`.
 
 Product startup now fails closed on incomplete billing/search/provider
 configuration:
@@ -191,10 +239,16 @@ Mailpit runs on `127.0.0.1:8025`. The bridge on port 4500 accepts:
 All recipients must match `MAIL_ALLOWED_DOMAINS` (default
 `kasitek.test,example.test,local.test`) or exact `MAIL_ALLOWED_RECIPIENTS`.
 External recipients are rejected with HTTP 403 and never forwarded. The local
-Ory containers already post courier requests to host port 4500, so no existing
-Ory config was modified. Verification and recovery links open the local auth UI
-at `https://localhost:4456`; Growth invitations use the configured
-`FRONTEND_URL`; billing return links use the approved `BILLING_RETURN_ORIGINS`.
+Ory containers already post courier requests to host port 4500, so the Ory
+courier config remains untouched. Verification and recovery links open the
+local auth UI at `https://localhost:4456`; Growth invitations use the
+configured `FRONTEND_URL`; billing return links use the approved
+`BILLING_RETURN_ORIGINS`.
+
+With `start-core`, the generated sandbox `core.env` uses
+`AUTH_RESEND_KEY=sandbox-local-capture-key` and
+`RESEND_API_URL=http://127.0.0.1:4500/emails`, so Growth identity and billing
+mail go through the local bridge and never call external Resend.
 
 Paystack-originated mail (for example provider receipts) cannot be intercepted
 by the local capture service. Use a controlled test mailbox you own for the
@@ -241,34 +295,95 @@ the local fixture password from `SANDBOX_FIXTURE_PASSWORD` (local-only default i
 the script). The primary acceptance customer is not seeded; create it through
 normal Ory signup. Remove probe identities after manual tests.
 
+## Migration 010 safety (7.7)
+
+`services/billing/src/migrate-main.ts` runs a fail-closed preflight before it
+applies `010_unified_kasitek_platform.sql`. Migration 010 deletes non-kasitek
+subscriptions, checkouts, plans and credit packs, removes `*-sandbox-unlimited`
+grants, recalculates large credit balances and resets tax for accounts without a
+VAT number. On a target with any of those legacy conditions present, the runner
+refuses before executing 010 and leaves applied migration rows/checksums
+unchanged. Fresh databases still apply the full migration chain, and previously
+applied migrations remain checksum-verified. The 010 SQL file was not changed;
+its checksum remains
+`5f7a3ec1fa9602607d5cc8412ba4c520208676a6cc59ce94ff6b93a7f6c572a1`.
+
+Run the real-PostgreSQL guard tests against a disposable local cluster (the
+suite creates and drops its own `kasitek_billing_migration_preflight_*`
+databases and refuses non-local hosts):
+
+```sh
+BILLING_MIGRATION_TEST_DATABASE_URL="postgresql://postgres@127.0.0.1:<port>/postgres" \
+  pnpm --filter @kasitek/billing exec tsx --test tests/migrate-legacy-preflight.test.ts
+```
+
+Verified 3/3 passed on a dedicated local disposable PostgreSQL cluster:
+fresh boot plus checksum-tamper rejection, populated legacy target abort with
+the complete public snapshot unchanged, and sandbox-unlimited-grant-only abort.
+No populated target was migrated; upgrading a populated target still requires an
+explicit preserving migration and rehearsal.
+
 ## Package 1 verification evidence
 
-- Billing sandbox database migrated (`001`–`010`) and seeded with 4 plans, 4
-  credit packs and 52 active capabilities; paid plans published as version 2
-  active in the disposable sandbox from local test plan codes.
-- Billing API `/health/live` and `/health/ready` returned 200; worker started
-  and completed reconciliation passes; Mailpit and bridge `/health` returned 200.
-- Signed webhook check: invalid signature 401, valid signed delivery 200,
-  duplicate 200 with `duplicate: true`.
-- Ory flow: public registration produced a captured verification email, the
-  code verified the identity, and Kratos `sessions/whoami` returned the verified
-  synthetic probe email; recovery flow produced a captured code email; external
-  recipient POST returned 403. Probe identity was deleted after the check.
-- Focused tests: mail bridge `node --test` 6/6; Billing sandbox config tests 5/5;
-  Cloud config validation, Growth billing config, Agency billing config and
-  Spectra billing config tests pass.
-- Fixtures: Growth shows org A with OWNER/ADMIN/MEMBER and org B; Agency shows
-  partner memberships for both workspaces and the client portal role.
+Labels: **real** means the local Ory/Hydra/Mailpit/Core/Console HTTP and browser
+flow against disposable PostgreSQL databases; **fixture** means synthetic
+data/keys seeded by scripts or route tests.
+
+- **real** Sandbox boot: disposable Billing database has the current migration
+  chain applied and seeded catalog (4 plans, 4 credit packs, 52 capabilities);
+  Billing API `/health/live` and `/health/ready` 200, worker running, Mailpit
+  and bridge `/health` 200, Kratos/Hydra/bridge/auth UI health 200, Growth Core
+  `/api/auth/me` 401 without a session, Console 200. Ory was started through the
+  local Docker socket with `sandbox.sh start-identity`.
+- **real** Signup/verification/Console/provider logout
+  (`sandbox.sh identity-check`, 2027-01-01): browser registration through
+  `https://localhost:4456/registration` produced a captured verification mail in
+  Mailpit; the verification UI accepted the captured code and showed
+  `Email verified`; Console OIDC sign-in through Hydra/bridge completed and
+  `POST /api/auth/console/session` returned 200; Core `/api/auth/me` returned 200
+  for the probe user; Hydra end-session delivered a real backchannel logout
+  (`POST /api/auth/backchannel-logout` 200 from Hydra) and the old Core token
+  then returned 401. The probe Kratos identity and Core rows were deleted.
+- **real** Console UI with the **fixture** organization A owner
+  (`owner-a@kasitek.test`): Console loaded `Sandbox Organization A` and
+  `Products & access`; the account Sign out action called
+  `POST /api/auth/console/logout` 200 and Hydra called
+  `POST /api/auth/backchannel-logout` 200; the old token returned 401.
+- **fixture** Ancillary identity lifecycle and Console logout route tests were
+  rerun against the migrated Growth sandbox database as the base: 4/4 passed, no
+  skips (isolated schemas use fixture OIDC keys while using real PostgreSQL).
+- **real** Synthetic fixtures (1.5): Growth has `org_sbx_a` with
+  OWNER/ADMIN/MEMBER, `org_sbx_b` with OWNER/MEMBER and linked ExternalIdentity
+  rows; Agency has partner `prt_sbx_partner`, workspaces `ws_sbx_partner` and
+  `ws_sbx_client`, client `cli_sbx_client` and client portal user.
+- **real** Signed webhook check: invalid signature 401, valid signed delivery
+  200, duplicate 200 with `duplicate: true`. Mail bridge `node --test` 6/6.
+- **fixture** Mail/probe/identity tests use only `*.kasitek.test` recipients;
+  no external mail, production endpoint, real payment or provider spend was
+  used. Local Hydra CORS was added for the Console loopback origins after a real
+  browser discovery CORS failure.
 
 ## Remaining blockers / owner tasks
 
+- Production Console OIDC CORS is not configured in
+  `infra/identity-ory/production/hydra.yml.template` or the Caddyfile. Local
+  `hydra/hydra.yml` now allows the Console loopback origins; production must
+  mirror equivalent allowed origins (Hydra CORS or client/edge configuration)
+  before enabling production Console sign-in.
+- Console newly signed-up users with no organization remain on `Loading
+  Console` (no organization onboarding in the UI), and the live owner fixture
+  view received 404 for `/api/billing/credits`, `/api/billing/spend-caps` and
+  `/api/billing/activations`. These belong to the pending Console/Billing
+  integration (6.2), not the identity path; an organization fixture is required
+  to view the full Console today.
 - Public HTTPS Paystack test webhook registration and any tunnel/dashboard
   changes require owner Paystack dashboard access (or an approved tunnel route).
+  The existing `cloudflared` tunnel was not repurposed.
 - Paystack-originated receipts require a controlled test mailbox owned by the
   owner; they cannot be captured locally.
-- Tax policy conflict: published seed/sandbox versions have `tax_rate_bps=0`
-  and `tax_inclusive=false`, while older internal billing docs describe 15% VAT.
-  Do not invent the commercial tax rule; resolve before live charging.
+- Owner decision recorded for active subscription offers at 0% tax
+  (`tax_rate_bps=0`, `tax_inclusive=false`); older internal 15% VAT wording and
+  historical snapshots need alignment in their owning docs/tests.
 - Trial plan configuration mismatch: `services/billing/.env.example` documents
   `BILLING_TRIAL_PLANS_JSON`, while `config.ts` reads only
   `BILLING_TRIAL_PLAN_KEY`; no trial plan is configured in the sandbox.
@@ -278,17 +393,17 @@ normal Ory signup. Remove probe identities after manual tests.
 ## Release record
 
 ```text
-Change: Reproducible subscription sandbox foundation, local mail capture, Paystack sandbox guard and startup config validation, synthetic fixtures and catalog enforcement matrix.
+Change: Reproducible subscription sandbox boot with local Ory/Core/Console identity flow, real signup/verification/Console sign-in and provider backchannel logout verification, fail-closed migration 010 legacy-data preflight, and updated sandbox docs.
 Owner: iamenochchirima
 Risk: standard
-Affected services and user surfaces: Billing API/worker, Growth/Nexus/Spectra/Agency startup configuration, local identity courier capture, local sandbox scripts and docs.
-Platform release version or release ID: pending; local sandbox work only.
-API/schema/migration changes: no application schema migration; disposable databases apply existing Billing/Growth/Agency migrations.
-Feature flag or rollout method: local sandbox env only; no production configuration changed.
+Affected services and user surfaces: Billing migration runner, local Ory Hydra config, Growth Core sandbox launch env, Console local verification scripts, subscription sandbox scripts/docs.
+Platform release version or release ID: pending; local sandbox work only, no push/deploy.
+API/schema/migration changes: migration preflight refusal path only; no SQL migration file changed (010 checksum unchanged); disposable databases apply existing Billing/Growth/Agency migrations.
+Feature flag or rollout method: local sandbox scripts/env only; no production configuration changed and no production Hydra template edit.
 Analytics events and success metrics: not applicable; no new product analytics contract events.
-Logs, metrics, dashboards, and alerts: Billing webhook events and mail bridge health checks; no hosted dashboard changes.
-User, API, internal, and operational documentation: this sidecar README and catalog matrix; no live docs navigation changes.
-Validation evidence: see package evidence above and catalog-matrix.md.
-Rollback or disable plan: stop sandbox processes, drop only kasitek_subscription_* databases, revert local scripts/docs; no production state to roll back.
+Logs, metrics, dashboards, and alerts: Core request logs show local auth session, backchannel logout and route statuses; sandbox health commands cover Billing, mail, Ory, Core and Console.
+User, API, internal, and operational documentation: docs/operations/subscription-sandbox/README.md and local infra/identity-ory/README.md note; catalog matrix remains owned by its package.
+Validation evidence: migration preflight 3/3 real PostgreSQL; identity lifecycle/Console logout 4/4 on migrated Growth base; real browser identity-check JSON statuses (signup, captured mail, verification, Console session 200, Core /me 200, provider backchannel logout 200, old token 401, probe cleanup); sandbox endpoints listed in this README.
+Rollback or disable plan: stop sandbox Core/Console/Billing/mail processes, run sandbox.sh stop-identity to stop local Ory containers, drop only kasitek_subscription_* databases, revert local scripts/config/docs; no production state to roll back.
 Post-release review date: after package 2 payer/wallet review.
 ```

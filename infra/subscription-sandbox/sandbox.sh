@@ -10,6 +10,10 @@ ENV_FILE="$RUNTIME_DIR/env"
 DB_SCRIPT="$SCRIPT_DIR/scripts/databases.sh"
 MAIL_SERVER="$SCRIPT_DIR/mail-capture/server.mjs"
 MAILPIT_CONTAINER=kasitek-subscription-mailpit
+IDENTITY_DIR="$ROOT/infra/identity-ory"
+IDENTITY_COMPOSE="$IDENTITY_DIR/docker-compose.yml"
+IDENTITY_CERTS_DIR="$IDENTITY_DIR/dev/certs"
+CORE_ENV="$RUNTIME_DIR/core.env"
 
 # shellcheck source=../../products/growth/scripts/node24.sh
 source "$ROOT/products/growth/scripts/node24.sh"
@@ -111,6 +115,37 @@ pid_alive() {
   kill -0 "$pid" 2>/dev/null
 }
 
+wait_for_url() {
+  local label=$1
+  local url=$2
+  shift 2
+  for _ in $(seq 1 80); do
+    if curl -fsS --max-time 2 "$@" "$url" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  echo "FAIL waiting for $label at $url" >&2
+  return 1
+}
+
+wait_for_status() {
+  local label=$1
+  local url=$2
+  local expected=$3
+  shift 3
+  local code
+  for _ in $(seq 1 80); do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$@" "$url" || true)
+    if [[ "$code" == "$expected" ]]; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  echo "FAIL waiting for $label at $url (expected HTTP $expected)" >&2
+  return 1
+}
+
 stop_pid() {
   local name=$1
   local pid_file="$RUNTIME_DIR/$name.pid"
@@ -202,7 +237,191 @@ health() {
   return "$failed"
 }
 
+identity_certs() {
+  if [[ ! -f "$IDENTITY_CERTS_DIR/cert.pem" || ! -f "$IDENTITY_CERTS_DIR/key.pem" ]]; then
+    sh "$IDENTITY_DIR/dev/generate-certs.sh"
+  fi
+}
+
+start_identity() {
+  identity_certs
+  docker_cli compose -f "$IDENTITY_COMPOSE" up -d
+  wait_for_url "Kratos" "https://localhost:4433/health/ready" -k
+  wait_for_url "Hydra admin" "http://127.0.0.1:4445/health/ready"
+  wait_for_url "identity bridge" "https://localhost:4455/health" -k
+  wait_for_url "auth UI" "https://localhost:4456/config.json" -k
+  echo "identity: Kratos https://localhost:4433, Hydra http://localhost:4444, bridge https://localhost:4455, auth UI https://localhost:4456"
+}
+
+register_identity_clients() {
+  use_node24
+  load_env
+  local report="$RUNTIME_DIR/identity-clients-report.json"
+  local status=0
+  HYDRA_ADMIN_URL="${HYDRA_ADMIN_URL:-http://127.0.0.1:4445}" \
+    node "$IDENTITY_DIR/register-clients.mjs" > "$report" || status=$?
+  chmod 600 "$report"
+  node - "$report" <<'NODE'
+const fs = require("fs");
+const report = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+console.log(JSON.stringify({
+  created: report.created,
+  updated: report.updated,
+  unchanged: report.unchanged,
+  secretsGenerated: Object.keys(report.secrets ?? {}).length,
+  errors: report.errors,
+  report: process.argv[2],
+}));
+if (report.errors?.length) process.exitCode = 1;
+NODE
+  [[ "$status" -eq 0 ]] || return "$status"
+}
+
+stop_identity() {
+  docker_cli compose -f "$IDENTITY_COMPOSE" stop >/dev/null
+  echo "stopped local Ory containers (volumes retained)"
+}
+
+write_core_env() {
+  use_node24
+  load_env
+  node - "$CORE_ENV" <<'NODE'
+const fs = require("fs");
+const env = process.env;
+for (const key of [
+  "GROWTH_SANDBOX_DATABASE_URL",
+  "BILLING_SERVICE_URL",
+  "BILLING_SERVICE_SECRET",
+  "BILLING_SNAPSHOT_SECRET",
+  "KASITEK_ADMIN_SERVICE_SECRET",
+  "IDENTITY_EMAIL_SECRET",
+  "LOCAL_MAILPIT_URL",
+  "RESEND_API_URL",
+  "RESEND_FROM_EMAIL",
+  "AUTH_RESEND_KEY",
+]) {
+  if (!env[key]) throw new Error(`${key} is missing from the sandbox env file`);
+}
+const values = {
+  ENVIRONMENT: "development",
+  PORT: "4000",
+  DATABASE_URL: env.GROWTH_SANDBOX_DATABASE_URL,
+  DATABASE_MAX_CONNECTIONS: "5",
+  FRONTEND_URL: "http://127.0.0.1:5180",
+  ADMIN_FRONTEND_URL: "http://127.0.0.1:5180",
+  KASITEK_CORE_PUBLIC_URL: "http://localhost:4000",
+  CONSOLE_FRONTEND_URL: "http://127.0.0.1:5180",
+  CONSOLE_OIDC_CLIENT_ID: "kasitek-console-public",
+  OIDC_ISSUER_URL: "http://localhost:4444",
+  ORY_UI_URL: "https://localhost:4456",
+  OIDC_CLIENT_ID: "growth",
+  OIDC_CLIENT_SECRET: "sandbox-local-unused-oidc-secret",
+  OIDC_REDIRECT_URI: "http://127.0.0.1:5180/api/auth/callback",
+  KRATOS_ADMIN_URL: "http://127.0.0.1:4434",
+  HYDRA_ADMIN_URL: "http://127.0.0.1:4445",
+  OIDC_REVOCATION_CHECK_SECONDS: "300",
+  KASITEK_DISABLE_BACKGROUND_WORKERS: "1",
+  LOCAL_MAILPIT_URL: env.LOCAL_MAILPIT_URL,
+  RESEND_API_URL: env.RESEND_API_URL,
+  RESEND_FROM_EMAIL: env.RESEND_FROM_EMAIL,
+  AUTH_RESEND_KEY: env.AUTH_RESEND_KEY,
+  IDENTITY_EMAIL_SECRET: env.IDENTITY_EMAIL_SECRET,
+  BILLING_SERVICE_URL: env.BILLING_SERVICE_URL,
+  BILLING_SERVICE_SECRET: env.BILLING_SERVICE_SECRET,
+  BILLING_SNAPSHOT_SECRET: env.BILLING_SNAPSHOT_SECRET,
+  KASITEK_ADMIN_SERVICE_SECRET: env.KASITEK_ADMIN_SERVICE_SECRET,
+};
+const body = Object.entries(values)
+  .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+  .join("\n");
+fs.writeFileSync(process.argv[2], `${body}\n`, { mode: 0o600 });
+fs.chmodSync(process.argv[2], 0o600);
+NODE
+}
+
+start_core() {
+  use_node24
+  if pid_alive "$RUNTIME_DIR/core.pid"; then
+    echo "core api already running (pid $(cat "$RUNTIME_DIR/core.pid"))"
+    return
+  fi
+  write_core_env
+  local node_path
+  node_path=$(command -v node)
+  ( cd "$ROOT/products/growth/api" && exec setsid env -i \
+      PATH="$PATH" HOME="${HOME:-/tmp}" USER="${USER:-$(id -un)}" LOGNAME="${LOGNAME:-$(id -un)}" \
+      KASITEK_ENV_FILE="$CORE_ENV" \
+      "$node_path" --import tsx src/bootstrap.ts </dev/null ) \
+    >>"$RUNTIME_DIR/core.log" 2>&1 &
+  echo $! > "$RUNTIME_DIR/core.pid"
+  if ! wait_for_status "Growth Core" "http://127.0.0.1:4000/api/auth/me" 401; then
+    stop_pid core
+    return 1
+  fi
+  echo "core api http://127.0.0.1:4000 pid $(cat "$RUNTIME_DIR/core.pid")"
+}
+
+start_console() {
+  use_node24
+  if pid_alive "$RUNTIME_DIR/console.pid"; then
+    echo "console already running (pid $(cat "$RUNTIME_DIR/console.pid"))"
+    return
+  fi
+  ( cd "$ROOT/apps/console" && exec setsid env \
+      VITE_CONSOLE_API_URL="http://127.0.0.1:4000" \
+      VITE_OIDC_AUTHORITY="http://localhost:4444" \
+      VITE_OIDC_CLIENT_ID="kasitek-console-public" \
+      VITE_OIDC_SCOPE="openid profile email" \
+      VITE_OIDC_REDIRECT_URI="http://127.0.0.1:5180/callback" \
+      VITE_OIDC_POST_LOGOUT_REDIRECT_URI="http://127.0.0.1:5180" \
+      node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5180 --strictPort </dev/null ) \
+    >>"$RUNTIME_DIR/console.log" 2>&1 &
+  echo $! > "$RUNTIME_DIR/console.pid"
+  if ! wait_for_status "Console" "http://127.0.0.1:5180/" 200; then
+    stop_pid console
+    return 1
+  fi
+  echo "console http://127.0.0.1:5180 pid $(cat "$RUNTIME_DIR/console.pid")"
+}
+
+identity_check() {
+  use_node24
+  load_env
+  node "$SCRIPT_DIR/scripts/verify-identity.mjs"
+}
+
+health_identity() {
+  local failed=0
+  check_ok() {
+    local label=$1
+    local url=$2
+    shift 2
+    if curl -fsS --max-time 3 "$@" "$url" >/dev/null; then
+      echo "ok $label $url"
+    else
+      echo "FAIL $label $url" >&2
+      failed=1
+    fi
+  }
+  check_ok "Kratos" "https://localhost:4433/health/ready" -k
+  check_ok "Hydra" "http://127.0.0.1:4445/health/ready"
+  check_ok "identity bridge" "https://localhost:4455/health" -k
+  check_ok "auth UI" "https://localhost:4456/config.json" -k
+  local core_code
+  core_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:4000/api/auth/me || true)
+  if [[ "$core_code" == "401" ]]; then
+    echo "ok Core http://127.0.0.1:4000/api/auth/me"
+  else
+    echo "FAIL Core http://127.0.0.1:4000/api/auth/me (got HTTP $core_code)" >&2
+    failed=1
+  fi
+  check_ok "Console" "http://127.0.0.1:5180/"
+  return "$failed"
+}
+
 stop_all() {
+  stop_pid console
+  stop_pid core
   stop_pid billing-api
   stop_pid billing-worker
   stop_pid mail-bridge
@@ -253,6 +472,27 @@ case "${1:-help}" in
     ;;
   start-billing-worker)
     start_billing_worker
+    ;;
+  start-identity)
+    start_identity
+    ;;
+  register-identity-clients)
+    register_identity_clients
+    ;;
+  stop-identity)
+    stop_identity
+    ;;
+  start-core)
+    start_core
+    ;;
+  start-console)
+    start_console
+    ;;
+  identity-check)
+    identity_check
+    ;;
+  health-identity)
+    health_identity
     ;;
   start)
     start_mail
@@ -307,10 +547,17 @@ Usage: $0 <command>
   start-mail             Start local Mailpit and the capture bridge
   start-billing-api      Start Billing API on the sandbox port (default 4510)
   start-billing-worker   Start the Billing worker/reconciliation loop
+  start-identity         Start local Ory Kratos, Hydra, bridge and auth UI containers
+  register-identity-clients  Register/update local Hydra OAuth2 clients (secret report stays in .runtime)
+  stop-identity          Stop local Ory containers; volumes retained
+  start-core             Start Growth Core on port 4000 with the sandbox Core env
+  start-console          Start Console (Vite) on http://127.0.0.1:5180
   start                  Start mail capture, Billing API and Billing worker
   stop                   Stop sandbox processes and the sandbox Mailpit container
   reset                  Stop, reset only disposable databases and clear captured mail
   health                 Check Billing API/worker readiness and mail capture
+  health-identity        Check Ory, Growth Core and Console sandbox endpoints
+  identity-check         Run real signup/verification, Console sign-in and provider logout check
   webhook-test           Send signed, invalid and duplicate Paystack webhook deliveries
   migrate-growth         Apply Growth migrations to the disposable Growth database
   migrate-agency         Apply Agency migrations to the disposable Agency database
