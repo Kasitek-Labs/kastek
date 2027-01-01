@@ -109,11 +109,31 @@ Migration `009_credit_reservations_and_topups.sql` adds:
   `PROMOTION` grant (`starter:<product>:<accountId>`), bounded by the global daily
   `BILLING_PROMO_DAILY_MICRO_USD` ceiling (default 100,000,000 = $100/day; 0 disables grants).
 - Credit summaries include `expiringAvailable` (non-purchase grants), `purchasedAvailable`
-  (`PURCHASE` top-ups), `reserved` and `totalAvailable`. Debits drain expiring plan/promo
-  grants before non-expiring top-ups (`ends_at NULLS LAST`).
-- Full refunds and disputes on credit-pack charges revoke the remaining unused `PURCHASE`
-  credits and record a `credit_pack_refund_consumed_credits` /
-  `credit_pack_dispute_consumed_credits` reconciliation issue when credits were already spent.
+  (`PURCHASE` top-ups), `reserved`, `frozen` and `totalAvailable`. Available and debit capacity
+  exclude active reservations and open-dispute freezes; debits drain expiring plan/promo grants
+  before non-expiring top-ups (`ends_at NULLS LAST`). Frozen credits stay in the grant balance
+  but cannot be spent or reserved until the dispute freeze is released.
+- Partial refunds reverse credits from the original payment's grant proportionally using the
+  cumulative refunded amount and exact integer rounding per grant (`roundDivide`). Remaining
+  unused credits are revoked; already-consumed shares are not over-reversed and record
+  `credit_pack_refund_consumed_credits` / `subscription_refund_consumed_credits` reconciliation
+  issues. Unrelated grants and paid subscription access are preserved unless the subscription
+  payment is fully refunded, which cancels the subscription and reverses its remaining grant.
+  Duplicate deliveries deduplicate by stable provider refund ID, and out-of-order replays cannot
+  reverse twice.
+- Open disputes freeze only the remaining credits funded by the disputed payment up to the
+  disputed amount, preserving unrelated credits, active reservations and paid access. Duplicate
+  create events do not double-freeze. Verified provider resolution or audited operator resolution
+  (`GET /admin/disputes`, `POST /admin/disputes/:id/resolve`) releases or finalizes the freeze
+  idempotently; finalization applies only the incremental loss beyond any refunds already
+  reversed, so refunds and disputes never subtract the same credits twice. Consumed disputed
+  amounts record `credit_pack_dispute_consumed_credits` / `subscription_dispute_consumed_credits`
+  reconciliation issues.
+- Migration `017_refund_dispute_credit_notes.sql` adds grant `frozen`/`reversed` columns,
+  `billing.payment_adjustments`, `billing.payment_disputes`, `billing.payment_dispute_freezes`
+  and immutable `billing.credit_notes` linked to the original invoice. Existing invoices keep
+  their immutable snapshots; credit notes appear on signed invoice responses under `creditNotes`
+  (kind `refund` or `dispute`, cumulative tax split with integer rounding, stable source key).
 
 Additional internal endpoints (signed product authority): `GET /internal/credit-packs`,
 `POST /internal/checkout/credit-pack`, `POST /internal/credits/reserve`,
@@ -189,8 +209,10 @@ Replays are rejected. Admin requests use the existing admin authority with audie
   paid plan's access, allowance and invoice are created only after a fresh hosted checkout payment
   is verified for the matching target plan; the scheduled intent can still be canceled before or
   after the boundary. Paystack has no safe per-subscription in-place plan change API. Partial
-  refunds mark the invoice `partially_refunded` and record a reconciliation issue without changing
-  credit or cancellation policy; that commercial policy remains open.
+  refunds reverse the original payment's credits proportionally, mark the invoice
+  `partially_refunded`, issue a linked immutable credit note, and preserve paid access and
+  unrelated purchased credits. A cumulative full subscription refund cancels the subscription and
+  reverses its remaining grant; consumed shares stay flagged for reconciliation.
 
 ## Entitlement snapshots
 
@@ -263,7 +285,9 @@ BILLING_TEST_DATABASE_URL=postgresql://.../kasitek_billing_test pnpm test:billin
 
 The integration fixture covers signed product authority, free-plan assignment, cross-product
 account linking, checkout, VAT invoice math, AI usage debit and daily usage aggregation,
-recurring charge visibility, full-refund credit revocation, amount mismatch reconciliation,
+recurring charge visibility, refund/dispute proportional reversal, cumulative partial refunds,
+dispute freeze/resolution/operator recovery, consumed-credit reconciliation, linked immutable
+credit notes, amount mismatch reconciliation,
 dynamic plan publication, plan-version pinning, trial administration, display-only limit
 validation, invalid webhook signatures, credit-pack checkout/webhook activation and refund
 reconciliation, starter-credit idempotency and promo cap, concurrent reservation races,
