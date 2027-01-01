@@ -66,7 +66,7 @@ export function bearerToken(header: string | string[] | undefined): string | und
 
 /**
  * Derive the Spectra entitlement from a verified central billing snapshot.
- * Only active/trialing accounts with the explicit feature flag receive access.
+ * Active, trialing and grace accounts with the explicit feature flag receive access.
  * Numeric limits are mapped to the Spectra contract and bounds are enforced
  * again by the calling product.
  */
@@ -74,7 +74,7 @@ export function spectraEntitlementFromSnapshot(
   snapshot: Pick<BillingEntitlementSnapshot, "access" | "features" | "limits"> | null | undefined,
 ): Record<string, unknown> | undefined {
   if (!snapshot) return undefined;
-  if (snapshot.access !== "active" && snapshot.access !== "trialing") return undefined;
+  if (snapshot.access !== "active" && snapshot.access !== "trialing" && snapshot.access !== "grace") return undefined;
   if (snapshot.features?.[SPECTRA_FEATURE_KEY] !== true) return undefined;
   const limits: Record<string, number> = {};
   for (const [key, field] of SPECTRA_LIMIT_KEYS) {

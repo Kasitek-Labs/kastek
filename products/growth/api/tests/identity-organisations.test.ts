@@ -138,7 +138,7 @@ test("Spectra grants fail closed unless explicitly enabled and keep only support
 test("billing snapshots yield fail-closed Spectra entitlements and mapped limits", () => {
   assert.equal(spectraEntitlementFromSnapshot(null), undefined);
   assert.equal(spectraEntitlementFromSnapshot(snapshotFor("org", { features: { "feature.spectra.access": true }, access: "none" })), undefined);
-  assert.equal(spectraEntitlementFromSnapshot(snapshotFor("org", { features: { "feature.spectra.access": true }, access: "grace" })), undefined);
+  assert.deepEqual(spectraEntitlementFromSnapshot(snapshotFor("org", { features: { "feature.spectra.access": true }, access: "grace", limits: {} })), { enabled: true });
   assert.equal(spectraEntitlementFromSnapshot(snapshotFor("org", { features: { "feature.spectra.access": true }, access: "read_only" })), undefined);
   assert.equal(spectraEntitlementFromSnapshot(snapshotFor("org", { features: {} })), undefined);
   assert.deepEqual(

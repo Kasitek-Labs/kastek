@@ -6,6 +6,7 @@ import { billingSnapshotToken } from "@kasitek-labs/server-support/billing-autho
 import {
   agencyPartnerPayerOrganizationId,
   assertAgencyWorkspaceLimit,
+  assertAgencyBillingAccess,
   ensureAgencyBillingAccount,
   resolveAgencyWorkspacePartner,
 } from "../src/capabilities/billing.js";
@@ -49,7 +50,7 @@ function mockPool(options: {
   };
 }
 
-async function billingServer(options: { limit?: number } = {}) {
+async function billingServer(options: { limit?: number; access?: string; commandsUsed?: number } = {}) {
   const ensureCalls: Array<Record<string, unknown>> = [];
   const server: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
@@ -79,12 +80,12 @@ async function billingServer(options: { limit?: number } = {}) {
         product: "agency",
         tenantId,
         revision: "1",
-        access: "active",
+        access: options.access ?? "active",
         plan: { key: "kasitek-starter", name: "Starter", version: 1 },
         subscription: null,
         features: { "agency.feature.client_portal": true, "agency.feature.agents": true },
         limits: { "limit.agency_workspaces": options.limit ?? 2 },
-        meters: {},
+        meters: { agency_agent_commands: { used: String(options.commandsUsed ?? 0), limit: "2" } },
         credits: { balance: "1000000", reserved: "0", available: "1000000", currency: "USD" },
         issuedAt: issuedAt.toISOString(),
         expiresAt: new Date(issuedAt.getTime() + 60_000).toISOString(),
@@ -230,4 +231,24 @@ test("Agency client portal session cannot resolve tenant billing access", async 
     /unauthorized/i,
   );
   assert.equal(queried, false);
+});
+
+
+test("Agency retains paid grace access while enforcing command limits and expiry", async () => {
+  for (const scenario of [
+    { access: "grace", commandsUsed: 0, denial: null },
+    { access: "grace", commandsUsed: 2, denial: /allowance is used up/ },
+    { access: "read_only", commandsUsed: 0, denial: /read-only/ },
+    { access: "none", commandsUsed: 0, denial: /active Agency plan/ },
+  ]) {
+    const billing = await billingServer(scenario);
+    const mock = mockPool({ partners: { ws_grace: [partnerRow("ws_grace")] } });
+    try {
+      const action = () => assertAgencyBillingAccess(contextFor(billing.url, mock.pool) as never, "ws_grace");
+      if (scenario.denial) await assert.rejects(action, scenario.denial);
+      else await action();
+    } finally {
+      await billing.close();
+    }
+  }
 });

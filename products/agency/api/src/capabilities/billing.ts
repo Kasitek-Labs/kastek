@@ -157,7 +157,7 @@ export async function assertAgencyBillingAccess(
     const snapshot = await agencyBillingClient(context)!.snapshot(workspaceId);
     if (snapshot.access === "none")
       throw new TenantError(403, "An active Agency plan is required");
-    if (snapshot.access === "grace" || snapshot.access === "read_only")
+    if (snapshot.access === "read_only")
       throw new TenantError(403, "Agency is read-only while billing is past due");
     if (snapshot.features["agency.feature.agents"] !== true)
       throw new TenantError(403, "Agency agents are not included in the current plan");
