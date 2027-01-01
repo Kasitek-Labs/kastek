@@ -355,11 +355,11 @@ export async function markCaptionSettled(
     `UPDATE "CaptionGenerationOperation"
         SET status='SETTLED', "settlementStatus"='settled',
             receipt=$2::jsonb, "settlementMethod"=$3,
-            "reconciliationRequired"=false, "lastError"=NULL,
+            "reconciliationRequired"=$4, "lastError"=NULL,
             "settledAt"=NOW(), "nextAttemptAt"=NOW(), "updatedAt"=NOW()
       WHERE id=$1
       RETURNING ${CAPTION_OPERATION_COLUMNS}`,
-    [id, JSON.stringify(receipt), settlementMethod],
+    [id, JSON.stringify(receipt), settlementMethod, receipt.reconciliationRequired],
   );
   return result.rows[0] ? mapCaptionOperationRow(result.rows[0]) : null;
 }

@@ -291,7 +291,18 @@ grader; central Billing account/workspace spend caps remain enforced at credit r
 A reservation that expires after delivery can still settle once under the original
 reservation identity. Expiry already released the hold, so settlement does not release it
 again, preserves the expired history, attributes the usage to the reservation workspace and
-records any shortfall rather than consuming other active holds. Explicitly released
+records any shortfall rather than consuming other active holds. Ripple persists the
+receipt's `reconciliationRequired` flag on settled caption operations when a
+shortfall remains. The operation stays `SETTLED` so live replay and recovery do
+not repeat provider work or recharge an already delivered settlement; operators
+can identify the outstanding shortfall through the durable flag and receipt.
+Migration `20270101140000_caption_shortfall_reconciliation` repairs the flag
+on existing settled rows using their stored receipts, without replaying charges.
+The focused PostgreSQL regression covers nonzero/zero shortfalls, replay,
+worker exclusion and idempotent repair. No API or analytics event changes are
+required; existing receipts provide the reconciliation evidence. Rollback of
+the application does not require reverting repaired flags or financial history.
+Explicitly released
 reservations cannot be settled.
 
 Growth does not wait for a client to open a task. Its billing worker pulls the settled-usage feed
