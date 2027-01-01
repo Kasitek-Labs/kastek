@@ -183,3 +183,8 @@ body{background:var(--background)}
 .invoice-lines{border-top:1px solid var(--border);padding-top:8px}
 @media(max-width:1180px){.plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.plan-grid{grid-template-columns:1fr}.wallet-stats{grid-template-columns:1fr}.cap-form{grid-template-columns:1fr}.meter-bar{width:96px}}
+.member-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.member-actions select{padding:5px 8px;font-size:12.5px;background:#1a1a1c;border:1px solid #39393e;border-radius:7px}
+.console-banner{margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.console-banner .btn,.section-error .btn{padding:5px 10px;font-size:12.5px;background:#1a1a1c;border:1px solid #39393e;border-radius:7px}
+.section-error{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0}

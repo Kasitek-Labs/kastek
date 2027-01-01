@@ -101,7 +101,9 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 `token_endpoint_auth_method: none` with PKCE S256, redirect URI
 `https://console.kasitek.co.za/callback` and post-logout redirect URI
 `https://console.kasitek.co.za`. Its production definition is in
-`hydra/clients.production.json`; never set a client secret for it.
+`hydra/clients.production.json`; never set a client secret for it. Local
+development uses `http://127.0.0.1:5180/callback` and `http://localhost:5180/callback`
+with post-logout `http://127.0.0.1:5180` and `http://localhost:5180`.
 
 `spectra` uses `SPECTRA_ORY_CLIENT_ID=spectra` and a dedicated
 `SPECTRA_ORY_CLIENT_SECRET` (`HYDRA_CLIENT_SECRET_SPECTRA` when registering).

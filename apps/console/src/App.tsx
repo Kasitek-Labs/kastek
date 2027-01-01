@@ -52,6 +52,8 @@ interface AuthState {
   status: AuthStatus
   name: string
   email: string
+  idToken: string
+  subject: string
   error: string | null
   callback: boolean
 }
@@ -76,9 +78,26 @@ function initials(name: string): string {
 
 function readingIdentity(user: {
   profile: Record<string, unknown>
-}): { status: 'signed-in'; name: string; email: string; error: null; callback: false } {
+  id_token?: string
+}): {
+  status: 'signed-in'
+  name: string
+  email: string
+  idToken: string
+  subject: string
+  error: null
+  callback: false
+} {
   const identity = userIdentity(user)
-  return { status: 'signed-in', ...identity, error: null, callback: false }
+  const subject = typeof user.profile?.sub === 'string' ? user.profile.sub : ''
+  return {
+    status: 'signed-in',
+    ...identity,
+    idToken: typeof user.id_token === 'string' ? user.id_token : '',
+    subject,
+    error: null,
+    callback: false,
+  }
 }
 
 async function initialAuthState(manager: ReturnType<typeof createUserManager>): Promise<AuthState> {
@@ -92,6 +111,8 @@ async function initialAuthState(manager: ReturnType<typeof createUserManager>): 
         status: 'error',
         name: '',
         email: '',
+        idToken: '',
+        subject: '',
         error: safeAuthError(error),
         callback: false,
       }
@@ -102,12 +123,22 @@ async function initialAuthState(manager: ReturnType<typeof createUserManager>): 
     const user = await manager.getUser()
     if (user && !user.expired) return readingIdentity(user)
     if (user) await manager.removeUser()
-    return { status: 'signed-out', name: '', email: '', error: null, callback: false }
+    return {
+      status: 'signed-out',
+      name: '',
+      email: '',
+      idToken: '',
+      subject: '',
+      error: null,
+      callback: false,
+    }
   } catch (error) {
     return {
       status: 'error',
       name: '',
       email: '',
+      idToken: '',
+      subject: '',
       error: safeAuthError(error),
       callback: false,
     }
@@ -121,6 +152,8 @@ function AuthGate({ config, oidc }: { config: ConsoleConfig; oidc: OidcConfig })
     status: 'loading',
     name: '',
     email: '',
+    idToken: '',
+    subject: '',
     error: null,
     callback: isCallbackPath(window.location.pathname),
   }))
@@ -145,6 +178,8 @@ function AuthGate({ config, oidc }: { config: ConsoleConfig; oidc: OidcConfig })
         status: 'error',
         name: '',
         email: '',
+        idToken: '',
+        subject: '',
         error: safeAuthError(error),
         callback: false,
       })
@@ -165,10 +200,29 @@ function AuthGate({ config, oidc }: { config: ConsoleConfig; oidc: OidcConfig })
         status: 'signed-out',
         name: '',
         email: '',
+        idToken: '',
+        subject: '',
         error: safeAuthError(error),
         callback: false,
       })
     }
+  }, [manager])
+
+  const expireSession = React.useCallback(async () => {
+    try {
+      await manager.removeUser()
+    } catch {
+      // The local OIDC session may already be gone.
+    }
+    setState({
+      status: 'signed-out',
+      name: '',
+      email: '',
+      idToken: '',
+      subject: '',
+      error: 'Session expired',
+      callback: false,
+    })
   }, [manager])
 
   const backToStart = React.useCallback(() => {
@@ -177,6 +231,8 @@ function AuthGate({ config, oidc }: { config: ConsoleConfig; oidc: OidcConfig })
       status: 'signed-out',
       name: '',
       email: '',
+      idToken: '',
+      subject: '',
       error: null,
       callback: false,
     })
@@ -225,6 +281,10 @@ function AuthGate({ config, oidc }: { config: ConsoleConfig; oidc: OidcConfig })
           apiUrl={config.apiUrl}
           userName={state.name}
           userEmail={state.email}
+          idToken={state.idToken}
+          subject={state.subject}
+          onSignOut={signOut}
+          onSessionExpired={expireSession}
         />
       )
     }

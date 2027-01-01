@@ -1,14 +1,15 @@
 ---
 title: KasiTek Console
 owner: engineering
-last_reviewed: 2026-12-19
+last_reviewed: 2027-01-01
 ---
 
 # KasiTek Console
 
 `apps/console` is the customer access console and the first implementation of the approved
 dark Geist console design. It manages an organisation and its product access without embedding
-Nexus, Ripple or Vessel dashboards.
+Nexus, Ripple or Vessel dashboards. Core remains the source of truth for identity, memberships,
+roles, organization invitations and billing reads.
 
 ## Modes and data boundaries
 
@@ -19,13 +20,18 @@ Nexus, Ripple or Vessel dashboards.
   demo chunk.
 - **Development and production**: every other Vite mode is fail-closed. Sample data and demo
   storage are never loaded. Missing or unsafe OIDC configuration shows `Sign-in unavailable`
-  with the missing variable names. A configured provider enables OIDC sign-in; after sign-in,
-  the app shows `Console data unavailable` because no shared customer console API or
-  cross-product permission API exists yet.
+  with the missing variable names. A configured provider enables OIDC sign-in with PKCE and no
+  client secret. With `VITE_CONSOLE_API_URL` configured, Console exchanges the verified Ory ID
+  token at `POST /api/auth/console/session` for a Core session token and sends it as a Bearer
+  header. No Ripple session cookie is required or sent.
 
-The console does not read product databases, product sessions or cross-product membership.
-Organisation and product permissions remain owned by each product until a dedicated console
-API is agreed. Shared login does not synchronize product permissions.
+The Console does not create an identity or membership store. Core verifies the Ory token, maps
+the issuer/subject to its existing `ExternalIdentity` and `User`, and records the session in its
+existing `Session` table. Console sessions are marked internally so Core does not attempt to
+refresh them through the Growth OIDC client; they expire under the normal local session rules
+and are revoked by Console logout or provider backchannel logout. Console requests send
+`X-Kasitek-Org-Id`; Core resolves the active organization only after checking the verified
+membership. A client-supplied organization id never grants access to another payer.
 
 ## Screens and behaviour
 
@@ -33,16 +39,31 @@ The desktop sidebar and mobile drawer group General, Members, Products & access,
 servers, API keys, Subscriptions, Usage, Invoices, Sessions and Audit log, with My account
 reachable from the organisation and profile controls.
 
-- Products & access shows the three product cards with official marks, generated SVG wave art,
-  member counts and configurable outbound destinations.
-- Manage access edits a product's members with the owner locked to every product.
-- By member shows the membership matrix; owner checkboxes are locked and changes update the
-  corresponding product card and recent activity.
-- Search filters products or members. Invite validates email, role and duplicates, then adds a
-  pending member in demo state.
-- General validates the organisation name and exposes demo reset. All modal dialogs, alerts and
-  toasts are React components or shared `@kasitek-labs/ui` primitives; the source has no HTML
-  injection sinks or native browser dialogs.
+- Products & access shows real billing product activations and links each product to its own
+  management surface. Manage access is a link to the product surface rather than fabricated
+  cross-product permissions.
+- Members shows real Core organization members and roles. Owners/admins can invite, change roles,
+  remove members and revoke invitations; ordinary members see read-only membership data.
+- General renames the organization through Core for owners/admins and keeps the demo reset panel
+  in demo mode only.
+- Subscriptions loads the published plan catalog, current subscription, scheduled downgrade,
+  cancellation and reactivation state. Checkout and top-up return URLs point back to Console,
+  and the Paystack reference is verified before reloading billing data. Owners/admins can manage
+  the payment method through the official Paystack hosted subscription management link
+  (`GET /subscription/:code/manage/link`); no card form is rendered.
+- Usage shows the shared AI wallet split, reserved in-flight balance, spend caps and usage meters
+  grouped by product from the verified product links. Owners/admins can write spend caps;
+  ordinary members have read-only access.
+- Invoices lists stored invoice snapshots, loads detail from the authorized invoice route, downloads
+  the server-rendered PDF and allows owners/admins to queue an idempotent resend. Ordinary members
+  can read and download invoices for their organization.
+- Organization switching clears the previous organization's subscription, invoices and members
+  before loading the newly selected verified membership. Unavailable billing or organization
+  sections show a retryable error instead of an empty result.
+- Plan comparison consumes catalog availability metadata and omits capabilities whose
+  implementation status is not implemented; historical invoices remain unchanged.
+- All modal dialogs, alerts and toasts are React components or shared `@kasitek-labs/ui`
+  primitives; the source has no HTML injection sinks or native browser dialogs.
 
 ## Public configuration
 
@@ -50,11 +71,13 @@ Vite exposes only `VITE_*` values to the browser. See `apps/console/.env.example
 
 | Variable | Purpose |
 | --- | --- |
+| `VITE_CONSOLE_API_URL` | Core API origin for the session bridge, organizations and billing |
 | `VITE_CONSOLE_NEXUS_URL` | Nexus destination; defaults to `https://nexus.kasitek.co.za` |
+| `VITE_CONSOLE_SPECTRA_URL` | Spectra destination; defaults to `https://spectra.kasitek.co.za` |
 | `VITE_CONSOLE_RIPPLE_URL` | Ripple destination; defaults to `https://ripple.kasitek.co.za` |
 | `VITE_CONSOLE_VESSEL_URL` | Vessel destination; defaults to `https://vessel.kasitek.co.za` |
 | `VITE_OIDC_AUTHORITY` | Ory issuer, local `http://localhost:4444` or production `https://auth.kasitek.co.za` |
-| `VITE_OIDC_CLIENT_ID` | Public OIDC client identifier |
+| `VITE_OIDC_CLIENT_ID` | Public OIDC client identifier (`kasitek-console-public`) |
 | `VITE_OIDC_SCOPE` | Optional scope; defaults to `openid profile email` |
 | `VITE_OIDC_REDIRECT_URI` | Optional callback URL; defaults to `<origin>/callback` |
 | `VITE_OIDC_POST_LOGOUT_REDIRECT_URI` | Optional logout URL; defaults to `<origin>` |
@@ -63,7 +86,19 @@ Product URLs accept only HTTP(S) origins with no embedded credentials and no bac
 uses `oidc-client-ts` with `response_type: 'code'` and `disablePKCE: false`; no client secret is
 configured or read. Tokens and transaction state live in `sessionStorage`, not `localStorage`.
 The browser callback is `/callback`; a production public Ory client must be registered with
-the console origin before sign-in can be enabled. This change does not modify Hydra clients.
+the console origin before sign-in can be enabled.
+
+Core configuration for the bridge:
+
+| Variable | Purpose |
+| --- | --- |
+| `CONSOLE_OIDC_CLIENT_ID` | Public Ory client whose ID token audience is accepted; defaults to `kasitek-console-public` |
+| `CONSOLE_FRONTEND_URL` | Console origin allowed by Core CORS and checkout return URL validation |
+| `OIDC_ISSUER_URL` | Ory issuer used to load discovery/JWKS for ID token verification |
+
+The Billing service's `BILLING_RETURN_ORIGINS` must include the Console origin so checkout and
+top-up return URLs are accepted. Production Console deployment still needs `VITE_CONSOLE_API_URL`
+and the Core `CONSOLE_FRONTEND_URL` set to the Console origin.
 
 ## Verification
 
@@ -78,43 +113,53 @@ pnpm verify:boundaries
 node scripts/verify-internal-docs.mjs
 ```
 
-Unit tests cover URL and OIDC fail-closed configuration, demo reducers and persistence, and
-static safety checks. Playwright coverage runs desktop and mobile demo flows (access modal,
-matrix, invitations, org rename, reset confirmation, search, navigation, local persistence)
-plus production preview without OIDC config and a configured OIDC gate whose provider and
-callback errors fail closed.
+Unit tests cover URL and OIDC fail-closed configuration, demo reducers and persistence, live client
+headers/mapping, partial organization failures, invoice PDF/resend/manage-link calls, session
+exchange/logout and static safety checks. Playwright coverage runs desktop and mobile demo flows,
+production preview without OIDC config, configured OIDC/callback fail-closed behavior, and an
+authenticated live API fixture journey covering sign-in exchange, checkout return verification,
+subscription actions, hosted payment-method link, spend caps, invoice detail/PDF/resend,
+organization switching and ordinary-member read-only permissions. Core route tests use actual
+PostgreSQL organization memberships and sessions to verify the bridge, cross-organization denial,
+owner/admin writes, member reads, expired sessions and expired invitations.
 
 ## Limitations
 
-- No customer console API exists, so production sign-in cannot load or save real data.
-- A live Hydra login round-trip is not verified until a console public client is registered.
+- The browser journey uses a local HTTP API fixture for the live Console flow; real Paystack
+  hosted payment completion remains a phase 7 sandbox check.
+- Paystack exposes the hosted subscription management link but no verifiable payment-method-updated
+  webhook in this release. Console opens the hosted page and confirms that action only; the
+  `payment_method_updated` notification template remains untriggered until a verified provider
+  event exists (tracked under 4.3).
+- Credit-note documents are not modelled by the billing service; invoice history displays stored
+  statuses and lines only.
 - Demo actions are local previews: no invitation email is sent and no billing, server or API
   key change leaves the browser.
 
 ## Release record
 
-Change: Initial KasiTek Console React 19 + TypeScript + Vite implementation with local demo and fail-closed OIDC gate.
+Change: Connect Console to verified Core organizations, memberships and billing; add authenticated organization-aware reads/actions, invoice detail/PDF/resend and hosted payment-method management.
 
 Owner: engineering.
 
-Risk: low. Local-only application; no existing identity, product or production service changes.
+Risk: standard. Adds an OIDC-to-Core session bridge and organization header resolution, and tightens Core billing route authorization.
 
-Affected services and user surfaces: `apps/console` browser UI only; no backend, identity, product or billing service.
+Affected services and user surfaces: `apps/console` browser UI; Core identity/session, organization and billing read routes; Billing service hosted subscription manage-link endpoint.
 
 Platform release version or release ID: not applicable. Package version `0.1.0` is not a production platform release; no deploy or tag.
 
-API/schema/migration changes: none. No console API client is introduced because no console API exists.
+API/schema/migration changes: no schema migration. New Core routes `POST /api/auth/console/session`, `POST /api/auth/console/logout`, `GET /api/billing/console-summary`, `POST /api/billing/subscriptions/:id/manage-link`; new Billing internal route `POST /internal/subscriptions/:id/manage-link`. Existing Core billing checkout/verify/subscription writes now require owner/admin.
 
-Feature flag or rollout method: Vite `--mode demo` is the local demo switch. Production mode stays gated behind unset `VITE_OIDC_*` configuration and is not deployed.
+Feature flag or rollout method: Vite `--mode demo` is the local demo switch. Production mode requires `VITE_OIDC_*` and `VITE_CONSOLE_API_URL`; Core requires `CONSOLE_FRONTEND_URL` and matching Ory client configuration.
 
-Analytics events and success metrics: not applicable. No telemetry is emitted.
+Analytics events and success metrics: not applicable. No new telemetry event is emitted.
 
-Logs, metrics, dashboards, and alerts: not applicable. No server-side service is added.
+Logs, metrics, dashboards, and alerts: existing Core request logs cover the new routes without tokens or ID tokens in logs. No new metric is added.
 
-User, API, internal, and operational documentation: `apps/console/README.md`, `apps/console/.env.example`, this page and the internal documentation sidebar.
+User, API, internal, and operational documentation: `apps/console/README.md`, `apps/console/.env.example`, `products/growth/docs/internal/development/console.md`, `products/growth/docs/internal/architecture/shared-login.md`, `products/growth/docs/internal/architecture/central-billing.md`, and `products/growth/api/.env.example`.
 
-Validation evidence: `pnpm --filter @kasitek/console typecheck`, `test`, `build`, `test:e2e`; `pnpm verify:boundaries`; `node scripts/verify-internal-docs.mjs`. Playwright covers desktop and mobile demo, demo persistence, production config-unavailable, and configured OIDC/callback fail-closed behavior.
+Validation evidence: `pnpm --filter @kasitek/console typecheck`, `test` (28/28), `build`, `test:e2e`; `pnpm --filter @kasitek/growth-core typecheck`; `pnpm --filter @kasitek/billing typecheck`; focused Billing manage-link test (3/3); Core console-billing PostgreSQL route test and route census passed; internal docs verification; boundary check.
 
-Rollback or disable plan: Not deployed. Remove the app or withhold `VITE_OIDC_*` configuration to keep the gate unavailable; no data migration or external state requires rollback.
+Rollback or disable plan: Remove `VITE_CONSOLE_API_URL` to return to the fail-closed Console data-unavailable gate; revert the bridge and billing route changes if needed. No data migration or external state requires rollback.
 
-Post-release review date: Not scheduled. Review when a customer console API and registered Ory public client are available.
+Post-release review date: Not scheduled. Review after phase 7 real Paystack sandbox journey and when a verified payment-method update event is available.

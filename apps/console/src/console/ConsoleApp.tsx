@@ -31,11 +31,13 @@ import {
   productIdToCatalogKey,
   type BillingHubActions,
   type BillingHubState,
+  type OrganizationMembership,
 } from '../lib/billing-data'
 import {
   countProductsForPerson,
   MAX_ORG_NAME_LENGTH,
   normalizeOrgName,
+  type DemoPerson,
   type DemoState,
   type EventIcon,
   type Role,
@@ -43,6 +45,7 @@ import {
 import { LogoMark, NineDots, PersonAvatar, ProductMark, Waves } from './Brand'
 import { InvoicesView, SubscriptionsView, UsageWalletView } from './BillingViews'
 import {
+  ConfirmRemoveMemberDialog,
   InviteDialog,
   ManageAccessDialog,
   ResetDemoDialog,
@@ -112,9 +115,19 @@ const EVENT_ICONS: Record<EventIcon, LucideIcon> = {
 export interface ConsoleActions {
   setProductAccess: (productId: ProductId, personIds: string[]) => void
   toggleMemberAccess: (productId: ProductId, personId: string, enabled: boolean) => void
-  inviteMember: (email: string, role: Exclude<Role, 'Owner'>) => void
-  renameOrganisation: (name: string) => void
+  inviteMember: (email: string, role: Exclude<Role, 'Owner'>) => void | Promise<void>
+  renameOrganisation: (name: string) => void | Promise<void>
   resetDemo: () => void
+  updateMemberRole?: (userId: string, role: Role) => void | Promise<void>
+  removeMember?: (userId: string) => void | Promise<void>
+  revokeInvitation?: (invitationId: string) => void | Promise<void>
+  switchOrg?: (orgId: string) => void
+  signOut?: () => void | Promise<void>
+}
+
+export interface ConsoleBanner {
+  message: string
+  retry?: () => void
 }
 
 interface ConsoleAppProps {
@@ -123,6 +136,14 @@ interface ConsoleAppProps {
   actions: ConsoleActions
   billing?: BillingHubState
   billingActions?: BillingHubActions
+  live?: boolean
+  canManage?: boolean
+  isOwner?: boolean
+  viewer?: DemoPerson
+  orgs?: OrganizationMembership[]
+  activeOrgId?: string | null
+  banner?: ConsoleBanner | null
+  onRetry?: () => void
 }
 
 type PopupType = 'products' | 'org' | null
@@ -132,6 +153,7 @@ type DialogState =
   | { kind: 'invite' }
   | { kind: 'search' }
   | { kind: 'reset' }
+  | { kind: 'removeMember'; userId: string; name: string }
   | null
 
 interface ToastItem {
@@ -167,27 +189,40 @@ function groupForPage(page: Page): string {
 
 interface GeneralPageProps {
   org: string
-  onSave: (name: string) => void
+  canManage: boolean
+  live: boolean
+  onSave: (name: string) => void | Promise<void>
   onResetRequest: () => void
 }
 
-function GeneralPage({ org, onSave, onResetRequest }: GeneralPageProps) {
+function GeneralPage({ org, canManage, live, onSave, onResetRequest }: GeneralPageProps) {
   const [name, setName] = React.useState(org)
   const [attempted, setAttempted] = React.useState(false)
+  const [saving, setSaving] = React.useState(false)
+  const [saveError, setSaveError] = React.useState<string | null>(null)
 
   React.useEffect(() => {
     setName(org)
     setAttempted(false)
+    setSaveError(null)
   }, [org])
 
   const validation = normalizeOrgName(name)
   const visibleError = attempted && !validation.ok ? validation.error : null
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setAttempted(true)
-    if (!validation.ok) return
-    onSave(validation.value)
+    setSaveError(null)
+    if (!validation.ok || !canManage) return
+    setSaving(true)
+    try {
+      await onSave(validation.value)
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : 'Could not save organisation')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -201,7 +236,8 @@ function GeneralPage({ org, onSave, onResetRequest }: GeneralPageProps) {
             maxLength={MAX_ORG_NAME_LENGTH}
             value={name}
             required
-            aria-invalid={visibleError ? true : undefined}
+            disabled={!canManage}
+            aria-invalid={visibleError || saveError ? true : undefined}
             aria-describedby={visibleError ? 'orgName-error' : undefined}
             style={{ margin: '12px 0', width: '100%' }}
             onChange={(event) => setName(event.target.value)}
@@ -212,21 +248,28 @@ function GeneralPage({ org, onSave, onResetRequest }: GeneralPageProps) {
             {visibleError}
           </div>
         ) : null}
-        <button type="submit" className="btn">
-          Save changes
+        {saveError ? (
+          <div className="field-error" role="alert">
+            {saveError}
+          </div>
+        ) : null}
+        <button type="submit" className="btn" disabled={!canManage || saving}>
+          {saving ? 'Saving…' : 'Save changes'}
         </button>
       </form>
-      <div className="panel pad demo-reset">
-        <div className="row">
-          <h2>Local demo</h2>
-          <i aria-hidden="true" />
-          <span className="demo-badge">Sample data</span>
+      {live ? null : (
+        <div className="panel pad demo-reset">
+          <div className="row">
+            <h2>Local demo</h2>
+            <i aria-hidden="true" />
+            <span className="demo-badge">Sample data</span>
+          </div>
+          <p>Edits stay in this browser.</p>
+          <button type="button" className="btn danger" onClick={onResetRequest}>
+            Reset demo data
+          </button>
         </div>
-        <p>Edits stay in this browser.</p>
-        <button type="button" className="btn danger" onClick={onResetRequest}>
-          Reset demo data
-        </button>
-      </div>
+      )}
     </>
   )
 }
@@ -246,7 +289,21 @@ function hashForPage(page: Page): string | null {
   return null
 }
 
-export function ConsoleApp({ config, state, actions, billing, billingActions }: ConsoleAppProps) {
+export function ConsoleApp({
+  config,
+  state,
+  actions,
+  billing,
+  billingActions,
+  live = false,
+  canManage = true,
+  isOwner = true,
+  viewer,
+  orgs = [],
+  activeOrgId = null,
+  banner = null,
+  onRetry,
+}: ConsoleAppProps) {
   const [page, setPage] = React.useState<Page>(
     () => pageFromHash(typeof window === 'undefined' ? '' : window.location.hash) ?? 'Products & access',
   )
@@ -258,7 +315,16 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
   const [toasts, setToasts] = React.useState<ToastItem[]>([])
   const toastSequence = React.useRef(0)
 
-  const owner = state.people.find((person) => person.role === 'Owner') ?? state.people[0]
+  const owner =
+    viewer ??
+    state.people.find((person) => person.role === 'Owner') ??
+    state.people[0] ?? {
+      id: 'owner',
+      name: 'Owner',
+      email: '',
+      role: 'Owner' as Role,
+      color: '#ffd1ae',
+    }
 
   const notify = React.useCallback((message: string) => {
     toastSequence.current += 1
@@ -268,6 +334,16 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
       setToasts((current) => current.filter((toast) => toast.id !== id))
     }, 2800)
   }, [])
+
+  const runMemberAction = React.useCallback(
+    (fn: () => void | Promise<void>, successMessage: string) => {
+      void Promise.resolve()
+        .then(fn)
+        .then(() => notify(successMessage))
+        .catch((cause) => notify(cause instanceof Error ? cause.message : 'Action failed'))
+    },
+    [notify],
+  )
 
   const navigate = React.useCallback((next: Page) => {
     setPage(next)
@@ -416,22 +492,45 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
                       <small>{product.tagline}</small>
                     </a>
                     <footer>
-                      <span className="stack">
-                        {members.slice(0, 3).map((person) => (
-                          <PersonAvatar key={person.id} person={person} />
-                        ))}
-                      </span>
-                      <small>
-                        {members.length} {members.length === 1 ? 'member' : 'members'}
-                      </small>
-                      <i aria-hidden="true" />
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => openDialog({ kind: 'manage', productId: product.id })}
-                      >
-                        Manage access
-                      </button>
+                      {live ? (
+                        <>
+                          <small>
+                            {activation?.status === 'active'
+                              ? 'Activated'
+                              : activation?.status === 'included_unclaimed'
+                                ? 'Included'
+                                : 'Status unavailable'}
+                          </small>
+                          <i aria-hidden="true" />
+                          <a
+                            className="btn"
+                            href={product.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Manage access
+                          </a>
+                        </>
+                      ) : (
+                        <>
+                          <span className="stack">
+                            {members.slice(0, 3).map((person) => (
+                              <PersonAvatar key={person.id} person={person} />
+                            ))}
+                          </span>
+                          <small>
+                            {members.length} {members.length === 1 ? 'member' : 'members'}
+                          </small>
+                          <i aria-hidden="true" />
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => openDialog({ kind: 'manage', productId: product.id })}
+                          >
+                            Manage access
+                          </button>
+                        </>
+                      )}
                     </footer>
                   </section>
                 )
@@ -466,6 +565,21 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
                           </div>
                         </td>
                         {config.products.map((product) => {
+                          if (live) {
+                            return (
+                              <td key={product.id}>
+                                <a
+                                  className="btn"
+                                  href={product.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`Open ${product.name}`}
+                                >
+                                  Open
+                                </a>
+                              </td>
+                            )
+                          }
                           const checked =
                             person.role === 'Owner' ||
                             state.access[product.id].includes(person.id)
@@ -498,50 +612,163 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
             )}
           </div>
         )}
-        <section className="recent">
-          <div className="row">
-            <h2>Recent activity</h2>
-            <i aria-hidden="true" />
-            <button type="button" onClick={() => navigate('Audit log')}>
-              View all
-              <ChevronRight aria-hidden="true" />
-            </button>
-          </div>
-          {state.events.slice(0, 3).map((event) => {
-            const EventIcon = EVENT_ICONS[event.icon]
-            return (
-              <EntryRow
-                key={event.id}
-                name={event.text}
-                end={<small>{event.time}</small>}
-                lead={<EventIcon aria-hidden="true" />}
-              />
-            )
-          })}
-        </section>
+        {live ? null : (
+          <section className="recent">
+            <div className="row">
+              <h2>Recent activity</h2>
+              <i aria-hidden="true" />
+              <button type="button" onClick={() => navigate('Audit log')}>
+                View all
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </div>
+            {state.events.slice(0, 3).map((event) => {
+              const EventIcon = EVENT_ICONS[event.icon]
+              return (
+                <EntryRow
+                  key={event.id}
+                  name={event.text}
+                  end={<small>{event.time}</small>}
+                  lead={<EventIcon aria-hidden="true" />}
+                />
+              )
+            })}
+          </section>
+        )}
       </>
     )
   } else if (page === 'General') {
     body = (
       <GeneralPage
         org={state.org}
-        onSave={(name) => {
-          actions.renameOrganisation(name)
+        canManage={canManage}
+        live={live}
+        onSave={async (name) => {
+          await actions.renameOrganisation(name)
           notify('Organisation updated')
         }}
         onResetRequest={() => openDialog({ kind: 'reset' })}
       />
     )
   } else if (page === 'Subscriptions' && billing && billingActions) {
-    body = <SubscriptionsView billing={billing} actions={billingActions} notify={notify} />
+    body = (
+      <SubscriptionsView
+        billing={billing}
+        actions={billingActions}
+        notify={notify}
+        canManage={canManage}
+        onRetry={onRetry}
+      />
+    )
   } else if (page === 'Usage' && billing && billingActions) {
-    body = <UsageWalletView billing={billing} actions={billingActions} notify={notify} />
+    body = (
+      <UsageWalletView
+        billing={billing}
+        actions={billingActions}
+        notify={notify}
+        canManage={canManage}
+        onRetry={onRetry}
+      />
+    )
   } else if (page === 'Invoices' && billing) {
-    body = <InvoicesView billing={billing} />
+    body = (
+      <InvoicesView
+        billing={billing}
+        actions={billingActions}
+        canManage={canManage}
+        notify={notify}
+        onRetry={onRetry}
+      />
+    )
   } else {
     let entries: React.ReactNode = null
     if (page === 'Members') {
-      entries = (
+      entries = live ? (
+        <>
+          {state.people.map((person) => {
+            const isSelf =
+              Boolean(viewer?.email) &&
+              Boolean(person.email) &&
+              viewer!.email.toLowerCase() === person.email.toLowerCase()
+            const canChangeRole =
+              canManage && !isSelf && (person.role !== 'Owner' || isOwner)
+            return (
+              <EntryRow
+                key={person.id}
+                name={person.name}
+                description={person.email || person.role}
+                lead={<PersonAvatar person={person} />}
+                end={
+                  <div className="member-actions">
+                    {canChangeRole && actions.updateMemberRole ? (
+                      <select
+                        aria-label={`Role for ${person.name}`}
+                        value={person.role}
+                        onChange={(event) => {
+                          const role = event.target.value as Role
+                          runMemberAction(
+                            () => actions.updateMemberRole?.(person.id, role),
+                            'Role updated',
+                          )
+                        }}
+                      >
+                        {isOwner ? <option value="Owner">Owner</option> : null}
+                        <option value="Admin">Admin</option>
+                        <option value="Member">Member</option>
+                      </select>
+                    ) : (
+                      <small>{person.role}</small>
+                    )}
+                    {canManage && !isSelf && person.role !== 'Owner' && actions.removeMember ? (
+                      <button
+                        type="button"
+                        className="btn danger"
+                        onClick={() =>
+                          openDialog({
+                            kind: 'removeMember',
+                            userId: person.id,
+                            name: person.name,
+                          })
+                        }
+                      >
+                        Remove
+                      </button>
+                    ) : null}
+                  </div>
+                }
+              />
+            )
+          })}
+          {state.invitations.map((invitation) => (
+            <EntryRow
+              key={invitation.id}
+              name={invitation.email}
+              description={invitation.role}
+              end={
+                canManage && actions.revokeInvitation ? (
+                  <div className="member-actions">
+                    <small>Pending</small>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        runMemberAction(
+                          () => actions.revokeInvitation?.(invitation.id),
+                          'Invitation revoked',
+                        )
+                      }
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                ) : (
+                  'Pending'
+                )
+              }
+            />
+          ))}
+        </>
+      ) : (
         <>
           {state.people.map((person) => (
             <EntryRow
@@ -568,9 +795,20 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
           <EntryRow
             name={owner.name}
             description={state.org}
-            end="Owner"
+            end={owner.role}
             lead={<PersonAvatar person={owner} />}
           />
+          {live && actions.signOut ? (
+            <EntryRow
+              name="Sign out"
+              description={owner.email || 'End this Console session'}
+              end={
+                <button type="button" className="btn" onClick={() => void actions.signOut?.()}>
+                  Sign out
+                </button>
+              }
+            />
+          ) : null}
           <EntryRow
             name="Active sessions"
             description="Manage signed-in devices"
@@ -583,7 +821,28 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
         </>
       )
     } else if (page === 'Connected servers') {
-      entries = (
+      entries = live ? (
+        <>
+          {config.products.map((product) => (
+            <EntryRow
+              key={product.id}
+              name={product.name}
+              description={product.url}
+              lead={<ProductMark productId={product.id} />}
+              end={
+                <a
+                  className="btn"
+                  href={product.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open
+                </a>
+              }
+            />
+          ))}
+        </>
+      ) : (
         <>
           <EntryRow
             name="Local server"
@@ -600,7 +859,28 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
         </>
       )
     } else if (page === 'API keys') {
-      entries = (
+      entries = live ? (
+        <>
+          {config.products.map((product) => (
+            <EntryRow
+              key={product.id}
+              name={product.name}
+              description={product.url}
+              lead={<Lock aria-hidden="true" />}
+              end={
+                <a
+                  className="btn"
+                  href={product.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open
+                </a>
+              }
+            />
+          ))}
+        </>
+      ) : (
         <EntryRow
           name="Ripple integration"
           description="Nexus · •••• 7JF2"
@@ -609,7 +889,23 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
         />
       )
     } else if (page === 'Sessions') {
-      entries = (
+      entries = live ? (
+        <EntryRow
+          name={owner.name}
+          description={owner.email || state.org}
+          end={
+            <div className="member-actions">
+              <small>Current</small>
+              {actions.signOut ? (
+                <button type="button" className="btn" onClick={() => void actions.signOut?.()}>
+                  Sign out
+                </button>
+              ) : null}
+            </div>
+          }
+          lead={<PersonAvatar person={owner} />}
+        />
+      ) : (
         <EntryRow
           name="Chrome on Linux"
           description="Johannesburg"
@@ -618,17 +914,21 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
         />
       )
     } else if (page === 'Audit log') {
-      entries = state.events.map((event) => {
-        const EventIcon = EVENT_ICONS[event.icon]
-        return (
-          <EntryRow
-            key={event.id}
-            name={event.text}
-            end={<small>{event.time}</small>}
-            lead={<EventIcon aria-hidden="true" />}
-          />
-        )
-      })
+      entries = live ? (
+        <div className="pad muted">No audit events available.</div>
+      ) : (
+        state.events.map((event) => {
+          const EventIcon = EVENT_ICONS[event.icon]
+          return (
+            <EntryRow
+              key={event.id}
+              name={event.text}
+              end={<small>{event.time}</small>}
+              lead={<EventIcon aria-hidden="true" />}
+            />
+          )
+        })
+      )
     }
     body = <div className="panel">{entries}</div>
   }
@@ -742,12 +1042,34 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
           {popup === 'org' ? (
             <div id="popup" className="popup" role="menu" aria-label="Organisation">
               <div className="caption">Organisation</div>
-              <button type="button" role="menuitem" onClick={() => setPopup(null)}>
-                <LogoMark />
-                <span>{state.org}</span>
-                <i aria-hidden="true" />
-                <Check aria-hidden="true" />
-              </button>
+              {live ? (
+                orgs.map((org) => (
+                  <button
+                    key={org.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPopup(null)
+                      actions.switchOrg?.(org.id)
+                    }}
+                  >
+                    <LogoMark />
+                    <span>
+                      {org.name}
+                      <small>{org.role === 'OWNER' ? 'Owner' : org.role === 'ADMIN' ? 'Admin' : 'Member'}</small>
+                    </span>
+                    <i aria-hidden="true" />
+                    {org.id === activeOrgId ? <Check aria-hidden="true" /> : null}
+                  </button>
+                ))
+              ) : (
+                <button type="button" role="menuitem" onClick={() => setPopup(null)}>
+                  <LogoMark />
+                  <span>{state.org}</span>
+                  <i aria-hidden="true" />
+                  <Check aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -802,7 +1124,8 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
             <div className="row title">
               <h1>{page}</h1>
               <i aria-hidden="true" />
-              {page === 'Products & access' || page === 'Members' ? (
+              {(page === 'Products & access' || page === 'Members') &&
+              (!live || canManage) ? (
                 <button
                   type="button"
                   className="btn primary"
@@ -814,6 +1137,16 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
                 </button>
               ) : null}
             </div>
+            {banner ? (
+              <div className="billing-error console-banner" role="alert">
+                <span>{banner.message}</span>
+                {banner.retry ? (
+                  <button type="button" className="btn" onClick={banner.retry}>
+                    Retry
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {body}
           </div>
         </main>
@@ -837,12 +1170,24 @@ export function ConsoleApp({ config, state, actions, billing, billingActions }: 
         <InviteDialog
           org={state.org}
           state={state}
+          live={live}
           onClose={() => setDialog(null)}
-          onCreate={(email, role) => {
-            actions.inviteMember(email, role)
+          onCreate={async (email, role) => {
+            await actions.inviteMember(email, role)
             setDialog(null)
             navigate('Members')
             notify('Invitation created')
+          }}
+        />
+      ) : null}
+      {dialog?.kind === 'removeMember' ? (
+        <ConfirmRemoveMemberDialog
+          name={dialog.name}
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await actions.removeMember?.(dialog.userId)
+            setDialog(null)
+            notify('Member removed')
           }}
         />
       ) : null}
