@@ -68,7 +68,17 @@ import {
   usageMetricLabel,
 } from "./billingFormat";
 
-const CONSOLE_BILLING_URL = `${(import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "")}/#subscriptions`;
+function consoleBillingUrl(
+  organizationId: string | null | undefined,
+  returnUrl: string,
+): string {
+  const base = (import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "");
+  const params = new URLSearchParams();
+  if (organizationId) params.set("org", organizationId);
+  if (returnUrl) params.set("return", returnUrl);
+  const query = params.toString();
+  return `${base}/${query ? `?${query}` : ""}#subscriptions`;
+}
 
 type PageNotice = { tone: "success" | "warning" | "danger" | "info"; message: string };
 
@@ -465,7 +475,14 @@ export function UsagePage({ serverId }: { serverId?: string }) {
 
                   <div className="billing-plan-actions">
                     <Button variant="outline" size="sm" asChild>
-                      <a href={CONSOLE_BILLING_URL} target="_blank" rel="noreferrer">
+                      <a
+                        href={consoleBillingUrl(
+                          billing.organization?.id,
+                          `${window.location.origin}${window.location.pathname}`,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
                         Manage plan →
                       </a>
                     </Button>

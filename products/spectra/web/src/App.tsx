@@ -275,7 +275,14 @@ function ManagedShellContent() {
     />
   );
 
-  const consoleUrl = import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za";
+  const consoleUrl = (import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "");
+  const consoleBillingHref = (() => {
+    const params = new URLSearchParams();
+    if (activeWorkspace?.id) params.set("org", activeWorkspace.id);
+    if (typeof window !== "undefined") params.set("return", window.location.href);
+    const query = params.toString();
+    return `${consoleUrl}/${query ? `?${query}` : ""}#subscriptions`;
+  })();
   const accountItems: AccountMenuItem[] = [
     { id: "account", label: "Account", icon: <Icon name="UserRound" size={16} strokeWidth={1.7} aria-hidden="true" /> },
     { id: "workspace", label: "Workspace", icon: <Icon name="Settings" size={16} strokeWidth={1.7} aria-hidden="true" /> },
@@ -316,7 +323,7 @@ function ManagedShellContent() {
             return;
           case "billing":
             if (isMobile) setNavOpen(false);
-            window.open(`${consoleUrl}/#subscriptions`, "_blank", "noopener,noreferrer");
+            window.open(consoleBillingHref, "_blank", "noopener,noreferrer");
             return;
           case "sign-out":
             if (isMobile) setNavOpen(false);

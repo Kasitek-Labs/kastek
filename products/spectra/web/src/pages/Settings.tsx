@@ -224,7 +224,13 @@ function WorkspaceTab({
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <Button asChild variant="outline" size="sm">
               <a
-                href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`}
+                href={(() => {
+                  const base = (import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "");
+                  const params = new URLSearchParams();
+                  params.set("org", workspaceId);
+                  if (typeof window !== "undefined") params.set("return", window.location.href);
+                  return `${base}/?${params.toString()}#subscriptions`;
+                })()}
                 target="_blank"
                 rel="noreferrer"
               >
