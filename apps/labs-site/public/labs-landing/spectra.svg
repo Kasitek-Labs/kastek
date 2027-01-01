@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" font-family="Arial, sans-serif" aria-hidden="true">
+<defs>
+<linearGradient id="spectra-bg" x2=".85" y2="1">
+<stop stop-color="#f5f7e7"/>
+<stop offset="1" stop-color="#d8dfbd"/>
+</linearGradient>
+<linearGradient id="spectra-panel" x2="1" y2="1">
+<stop stop-color="#1d2a27"/>
+<stop offset="1" stop-color="#101a18"/>
+</linearGradient>
+<pattern id="spectra-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+<circle cx="8" cy="8" r="1" fill="#182522" opacity=".16"/>
+</pattern>
+<filter id="spectra-shadow" x="-30%" y="-30%" width="160%" height="175%">
+<feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#221b14" flood-opacity=".16"/>
+</filter>
+</defs>
+<rect width="420" height="300" fill="url(#spectra-bg)"/>
+<rect width="420" height="300" fill="url(#spectra-dots)"/>
+<g filter="url(#spectra-shadow)">
+<rect x="48" y="42" width="324" height="216" fill="#fff" rx="10"/>
+<rect x="66" y="60" width="288" height="180" fill="url(#spectra-panel)" rx="7"/>
+<g transform="translate(88 86) scale(.34)">
+<path fill="#e9fa37" fill-rule="evenodd" transform="translate(3.0 13.0)" d="M31 60C25 54 97 -5 164 1C179 3 62 61 31 60Z M9 97C4 88 145 24 190 20C212 20 40 104 9 97Z M0 132C-2 119 168 47 202 49C215 54 33 137 0 132Z M12 164C6 154 164 86 197 86C199 98 45 168 12 164Z M42 182C24 178 154 125 176 124C176 138 93 191 42 182Z"/>
+</g>
+<text x="172" y="99" font-size="17" fill="#f8f7f2" font-weight="600">Spectra</text>
+<text x="172" y="115" font-size="10" fill="#9fb0a9">Agent evaluation</text>
+<path d="M88 142H332" stroke="#3c4c47" stroke-width="1"/>
+<text x="88" y="164" font-size="10" fill="#9fb0a9">Baseline</text>
+<text x="88" y="187" font-size="10" fill="#9fb0a9">Candidate</text>
+<rect x="150" y="155" width="118" height="7" fill="#5d6e68" rx="3.5"/>
+<rect x="150" y="179" width="156" height="7" fill="#e9fa37" rx="3.5"/>
+<circle cx="316" cy="158.5" r="6" fill="#30403b"/>
+<path d="M313.5 158.5l1.8 1.8 3.4-3.8" fill="none" stroke="#9fb0a9" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="316" cy="182.5" r="6" fill="#d75e33"/>
+<path d="M313 182.5h6M316 179.5v6" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>
+<text x="88" y="219" font-size="10" fill="#f8f7f2">Suite revision pinned</text>
+<circle cx="214" cy="216" r="3" fill="#e9fa37"/>
+<text x="224" y="219" font-size="10" fill="#9fb0a9">Evidence captured</text>
+</g>
+</svg>

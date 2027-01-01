@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" font-family="Arial, Helvetica, sans-serif" aria-hidden="true">
+<defs>
+<linearGradient id="sr-bg" x2=".9" y2="1">
+<stop stop-color="#fbfaf5"/>
+<stop offset="1" stop-color="#e7ead4"/>
+</linearGradient>
+<pattern id="sr-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+<circle cx="10" cy="10" r="1" fill="#182522" opacity=".12"/>
+</pattern>
+<filter id="sr-shadow" x="-30%" y="-30%" width="160%" height="175%">
+<feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#182522" flood-opacity=".14"/>
+</filter>
+</defs>
+<rect width="1280" height="800" fill="url(#sr-bg)"/>
+<rect width="1280" height="800" fill="url(#sr-dots)"/>
+<g transform="translate(122 116) scale(.28)">
+<path fill="#657100" fill-rule="evenodd" transform="translate(3 13)" d="M31 60C25 54 97 -5 164 1C179 3 62 61 31 60Z M9 97C4 88 145 24 190 20C212 20 40 104 9 97Z M0 132C-2 119 168 47 202 49C215 54 33 137 0 132Z M12 164C6 154 164 86 197 86C199 98 45 168 12 164Z M42 182C24 178 154 125 176 124C176 138 93 191 42 182Z"/>
+</g>
+<text x="202" y="172" font-size="45" fill="#182522" font-weight="600">Spectra</text>
+<text x="202" y="206" font-size="21" fill="#657100">Jobs and baselines</text>
+<g filter="url(#sr-shadow)">
+<rect x="122" y="270" width="470" height="310" fill="#fff" stroke="#c9cfb0" stroke-width="2" rx="16"/>
+<text x="158" y="318" font-size="18" fill="#657100">Baseline job</text>
+<text x="158" y="360" font-size="24" fill="#182522" font-weight="600">Reference evidence</text>
+<rect x="158" y="400" width="400" height="16" fill="#e9ecd9" rx="8"/>
+<rect x="158" y="436" width="330" height="16" fill="#e9ecd9" rx="8"/>
+<rect x="158" y="472" width="370" height="16" fill="#e9ecd9" rx="8"/>
+<circle cx="548" cy="408" r="10" fill="#657100"/>
+<circle cx="548" cy="444" r="10" fill="#657100"/>
+<circle cx="548" cy="480" r="10" fill="#657100"/>
+</g>
+<g filter="url(#sr-shadow)">
+<rect x="688" y="270" width="470" height="310" fill="#182522" rx="16"/>
+<text x="724" y="318" font-size="18" fill="#e9fa37">Candidate job</text>
+<text x="724" y="360" font-size="24" fill="#f8f7f2" font-weight="600">Compared task by task</text>
+<rect x="724" y="400" width="400" height="16" fill="#33413d" rx="8"/>
+<rect x="724" y="436" width="330" height="16" fill="#33413d" rx="8"/>
+<rect x="724" y="472" width="370" height="16" fill="#33413d" rx="8"/>
+<rect x="1030" y="394" width="90" height="28" fill="#2c3d35" rx="14"/>
+<text x="1075" y="414" font-size="14" fill="#b8c0b3" text-anchor="middle">same</text>
+<rect x="1030" y="430" width="90" height="28" fill="#d75e33" rx="14"/>
+<text x="1075" y="450" font-size="14" fill="#fff" text-anchor="middle">regressed</text>
+<rect x="1030" y="466" width="90" height="28" fill="#e9fa37" rx="14"/>
+<text x="1075" y="486" font-size="14" fill="#182522" text-anchor="middle">improved</text>
+</g>
+<g filter="url(#sr-shadow)">
+<rect x="122" y="610" width="470" height="82" fill="#fff" stroke="#c9cfb0" stroke-width="2" rx="14"/>
+<text x="158" y="658" font-size="19" fill="#182522">Promote to scoped baseline</text>
+</g>
+<text x="688" y="748" font-size="19" fill="#5c6258">Compare jobs, inspect trajectories and triage regressions.</text>
+</svg>

@@ -8,8 +8,8 @@ test("resolveWidgetScriptUrl accepts trimmed http and https URLs", () => {
     "http://127.0.0.1:4301/v1/public/widgets/wk_test/widget.js",
   );
   assert.equal(
-    resolveWidgetScriptUrl("https://agents.kasitek.co.za/v1/public/widgets/wk_live/widget.js"),
-    "https://agents.kasitek.co.za/v1/public/widgets/wk_live/widget.js",
+    resolveWidgetScriptUrl("https://nexus-agents.kasitek.co.za/v1/public/widgets/wk_live/widget.js"),
+    "https://nexus-agents.kasitek.co.za/v1/public/widgets/wk_live/widget.js",
   );
 });
 

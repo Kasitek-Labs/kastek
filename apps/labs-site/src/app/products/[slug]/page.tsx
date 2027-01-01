@@ -22,10 +22,10 @@ export async function generateMetadata(props: Props) {
 }
 export default async function ProductPage(props: Props) {
   const p = await getProduct(props);
-  const agency = p.slug === "agencies";
+  const vessel = p.slug === "vessel";
   const open = (
     <a className="btn" href={p.url}>
-      {agency ? "Open portal" : "Open " + p.name} ↗
+      {vessel ? "Open Vessel" : "Open " + p.name} ↗
     </a>
   );
   return (
@@ -68,15 +68,9 @@ export default async function ProductPage(props: Props) {
             <details>
               <summary>How much does it cost?</summary>
               <p>
-                {agency
-                  ? "Contact the team to discuss access and pricing for your agency."
-                  : "See current pricing, included features and limits on the " +
-                    p.name +
-                    " site."}
+                Contact the team to discuss access and pricing for {p.name}.
               </p>
-              <a href={agency ? "/contact" : p.url + "/pricing"}>
-                {agency ? "Get in touch" : "View " + p.name + " pricing"} ↗
-              </a>
+              <a href="/contact">Get in touch ↗</a>
             </details>
           </div>
         </section>
