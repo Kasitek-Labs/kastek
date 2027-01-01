@@ -253,7 +253,7 @@ export function registerSearchRoutes(
         "Managed web search requires the billing service to be configured",
       );
     }
-    const snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId);
+    const snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId, { config });
     if (!canUseManagedWebSearch(snapshot)) {
       throw new CloudHttpError(
         402,

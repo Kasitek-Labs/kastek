@@ -235,9 +235,18 @@ export interface CloudInferenceStatus {
   billing?: CloudInferenceBillingStatus;
 }
 
+export interface CloudBillingOrganization {
+  id: string;
+  name: string;
+}
+
 export interface CloudBillingOverview {
   configured: boolean;
   linked: boolean;
+  /** Verified Core organization linked as the paying organization, when applicable. */
+  organization?: CloudBillingOrganization | null;
+  /** True when Core organization linking is enabled and this workspace is not linked yet. */
+  organizationLinkRequired?: boolean;
   accountId: string | null;
   tenantId: string;
   access: BillingAccessState | null;
@@ -282,6 +291,26 @@ export interface CloudBillingSubscriptionActionResponse {
   canceled?: boolean;
   cancelAtPeriodEnd?: boolean;
   reactivated?: boolean;
+}
+
+export interface CloudWorkspaceOrganizationLink {
+  organizationId: string;
+  organizationName: string;
+  linkedAt: string;
+}
+
+export interface CloudOrganizationSummary {
+  id: string;
+  name: string;
+  membershipRole: "OWNER" | "ADMIN" | "MEMBER";
+  billingOwner: boolean;
+}
+
+export interface CloudWorkspaceOrganizationResponse {
+  mode: "core" | "standalone";
+  link: CloudWorkspaceOrganizationLink | null;
+  organizations: CloudOrganizationSummary[];
+  canSelect: boolean;
 }
 
 export interface CloudSessionResponse {

@@ -1,4 +1,5 @@
 import type { BillingEntitlementSnapshot } from "@kasitek-labs/contracts";
+import type { CloudConfig } from "../config.js";
 import { CloudHttpError } from "../http/errors.js";
 import type { CloudStore } from "../store/types.js";
 import { BillingRequestError, type CloudBillingClient } from "./client.js";
@@ -25,22 +26,12 @@ export function billingHttpError(error: unknown): CloudHttpError {
   return new CloudHttpError(503, "BILLING_UNAVAILABLE", "Billing service is unavailable");
 }
 
-/**
- * Resolves the workspace's signed billing snapshot, creating and linking the
- * billing account (using the workspace owner's verified identity) on first use.
- */
-export async function loadWorkspaceBilling(
+async function ensureWorkspaceBillingAccount(
   store: CloudStore,
   billing: CloudBillingClient,
   workspaceId: string,
-  options: { forceFresh?: boolean } = {},
+  payerOrganizationId?: string,
 ): Promise<BillingEntitlementSnapshot> {
-  try {
-    return await billing.snapshot(workspaceId, options.forceFresh ?? false);
-  } catch (error) {
-    if (!(error instanceof BillingRequestError) || error.status !== 404)
-      throw billingHttpError(error);
-  }
   const contact = await store.getWorkspaceBillingContact(workspaceId);
   if (!contact)
     throw new CloudHttpError(
@@ -55,11 +46,48 @@ export async function loadWorkspaceBilling(
       billingEmail: contact.billingEmail,
       ...(contact.ownerIssuer ? { ownerIssuer: contact.ownerIssuer } : {}),
       ...(contact.ownerSubject ? { ownerSubject: contact.ownerSubject } : {}),
+      ...(payerOrganizationId ? { payerOrganizationId } : {}),
     });
     return await billing.snapshot(workspaceId, true);
   } catch (error) {
     throw billingHttpError(error);
   }
+}
+
+/**
+ * Resolves the workspace's signed billing snapshot, creating and linking the
+ * billing account (using the workspace owner's verified identity) on first use.
+ *
+ * When Core organization linking is configured, the workspace must already be
+ * mapped to a verified organization; its canonical id is sent as
+ * payerOrganizationId while the Nexus workspace id stays the product tenant.
+ * ensureAccount is replayed on each load so legacy unmapped workspace accounts
+ * bind once and conflicting payer links surface instead of being merged.
+ */
+export async function loadWorkspaceBilling(
+  store: CloudStore,
+  billing: CloudBillingClient,
+  workspaceId: string,
+  options: { forceFresh?: boolean; config?: CloudConfig } = {},
+): Promise<BillingEntitlementSnapshot> {
+  if (options.config?.core) {
+    const link = await store.getWorkspaceOrganization(workspaceId);
+    if (!link) {
+      throw new CloudHttpError(
+        409,
+        "ORGANIZATION_LINK_REQUIRED",
+        "Link this workspace to an organization before billing activation",
+      );
+    }
+    return ensureWorkspaceBillingAccount(store, billing, workspaceId, link.organizationId);
+  }
+  try {
+    return await billing.snapshot(workspaceId, options.forceFresh ?? false);
+  } catch (error) {
+    if (!(error instanceof BillingRequestError) || error.status !== 404)
+      throw billingHttpError(error);
+  }
+  return ensureWorkspaceBillingAccount(store, billing, workspaceId);
 }
 
 export function isPaidPlanSnapshot(snapshot: BillingEntitlementSnapshot): boolean {

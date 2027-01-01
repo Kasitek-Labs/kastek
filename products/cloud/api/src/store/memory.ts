@@ -7,7 +7,7 @@ import type {
   CloudWorkspace,
   CloudWorkspaceRole,
 } from "@kasitek-labs/contracts";
-import { DuplicateResourceError, NotFoundError } from "./errors.js";
+import { ConflictError, DuplicateResourceError, NotFoundError } from "./errors.js";
 import type {
   AuditEventInput,
   ClaimHostEnrollmentInput,
@@ -22,9 +22,11 @@ import type {
   HostEnrollmentStatus,
   HostPatch,
   HostRecord,
+  LinkWorkspaceOrganizationInput,
   PendingPairingInput,
   PendingPairingRecord,
   WorkspaceBillingContact,
+  WorkspaceOrganizationLink,
 } from "./types.js";
 import type {
   CreateInferenceGrantInput,
@@ -62,6 +64,7 @@ function slugify(name: string): string {
 export class MemoryCloudStore implements CloudStore {
   private readonly accounts = new Map<string, AccountRow>();
   private readonly workspaceRows = new Map<string, WorkspaceRow>();
+  private readonly workspaceOrganizations = new Map<string, WorkspaceOrganizationLink>();
   private readonly memberships = new Map<string, CloudWorkspaceRole>();
   private readonly hosts = new Map<string, HostRecord>();
   private readonly pendingPairings = new Map<string, PendingPairingRecord>();
@@ -114,6 +117,11 @@ export class MemoryCloudStore implements CloudStore {
     };
     this.accounts.set(key, account);
     return this.publicAccount(account);
+  }
+
+  async getAccountIdentity(accountId: string): Promise<{ issuer: string; subject: string } | null> {
+    const account = [...this.accounts.values()].find((entry) => entry.id === accountId);
+    return account ? { issuer: account.issuer, subject: account.subject } : null;
   }
 
   private publicAccount(account: AccountRow): CloudAccount {
@@ -200,6 +208,50 @@ export class MemoryCloudStore implements CloudStore {
       billingEmail: account.email,
       billingName: workspace.name || account.displayName,
     };
+  }
+
+  async getWorkspaceOrganization(workspaceId: string): Promise<WorkspaceOrganizationLink | null> {
+    const link = this.workspaceOrganizations.get(workspaceId);
+    return link ? { ...link } : null;
+  }
+
+  async linkWorkspaceOrganization(
+    input: LinkWorkspaceOrganizationInput,
+  ): Promise<{ link: WorkspaceOrganizationLink; created: boolean }> {
+    const existing = this.workspaceOrganizations.get(input.workspaceId);
+    if (existing) {
+      if (existing.organizationId !== input.organizationId) {
+        throw new ConflictError(
+          "Workspace is already linked to another organization",
+          "ORGANIZATION_LINK_CONFLICT",
+        );
+      }
+      existing.organizationName = input.organizationName;
+      existing.updatedAt = now();
+      return { link: { ...existing }, created: false };
+    }
+    for (const other of this.workspaceOrganizations.values()) {
+      if (
+        other.workspaceId !== input.workspaceId &&
+        other.organizationId === input.organizationId
+      ) {
+        throw new ConflictError(
+          "Organization is already linked to another Nexus workspace",
+          "ORGANIZATION_ALREADY_LINKED",
+        );
+      }
+    }
+    const timestamp = now();
+    const link: WorkspaceOrganizationLink = {
+      workspaceId: input.workspaceId,
+      organizationId: input.organizationId,
+      organizationName: input.organizationName,
+      linkedByAccountId: input.linkedByAccountId,
+      linkedAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.workspaceOrganizations.set(input.workspaceId, link);
+    return { link: { ...link }, created: true };
   }
 
   async createWorkspace(accountId: string, name: string, role: CloudWorkspaceRole = "owner"): Promise<CloudWorkspace> {

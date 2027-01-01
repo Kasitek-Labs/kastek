@@ -24,6 +24,26 @@ test("partial billing configuration fails startup", () => {
   );
 });
 
+test("partial Core organization identity configuration fails startup", () => {
+  assert.throws(
+    () => loadCloudConfig({ ...base, CLOUD_CORE_API_URL: "http://127.0.0.1:4000" }),
+    /CLOUD_CORE_API_URL and CLOUD_CORE_SERVICE_TOKEN must be set together/,
+  );
+  assert.throws(
+    () => loadCloudConfig({ ...base, CLOUD_CORE_SERVICE_TOKEN: "core-token" }),
+    /CLOUD_CORE_API_URL and CLOUD_CORE_SERVICE_TOKEN must be set together/,
+  );
+  const config = loadCloudConfig({
+    ...base,
+    CLOUD_CORE_API_URL: "http://127.0.0.1:4000/",
+    CLOUD_CORE_SERVICE_TOKEN: "core-token",
+  });
+  assert.deepEqual(config.core, {
+    apiUrl: "http://127.0.0.1:4000",
+    serviceToken: "core-token",
+  });
+});
+
 test("partial search configuration fails startup", () => {
   assert.throws(
     () => loadCloudConfig({ ...base, CLOUD_SEARCH_PROVIDER: "tavily" }),

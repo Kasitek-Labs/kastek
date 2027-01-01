@@ -200,7 +200,16 @@ test("identity organisations fail closed without billing and map active entitlem
     });
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.json(), {
-      organisations: [{ id: "no-billing-org", name: "No Billing", role: "owner", entitlements: {} }],
+      organisations: [
+        {
+          id: "no-billing-org",
+          name: "No Billing",
+          role: "owner",
+          membershipRole: "OWNER",
+          billingOwner: true,
+          entitlements: {},
+        },
+      ],
     });
   } finally {
     await noBilling.app.close();
@@ -239,10 +248,26 @@ test("identity organisations fail closed without billing and map active entitlem
           id: "org-owned",
           name: "Owned",
           role: "owner",
+          membershipRole: "OWNER",
+          billingOwner: true,
           entitlements: { spectra: { enabled: true, limits: { maxCasesPerRun: 7, maxCostUsd: 3.5 } } },
         },
-        { id: "org-admin-trialing", name: "Trialing", role: "editor", entitlements: { spectra: { enabled: true } } },
-        { id: "org-member-disabled", name: "Disabled", role: "viewer", entitlements: {} },
+        {
+          id: "org-admin-trialing",
+          name: "Trialing",
+          role: "editor",
+          membershipRole: "ADMIN",
+          billingOwner: false,
+          entitlements: { spectra: { enabled: true } },
+        },
+        {
+          id: "org-member-disabled",
+          name: "Disabled",
+          role: "viewer",
+          membershipRole: "MEMBER",
+          billingOwner: false,
+          entitlements: {},
+        },
       ],
     });
     const identityQuery = queries.find((entry) => entry.sql.includes('FROM "ExternalIdentity"'));

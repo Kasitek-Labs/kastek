@@ -36,6 +36,8 @@ function disabledOverview(tenantId: string): CloudBillingOverview {
   return {
     configured: false,
     linked: false,
+    organization: null,
+    organizationLinkRequired: false,
     accountId: null,
     tenantId,
     access: null,
@@ -62,7 +64,15 @@ export async function buildBillingOverview(
   workspaceId: string,
 ): Promise<CloudBillingOverview> {
   if (!billing) return disabledOverview(workspaceId);
-  const snapshot = await loadWorkspaceBilling(store, billing, workspaceId);
+  const link = config.core ? await store.getWorkspaceOrganization(workspaceId) : null;
+  if (config.core && !link) {
+    return {
+      ...disabledOverview(workspaceId),
+      configured: true,
+      organizationLinkRequired: true,
+    };
+  }
+  const snapshot = await loadWorkspaceBilling(store, billing, workspaceId, { config });
   const [creditsResult, usageResult, packsResult, invoicesResult] =
     await Promise.allSettled([
       billing.credits(workspaceId),
@@ -77,6 +87,10 @@ export async function buildBillingOverview(
   return {
     configured: true,
     linked: true,
+    organization: link
+      ? { id: link.organizationId, name: link.organizationName }
+      : null,
+    organizationLinkRequired: false,
     accountId: snapshot.accountId,
     tenantId: workspaceId,
     access: snapshot.access,
@@ -135,7 +149,7 @@ export function registerBillingRoutes(
       const { workspaceId } = request.params as { workspaceId: string };
       await requireWorkspace(store, account.id, workspaceId);
       const client = requireBilling();
-      await loadWorkspaceBilling(store, client, workspaceId);
+      await loadWorkspaceBilling(store, client, workspaceId, { config });
       try {
         return await client.credits(workspaceId);
       } catch (error) {
@@ -151,7 +165,7 @@ export function registerBillingRoutes(
       const { workspaceId } = request.params as { workspaceId: string };
       await requireWorkspace(store, account.id, workspaceId);
       const client = requireBilling();
-      await loadWorkspaceBilling(store, client, workspaceId);
+      await loadWorkspaceBilling(store, client, workspaceId, { config });
       try {
         return { invoices: await client.invoices(workspaceId) };
       } catch (error) {
@@ -169,6 +183,7 @@ export function registerBillingRoutes(
       requireWorkspaceManager(workspace.role);
       const client = requireBilling();
       const input = creditPackCheckoutSchema.parse(request.body ?? {});
+      if (config.core) await loadWorkspaceBilling(store, client, workspaceId, { config });
       const contact = await store.getWorkspaceBillingContact(workspaceId);
       const email = contact?.billingEmail ?? account.email;
       let checkout;
@@ -203,6 +218,7 @@ export function registerBillingRoutes(
       const workspace = await requireWorkspace(store, account.id, workspaceId);
       requireWorkspaceManager(workspace.role);
       const client = requireBilling();
+      if (config.core) await loadWorkspaceBilling(store, client, workspaceId, { config });
       const reference = z
         .string()
         .trim()

@@ -41,6 +41,22 @@ export interface WorkspaceBillingContact {
   billingName: string;
 }
 
+export interface WorkspaceOrganizationLink {
+  workspaceId: string;
+  organizationId: string;
+  organizationName: string;
+  linkedByAccountId: string | null;
+  linkedAt: string;
+  updatedAt: string;
+}
+
+export interface LinkWorkspaceOrganizationInput {
+  workspaceId: string;
+  organizationId: string;
+  organizationName: string;
+  linkedByAccountId: string;
+}
+
 export type CloudHostPairingStatus = "unpaired" | "active" | "revoked";
 
 export interface HostPatch {
@@ -231,11 +247,16 @@ export interface HostRecord extends CloudHost {
 
 export interface CloudStore {
   ensureAccount(input: EnsureAccountInput): Promise<CloudAccount>;
+  getAccountIdentity(accountId: string): Promise<{ issuer: string; subject: string } | null>;
   ensureDefaultWorkspace(accountId: string): Promise<CloudWorkspace>;
   listWorkspaces(accountId: string): Promise<CloudWorkspace[]>;
   getWorkspace(accountId: string, workspaceId: string): Promise<CloudWorkspace | null>;
   getWorkspaceName(workspaceId: string): Promise<string | null>;
   getWorkspaceBillingContact(workspaceId: string): Promise<WorkspaceBillingContact | null>;
+  getWorkspaceOrganization(workspaceId: string): Promise<WorkspaceOrganizationLink | null>;
+  linkWorkspaceOrganization(
+    input: LinkWorkspaceOrganizationInput,
+  ): Promise<{ link: WorkspaceOrganizationLink; created: boolean }>;
   createWorkspace(accountId: string, name: string, role?: CloudWorkspaceRole): Promise<CloudWorkspace>;
   addWorkspaceMember(workspaceId: string, accountId: string, role: CloudWorkspaceRole): Promise<void>;
   removeWorkspaceMember(workspaceId: string, accountId: string): Promise<void>;

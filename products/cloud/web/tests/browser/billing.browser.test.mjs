@@ -93,6 +93,9 @@ function createBillingApi(fixtureOrigin) {
     grants: [{ id: "grt_1", source: "PROMOTION", amount: 1_000_000, remainingAmount: 1_000_000 }],
     checkouts: new Map(),
     sequence: 0,
+    organizationRequired: false,
+    organizationLinked: false,
+    organizationRequests: [],
   };
   const credits = () => ({
     balance: state.balance.toString(),
@@ -103,10 +106,51 @@ function createBillingApi(fixtureOrigin) {
     purchasedAvailable: state.purchased.toString(),
     totalAvailable: state.balance.toString(),
   });
+  const organizationState = () => {
+    if (!state.organizationRequired) {
+      return {
+        mode: "standalone",
+        link: null,
+        organizations: [],
+        canSelect: false,
+      };
+    }
+    const organizations = [
+      {
+        id: "org_a",
+        name: "Acme",
+        membershipRole: "OWNER",
+        billingOwner: true,
+      },
+    ];
+    if (state.organizationLinked) {
+      return {
+        mode: "core",
+        link: {
+          organizationId: "org_a",
+          organizationName: "Acme",
+          linkedAt: now(),
+        },
+        organizations,
+        canSelect: false,
+      };
+    }
+    return {
+      mode: "core",
+      link: null,
+      organizations,
+      canSelect: true,
+    };
+  };
   const overview = () => ({
     configured: true,
-    linked: true,
-    accountId: "acct_billing",
+    linked: !(state.organizationRequired && !state.organizationLinked),
+    ...(state.organizationRequired && !state.organizationLinked
+      ? { organization: null, organizationLinkRequired: true }
+      : state.organizationRequired && state.organizationLinked
+        ? { organization: { id: "org_a", name: "Acme" }, organizationLinkRequired: false }
+        : { organization: null, organizationLinkRequired: false }),
+    accountId: state.organizationRequired && !state.organizationLinked ? null : "acct_billing",
     tenantId: "ws_e2e",
     access: "active",
     revision: "1",
@@ -182,6 +226,24 @@ function createBillingApi(fixtureOrigin) {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(value));
     };
+    if (req.method === "POST" && url.pathname === "/__fixture/organization-required") {
+      state.organizationRequired = true;
+      state.organizationLinked = false;
+      state.organizationRequests = [];
+      return json(200, { ok: true });
+    }
+    if (req.method === "POST" && url.pathname === "/__fixture/organization-reset") {
+      state.organizationRequired = false;
+      state.organizationLinked = false;
+      state.organizationRequests = [];
+      return json(200, { ok: true });
+    }
+    if (req.method === "GET" && url.pathname === "/__fixture/organization-state") {
+      return json(200, {
+        linked: state.organizationLinked,
+        requests: state.organizationRequests,
+      });
+    }
     if (url.pathname.startsWith("/pay/")) {
       const reference = decodeURIComponent(url.pathname.slice("/pay/".length));
       state.checkouts.set(reference, {
@@ -215,6 +277,24 @@ function createBillingApi(fixtureOrigin) {
     }
     if (req.method === "GET" && url.pathname === "/api/v1/workspaces/ws_e2e/billing/overview") {
       return json(200, { billing: overview() });
+    }
+    if (req.method === "GET" && url.pathname === "/api/v1/workspaces/ws_e2e/organization") {
+      return json(200, organizationState());
+    }
+    if (req.method === "POST" && url.pathname === "/api/v1/workspaces/ws_e2e/organization") {
+      state.organizationRequests.push(body);
+      if (!state.organizationRequired) {
+        return json(409, {
+          error: { code: "ORGANIZATION_LINKING_UNAVAILABLE", message: "Organization linking is not configured" },
+        });
+      }
+      if (body.organizationId !== "org_a") {
+        return json(403, {
+          error: { code: "ORGANIZATION_FORBIDDEN", message: "Organization access denied" },
+        });
+      }
+      state.organizationLinked = true;
+      return json(200, organizationState());
     }
     if (req.method === "GET" && url.pathname === "/api/v1/workspaces/ws_e2e/usage") {
       return json(200, {
@@ -341,6 +421,7 @@ if (skip) {
     let viteProcess;
     let browser;
     let fixtureOrigin = "";
+    let apiBaseUrl = "";
 
     before(async () => {
       const vitePort = await freePort();
@@ -348,6 +429,7 @@ if (skip) {
       fixtureOrigin = `http://127.0.0.1:${vitePort}`;
       apiServer = createBillingApi(fixtureOrigin);
       await new Promise((resolve) => apiServer.listen(apiPort, "127.0.0.1", resolve));
+      apiBaseUrl = `http://127.0.0.1:${apiPort}`;
       viteProcess = spawn(
         process.execPath,
         [viteBin, "--host", "127.0.0.1", "--port", String(vitePort), "--strictPort", "--logLevel", "error"],
@@ -420,6 +502,40 @@ if (skip) {
         }
         assert.deepEqual(pageErrors, []);
       } finally {
+        await page.close();
+      }
+    });
+
+    test("links the verified organization before billing activation on usage", async () => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const pageErrors = [];
+      page.on("pageerror", (error) => pageErrors.push(error.message));
+      try {
+        await fetch(`${apiBaseUrl}/__fixture/organization-required`, { method: "POST" });
+        await page.goto(`${fixtureOrigin}/tests/fixtures/billing/index.html?route=%2Fusage`, {
+          waitUntil: "networkidle",
+        });
+        await page.getByRole("heading", { name: "Billing & usage" }).waitFor();
+        await page.getByRole("heading", { name: "Organization", exact: true }).waitFor();
+        const select = page.getByRole("combobox", { name: "Organization" });
+        await select.click();
+        await page.getByRole("option", { name: "Acme", exact: true }).click();
+        await page.getByRole("button", { name: "Link organization", exact: true }).click();
+        await page.getByText("Organization linked.", { exact: true }).waitFor();
+        await page.getByText("Acme", { exact: true }).waitFor();
+        await page.getByText("$1.00", { exact: true }).first().waitFor();
+        assert.equal(
+          await page.getByRole("button", { name: "Link organization", exact: true }).count(),
+          0,
+        );
+        const fixtureState = await (
+          await fetch(`${apiBaseUrl}/__fixture/organization-state`)
+        ).json();
+        assert.equal(fixtureState.linked, true);
+        assert.deepEqual(fixtureState.requests, [{ organizationId: "org_a" }]);
+        assert.deepEqual(pageErrors, []);
+      } finally {
+        await fetch(`${apiBaseUrl}/__fixture/organization-reset`, { method: "POST" }).catch(() => undefined);
         await page.close();
       }
     });

@@ -199,10 +199,21 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
 - **Billing account and entitlements.** On first use Cloud resolves the
   workspace owner contact (`getWorkspaceBillingContact`) and calls
   `ensureAccount` with the shared OIDC issuer/subject and email, then reads the
-  signed snapshot. The Free plan receives a one-time starter credit
-  (`PROMOTION`) at account setup. Paid plans grant monthly `PLAN` credits;
-  credit pack purchases grant non-expiring `PURCHASE` credits. Settled debits
-  drain included/starter credits first, then top-ups.
+  signed snapshot. When `CLOUD_CORE_API_URL` and `CLOUD_CORE_SERVICE_TOKEN` are
+  configured, the workspace owner must first link the workspace to a Core
+  organization they own. Cloud verifies the signed-in Ory issuer/subject
+  through Core's `GET /v1/identities/:issuer/:subject/organisations` bridge and
+  accepts only an explicit `OWNER` membership. The mapping is stored in
+  `cloud_control.organization_links` and is immutable; its canonical Core
+  organization id is sent as `payerOrganizationId`, while the Nexus workspace
+  id remains the `agents` tenant and attribution key. Billing then shares one
+  account, subscription and starter grant with Growth, Spectra and Vessel for
+  that organization. Conflicting legacy links return a conflict instead of
+  merging. When the Core variables are unset, standalone/self-hosted
+  deployments keep workspace-scoped billing. The Free plan receives a one-time
+  starter credit (`PROMOTION`) at account setup. Paid plans grant monthly
+  `PLAN` credits; credit pack purchases grant non-expiring `PURCHASE` credits.
+  Settled debits drain included/starter credits first, then top-ups.
 - **Pre-flight reservations.** Billed requests reserve worst-case cost before
   local admission: estimated input tokens plus explicit `max_tokens`, or
   `CLOUD_INFERENCE_MAX_RESERVATION_OUTPUT_TOKENS` default output cap when the
@@ -253,6 +264,8 @@ Server-only environment (see `api/.env.example`; never commit real values):
 | `CLOUD_BILLING_SERVICE_URL` | unset | Billing service URL (`agents` product). |
 | `CLOUD_BILLING_SERVICE_SECRET` | unset | Product authority secret; must match `BILLING_INTERNAL_SECRET`. |
 | `CLOUD_BILLING_SNAPSHOT_SECRET` | unset | Signed snapshot verification; must match `BILLING_SNAPSHOT_SECRET`. |
+| `CLOUD_CORE_API_URL` | unset | Core API origin for verified organization membership and billing-owner resolution. Set with `CLOUD_CORE_SERVICE_TOKEN`. |
+| `CLOUD_CORE_SERVICE_TOKEN` | unset | Shared Core identity service token; must match `CORE_IDENTITY_SERVICE_TOKEN` and is never exposed to browsers. |
 | `CLOUD_PUBLIC_URL` | `http://HOST:PORT` | Public Cloud API origin that Agent Servers can reach for `/v1/inference`. Required in production when inference is configured. |
 | `CLOUD_INFERENCE_ENABLED` | `true` | Operator kill switch. |
 | `CLOUD_INFERENCE_GLOBAL_DAILY_REQUESTS` | `1000` | Global daily admitted requests. |
@@ -279,8 +292,9 @@ deployments can remove them. Callers that need a specific output limit send
 Migration: `api/schema/003_managed_inference.sql` adds
 `inference_workspace_policies`, `inference_grants`, `inference_requests`,
 `inference_daily_usage` and `inference_global_state` under `cloud_control`.
-Migrations run through `pnpm --filter @kasitek/cloud-api migrate` or when the
-Postgres store starts.
+`api/schema/007_workspace_organizations.sql` adds the additive
+`organization_links` mapping. Migrations run through
+`pnpm --filter @kasitek/cloud-api migrate` or when the Postgres store starts.
 
 ## Local setup
 

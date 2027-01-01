@@ -17,6 +17,7 @@ import type {
   CloudSessionResponse,
   CloudUsageSummary,
   CloudWorkspace,
+  CloudWorkspaceOrganizationResponse,
   ClientHostVerification,
   CreateExternalHostInput,
   TestExternalHostInput,
@@ -270,6 +271,13 @@ export const cloudApi = {
     request<CloudBillingLedgerResponse>(`${workspacePath(workspaceId)}/billing/ledger`),
   billingInvoices: (workspaceId: string) =>
     request<CloudBillingInvoicesResponse>(`${workspacePath(workspaceId)}/billing/invoices`),
+  workspaceOrganization: (workspaceId: string) =>
+    request<CloudWorkspaceOrganizationResponse>(`${workspacePath(workspaceId)}/organization`),
+  linkWorkspaceOrganization: (workspaceId: string, organizationId: string) =>
+    request<CloudWorkspaceOrganizationResponse>(`${workspacePath(workspaceId)}/organization`, {
+      method: "POST",
+      body: JSON.stringify({ organizationId }),
+    }),
   inferenceStatus: (workspaceId: string) =>
     request<{ inference: CloudInferenceStatus }>(`${workspacePath(workspaceId)}/inference`),
   createInferenceGrant: (

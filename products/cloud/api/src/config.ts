@@ -20,6 +20,8 @@ const configurationSchema = z.object({
   CLOUD_BILLING_SERVICE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CLOUD_BILLING_SERVICE_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
   CLOUD_BILLING_SNAPSHOT_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+  CLOUD_CORE_API_URL: z.preprocess(emptyToUndefined, z.url().optional()),
+  CLOUD_CORE_SERVICE_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CLOUD_PUBLIC_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CLOUD_INFERENCE_ENABLED: z.enum(["true", "false"]).default("true"),
   CLOUD_INFERENCE_ALLOW_UNBILLED: z.enum(["true", "false"]).optional(),
@@ -179,6 +181,11 @@ export interface CloudSearchConfig {
   timeoutMs: number;
 }
 
+export interface CloudCoreConfig {
+  apiUrl: string;
+  serviceToken: string;
+}
+
 export interface CloudConfig {
   nodeEnv: "development" | "test" | "production";
   host: string;
@@ -200,6 +207,13 @@ export interface CloudConfig {
     serviceSecret: string | null;
     snapshotSecret: string | null;
   };
+  /**
+   * Verified Core organization membership bridge. When configured, Nexus
+   * workspaces must be explicitly linked to a Core organization owned by the
+   * workspace owner before billing activation. When absent, standalone or
+   * self-hosted deployments keep workspace-scoped billing.
+   */
+  core: CloudCoreConfig | null;
   inference: CloudInferenceConfig;
   search: CloudSearchConfig;
 }
@@ -292,6 +306,13 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
   if (Boolean(searchProvider) !== Boolean(searchApiKey)) {
     throw new Error("CLOUD_SEARCH_PROVIDER and CLOUD_SEARCH_API_KEY must be set together");
   }
+  const coreUrl = parsed.CLOUD_CORE_API_URL?.replace(/\/+$/, "") ?? null;
+  const coreToken = parsed.CLOUD_CORE_SERVICE_TOKEN ?? null;
+  if (Boolean(coreUrl) !== Boolean(coreToken)) {
+    throw new Error("CLOUD_CORE_API_URL and CLOUD_CORE_SERVICE_TOKEN must be set together");
+  }
+  const core: CloudCoreConfig | null =
+    coreUrl && coreToken ? { apiUrl: coreUrl, serviceToken: coreToken } : null;
   if (searchProvider && searchApiKey && !billingConfigured) {
     throw new Error("Managed web search requires billing service configuration");
   }
@@ -342,6 +363,7 @@ export function loadCloudConfig(environment: NodeJS.ProcessEnv = process.env): C
       serviceSecret: parsed.CLOUD_BILLING_SERVICE_SECRET ?? null,
       snapshotSecret: parsed.CLOUD_BILLING_SNAPSHOT_SECRET ?? null,
     },
+    core,
     inference: {
       enabled: parsed.CLOUD_INFERENCE_ENABLED === "true",
       openRouterApiKey,

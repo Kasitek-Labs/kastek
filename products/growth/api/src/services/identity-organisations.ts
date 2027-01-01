@@ -21,6 +21,8 @@ const SPECTRA_ROLES = new Set(["owner", "editor", "runner", "viewer"]);
 
 type SpectraRole = "owner" | "editor" | "runner" | "viewer";
 
+export type CoreMembershipRole = "OWNER" | "ADMIN" | "MEMBER";
+
 const ROLE_MAP: Record<string, SpectraRole> = {
   OWNER: "owner",
   ADMIN: "editor",
@@ -37,7 +39,12 @@ const SPECTRA_LIMIT_KEYS: ReadonlyArray<[string, string]> = [
 export interface CoreIdentityOrganisation {
   id: string;
   name: string;
+  /** Product-facing role derived from the product entitlement or Core membership. */
   role: SpectraRole;
+  /** Authoritative Core organization membership role used for billing ownership. */
+  membershipRole: CoreMembershipRole;
+  /** True only when the verified identity is the Core organization owner. */
+  billingOwner: boolean;
   entitlements: { spectra?: boolean | Record<string, unknown> };
 }
 
@@ -120,10 +127,16 @@ export async function listIdentitiesOrganisations(
     const grant = sanitizeSpectraGrant(entitlement);
     const entitlementRole = grant && typeof grant === "object" && typeof grant.role === "string" ? grant.role : undefined;
     const role = (entitlementRole as SpectraRole | undefined) ?? ROLE_MAP[row.role] ?? "viewer";
+    const membershipRole: CoreMembershipRole =
+      row.role === "OWNER" || row.role === "ADMIN" || row.role === "MEMBER"
+        ? row.role
+        : "MEMBER";
     organisations.push({
       id: row.id,
       name: row.name,
       role,
+      membershipRole,
+      billingOwner: membershipRole === "OWNER",
       entitlements: grant === undefined ? {} : { spectra: grant },
     });
   }

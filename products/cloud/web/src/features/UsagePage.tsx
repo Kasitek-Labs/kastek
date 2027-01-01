@@ -6,6 +6,7 @@ import type {
   CloudBillingOverview,
   CloudEntitlementSummary,
   CloudUsageSummary,
+  CloudWorkspaceOrganizationResponse,
 } from "@kasitek-labs/contracts";
 import { Badge } from "@kasitek-labs/ui/badge";
 import { Button } from "@kasitek-labs/ui/button";
@@ -35,12 +36,20 @@ import {
   Notice,
   StatusPill,
 } from "@kasitek-labs/ui/feedback";
+import { Field } from "@kasitek-labs/ui/fields";
 import { Icon } from "@kasitek-labs/ui/icons";
 import {
   PageHeader,
   PageHeaderContent,
   PageHeaderTitle,
 } from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { formatDate, formatShortDate } from "./common";
@@ -78,6 +87,11 @@ export function UsagePage({ serverId }: { serverId?: string }) {
   const returnReference =
     searchParams.get("reference") ?? searchParams.get("trxref") ?? null;
   const [overview, setOverview] = useState<CloudBillingOverview | null>(null);
+  const [organization, setOrganization] =
+    useState<CloudWorkspaceOrganizationResponse | null>(null);
+  const [organizationError, setOrganizationError] = useState<string | null>(null);
+  const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
   const [legacyUsage, setLegacyUsage] = useState<CloudUsageSummary | null>(null);
   const [legacyEntitlements, setLegacyEntitlements] =
     useState<CloudEntitlementSummary | null>(null);
@@ -94,12 +108,19 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     if (!activeWorkspace) return;
     setError(null);
     try {
-      const [billing, usage, entitlements] = await Promise.all([
+      let organizationFailure: string | null = null;
+      const [billing, usage, entitlements, org] = await Promise.all([
         cloudApi.billingOverview(activeWorkspace.id),
         cloudApi.usage(activeWorkspace.id).catch(() => null),
         cloudApi.entitlements(activeWorkspace.id).catch(() => null),
+        cloudApi.workspaceOrganization(activeWorkspace.id).catch((cause) => {
+          organizationFailure = errorMessage(cause);
+          return null;
+        }),
       ]);
       setOverview(billing.billing);
+      setOrganization(org);
+      setOrganizationError(org ? null : organizationFailure);
       setLegacyUsage(usage?.usage ?? null);
       setLegacyEntitlements(entitlements?.entitlements ?? null);
     } catch (cause) {
@@ -196,8 +217,33 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     }
   };
 
+  const linkOrganization = async () => {
+    if (!activeWorkspace || !selectedOrganizationId) return;
+    setLinkBusy(true);
+    setNotice(null);
+    try {
+      await cloudApi.linkWorkspaceOrganization(
+        activeWorkspace.id,
+        selectedOrganizationId,
+      );
+      setSelectedOrganizationId("");
+      setNotice({ tone: "success", message: "Organization linked." });
+      await load();
+      await refresh();
+    } catch (cause) {
+      setNotice({ tone: "danger", message: errorMessage(cause) });
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
   const billing = overview;
   const configured = billing?.configured === true;
+  const linkRequired =
+    billing?.organizationLinkRequired === true ||
+    (organization?.mode === "core" && organization.link === null);
+  const selectableOrganizations =
+    organization?.organizations.filter((entry) => entry.billingOwner) ?? [];
   const credits = billing?.credits ?? null;
   const isFreePlan =
     !billing?.plan ||
@@ -231,6 +277,68 @@ export function UsagePage({ serverId }: { serverId?: string }) {
         <div className="cloud-loading">
           <Loading label="Loading billing…" />
         </div>
+      ) : null}
+
+      {linkRequired ? (
+        <Card role="region" aria-label="Organization">
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>
+              Organization
+            </CardTitle>
+            <CardDescription>Select the paying organization.</CardDescription>
+          </CardHeader>
+          <CardContent className="cloud-form">
+            {organizationError ? (
+              <Notice tone="error" role="alert">
+                <div className="cloud-inline-actions">
+                  <span>{organizationError}</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void load()}>
+                    <Icon name="RefreshCw" size={13} /> Retry
+                  </Button>
+                </div>
+              </Notice>
+            ) : null}
+            {organization && !organization.canSelect ? (
+              <Notice tone="info">Ask a workspace owner to link an organization.</Notice>
+            ) : null}
+            {organization?.canSelect ? (
+              <>
+                {selectableOrganizations.length === 0 ? (
+                  <Notice tone="info">No organizations available.</Notice>
+                ) : (
+                  <Field label="Organization" htmlFor="organization-select">
+                    <Select
+                      value={selectedOrganizationId}
+                      onValueChange={setSelectedOrganizationId}
+                    >
+                      <SelectTrigger id="organization-select" className="w-full">
+                        <SelectValue placeholder="Select organization" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {selectableOrganizations.map((entry) => (
+                          <SelectItem key={entry.id} value={entry.id}>
+                            {entry.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+                <div>
+                  <Button
+                    type="button"
+                    loading={linkBusy}
+                    loadingLabel="Linking…"
+                    disabled={!selectedOrganizationId || linkBusy}
+                    onClick={() => void linkOrganization()}
+                  >
+                    Link organization
+                  </Button>
+                </div>
+              </>
+            ) : null}
+          </CardContent>
+        </Card>
       ) : null}
 
       {billing && !configured ? (
@@ -290,7 +398,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
         </div>
       ) : null}
 
-      {billing && configured ? (
+      {billing && configured && !linkRequired ? (
         <>
           <div className="cloud-detail-grid">
             <div className="cloud-stack">
@@ -331,6 +439,11 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                 </CardHeader>
                 <CardContent className="cloud-form">
                   <DescriptionList>
+                    {billing.organization ? (
+                      <DescriptionListItem term="Organization">
+                        {billing.organization.name}
+                      </DescriptionListItem>
+                    ) : null}
                     <DescriptionListItem term="AI models">
                       {isFreePlan ? "Free + starter credits" : "Paid catalog"}
                     </DescriptionListItem>

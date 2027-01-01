@@ -8,7 +8,7 @@ import type {
   CloudWorkspace,
   CloudWorkspaceRole,
 } from "@kasitek-labs/contracts";
-import { DuplicateResourceError } from "./errors.js";
+import { ConflictError, DuplicateResourceError } from "./errors.js";
 import type {
   AuditEventInput,
   ClaimHostEnrollmentInput,
@@ -23,9 +23,11 @@ import type {
   HostEnrollmentStatus,
   HostPatch,
   HostRecord,
+  LinkWorkspaceOrganizationInput,
   PendingPairingInput,
   PendingPairingRecord,
   WorkspaceBillingContact,
+  WorkspaceOrganizationLink,
 } from "./types.js";
 import type {
   CreateInferenceGrantInput,
@@ -53,6 +55,15 @@ interface WorkspaceRow {
   slug: string;
   role: CloudWorkspaceRole;
   created_at: Date;
+}
+
+interface OrganizationLinkRow {
+  workspace_id: string;
+  core_organization_id: string;
+  core_organization_name: string;
+  linked_by_account_id: string | null;
+  linked_at: Date | string;
+  updated_at: Date | string;
 }
 
 interface HostRow {
@@ -351,6 +362,17 @@ function mapWorkspace(row: WorkspaceRow): CloudWorkspace {
   };
 }
 
+function mapOrganizationLink(row: OrganizationLinkRow): WorkspaceOrganizationLink {
+  return {
+    workspaceId: row.workspace_id,
+    organizationId: row.core_organization_id,
+    organizationName: row.core_organization_name,
+    linkedByAccountId: row.linked_by_account_id,
+    linkedAt: requiredTimestamp(row.linked_at),
+    updatedAt: requiredTimestamp(row.updated_at),
+  };
+}
+
 function mapHost(row: HostRow): HostRecord {
   const capabilities = Array.isArray(row.capabilities)
     ? row.capabilities.filter((item): item is string => typeof item === "string")
@@ -445,6 +467,14 @@ export class PostgresCloudStore implements CloudStore {
     return mapAccount(row);
   }
 
+  async getAccountIdentity(accountId: string): Promise<{ issuer: string; subject: string } | null> {
+    const rows = await this.query<{ issuer: string; subject: string }>(
+      `SELECT issuer, subject FROM cloud_control.accounts WHERE id = $1`,
+      [accountId],
+    );
+    return rows[0] ?? null;
+  }
+
   async ensureDefaultWorkspace(accountId: string): Promise<CloudWorkspace> {
     const existing = await this.listWorkspaces(accountId);
     if (existing[0]) return existing[0];
@@ -519,6 +549,83 @@ export class PostgresCloudStore implements CloudStore {
       billingEmail: row.email,
       billingName: row.workspace_name || row.display_name || row.email,
     };
+  }
+
+  async getWorkspaceOrganization(workspaceId: string): Promise<WorkspaceOrganizationLink | null> {
+    const rows = await this.query<OrganizationLinkRow>(
+      `SELECT * FROM cloud_control.organization_links WHERE workspace_id = $1`,
+      [workspaceId],
+    );
+    return rows[0] ? mapOrganizationLink(rows[0]) : null;
+  }
+
+  async linkWorkspaceOrganization(
+    input: LinkWorkspaceOrganizationInput,
+  ): Promise<{ link: WorkspaceOrganizationLink; created: boolean }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `cloud-workspace-organization:${input.workspaceId}`,
+      ]);
+      const existing = await client.query<OrganizationLinkRow>(
+        `SELECT * FROM cloud_control.organization_links WHERE workspace_id = $1 FOR UPDATE`,
+        [input.workspaceId],
+      );
+      if (existing.rows[0]) {
+        if (existing.rows[0].core_organization_id !== input.organizationId) {
+          throw new ConflictError(
+            "Workspace is already linked to another organization",
+            "ORGANIZATION_LINK_CONFLICT",
+          );
+        }
+        const updated = await client.query<OrganizationLinkRow>(
+          `UPDATE cloud_control.organization_links
+              SET core_organization_name = $2, updated_at = now()
+            WHERE workspace_id = $1
+          RETURNING *`,
+          [input.workspaceId, input.organizationName],
+        );
+        await client.query("COMMIT");
+        return { link: mapOrganizationLink(updated.rows[0]!), created: false };
+      }
+      const other = await client.query<{ workspace_id: string }>(
+        `SELECT workspace_id FROM cloud_control.organization_links
+          WHERE core_organization_id = $1`,
+        [input.organizationId],
+      );
+      if (other.rows[0]) {
+        throw new ConflictError(
+          "Organization is already linked to another Nexus workspace",
+          "ORGANIZATION_ALREADY_LINKED",
+        );
+      }
+      const inserted = await client.query<OrganizationLinkRow>(
+        `INSERT INTO cloud_control.organization_links(
+           workspace_id, core_organization_id, core_organization_name, linked_by_account_id
+         ) VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+        [
+          input.workspaceId,
+          input.organizationId,
+          input.organizationName,
+          input.linkedByAccountId,
+        ],
+      );
+      await client.query("COMMIT");
+      return { link: mapOrganizationLink(inserted.rows[0]!), created: true };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      if (isUniqueViolation(error)) {
+        throw new ConflictError(
+          "Organization is already linked to another Nexus workspace",
+          "ORGANIZATION_ALREADY_LINKED",
+        );
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async createWorkspace(

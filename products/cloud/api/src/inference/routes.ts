@@ -274,7 +274,7 @@ export function registerInferenceRoutes(
     let snapshot = null;
     if (billing) {
       try {
-        snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId);
+        snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId, { config });
       } catch {
         snapshot = null;
       }
@@ -329,7 +329,9 @@ export function registerInferenceRoutes(
     let billingStatus: CloudInferenceBillingStatus | undefined;
     if (billing) {
       try {
-        const snapshot = await billing.snapshot(workspaceId);
+        const snapshot = config.core
+          ? await loadWorkspaceBilling(store, billing, workspaceId, { config })
+          : await billing.snapshot(workspaceId);
         billingStatus = {
           configured: true,
           linked: true,
@@ -627,7 +629,7 @@ export function registerInferenceRoutes(
             "Managed paid inference is not configured: CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY is missing",
           );
         }
-        const snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId);
+        const snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId, { config });
         if (model.tier === "paid" && !isPaidPlanSnapshot(snapshot)) {
           throw new CloudHttpError(402, "PLAN_REQUIRED", "Upgrade to a paid plan to use this model", {
             details: { model: model.id, tier: "paid", requiredPlan: "kasitek-starter" },

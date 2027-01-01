@@ -15,3 +15,13 @@ export class NotFoundError extends Error {
     this.name = "NotFoundError";
   }
 }
+
+export class ConflictError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code = "CONFLICT") {
+    super(message);
+    this.name = "ConflictError";
+    this.code = code;
+  }
+}
