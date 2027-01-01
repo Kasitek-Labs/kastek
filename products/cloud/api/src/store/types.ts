@@ -277,6 +277,13 @@ export interface CloudStore {
   listHosts(workspaceId: string): Promise<HostRecord[]>;
   getHost(workspaceId: string, hostId: string): Promise<HostRecord | null>;
   findHostByEndpoint(workspaceId: string, ownerAccountId: string, endpointUrl: string): Promise<HostRecord | null>;
+  /**
+   * Serializes a host-scoped remote provisioning/revocation sequence across
+   * API processes for the same workspace and host. Callers keep remote calls
+   * inside the callback bounded by request timeouts; the lock is released on
+   * completion or error.
+   */
+  withWorkspaceHostLock<T>(workspaceId: string, hostId: string, fn: () => Promise<T>): Promise<T>;
   createHost(input: CreateHostInput): Promise<HostRecord>;
   updateHost(workspaceId: string, hostId: string, patch: HostPatch): Promise<HostRecord | null>;
   deleteHost(workspaceId: string, hostId: string): Promise<boolean>;

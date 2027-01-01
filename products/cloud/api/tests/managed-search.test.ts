@@ -6,7 +6,11 @@ import { buildCloudApp } from "../src/app.js";
 import { MemoryCloudStore } from "../src/store/memory.js";
 import type { FetchLike } from "../src/hosts/verify.js";
 import { createCloudTokenAuthority, sha256Hex } from "../src/pairing/tokens.js";
-import { autoProvisionManagedSearchOnHost } from "../src/search/managed.js";
+import {
+  autoProvisionManagedSearchOnHost,
+  provisionManagedSearchOnHost,
+  revokeManagedSearchOnHost,
+} from "../src/search/managed.js";
 import { sessionHeaders, testConfig as baseTestConfig } from "./helpers.js";
 import { FakeBillingClient, FREE_PLAN, PAID_PLAN } from "./fake-billing.js";
 
@@ -504,6 +508,234 @@ test("paired host auto-provisioning provisions once, then skips BYOK and already
     });
     assert.deepEqual(byok, { provisioned: false, preserved: "byok" });
     assert.equal(agent.calls.filter((call) => call.method === "PUT").length, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("concurrent managed-search rotations serialize per host and leave one matching active credential", async () => {
+  const { app, store, fake, agent, workspaceId, accountId, config, account, workspace } = await setup();
+  try {
+    fake.seed(workspaceId, { ...PAID_PLAN, access: "grace", creditsMicroUsd: "1000000" });
+    const tokens = await createCloudTokenAuthority(config);
+    const host = await createHost(store, { workspaceId, accountId });
+
+    let releaseFirstGet!: () => void;
+    const firstGetGate = new Promise<void>((resolve) => {
+      releaseFirstGet = resolve;
+    });
+    let firstGetEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      firstGetEntered = resolve;
+    });
+    let getCount = 0;
+    const fetchImpl: FetchLike = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (new URL(url).pathname === "/v1/web-search" && method === "GET") {
+        getCount += 1;
+        if (getCount === 1) {
+          firstGetEntered();
+          await firstGetGate;
+        }
+      }
+      return agent.fetchImpl(input, init);
+    };
+    const provision = () =>
+      provisionManagedSearchOnHost({
+        config,
+        store,
+        tokens,
+        fetchImpl,
+        billing: fake,
+        account,
+        workspace,
+        workspaceId,
+        host,
+        mode: "rotate",
+      });
+
+    const first = provision();
+    await entered;
+    const second = provision();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The second rotation must not read remote state while the first is still
+    // between its GET and PUT; otherwise it could overwrite and then revoke
+    // the first request's new credential.
+    assert.equal(getCount, 1);
+    releaseFirstGet();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+    assert.equal(firstResult.provisioned, true);
+    assert.equal(secondResult.provisioned, true);
+
+    const puts = agent.calls.filter((call) => call.method === "PUT" && call.url.endsWith("/v1/web-search"));
+    assert.equal(puts.length, 2);
+    const token1 = String(puts[0]!.body?.apiKey);
+    const token2 = String(puts[1]!.body?.apiKey);
+    assert.match(token1, /^ksi_/);
+    assert.match(token2, /^ksi_/);
+    assert.notEqual(token1, token2);
+
+    const label = `Nexus search · ${host.id}`;
+    const hostGrants = (await store.listInferenceGrants(workspaceId)).filter((grant) => grant.label === label);
+    assert.equal(hostGrants.length, 2);
+    const active = hostGrants.filter((grant) => !grant.revokedAt);
+    assert.equal(active.length, 1);
+    assert.equal(active[0]!.tokenHash, sha256Hex(token2));
+    assert.equal(agent.state.provider, "remote");
+    assert.equal(agent.state.providers.find((provider) => provider.id === "remote")?.hasApiKey, true);
+
+    fake.configure(workspaceId, { ...PAID_PLAN, access: "grace", creditsMicroUsd: "1000000" });
+    const oldToken = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token1}` },
+      payload: { query: "superseded token" },
+    });
+    assert.equal(oldToken.statusCode, 403, oldToken.body);
+    const newToken = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token2}` },
+      payload: { query: "current token" },
+    });
+    assert.equal(newToken.statusCode, 200, newToken.body);
+  } finally {
+    await app.close();
+  }
+});
+
+test("concurrent auto-provisioning creates one managed-search grant and keeps BYOK untouched", async () => {
+  const { app, store, fake, agent, workspaceId, accountId, config, account, workspace } = await setup();
+  try {
+    fake.seed(workspaceId, { ...PAID_PLAN, access: "grace", creditsMicroUsd: "1000000" });
+    const tokens = await createCloudTokenAuthority(config);
+    const host = await createHost(store, { workspaceId, accountId });
+    let releaseFirstGet!: () => void;
+    const firstGetGate = new Promise<void>((resolve) => {
+      releaseFirstGet = resolve;
+    });
+    let firstGetEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      firstGetEntered = resolve;
+    });
+    let getCount = 0;
+    const fetchImpl: FetchLike = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (new URL(url).pathname === "/v1/web-search" && method === "GET") {
+        getCount += 1;
+        if (getCount === 1) {
+          firstGetEntered();
+          await firstGetGate;
+        }
+      }
+      return agent.fetchImpl(input, init);
+    };
+    const autoProvision = () =>
+      autoProvisionManagedSearchOnHost({
+        config,
+        store,
+        tokens,
+        fetchImpl,
+        billing: fake,
+        account,
+        workspace,
+        workspaceId,
+        host,
+      });
+    const first = autoProvision();
+    await entered;
+    const second = autoProvision();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(getCount, 1);
+    releaseFirstGet();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+    assert.equal(firstResult?.provisioned, true);
+    assert.deepEqual(secondResult, { provisioned: false, preserved: "already_provisioned" });
+    assert.equal(agent.calls.filter((call) => call.method === "PUT").length, 1);
+    const label = `Nexus search · ${host.id}`;
+    const active = (await store.listInferenceGrants(workspaceId)).filter(
+      (grant) => grant.label === label && !grant.revokedAt,
+    );
+    assert.equal(active.length, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("managed-search revoke waits for an in-flight provision and preserves BYOK rows", async () => {
+  const { app, store, fake, agent, workspaceId, accountId, config, account, workspace } = await setup();
+  try {
+    fake.seed(workspaceId, { ...PAID_PLAN, access: "grace", creditsMicroUsd: "1000000" });
+    const tokens = await createCloudTokenAuthority(config);
+    const host = await createHost(store, { workspaceId, accountId });
+    agent.state.provider = "remote";
+    agent.state.enabled = true;
+    agent.state.providers = agent.state.providers.map((provider) =>
+      provider.id === "tavily" ? { ...provider, hasApiKey: true } : provider,
+    );
+    let releasePut!: () => void;
+    const putGate = new Promise<void>((resolve) => {
+      releasePut = resolve;
+    });
+    let putEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      putEntered = resolve;
+    });
+    let heldPut = false;
+    const fetchImpl: FetchLike = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (!heldPut && new URL(url).pathname === "/v1/web-search" && method === "PUT") {
+        heldPut = true;
+        putEntered();
+        await putGate;
+      }
+      return agent.fetchImpl(input, init);
+    };
+    const provision = provisionManagedSearchOnHost({
+      config,
+      store,
+      tokens,
+      fetchImpl,
+      billing: fake,
+      account,
+      workspace,
+      workspaceId,
+      host,
+      mode: "rotate",
+    });
+    await entered;
+    const revoke = revokeManagedSearchOnHost({
+      config,
+      store,
+      tokens,
+      fetchImpl,
+      account,
+      workspace,
+      workspaceId,
+      host,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(
+      agent.calls.filter((call) => call.method === "DELETE" && call.url.includes("/v1/web-search")).length,
+      0,
+    );
+    releasePut();
+    const [provisioned, revoked] = await Promise.all([provision, revoke]);
+    assert.equal(provisioned.provisioned, true);
+    assert.equal(revoked.ok, true);
+    assert.equal(revoked.revokedGrants, 1);
+    assert.equal(revoked.remoteRemoved, true);
+    assert.equal(agent.state.providers.find((provider) => provider.id === "remote")?.hasApiKey, false);
+    assert.equal(agent.state.providers.find((provider) => provider.id === "tavily")?.hasApiKey, true);
+    const label = `Nexus search · ${host.id}`;
+    const active = (await store.listInferenceGrants(workspaceId)).filter(
+      (grant) => grant.label === label && !grant.revokedAt,
+    );
+    assert.equal(active.length, 0);
   } finally {
     await app.close();
   }

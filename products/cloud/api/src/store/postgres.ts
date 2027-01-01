@@ -980,6 +980,47 @@ export class PostgresCloudStore implements CloudStore {
     return row ? mapHost(row) : null;
   }
 
+  async withWorkspaceHostLock<T>(
+    workspaceId: string,
+    hostId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    const key = `cloud-workspace-host:${workspaceId}:${hostId}`;
+    let locked = false;
+    try {
+      // Bound how long an API request waits for another process's host
+      // operation. The callback itself keeps its remote calls time-bounded.
+      await client.query("SET lock_timeout = '15000ms'");
+      await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]);
+      locked = true;
+      await client.query("RESET lock_timeout");
+      return await fn();
+    } catch (error) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === "55P03"
+      ) {
+        throw new ConflictError(
+          "Another host operation is already in progress",
+          "HOST_OPERATION_IN_PROGRESS",
+        );
+      }
+      throw error;
+    } finally {
+      if (locked) {
+        await client
+          .query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [key])
+          .catch(() => undefined);
+      } else {
+        await client.query("RESET lock_timeout").catch(() => undefined);
+      }
+      client.release();
+    }
+  }
+
   async createHost(input: CreateHostInput): Promise<HostRecord> {
     try {
       const rows = await this.query<HostRow>(

@@ -200,128 +200,135 @@ export async function provisionManagedSearchOnHost(input: {
   }
   const endpoint = hostEndpoint(host);
 
-  const capabilities = await agentServerJson(fetchImpl, tokens, store, {
-    account,
-    workspaceId,
-    host,
-    method: "GET",
-    url: `${endpoint}/v1/capabilities`,
-  });
-  if (!capabilities.response.ok) {
-    throw agentError(capabilities.response, capabilities.payload, "HOST_UNREACHABLE");
-  }
-  const caps = isRecord(capabilities.payload) ? capabilities.payload : {};
-  const webSearchCaps = isRecord(caps.webSearch) ? caps.webSearch : {};
-  const managed = isRecord(webSearchCaps.managedSearch) ? webSearchCaps.managedSearch : {};
-  if (managed.configured !== true || managed.provider !== MANAGED_SEARCH_PROVIDER) {
-    throw new CloudHttpError(
-      409,
-      "MANAGED_SEARCH_NOT_CONFIGURED",
-      "Agent Server has not enabled managed web search: set KASITEK_SEARCH_URL and restart",
-    );
-  }
-  if (webSearchCaps.canManage === false) {
-    throw new CloudHttpError(
-      403,
-      "HOST_PERMISSION_REQUIRED",
-      "Agent Server does not permit web search management for this delegated identity",
-    );
-  }
-
-  const current = await agentServerJson(fetchImpl, tokens, store, {
-    account,
-    workspaceId,
-    host,
-    method: "GET",
-    url: `${endpoint}/v1/web-search`,
-  });
-  if (!current.response.ok) {
-    throw agentError(current.response, current.payload, "WEB_SEARCH_UNAVAILABLE");
-  }
-  const view = parseWebSearchView(current.payload);
-  if (!view) {
-    throw new CloudHttpError(502, "WEB_SEARCH_INVALID", "Agent Server returned invalid web search settings");
-  }
-  const byId = new Map(view.providers.map((entry) => [entry.id, entry]));
-  const remoteHasKey = byId.get(MANAGED_SEARCH_PROVIDER)?.hasApiKey === true;
-  const anyByokKey = view.providers.some(
-    (entry) => entry.id !== MANAGED_SEARCH_PROVIDER && entry.hasApiKey,
-  );
-  if (mode === "auto" && (anyByokKey || remoteHasKey)) {
-    return {
-      provisioned: false,
-      preserved: remoteHasKey ? "already_provisioned" : "byok",
-    };
-  }
-  if (view.provider !== MANAGED_SEARCH_PROVIDER && anyByokKey) {
-    return { provisioned: false, preserved: "byok" };
-  }
-
-  const label = managedSearchGrantLabel(host.id);
-  const created = await createWorkspaceInferenceGrant({
-    store,
-    config,
-    workspaceId,
-    accountId: account.id,
-    label,
-  });
-  try {
-    const update = await agentServerJson(fetchImpl, tokens, store, {
+  // Two concurrent provision/rotate requests for one host must not read the
+  // same old state, write different remote credentials and then revoke each
+  // other's new grant. Serialize the remote state read, credential write and
+  // old-grant cleanup per workspace host, across API processes when backed by
+  // Postgres. Eligibility and request validation above stay outside the lock.
+  return store.withWorkspaceHostLock(workspaceId, host.id, async () => {
+    const capabilities = await agentServerJson(fetchImpl, tokens, store, {
       account,
       workspaceId,
       host,
-      method: "PUT",
-      url: `${endpoint}/v1/web-search`,
-      body: JSON.stringify({
-        provider: MANAGED_SEARCH_PROVIDER,
-        apiKey: created.token,
-        ...(remoteHasKey ? {} : { enabled: true }),
-      }),
+      method: "GET",
+      url: `${endpoint}/v1/capabilities`,
     });
-    if (!update.response.ok) {
-      throw agentError(update.response, update.payload, "WEB_SEARCH_PROVISION_FAILED");
+    if (!capabilities.response.ok) {
+      throw agentError(capabilities.response, capabilities.payload, "HOST_UNREACHABLE");
     }
-    const updatedView = parseWebSearchView(update.payload);
-    if (!updatedView || updatedView.provider !== MANAGED_SEARCH_PROVIDER) {
+    const caps = isRecord(capabilities.payload) ? capabilities.payload : {};
+    const webSearchCaps = isRecord(caps.webSearch) ? caps.webSearch : {};
+    const managed = isRecord(webSearchCaps.managedSearch) ? webSearchCaps.managedSearch : {};
+    if (managed.configured !== true || managed.provider !== MANAGED_SEARCH_PROVIDER) {
       throw new CloudHttpError(
-        502,
-        "WEB_SEARCH_PROVISION_FAILED",
-        "Agent Server did not accept managed web search settings",
+        409,
+        "MANAGED_SEARCH_NOT_CONFIGURED",
+        "Agent Server has not enabled managed web search: set KASITEK_SEARCH_URL and restart",
       );
     }
-  } catch (error) {
-    await store.revokeInferenceGrant(workspaceId, created.grant.id, account.id).catch(() => undefined);
-    throw error;
-  }
+    if (webSearchCaps.canManage === false) {
+      throw new CloudHttpError(
+        403,
+        "HOST_PERMISSION_REQUIRED",
+        "Agent Server does not permit web search management for this delegated identity",
+      );
+    }
 
-  // Rotate: revoke earlier active managed-search grants for this host after
-  // the Agent Server has switched to the new credential.
-  const grants = await store.listInferenceGrants(workspaceId);
-  for (const grant of grants) {
-    if (grant.id === created.grant.id || grant.label !== label) continue;
-    if (grantStatus(grant) !== "active") continue;
-    await store.revokeInferenceGrant(workspaceId, grant.id, account.id).catch(() => undefined);
-  }
+    const current = await agentServerJson(fetchImpl, tokens, store, {
+      account,
+      workspaceId,
+      host,
+      method: "GET",
+      url: `${endpoint}/v1/web-search`,
+    });
+    if (!current.response.ok) {
+      throw agentError(current.response, current.payload, "WEB_SEARCH_UNAVAILABLE");
+    }
+    const view = parseWebSearchView(current.payload);
+    if (!view) {
+      throw new CloudHttpError(502, "WEB_SEARCH_INVALID", "Agent Server returned invalid web search settings");
+    }
+    const byId = new Map(view.providers.map((entry) => [entry.id, entry]));
+    const remoteHasKey = byId.get(MANAGED_SEARCH_PROVIDER)?.hasApiKey === true;
+    const anyByokKey = view.providers.some(
+      (entry) => entry.id !== MANAGED_SEARCH_PROVIDER && entry.hasApiKey,
+    );
+    if (mode === "auto" && (anyByokKey || remoteHasKey)) {
+      return {
+        provisioned: false,
+        preserved: remoteHasKey ? "already_provisioned" : "byok",
+      };
+    }
+    if (view.provider !== MANAGED_SEARCH_PROVIDER && anyByokKey) {
+      return { provisioned: false, preserved: "byok" };
+    }
 
-  await store.recordAudit({
-    workspaceId,
-    accountId: account.id,
-    action: "host.managed_search.provisioned",
-    targetType: "host",
-    targetId: host.id,
-    metadata: {
+    const label = managedSearchGrantLabel(host.id);
+    const created = await createWorkspaceInferenceGrant({
+      store,
+      config,
+      workspaceId,
+      accountId: account.id,
+      label,
+    });
+    try {
+      const update = await agentServerJson(fetchImpl, tokens, store, {
+        account,
+        workspaceId,
+        host,
+        method: "PUT",
+        url: `${endpoint}/v1/web-search`,
+        body: JSON.stringify({
+          provider: MANAGED_SEARCH_PROVIDER,
+          apiKey: created.token,
+          ...(remoteHasKey ? {} : { enabled: true }),
+        }),
+      });
+      if (!update.response.ok) {
+        throw agentError(update.response, update.payload, "WEB_SEARCH_PROVISION_FAILED");
+      }
+      const updatedView = parseWebSearchView(update.payload);
+      if (!updatedView || updatedView.provider !== MANAGED_SEARCH_PROVIDER) {
+        throw new CloudHttpError(
+          502,
+          "WEB_SEARCH_PROVISION_FAILED",
+          "Agent Server did not accept managed web search settings",
+        );
+      }
+    } catch (error) {
+      await store.revokeInferenceGrant(workspaceId, created.grant.id, account.id).catch(() => undefined);
+      throw error;
+    }
+
+    // Rotate: revoke earlier active managed-search grants for this host after
+    // the Agent Server has switched to the new credential.
+    const grants = await store.listInferenceGrants(workspaceId);
+    for (const grant of grants) {
+      if (grant.id === created.grant.id || grant.label !== label) continue;
+      if (grantStatus(grant) !== "active") continue;
+      await store.revokeInferenceGrant(workspaceId, grant.id, account.id).catch(() => undefined);
+    }
+
+    await store.recordAudit({
+      workspaceId,
+      accountId: account.id,
+      action: "host.managed_search.provisioned",
+      targetType: "host",
+      targetId: host.id,
+      metadata: {
+        rotated: remoteHasKey,
+        grantId: created.grant.id,
+        tokenPrefix: created.grant.tokenPrefix,
+        workspaceId: workspace.id,
+        mode,
+      },
+    });
+    return {
+      provisioned: true,
       rotated: remoteHasKey,
-      grantId: created.grant.id,
-      tokenPrefix: created.grant.tokenPrefix,
-      workspaceId: workspace.id,
-      mode,
-    },
+      grant: publicInferenceGrant(created.grant),
+    };
   });
-  return {
-    provisioned: true,
-    rotated: remoteHasKey,
-    grant: publicInferenceGrant(created.grant),
-  };
 }
 
 export async function autoProvisionManagedSearchOnHost(input: {
@@ -364,50 +371,52 @@ export async function revokeManagedSearchOnHost(input: {
   host: HostRecord;
 }): Promise<{ ok: true; revokedGrants: number; remoteRemoved?: boolean }> {
   const { store, tokens, fetchImpl, account, workspace, workspaceId, host } = input;
-  let remoteRemoved: boolean | undefined;
-  if (
-    host.routingMode === "proxy" &&
-    host.pairingStatus === "active" &&
-    host.endpointUrl &&
-    host.permissionCeiling.includes("web_search:manage")
-  ) {
-    try {
-      const endpoint = hostEndpoint(host);
-      const { response } = await agentServerJson(fetchImpl, tokens, store, {
-        account,
-        workspaceId,
-        host,
-        method: "DELETE",
-        url: `${endpoint}/v1/web-search/credentials/${MANAGED_SEARCH_PROVIDER}`,
-      });
-      remoteRemoved = response.ok;
-    } catch {
-      remoteRemoved = false;
+  return store.withWorkspaceHostLock(workspaceId, host.id, async () => {
+    let remoteRemoved: boolean | undefined;
+    if (
+      host.routingMode === "proxy" &&
+      host.pairingStatus === "active" &&
+      host.endpointUrl &&
+      host.permissionCeiling.includes("web_search:manage")
+    ) {
+      try {
+        const endpoint = hostEndpoint(host);
+        const { response } = await agentServerJson(fetchImpl, tokens, store, {
+          account,
+          workspaceId,
+          host,
+          method: "DELETE",
+          url: `${endpoint}/v1/web-search/credentials/${MANAGED_SEARCH_PROVIDER}`,
+        });
+        remoteRemoved = response.ok;
+      } catch {
+        remoteRemoved = false;
+      }
     }
-  }
-  const label = managedSearchGrantLabel(host.id);
-  const grants = await store.listInferenceGrants(workspaceId);
-  let revokedGrants = 0;
-  for (const grant of grants) {
-    if (grant.label !== label || grant.revokedAt) continue;
-    const revoked = await store.revokeInferenceGrant(workspaceId, grant.id, account.id);
-    if (revoked) revokedGrants += 1;
-  }
-  await store.recordAudit({
-    workspaceId,
-    accountId: account.id,
-    action: "host.managed_search.revoked",
-    targetType: "host",
-    targetId: host.id,
-    metadata: {
+    const label = managedSearchGrantLabel(host.id);
+    const grants = await store.listInferenceGrants(workspaceId);
+    let revokedGrants = 0;
+    for (const grant of grants) {
+      if (grant.label !== label || grant.revokedAt) continue;
+      const revoked = await store.revokeInferenceGrant(workspaceId, grant.id, account.id);
+      if (revoked) revokedGrants += 1;
+    }
+    await store.recordAudit({
+      workspaceId,
+      accountId: account.id,
+      action: "host.managed_search.revoked",
+      targetType: "host",
+      targetId: host.id,
+      metadata: {
+        revokedGrants,
+        ...(remoteRemoved !== undefined ? { remoteRemoved } : {}),
+        workspaceId: workspace.id,
+      },
+    });
+    return {
+      ok: true,
       revokedGrants,
       ...(remoteRemoved !== undefined ? { remoteRemoved } : {}),
-      workspaceId: workspace.id,
-    },
+    };
   });
-  return {
-    ok: true,
-    revokedGrants,
-    ...(remoteRemoved !== undefined ? { remoteRemoved } : {}),
-  };
 }

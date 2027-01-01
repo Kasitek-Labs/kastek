@@ -455,6 +455,30 @@ export class MemoryCloudStore implements CloudStore {
     );
   }
 
+  private readonly hostLocks = new Map<string, Promise<void>>();
+
+  async withWorkspaceHostLock<T>(
+    workspaceId: string,
+    hostId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const key = `${workspaceId}\u0000${hostId}`;
+    const previous = this.hostLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.hostLocks.set(key, tail);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.hostLocks.get(key) === tail) this.hostLocks.delete(key);
+    }
+  }
+
   async createHost(input: CreateHostInput): Promise<HostRecord> {
     const duplicate = [...this.hosts.values()].some(
       (host) =>
