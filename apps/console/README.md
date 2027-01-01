@@ -29,12 +29,18 @@ secret. `VITE_CONSOLE_API_URL` points at Core. The verified Ory ID token is exch
 session cookie is required.
 
 Live Console loads real Core memberships, roles, organization members and invitations, billing
-plans, wallet, spend caps, usage meters, product activations and invoices. Owners/admins manage
-checkout, top-ups, plan changes, cancellation, spend caps, invitations and invoice resend; ordinary
-members have read-only access to billing data and invoice PDFs. Organization switching clears the
-previous organization's data before loading the newly verified membership. Unavailable sections
-show a retryable error instead of an empty state. Payment-method management opens the Paystack
-hosted subscription management link when the subscription has a Paystack subscription code.
+plans, wallet, spend caps, usage meters, product activations and invoices. A signed-in user with no
+organizations gets a first-organization onboarding form instead of a loading gate; creation uses
+Core `POST /api/orgs` (including seat admission), validates the name, preserves input on error and
+reloads the server membership/role. Owners/admins manage checkout, top-ups, plan changes,
+cancellation, spend caps, invitations and invoice resend; ordinary members have read-only access
+to billing data and invoice PDFs. The wallet shows balance, reserved, frozen and available with the
+`balance - reserved - frozen = available` breakdown, and invoice details list linked credit notes.
+`?org=` and a safe `return=` deep link select a verified membership and show a back link to the
+product. Organization switching clears the previous organization's data before loading the newly
+verified membership. Unavailable sections show a retryable error instead of an empty state.
+Payment-method management opens the Paystack hosted subscription management link when the
+subscription has a Paystack subscription code.
 
 Product destinations are configured with `VITE_CONSOLE_<PRODUCT>_URL`. Invalid or unsafe
 overrides fall back to the documented default URL.
@@ -50,9 +56,11 @@ pnpm --filter @kasitek/console test:e2e
 
 `test:e2e` builds the production bundle, starts isolated demo, production-preview,
 configured-OIDC and authenticated live-fixture dev servers on free ports, and verifies desktop and
-mobile behavior with Playwright. The live fixture covers sign-in exchange, organization switching,
-checkout return verification, invoices/PDF/resend and member read-only permissions against a real
-HTTP API fixture. Set `CONSOLE_E2E_SCREENSHOTS=/path` to keep screenshots.
+mobile behavior with Playwright. The live fixture covers sign-in exchange, first-organization
+validation/retry/creation, organization switching and deep links, checkout return verification,
+wallet frozen breakdown, invoices with linked credit-note details/PDF/resend and member read-only
+permissions against a real HTTP API fixture. Set `CONSOLE_E2E_SCREENSHOTS=/path` to keep
+screenshots.
 
 Internal documentation:
 [KasiTek Console](../../products/growth/docs/internal/development/console.md).

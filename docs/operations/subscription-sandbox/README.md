@@ -14,6 +14,8 @@ to support later packages without rewriting current product docs.
 | `infra/subscription-sandbox/mail-capture/server.mjs` | Restricted local mail bridge for Ory courier, application mail and the Mailpit test API. |
 | `infra/subscription-sandbox/scripts/verify-webhook.mjs` | Local signed/unsigned/duplicate Paystack webhook check. |
 | `infra/subscription-sandbox/scripts/verify-identity.mjs` | Real browser signup, captured-mail verification, Console OIDC sign-in and provider backchannel logout check with probe cleanup. |
+| `infra/subscription-sandbox/scripts/verify-console-onboarding.mjs` | Real fixture-owner HTTP/browser billing read check plus new-user signup, first-organisation creation via Core seat admission, Console billing reads and cross-organisation denial with probe cleanup. |
+| `infra/subscription-sandbox/scripts/verify-console-financials.mjs` | Isolated Billing/Growth databases on `127.0.0.1:55432` with local fake Paystack, signed refund/dispute events, real Core billing routes and Console browser verification of linked credit notes and frozen balance. |
 | `infra/subscription-sandbox/scripts/seed-fixtures.mjs` | Synthetic organizations A/B and Vessel partner/client fixtures. |
 | `docs/operations/subscription-sandbox/catalog-matrix.md` | Published catalog to enforcement matrix, policy decisions and gaps. |
 
@@ -179,6 +181,46 @@ only (no tokens or secrets).
 
 Stop identity explicitly with `sandbox.sh stop-identity` when needed; the
 sandbox `stop`/`reset` commands do not stop the shared local Ory containers.
+
+### Console onboarding and financial checks
+
+Run the focused Console verification against the already running sandbox
+services (do not reset or delete fixtures):
+
+```sh
+source products/growth/scripts/node24.sh
+kasitek_use_node24
+set -a
+source .runtime/subscription-sandbox/env
+set +a
+node infra/subscription-sandbox/scripts/verify-console-onboarding.mjs
+```
+
+The onboarding probe verifies the fixture organization A owner in the browser
+and over HTTP (summary, plans, credits, credit-packs, spend-caps and
+activations return 200), then registers a unique `*.kasitek.test` identity,
+verifies through captured Mailpit mail, signs in to Console, creates the first
+organization through Core `POST /api/orgs` and seat admission, reads the new
+organization's billing routes and verifies cross-organization reads and writes
+return 403. It prints statuses only and deletes only its own probe identity,
+organization, sessions and user rows.
+
+The financial verification runs on an isolated disposable pair of databases on
+`127.0.0.1:55432` and never calls an external provider:
+
+```sh
+source products/growth/scripts/node24.sh
+kasitek_use_node24
+pnpm --filter @kasitek/growth-core exec tsx "$PWD/infra/subscription-sandbox/scripts/verify-console-financials.mjs"
+```
+
+It starts real Billing migrations/seed and a local fake Paystack provider,
+creates a disposable organization with two credit-pack checkouts, delivers
+signed `refund.processed` and `charge.dispute.create` events, then starts the
+real Growth Core Console billing routes and Console UI to verify the linked
+credit-note detail, the wallet `balance - reserved - frozen = available`
+breakdown, invoice PDF download and billing route statuses. It drops only its
+disposable `console_fin_*` databases.
 
 ## Product commands and sandbox isolation
 
@@ -356,6 +398,27 @@ data/keys seeded by scripts or route tests.
   OWNER/ADMIN/MEMBER, `org_sbx_b` with OWNER/MEMBER and linked ExternalIdentity
   rows; Agency has partner `prt_sbx_partner`, workspaces `ws_sbx_partner` and
   `ws_sbx_client`, client `cli_sbx_client` and client portal user.
+- **real** Console onboarding and fixture owner check
+  (`verify-console-onboarding.mjs`): fixture `org_sbx_a` owner loaded in the
+  browser and received 200 for console-summary, plans, credits, credit-packs,
+  spend-caps and activations; a real Ory signup/verified-mail/Console sign-in
+  created its first organization through Core `POST /api/orgs` with seat
+  admission, loaded the Owner role and all billing routes 200 with frozen balance
+  fields, and received 403 for cross-organization reads and writes against
+  `org_sbx_a`. Probe identity, organization and Core rows were removed.
+- **real/isolated** Console financials (`verify-console-financials.mjs`):
+  disposable Billing and Growth databases on `127.0.0.1:55432`, real Billing
+  migrations/seed and a local fake Paystack provider processed two credit-pack
+  checkouts and signed refund/dispute events; real Core billing routes and the
+  Console browser showed invoice `KS-2027-000001` partially refunded with linked
+  credit note details, wallet balance `$16.98` minus reserved `$0.00` minus
+  frozen `$10.00` equals available `$6.98`, and PDF download; all Console billing
+  route calls returned 200. No external provider or real payment was used.
+- **fixture** Console test suite 29/29 and Playwright e2e pass: first
+  organization validation/retry/creation, linked credit notes, frozen wallet
+  equation, organization deep link/return link, fixture owner and member flows;
+  Core console-billing route test passed on an isolated PostgreSQL database on
+  `127.0.0.1:55432`.
 - **real** Signed webhook check: invalid signature 401, valid signed delivery
   200, duplicate 200 with `duplicate: true`. Mail bridge `node --test` 6/6.
 - **fixture** Mail/probe/identity tests use only `*.kasitek.test` recipients;
@@ -370,12 +433,13 @@ data/keys seeded by scripts or route tests.
   `hydra/hydra.yml` now allows the Console loopback origins; production must
   mirror equivalent allowed origins (Hydra CORS or client/edge configuration)
   before enabling production Console sign-in.
-- Console newly signed-up users with no organization remain on `Loading
-  Console` (no organization onboarding in the UI), and the live owner fixture
-  view received 404 for `/api/billing/credits`, `/api/billing/spend-caps` and
-  `/api/billing/activations`. These belong to the pending Console/Billing
-  integration (6.2), not the identity path; an organization fixture is required
-  to view the full Console today.
+- Console first-organization onboarding, linked credit-note detail, frozen
+  wallet breakdown and organization/return product links are implemented and
+  verified against the real local stack. The earlier fixture owner 404s for
+  `/api/billing/credits`, `/api/billing/spend-caps` and `/api/billing/activations`
+  were traced to the sandbox Core process that predated commit `7e8a95752`;
+  restarting only the sandbox Core process loaded the existing routes and the
+  fixture owner now receives 200s. No broad route rewrite was needed.
 - Public HTTPS Paystack test webhook registration and any tunnel/dashboard
   changes require owner Paystack dashboard access (or an approved tunnel route).
   The existing `cloudflared` tunnel was not repurposed.
@@ -396,14 +460,14 @@ data/keys seeded by scripts or route tests.
 Change: Reproducible subscription sandbox boot with local Ory/Core/Console identity flow, real signup/verification/Console sign-in and provider backchannel logout verification, fail-closed migration 010 legacy-data preflight, and updated sandbox docs.
 Owner: iamenochchirima
 Risk: standard
-Affected services and user surfaces: Billing migration runner, local Ory Hydra config, Growth Core sandbox launch env, Console local verification scripts, subscription sandbox scripts/docs.
+Affected services and user surfaces: Billing migration runner, local Ory Hydra config, Growth Core sandbox launch env, Console local verification scripts, subscription sandbox scripts/docs, Console onboarding/billing UI, Core billing credits response, product billing deep links.
 Platform release version or release ID: pending; local sandbox work only, no push/deploy.
 API/schema/migration changes: migration preflight refusal path only; no SQL migration file changed (010 checksum unchanged); disposable databases apply existing Billing/Growth/Agency migrations.
 Feature flag or rollout method: local sandbox scripts/env only; no production configuration changed and no production Hydra template edit.
 Analytics events and success metrics: not applicable; no new product analytics contract events.
 Logs, metrics, dashboards, and alerts: Core request logs show local auth session, backchannel logout and route statuses; sandbox health commands cover Billing, mail, Ory, Core and Console.
 User, API, internal, and operational documentation: docs/operations/subscription-sandbox/README.md and local infra/identity-ory/README.md note; catalog matrix remains owned by its package.
-Validation evidence: migration preflight 3/3 real PostgreSQL; identity lifecycle/Console logout 4/4 on migrated Growth base; real browser identity-check JSON statuses (signup, captured mail, verification, Console session 200, Core /me 200, provider backchannel logout 200, old token 401, probe cleanup); sandbox endpoints listed in this README.
+Validation evidence: migration preflight 3/3 real PostgreSQL; identity lifecycle/Console logout 4/4 on migrated Growth base; real browser identity-check JSON statuses (signup, captured mail, verification, Console session 200, Core /me 200, provider backchannel logout 200, old token 401, probe cleanup); sandbox endpoints listed in this README; Console 29/29 unit tests, Playwright e2e, Core console-billing route test on isolated PostgreSQL; real onboarding/cross-org check and isolated full-stack credit-note/frozen wallet browser check.
 Rollback or disable plan: stop sandbox Core/Console/Billing/mail processes, run sandbox.sh stop-identity to stop local Ory containers, drop only kasitek_subscription_* databases, revert local scripts/config/docs; no production state to roll back.
 Post-release review date: after package 2 payer/wallet review.
 ```

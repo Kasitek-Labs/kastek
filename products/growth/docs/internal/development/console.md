@@ -46,6 +46,11 @@ The desktop sidebar and mobile drawer group General, Members, Products & access,
 servers, API keys, Subscriptions, Usage, Invoices, Sessions and Audit log, with My account
 reachable from the organisation and profile controls.
 
+- First organization: an authenticated user with no Core memberships sees a concise onboarding
+  form rather than a loading state. It validates the name, posts to Core `POST /api/orgs` so the
+  existing transaction and seat admission run, preserves input on validation/service errors,
+  retries safely without creating duplicate organizations after ambiguous failures, and reloads
+  the server membership and role. No organization or role is fabricated locally.
 - Products & access shows real billing product activations and links each product to its own
   management surface. Manage access is a link to the product surface rather than fabricated
   cross-product permissions.
@@ -58,15 +63,20 @@ reachable from the organisation and profile controls.
   and the Paystack reference is verified before reloading billing data. Owners/admins can manage
   the payment method through the official Paystack hosted subscription management link
   (`GET /subscription/:code/manage/link`); no card form is rendered.
-- Usage shows the shared AI wallet split, reserved in-flight balance, spend caps and usage meters
-  grouped by product from the verified product links. Owners/admins can write spend caps;
-  ordinary members have read-only access.
-- Invoices lists stored invoice snapshots, loads detail from the authorized invoice route, downloads
-  the server-rendered PDF and allows owners/admins to queue an idempotent resend. Ordinary members
+- Usage shows the shared AI wallet split (balance, reserved in-flight, frozen dispute credits,
+  available and expiring/purchased grants) with an explicit
+  `balance - reserved - frozen = available` breakdown, spend caps and usage meters grouped by
+  product from the verified product links. Owners/admins can write spend caps; ordinary members
+  have read-only access.
+- Invoices lists stored invoice snapshots, loads detail from the authorized invoice route
+  (including immutable linked credit notes from the Billing contract), downloads the
+  server-rendered PDF and allows owners/admins to queue an idempotent resend. Ordinary members
   can read and download invoices for their organization.
 - Organization switching clears the previous organization's subscription, invoices and members
-  before loading the newly selected verified membership. Unavailable billing or organization
-  sections show a retryable error instead of an empty result.
+  before loading the newly selected verified membership. Product billing links pass `org` and a
+  safe `return` destination; Console selects only a matching verified membership and shows a back
+  link. Unavailable billing or organization sections show a retryable error instead of an empty
+  result.
 - Plan comparison consumes catalog availability metadata and omits capabilities whose
   implementation status is not implemented; historical invoices remain unchanged.
 - All modal dialogs, alerts and toasts are React components or shared `@kasitek-labs/ui`
@@ -121,14 +131,19 @@ node scripts/verify-internal-docs.mjs
 ```
 
 Unit tests cover URL and OIDC fail-closed configuration, demo reducers and persistence, live client
-headers/mapping, partial organization failures, invoice PDF/resend/manage-link calls, session
+headers/mapping, first-organization validation/creation, frozen wallet mapping, credit-note
+mapping, partial organization failures, invoice PDF/resend/manage-link calls, session
 exchange/logout and static safety checks. Playwright coverage runs desktop and mobile demo flows,
 production preview without OIDC config, configured OIDC/callback fail-closed behavior, and an
-authenticated live API fixture journey covering sign-in exchange, checkout return verification,
-subscription actions, hosted payment-method link, spend caps, invoice detail/PDF/resend,
-organization switching and ordinary-member read-only permissions. Core route tests use actual
-PostgreSQL organization memberships and sessions to verify the bridge, cross-organization denial,
-owner/admin writes, member reads, expired sessions and expired invitations.
+authenticated live API fixture journey covering sign-in exchange, first-organization
+validation/retry/creation, checkout return verification, subscription actions, hosted
+payment-method link, spend caps, wallet frozen breakdown, invoice detail/credit notes/PDF/resend,
+organization switching/deep links and ordinary-member read-only permissions. Core route tests use
+actual PostgreSQL organization memberships and sessions to verify the bridge, cross-organization
+denial, owner/admin writes, member reads, expired sessions and expired invitations. The sandbox
+scripts additionally verify real Ory signup/first-organization onboarding and an isolated real
+Billing signed-event credit-note/frozen-wallet browser flow (see
+`docs/operations/subscription-sandbox/README.md`).
 
 ## Limitations
 
@@ -138,8 +153,8 @@ owner/admin writes, member reads, expired sessions and expired invitations.
   webhook in this release. Console opens the hosted page and confirms that action only; the
   `payment_method_updated` notification template remains untriggered until a verified provider
   event exists (tracked under 4.3).
-- Credit-note documents are not modelled by the billing service; invoice history displays stored
-  statuses and lines only.
+- The invoice PDF endpoint renders the immutable invoice snapshot; credit notes are shown in the
+  invoice detail dialog from the existing Billing contract rather than as separate documents.
 - Demo actions are local previews: no invitation email is sent and no billing, server or API
   key change leaves the browser.
 - The Console Ory client definitions register backchannel logout, but existing live Hydra clients
