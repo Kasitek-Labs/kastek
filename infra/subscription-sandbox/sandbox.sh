@@ -631,6 +631,12 @@ case "${1:-help}" in
     shift
     exec node "$SCRIPT_DIR/scripts/verify-paystack-readiness.mjs" "$@"
     ;;
+  search-readiness)
+    use_node24
+    load_env
+    shift
+    exec node "$SCRIPT_DIR/scripts/verify-search-provider-readiness.mjs" "$@"
+    ;;
   hosted-journey-check)
     use_node24
     node "$SCRIPT_DIR/scripts/verify-hosted-journey.mjs"
@@ -739,6 +745,8 @@ Usage: $0 <command>
                          Manage only the sandbox Paystack test webhook endpoint
   paystack-readiness [--probe-email]
                          Write the redacted Paystack test-mode readiness report
+  search-readiness       Check supported managed-search provider credential readiness
+                         (redacted names/state only; fails until owner provides a key)
   hosted-journey-check   Verify completed hosted journey evidence (read-only, redacted)
   paystack-test-mailbox --email ADDRESS
                          Record the owner-controlled receipt mailbox and allowlist it for local capture

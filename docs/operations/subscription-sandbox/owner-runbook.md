@@ -145,11 +145,13 @@ infra/subscription-sandbox/sandbox.sh reset
   signed `sandbox.sh webhook-test` deliveries are signature/duplicate checks
   only, not genuine Paystack deliveries.
 - **Completed real provider checks:** local OpenRouter key-backed managed model
-  call, managed search through a local keyless adapter, managed Spectra grader,
-  BYOK call with unchanged wallet, and Nexus Agent Server target in Spectra
-  (see `remaining-acceptance.md`). Owner Gmail screenshot confirmed Paystack
-  receipts. The only provider limitation is payment-method-update confirmation
-  (Paystack exposes no verified event; provider-owned/untriggered).
+  call, managed Spectra grader, BYOK call with unchanged wallet, and Nexus
+  Agent Server target in Spectra (see `remaining-acceptance.md`). Managed search
+  external verification is **pending owner provider credential**: the earlier
+  keyless adapter was fixture-only, and `sandbox.sh search-readiness` currently
+  fails closed (`search-provider-readiness.md`). Owner Gmail screenshot
+  confirmed Paystack receipts. Paystack payment-method-update confirmation
+  remains a provider-owned limitation (no verified event; no fake event added).
 - **Hosted test-mode journey (7.4/7.5, executed 2027-01-01):** the
   owner-controlled receipt mailbox is recorded in ignored `0600` runtime state
   and the mail bridge was restarted. With explicit owner authorization the
@@ -226,7 +228,10 @@ The concise owner checklist is:
    model/search provider keys are owner-provided, never invented or silently
    unbilled: `CLOUD_OPENROUTER_API_KEY` (and paid/free-credit allowlists),
    `CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY`,
-   `CLOUD_SEARCH_PROVIDER` + `CLOUD_SEARCH_API_KEY`,
+   `CLOUD_SEARCH_PROVIDER` + `CLOUD_SEARCH_API_KEY` (supported Tavily/Brave/Exa
+   only; run `sandbox.sh search-readiness` and follow
+   `search-provider-readiness.md`; never use a keyless adapter or fetch
+   interceptor),
    `SPECTRA_MANAGED_GRADER_API_URL`/`_API_KEY`/`_MODEL`/rates, and Ripple
    provider keys. Missing keys leave the managed path disabled; explicit
    `*_ALLOW_UNBILLED=true` is only for intentional local/self-hosted unbilled

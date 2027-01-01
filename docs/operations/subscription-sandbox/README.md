@@ -17,9 +17,11 @@ to support later packages without rewriting current product docs.
 | `infra/subscription-sandbox/scripts/webhook-tunnel.sh` | Dedicated ephemeral Cloudflare quick tunnel for the sandbox webhook route (no token, no DNS, no existing named tunnel). |
 | `infra/subscription-sandbox/scripts/paystack-webhook-endpoint.mjs` | Manages only the sandbox Paystack test webhook endpoint through the test-mode Webhook Endpoints API. |
 | `infra/subscription-sandbox/scripts/verify-paystack-readiness.mjs` | Redacted Paystack test-mode readiness report for 1.2/7.4/7.5. |
+| `infra/subscription-sandbox/scripts/verify-search-provider-readiness.mjs` | Redacted supported managed-search provider credential readiness report (key names/paths only; fails until owner supplies a real Tavily/Brave/Exa key). |
 | `infra/subscription-sandbox/scripts/verify-hosted-journey.mjs` | Read-only verification of the completed hosted test-mode journey (checkouts, invoices, wallet grants, webhooks, mail, refund) written as redacted runtime evidence. |
 | `infra/subscription-sandbox/scripts/paystack-test-mailbox.mjs` | Records the owner-controlled receipt mailbox and adds it to the local mail bridge allowlist. |
 | `docs/operations/subscription-sandbox/paystack-test-mode-readiness.md` | Current test-mode readiness evidence, prepared HTTPS URL, dashboard steps, test cards and owner actions. |
+| `docs/operations/subscription-sandbox/search-provider-readiness.md` | Supported managed-search provider readiness, local key-name inventory, invalid keyless-adapter evidence correction and pending bounded real-query procedure. |
 | `infra/subscription-sandbox/scripts/verify-identity.mjs` | Real browser signup, captured-mail verification, Console OIDC sign-in and provider backchannel logout check with probe cleanup. |
 | `infra/subscription-sandbox/scripts/verify-console-onboarding.mjs` | Real fixture-owner HTTP/browser billing read check plus new-user signup, first-organisation creation via Core seat admission, Console billing reads and cross-organisation denial with probe cleanup. |
 | `infra/subscription-sandbox/scripts/verify-console-financials.mjs` | Isolated Billing/Growth databases on `127.0.0.1:55432` with a normal-Admin-API paid fixture plan, local fake Paystack, signed refund/dispute events, real Core billing routes and Console browser verification of linked credit notes and frozen balance. |
@@ -59,6 +61,9 @@ Runtime files live in `kastek/.runtime/subscription-sandbox/` (ignored by git):
   created via the Webhook Endpoints API; mode `0600`.
 - `paystack-readiness.json`: redacted readiness report written by
   `verify-paystack-readiness.mjs`; mode `0600`.
+- `search-provider-readiness.json`: redacted supported managed-search provider
+  readiness report written by `verify-search-provider-readiness.mjs`; key
+  names/paths and empty/set state only, mode `0600`.
 - `controlled-mailbox.json` and `paystack-email-probe.json`: owner-controlled
   receipt mailbox state and provider email-domain probe result; mode `0600`.
 - `hosted-journey-state.json`, `hosted-journey-evidence.json` and
@@ -424,8 +429,11 @@ unbilled calls. Required owner inputs for a managed sandbox/product check:
   `CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY` with allowlisted
   `CLOUD_INFERENCE_FREE_CREDIT_MODELS` / `CLOUD_INFERENCE_PAID_MODELS`,
   `CLOUD_INFERENCE_ENABLED=true`.
-- Managed search: `CLOUD_SEARCH_PROVIDER=tavily|brave|exa` and
-  `CLOUD_SEARCH_API_KEY`.
+- Managed search: `CLOUD_SEARCH_PROVIDER=tavily|brave|exa` and an owner-provided
+  `CLOUD_SEARCH_API_KEY`. Check with `infra/subscription-sandbox/sandbox.sh
+  search-readiness`; never use fixture/placeholder keys or `NODE_OPTIONS` fetch
+  interceptors as provider verification. See
+  [`search-provider-readiness.md`](search-provider-readiness.md).
 - Spectra managed grader: all of `SPECTRA_MANAGED_GRADER_API_URL`,
   `SPECTRA_MANAGED_GRADER_API_KEY`, `SPECTRA_MANAGED_GRADER_MODEL` and input/
   output micro-USD rates; leave unset to keep managed grader disabled.
@@ -575,14 +583,19 @@ explicit preserving migration and rehearsal.
 
 The focused acceptance record is updated in
 [`remaining-acceptance.md`](remaining-acceptance.md) with per-ID evidence and
-remaining gaps. Root-plan status at this 2027-01-01 handoff is **46/46
-complete**. Real provider-backed sandbox verification used the local OpenRouter
-key from ignored workspace env state plus a local keyless search adapter
-(documented in `remaining-acceptance.md`); hosted Console, local-email invite,
-invoice download, Vessel partner payer and cross-organization denials passed.
-The only provider limitation left is Paystack's absent payment-method-update
-event (provider-owned/untriggered, no fake event added).
-The concise manual walkthrough, production setup and rollback checklist is in
+remaining gaps. The original 2027-01-01 pass recorded **46/46 complete**, but
+the later independent review opened corrections in the root plan; this record
+is not final sign-off. Real provider-backed sandbox verification used the local
+OpenRouter key from ignored workspace env state for managed model, Spectra
+grader and BYOK calls. The earlier managed search run was a keyless
+fetch-interceptor adapter fixture masquerading as Exa, not a supported-provider
+query; supported Tavily/Brave/Exa external verification remains pending owner
+credential and `sandbox.sh search-readiness` currently fails closed
+([`search-provider-readiness.md`](search-provider-readiness.md)). Hosted
+Console, local-email invite, invoice download, Vessel partner payer and
+cross-organization denials passed. Paystack's absent payment-method-update
+event remains a provider-owned limitation (no fake event added). The concise
+manual walkthrough, production setup and rollback checklist is in
 [`owner-runbook.md`](owner-runbook.md).
 
 ## Package 1 verification evidence
@@ -684,12 +697,16 @@ data/keys seeded by scripts or route tests.
   `payment_method_updated` template stays untriggered; Console/Growth open
   Paystack's hosted management link. This provider-owned limitation is accepted
   under 4.3; no fake event was added.
-- Real sandbox provider verification completed using the local OpenRouter key
-  from ignored env state: managed model call (2 micro-USD debit), managed search
-  (3 real keyless Parallel results, 5,750 micro-USD debit/count committed),
-  managed Spectra grader (7 micro-USD), real BYOK call (wallet unchanged), and
-  real Nexus Agent Server target in Spectra (target not billable, grader debit).
-  See `remaining-acceptance.md`; local provider keys stay in ignored runtime env.
+- Real sandbox provider verification using the local OpenRouter key from ignored
+  env state covers managed model call (2 micro-USD debit), managed Spectra
+  grader (7 micro-USD), real BYOK call (wallet unchanged), and real Nexus Agent
+  Server target in Spectra (target not billable, grader debit). Managed search
+  is **not** externally verified: the earlier 3-result/5,750 micro-USD run used
+  a keyless fetch-interceptor adapter masquerading as Exa (fixture only).
+  Supported Tavily/Brave/Exa verification is pending an owner-provided key; run
+  `sandbox.sh search-readiness` (currently `fail`, see
+  [`search-provider-readiness.md`](search-provider-readiness.md)). See
+  `remaining-acceptance.md`; local provider keys stay in ignored runtime env.
 - Owner decisions for 0% current-offer tax, Vessel bulk templates/agent commands
   and Nexus handoff/assignment/analytics/crawl are applied in
   [`catalog-matrix.md`](catalog-matrix.md) and Billing migrations 016/020;

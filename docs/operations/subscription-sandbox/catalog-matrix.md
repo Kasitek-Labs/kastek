@@ -209,9 +209,13 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
   replay, refund and period-end cancellation were verified on 2027-01-01 (7.4
   accepted; genuine signed HTTPS webhooks captured). The 7.5 browser/provider
   journey was completed with real OpenRouter model, managed Spectra grader,
-  BYOK exemption, real Nexus Agent Server target in Spectra and managed search
-  through a local keyless search adapter; see `remaining-acceptance.md`.
-  Provider fixtures still simulate publish/other boundaries where keys are absent.
+  BYOK exemption and real Nexus Agent Server target in Spectra. Managed search
+  external verification remains pending owner credential: the earlier run used
+  a keyless fetch-interceptor adapter masquerading as Exa (fixture only), and
+  `sandbox.sh search-readiness` fails closed; see
+  `search-provider-readiness.md` and `remaining-acceptance.md`. Provider
+  fixtures still simulate publish/managed-search/other boundaries where keys are
+  absent.
 - Marketing Phase 5 planning campaigns remain on the content capability surface;
   WhatsApp messaging campaigns use `feature.campaigns.manage/send`.
 
