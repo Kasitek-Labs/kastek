@@ -10,7 +10,7 @@ No secrets belong in this file or in git.
 
 Current build heads at this record:
 
-- `kastek`: `2a1db84dc` (`VERSION` `0.9.11`), subscription sandbox/implementation head including catalog migrations 016/020, Growth enforcement and channel-capacity admission, hosted Paystack test-mode journey, Agency test alignment, and Core identity organisation bridge registration
+- `kastek`: `2c19bfb4f` (`VERSION` `0.9.11`), subscription sandbox/implementation head including catalog migrations 016/020, Growth enforcement and channel-capacity admission, hosted Paystack test-mode journey, Agency test alignment, Core identity organisation bridge registration and route-contract fixture
 - `agents`: `3407172d4eb5` (unavailable Nexus catalog documentation and migration 020 handoff)
 - `runtime`: `915290a930e06bc312b5948bc39a204069cc4f70`
 
