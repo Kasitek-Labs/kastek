@@ -1,7 +1,7 @@
 ---
 title: Social publish batches
 owner: platform-integrations
-last_reviewed: 2026-11-01
+last_reviewed: 2027-01-01
 ---
 
 # Social publish batches
@@ -53,6 +53,28 @@ direct-post consent is carried by an approved multi-destination batch; single-de
 still requires its explicit `tiktokConsent` metadata. This prevents an approved batch from failing
 after admission solely because the provider adapter lost the batch's approval context.
 
+## Billing and scheduled worker admission
+
+Before any scheduled provider call, the social publishing worker rechecks the current signed
+`feature.content.publish` capability and the `social_publishes` meter, including for ordinary
+jobs with no delegated agent authority. Delegated jobs still require their independent reviewed
+authority, membership, credential scope and rollout flags. A paid feature remains allowed during
+the seven-day payment-failure `grace` state, but `read_only` and `none` deny provider work and
+credit, cap and usage limits still apply. A revoked plan fails the job without calling the
+provider.
+
+The worker writes local publication success and the idempotent `social_publishes` usage outbox
+row in one database transaction. If that commit fails after the provider confirmed the post, the
+job becomes `UNKNOWN` with an explicit `_kasitek_publish_ambiguity` record and saved provider ID.
+The worker reconciles that provider-confirmed record without calling the provider again; it never
+auto-repeats the publication. Replaying a published job leaves the single usage intent unchanged.
+Campaign recipient sends use the same transaction pattern for `campaign_recipients`, and a local
+commit failure after provider acceptance is marked `provider_outcome_unknown` rather than requeued
+for duplicate delivery.
+
+Concurrent monthly count admission still relies on the current snapshot guard; it is not an
+atomic central count reservation until the shared admission contract (checklist 2.6) lands.
+
 ## Observability and rollback
 
 Search Core logs for `content.publish_batch.preflight`,
@@ -72,3 +94,21 @@ before a delegated job reaches a provider. Access can additionally be disabled w
 unclaimed delegated work. Routine token refresh preserves the admitted account identity.
 Keep receipts and use status/reconciliation when disabling admission. See
 [agent access operations](../operations/growth-agent-access.md).
+
+## Release record
+
+| Field | Decision |
+| --- | --- |
+| Change | Recheck scheduled social publishing capability before provider I/O, keep paid features during grace, commit publication state with idempotent usage intent, and reconcile provider-confirmed ambiguity without repeating provider calls. Campaign recipient sends use the same transaction pattern. |
+| Owner | Growth engineering |
+| Risk | Standard; financial usage recording and entitlement enforcement. |
+| Affected services and user surfaces | Growth API social publishing worker, WhatsApp campaign worker, Growth billing guards and shared worker admission. No UI change. |
+| Platform release version or release ID | Not applicable locally; identify by commit and tested artifact during an authorized release. |
+| API/schema/migration changes | No schema migration. Existing `SocialPublishJob.metadata`, `BillingUsageOutbox`, and `WhatsappCampaignRecipient.errorCode` hold ambiguity and usage state. |
+| Feature flag or rollout method | Existing `GROWTH_AGENT_ACCESS_ENABLED`, `GROWTH_AGENT_EFFECTS_ENABLED` and central billing configuration. |
+| Analytics events and success metrics | No new analytics events; existing worker completion/failure logs and billing usage outbox. |
+| Logs, metrics, dashboards, and alerts | Existing structured worker logs; ambiguity and reconciliation failures log operation/job identifiers without content, tokens or provider payloads. |
+| User, API, internal, and operational documentation | This runbook, [workspace access and billing](../access-control.md), [central billing](../architecture/central-billing.md), and [credit billing coverage](../architecture/credit-billing-coverage.md). |
+| Validation evidence | Focused Node 24 PostgreSQL tests for revoked-plan zero provider calls, grace and paid-plan allowance, atomic publication/usage rollback, provider-confirmed reconciliation without a second provider call, replay idempotency, campaign worker usage, and Growth typecheck/build. |
+| Rollback or disable plan | Revert the commit and redeploy the prior Growth artifact. Existing `UNKNOWN` jobs remain blocked from blind retry; do not delete usage outbox rows or requeue confirmed publishes during rollback. |
+| Post-release review date | Owner-scheduled after release; verify delayed usage and ambiguity reconciliation. |

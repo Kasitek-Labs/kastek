@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { createId } from "@paralleldrive/cuid2";
 import type {
   BillingEntitlementSnapshot,
@@ -65,11 +65,12 @@ export async function requireCapability(
   pool: Pool,
   orgId: string,
   key: string,
+  force = false,
 ): Promise<void> {
   if (!billingEnforcementEnabled()) return;
   const definition = CAPABILITIES.find((item) => item.key === key);
   if (!definition) throw new ApiError(500, "internal_error", `Unknown capability: ${key}`);
-  const snapshot = await getBillingSnapshot(pool, serviceConfig(), orgId);
+  const snapshot = await getBillingSnapshot(pool, serviceConfig(), orgId, force);
   if (snapshot.access === "none")
     throw new ApiError(
       403,
@@ -77,7 +78,7 @@ export async function requireCapability(
       `${definition.name} requires an active billing plan`,
     );
   if (
-    (snapshot.access === "grace" || snapshot.access === "read_only") &&
+    snapshot.access === "read_only" &&
     WRITE_CAPABILITIES.has(definition.key)
   )
     throw new ApiError(
@@ -165,9 +166,10 @@ export async function requireMeterAvailable(
   orgId: string,
   key: string,
   quantity: number | bigint | string,
+  force = false,
 ): Promise<void> {
   if (!billingEnforcementEnabled()) return;
-  const snapshot = await getBillingSnapshot(pool, serviceConfig(), orgId);
+  const snapshot = await getBillingSnapshot(pool, serviceConfig(), orgId, force);
   const meter = snapshot.meters[key];
   if (
     meter?.limit != null &&
@@ -180,8 +182,9 @@ export async function requireMeterAvailable(
     );
 }
 
-export async function recordMeterUsage(
-  pool: Pool,
+/** Insert an idempotent usage intent using the caller's connection or transaction. */
+export async function recordMeterUsageTx(
+  db: Pool | PoolClient,
   orgId: string,
   key: string,
   quantity: number,
@@ -190,11 +193,11 @@ export async function recordMeterUsage(
   idempotencyKey: string,
   metadata?: Record<string, unknown>,
 ): Promise<boolean> {
-  const inserted = await pool.query(
+  const inserted = await db.query(
     `INSERT INTO "BillingUsageOutbox"(
        id, "orgId", "meterKey", quantity, "sourceType", "sourceId",
-       "idempotencyKey", metadata
-     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+       "idempotencyKey", metadata, "updatedAt"
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW())
      ON CONFLICT ("idempotencyKey") DO NOTHING`,
     [
       createId(),
@@ -207,7 +210,17 @@ export async function recordMeterUsage(
       JSON.stringify(metadata ?? {}),
     ],
   );
-  if (inserted.rowCount && billingEnforcementEnabled()) {
+  return (inserted.rowCount ?? 0) === 1;
+}
+
+/** Best-effort forwarding after the durable local state and outbox row commit. */
+export async function forwardRecordedMeterUsage(
+  pool: Pool,
+  idempotencyKey: string,
+  log?: { error(fields: Record<string, unknown>, message?: string): void },
+): Promise<void> {
+  if (!billingEnforcementEnabled()) return;
+  try {
     const row = await pool.query<UsageOutboxRow>(
       `SELECT id, "orgId", "meterKey", quantity, "sourceType", "sourceId",
               "idempotencyKey", attempts, metadata
@@ -216,8 +229,42 @@ export async function recordMeterUsage(
       [idempotencyKey],
     );
     if (row.rows[0]) await forwardUsageRow(pool, serviceConfig(), row.rows[0]);
+  } catch (error) {
+    log?.error(
+      {
+        event: "operation.failed",
+        operation: "billing_usage.forward",
+        error_type: error instanceof Error ? error.name : "unknown",
+      },
+      "durable usage recorded but forwarding failed",
+    );
   }
-  return (inserted.rowCount ?? 0) === 1;
+}
+
+export async function recordMeterUsage(
+  pool: Pool,
+  orgId: string,
+  key: string,
+  quantity: number,
+  sourceType: string,
+  sourceId: string,
+  idempotencyKey: string,
+  metadata?: Record<string, unknown>,
+): Promise<boolean> {
+  const inserted = await recordMeterUsageTx(
+    pool,
+    orgId,
+    key,
+    quantity,
+    sourceType,
+    sourceId,
+    idempotencyKey,
+    metadata,
+  );
+  if (inserted && billingEnforcementEnabled()) {
+    await forwardRecordedMeterUsage(pool, idempotencyKey);
+  }
+  return inserted;
 }
 
 export interface UsageOutboxRow {

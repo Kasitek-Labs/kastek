@@ -11,6 +11,14 @@ last_reviewed: 2026-09-10
 > and entitlements. The historical audit below is retained only to explain how the old Growth
 > implementation worked; it is not the current contract. See the
 > [central billing architecture](./central-billing.md).
+>
+> **Scheduled publishing and campaigns (2027-01-01):** Growth rechecks the current signed
+> `feature.content.publish` or `feature.campaigns.send` capability before scheduled provider I/O,
+> including ordinary jobs without delegated agent authority. Paid features remain allowed during
+> payment-failure grace while credits, caps and usage limits apply. Publication/recipient success
+> and its monthly usage outbox intent commit in one transaction; provider-confirmed local commit
+> failures become explicit ambiguous records reconciled without repeating provider work. Monthly
+> count admission remains non-atomic until the shared contract in checklist 2.6 lands.
 
 
 This document records the source audit of credit charging and the gap between that implementation

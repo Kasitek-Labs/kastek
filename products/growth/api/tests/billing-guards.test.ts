@@ -43,6 +43,15 @@ test("content capabilities deny missing plan features", async () => {
     /not included/,
   );
   await requireCapability(null as never, "org-content", "feature.content.publish");
+  await requireCapability(null as never, "grace-org", "feature.content.publish");
+  await assert.rejects(
+    requireCapability(null as never, "read-only-org", "feature.content.publish"),
+    /read-only/,
+  );
+  await assert.rejects(
+    requireCapability(null as never, "no-access-org", "feature.content.publish"),
+    /active billing plan/,
+  );
 });
 
 test("billing guards and the usage forwarder are disabled when central billing is not configured", async () => {

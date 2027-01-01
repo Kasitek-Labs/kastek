@@ -13,8 +13,9 @@ export function delegatedSocialAuthority(context: RequestContext, operation: str
     reviewId: context.operationReviewId, operation, scope: "growth:publish" };
 }
 
-/** Queue admission is not permanent authority. Recheck the original grant before provider I/O. */
+/** Queue admission is not permanent authority. Recheck the current plan capability and any delegated grant before provider I/O. */
 export async function assertDelegatedSocialAuthority(core: CoreContext, orgId: string, userId: string, metadata: Record<string, unknown> | null) {
+  await requireCapability(core.pool, orgId, "feature.content.publish", true);
   const raw = metadata?._kasitek_delegation;
   if (raw === undefined || raw === null) return;
   const denied = () => new ApiError(403, "publication_authority_revoked", "Publication permission was revoked. Review and schedule this post again.");
@@ -35,5 +36,4 @@ export async function assertDelegatedSocialAuthority(core: CoreContext, orgId: s
     const found = await core.pool.query(`SELECT 1 FROM "DeveloperApiKey" WHERE id=$1 AND "orgId"=$2 AND "createdById"=$3 AND status='ACTIVE' AND ("expiresAt" IS NULL OR "expiresAt">now()) AND $4=ANY(scopes)`, [authority.principalId, orgId, userId, "growth:publish"]);
     if (!found.rowCount) throw denied();
   } else if (!["direct_user", "trusted_internal_service"].includes(String(authority.principalKind))) throw denied();
-  await requireCapability(core.pool, orgId, "feature.content.publish");
 }

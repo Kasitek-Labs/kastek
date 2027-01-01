@@ -53,7 +53,9 @@ Admin requests use the existing `KASITEK_ADMIN_SERVICE_SECRET` and admin authori
 
 Products verify the snapshot with `BILLING_SNAPSHOT_SECRET` and cache it briefly. Growth caches for
 at most 60 seconds and invalidates the cache after checkout, subscription actions, and usage
-writes. The service remains authoritative.
+writes. Scheduled provider work in Growth forces a fresh snapshot before publishing or campaign
+sends so revoked plans and grace transitions are observed before external I/O. The service remains
+authoritative.
 
 ## Payer identity
 
@@ -228,7 +230,13 @@ former standalone Agents `billing_usage_forwarded` path is retired.
 
 Usage events are idempotent and debit the account ledger. Products record local usage and forward
 it through a durable outbox where available; the billing service is the settlement authority.
-Credit top-ups are not self-serve in v1. Admin grants are the only purchase path.
+Growth commits social publication state and its `social_publishes` outbox intent in the same
+transaction, and does the same for accepted campaign recipient sends and `campaign_recipients`.
+A confirmed provider publish whose local commit fails is kept as an explicit `UNKNOWN` ambiguity
+record with the provider ID; reconciliation finalizes that record without repeating the provider
+publication. Payment-failure grace keeps paid feature access while credits, caps and all usage and
+resource limits continue to apply. Credit top-ups are not self-serve in v1. Admin grants are the
+only purchase path.
 
 ## Managed model catalogue
 
