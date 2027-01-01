@@ -380,8 +380,11 @@ transaction, and does the same for accepted campaign recipient sends and `campai
 A confirmed provider publish whose local commit fails is kept as an explicit `UNKNOWN` ambiguity
 record with the provider ID; reconciliation finalizes that record without repeating the provider
 publication. Payment-failure grace keeps paid feature access while credits, caps and all usage and
-resource limits continue to apply. Credit top-ups are not self-serve in v1. Admin grants are the
-only purchase path.
+resource limits continue to apply. Credit-pack checkout follows the current catalog
+`platform.feature.credit_topups` entitlement (false, missing, 0 or null deny) with active,
+trialing or paid-grace access; central Billing enforces it before provider I/O, while scoped
+account grants may enable one account. Already initialized pack checkouts still replay and fulfill
+once if the plan changes later, and wallet balance or spend caps do not gate pack purchase.
 
 ## Managed model catalogue
 

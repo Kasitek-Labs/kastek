@@ -94,7 +94,13 @@ Migration `009_credit_reservations_and_topups.sql` adds:
 - `billing.credit_packs`: one-time ZAR credit packs (e.g. `agents-credits-10usd` at R199 for
   10,000,000 micro-USD). Checkouts reuse `billing.checkouts` with `kind='credit_pack'` and a
   nullable `plan_version_id`; paid packs issue an invoice using the configured tax and grant
-  `PURCHASE` credits.
+  `PURCHASE` credits. New pack checkout admission requires the current published
+  `platform.feature.credit_topups` entitlement to be strict boolean `true` (false, missing, 0 or
+  null deny) and access to be `active`, `trialing` or paid `grace`; the guard runs in central
+  Billing before checkout insertion or provider I/O. Scoped `MANUAL` account grants can enable a
+  single account, while wallet balance and account spend caps do not block pack purchase. Existing
+  initialized checkout replays and authentic fulfillment remain valid after a later plan change;
+  webhook/callback/worker races grant once under the checkout lock.
 - `billing.credit_reservations`: atomic pre-flight holds backed by
   `billing.credit_accounts.reserved_balance`. `reserveCredits`, `settleCreditReservation`,
   `releaseCreditReservation` and the worker `expireCreditReservations` sweep guarantee

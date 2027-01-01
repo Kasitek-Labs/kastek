@@ -59,7 +59,7 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | --- | --- | --- | --- | --- | --- | --- |
 | `platform.feature.byok` | platform | ✓ | ✓ | ✓ | ✓ | No code reads this key. BYOK exemption is product/Agent-Server behavior; confirm each product boundary in package 5. Key enforcement gap. |
 | `platform.feature.managed_models` | platform | ✓ | ✓ | ✓ | ✓ | No code reads this key. Nexus inference uses its own config/billing checks; other products must enforce at their managed-model boundary. Gap. |
-| `platform.feature.credit_topups` | platform | — | ✓ | ✓ | ✓ | No code reads this key. Billing credit-pack checkout/list does not check the plan flag; Free could request a pack checkout unless guarded elsewhere. Gap (package 3/6). |
+| `platform.feature.credit_topups` | platform | — | ✓ | ✓ | ✓ | Enforced in central Billing `createCreditPackCheckout` before inserting a new checkout or calling the provider. The account's current catalog plan/account grant value must be strict boolean `true` (false, missing, 0 and null deny) with active, trialing or within-grace access; paid grace retains the capability. Scoped MANUAL account grants can enable one account without a global override. Existing initialized checkout replay and authentic payment fulfillment continue after a later plan change with one grant; wallet balance and account spend caps do not block pack purchase. |
 | `feature.inbox.access` | growth | ✓ | ✓ | ✓ | ✓ | Direct inbox routes (`routes/inbox.ts`) check membership/org only, not `requireCapability`; embedded operations catalog lists it as a required entitlement. Direct-route gap. |
 | `feature.contacts.access` | growth | ✓ | ✓ | ✓ | ✓ | `routes/customers.ts` checks membership/org only; embedded operations catalog requires it. Direct-route gap. |
 | `feature.bookings.access` | growth | ✓ | ✓ | ✓ | ✓ | `routes/bookings.ts` checks product context/membership only; no `requireCapability`. Gap. |
@@ -150,6 +150,15 @@ isolated databases for each suite.
   capabilities, roll active plan versions to `published_by=migration_016` without
   those entitlements, and preserve older plan versions, their entitlements and
   provider price mappings.
+- Billing `services/billing/tests/catalog-checkout-webhooks-admin.test.ts`
+  (5/5) real PostgreSQL/API coverage verifies the published catalog target
+  (`platform.feature.credit_topups` false on Free, true on paid plans), Free
+  and missing/0/null entitlement denial before any provider call, paid, trial
+  and paid-grace admission with a zero wallet balance and zero spend cap,
+  account-scoped grant isolation, replay and fulfillment after a later plan
+  change, and declined/concurrent verify/webhook recovery granting exactly
+  once. Affected refund/dispute (16/16), invoice mail (11/11) and Billing
+  (20/20) suites passed with no skips using isolated databases.
 - Growth `products/growth/api/tests/seat-admission.test.ts` (4/4) passed with no
   skips: owner/member/invitation admission, committed local removal with failed
   release retry, expired invitation release/revoke, and failed invitation
