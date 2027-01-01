@@ -545,7 +545,6 @@ test(
       await deleteContactList(pool, "org", "new-label");
       assert.equal((await listContacts(pool, "org", {})).contacts.length, 0);
     } finally {
-      if (enforcement === undefined)
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await pool.end();

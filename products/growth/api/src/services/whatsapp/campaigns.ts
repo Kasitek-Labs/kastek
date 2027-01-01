@@ -4,9 +4,10 @@ import { createId } from "@paralleldrive/cuid2";
 import { transaction } from "../../db.js";
 import * as analytics from "../../analytics/campaigns.js";
 import {
+  forwardRecordedMeterUsage,
+  recordMeterUsageTx,
   requireCapability,
   requireMeterAvailable,
-  recordMeterUsage,
 } from "../billing.js";
 import { decryptSocialSecret } from "../../integrations/crypto.js";
 import { wireInteger } from "@kasitek-labs/server-support/json";
@@ -833,7 +834,8 @@ export async function processClaimedCampaignRecipient(
     return changed;
   }
   try {
-    await requireCapability(pool, orgId, "feature.campaigns.send");
+    await requireCapability(pool, orgId, "feature.campaigns.send", true);
+    await requireMeterAvailable(pool, orgId, "campaign_recipients", 1, true);
   } catch (error) {
     await transaction(pool, async (tx) => {
       await tx.query(SQL.process_claimed_campaign_recipient[5], [
@@ -939,42 +941,85 @@ export async function processClaimedCampaignRecipient(
     return changed;
   }
   const [messageId, raw] = result;
-  await transaction(pool, async (tx) => {
-    await tx.query(SQL.process_claimed_campaign_recipient[6], [messageId, id]);
-    await tx.query(SQL.process_claimed_campaign_recipient[7], [contact.id]);
-    await tx.query(SQL.process_claimed_campaign_recipient[8], [
-      createId(),
-      campaign.user_id,
-      orgId,
-      campaign.connection_id,
-      campaign.id,
-      id,
-      contact.id,
-      contact.phone,
-      campaign.template_name,
-      messageId,
-      json(request),
-      json(raw),
-    ]);
-    await analytics.enqueueRecipientSent(
-      tx,
-      orgId,
-      campaign.id,
-      id,
-      "whatsapp",
-      "meta",
-      new Date(),
-    );
-  });
-  await recordMeterUsage(
-    pool,
-    orgId,
-    "campaign_recipients",
-    1,
-    "campaign_recipient",
-    id,
-    `reach-campaign-recipient:${id}`,
-  );
+  const usageKey = `reach-campaign-recipient:${id}`;
+  try {
+    await transaction(pool, async (tx) => {
+      await tx.query(SQL.process_claimed_campaign_recipient[6], [messageId, id]);
+      await tx.query(SQL.process_claimed_campaign_recipient[7], [contact.id]);
+      await tx.query(SQL.process_claimed_campaign_recipient[8], [
+        createId(),
+        campaign.user_id,
+        orgId,
+        campaign.connection_id,
+        campaign.id,
+        id,
+        contact.id,
+        contact.phone,
+        campaign.template_name,
+        messageId,
+        json(request),
+        json(raw),
+      ]);
+      await analytics.enqueueRecipientSent(
+        tx,
+        orgId,
+        campaign.id,
+        id,
+        "whatsapp",
+        "meta",
+        new Date(),
+      );
+      await recordMeterUsageTx(
+        tx,
+        orgId,
+        "campaign_recipients",
+        1,
+        "campaign_recipient",
+        id,
+        usageKey,
+        {
+          product: "growth",
+          orgId,
+          workspaceId: orgId,
+          source: "campaign_recipient",
+          campaignId: campaign.id,
+          recipientId: id,
+          fundingSource: "managed",
+          chargeOwner: "growth",
+        },
+      );
+    });
+  } catch (error) {
+    try {
+      await transaction(pool, async (tx) => {
+        await tx.query(SQL.process_claimed_campaign_recipient[9], [
+          "FAILED",
+          "provider_outcome_unknown",
+          "Message was accepted by the provider but local confirmation was not saved. Reconcile before retrying.",
+          id,
+        ]);
+        await tx.query(SQL.process_claimed_campaign_recipient[10], [
+          createId(),
+          campaign.user_id,
+          orgId,
+          campaign.connection_id,
+          campaign.id,
+          id,
+          contact.id,
+          contact.phone,
+          campaign.template_name,
+          "FAILED",
+          messageId,
+          json(request),
+          json(raw),
+          "provider_outcome_unknown",
+          "Message was accepted by the provider but local confirmation was not saved. Reconcile before retrying.",
+        ]);
+      });
+    } catch {}
+    throw error;
+  }
+  await forwardRecordedMeterUsage(pool, usageKey, options.logger ?? console);
   await recomputeCampaignStats(pool, recipient.campaign_id);
   return changed;
 }
