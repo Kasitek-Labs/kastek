@@ -1506,6 +1506,43 @@ test("credit-pack admission enforces current catalog entitlement, paid grace, an
   );
   assert.equal(stillDeniedFree.statusCode, 403, stillDeniedFree.body);
   assert.equal(paystack.initialized.length, initializedAfterScoped);
+
+  // An active MANUAL revocation overrides a paid plan's true catalog value and
+  // denies new pack checkouts before provider I/O.
+  const revokedOrg = await ensureOrg({
+    name: "Revoked Pack Org",
+    email: `pack-revoked-${randomUUID()}@kasitek.test`,
+  });
+  await assignPaidPlan(revokedOrg);
+  const revokedGrant = await adminRequest(
+    "POST",
+    `/admin/accounts/${revokedOrg.accountId}/grants`,
+    {
+      key: "platform.feature.credit_topups",
+      value: false,
+      source: "MANUAL",
+      reason: "Active top-up revocation fixture",
+    },
+  );
+  assert.equal(revokedGrant.statusCode, 200, revokedGrant.body);
+  const revokedSnapshotRes = await productRequest(
+    "growth",
+    "GET",
+    `/internal/entitlements?product=growth&tenantId=${encodeURIComponent(revokedOrg.tenantId)}`,
+  );
+  assert.equal(revokedSnapshotRes.statusCode, 200, revokedSnapshotRes.body);
+  const revokedSnapshot = parseBillingSnapshotToken(
+    (revokedSnapshotRes.json() as { token: string }).token,
+    SNAPSHOT_SECRET,
+  );
+  assert.equal(revokedSnapshot.features["platform.feature.credit_topups"], false);
+  const initializedBeforeRevoked = paystack.initialized.length;
+  const revokedCheckout = await createPackCheckout(
+    revokedOrg,
+    "kasitek-credits-10usd",
+  );
+  assert.equal(revokedCheckout.statusCode, 403, revokedCheckout.body);
+  assert.equal(paystack.initialized.length, initializedBeforeRevoked);
 });
 
 test("webhooks persist before ack, quarantine invalid or unmatched events, retry failed work, and expose audited admin recovery", { skip }, async () => {

@@ -994,7 +994,7 @@ test("renewal failure grants grace, preserves deadline, recovers once, expires a
   assert.equal(snap.access, "grace");
   assert.equal(snap.plan?.key, "kasitek-starter");
   assert.equal(snap.features["agents.feature.manage"], true);
-  assert.equal(snap.features["agents.feature.handoff"], true);
+  assert.equal(snap.features["agents.feature.handoff"], false);
   assert.equal(snap.limits["limit.agent_count"], 3);
   assert.equal(snap.subscription?.graceEndsAt, firstDeadline);
   assert.deepEqual(await grantStats(accountId), [

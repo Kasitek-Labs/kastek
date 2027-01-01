@@ -27,8 +27,8 @@ export interface SeedCapability {
 const CAPABILITIES: SeedCapability[] = [
   // Platform (shared across all KasiTek products)
   { key: "platform.limit.seats", product: "platform", name: "Organization seats", description: "Active org owners, employees, and agency staff across all KasiTek products (excludes Vessel client portal users).", kind: "limit", scope: "org", resetPolicy: "none", enforcement: "hard_limit", unit: "seats", valueType: "integer", displayGroup: "Platform", displayOrder: 10, implementationStatus: "implemented" },
-  { key: "platform.feature.byok", product: "platform", name: "Bring your own key (BYOK)", description: "Connect your own model provider keys with zero markup.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Platform", displayOrder: 20, implementationStatus: "implemented" },
-  { key: "platform.feature.managed_models", product: "platform", name: "Managed AI models", description: "Run curated paid and free models through the shared KasiTek AI wallet.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Platform", displayOrder: 30, implementationStatus: "implemented" },
+  { key: "platform.feature.byok", product: "platform", name: "Bring your own key (BYOK)", description: "Shared declaration; BYOK is governed at provider-connection boundaries and incurs no wallet markup.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Platform", displayOrder: 20, implementationStatus: "display_only" },
+  { key: "platform.feature.managed_models", product: "platform", name: "Managed AI models", description: "Shared declaration; each product enforces its own managed-model plan and wallet rules.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Platform", displayOrder: 30, implementationStatus: "display_only" },
   { key: "platform.feature.credit_topups", product: "platform", name: "Credit top-up packs", description: "Purchase non-expiring prepaid AI credit packs.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Platform", displayOrder: 40, implementationStatus: "implemented" },
 
   // Ripple (growth)
@@ -45,25 +45,25 @@ const CAPABILITIES: SeedCapability[] = [
   { key: "limit.connected_channels", product: "growth", name: "Connected channels", description: "Active external connections.", kind: "limit", scope: "org", resetPolicy: "none", enforcement: "hard_limit", unit: "channels", valueType: "integer", displayGroup: "Ripple", displayOrder: 110, implementationStatus: "implemented" },
   { key: "limit.campaign_recipients", product: "growth", name: "Campaign recipients", description: "Campaign recipients per month.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "recipients", valueType: "integer", displayGroup: "Ripple", displayOrder: 120, implementationStatus: "implemented" },
   { key: "limit.social_publishes", product: "growth", name: "Published content", description: "Social publishing operations per month.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "posts", valueType: "integer", displayGroup: "Ripple", displayOrder: 130, implementationStatus: "implemented" },
-  { key: "limit.agent_deployments", product: "growth", name: "Agent deployments", description: "Agent deployment operations per month.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "deployments", valueType: "integer", displayGroup: "Ripple", displayOrder: 140, implementationStatus: "implemented" },
+  { key: "limit.agent_deployments", product: "growth", name: "Agent deployments", description: "Display-only declaration; no Growth deployment operation consumes this limit.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "deployments", valueType: "integer", displayGroup: "Ripple", displayOrder: 140, implementationStatus: "display_only" },
   { key: "limit.public_api_requests", product: "growth", name: "Public API requests", description: "Authenticated public API requests per month.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "requests", valueType: "integer", displayGroup: "Ripple", displayOrder: 150, implementationStatus: "implemented" },
   { key: "campaign_recipients", product: "growth", name: "Campaign recipient usage", description: "Campaign recipient meter.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "recipient", valueType: "integer", displayGroup: "Ripple Usage", displayOrder: 10, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
   { key: "social_publishes", product: "growth", name: "Social publish usage", description: "Social publishing meter.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "post", valueType: "integer", displayGroup: "Ripple Usage", displayOrder: 20, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
-  { key: "agent_deployments", product: "growth", name: "Agent deployment usage", description: "Agent deployment meter.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "deployment", valueType: "integer", displayGroup: "Ripple Usage", displayOrder: 30, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
+  { key: "agent_deployments", product: "growth", name: "Agent deployment usage", description: "Display-only declaration; no Growth deployment operation records this meter.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "deployment", valueType: "integer", displayGroup: "Ripple Usage", displayOrder: 30, implementationStatus: "display_only", creditCostPerUnit: "0", creditCostMinimum: "0" },
   { key: "public_api_requests", product: "growth", name: "Public API usage", description: "Public API request meter.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "request", valueType: "integer", displayGroup: "Ripple Usage", displayOrder: 40, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
   { key: "growth_ai_cost", product: "growth", name: "AI usage", description: "Managed model cost settled by Growth workspace agents, in micro-USD.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "micro_usd", valueType: "decimal", displayGroup: "Ripple Usage", displayOrder: 4, implementationStatus: "implemented", creditCostPerUnit: "1", creditCostMinimum: "0" },
   { key: "growth_agent_tokens", product: "growth", name: "AI tokens", description: "Accounted model tokens for Growth workspace agents.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "token", valueType: "decimal", displayGroup: "Ripple Usage", displayOrder: 5, implementationStatus: "implemented", creditCostPerUnit: "0", creditCostMinimum: "0" },
 
   // Nexus (agents)
   { key: "agents.feature.manage", product: "agents", name: "Agents workspace", description: "Create and run standalone customer-service agents.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 10, implementationStatus: "implemented" },
-  { key: "agents.feature.handoff", product: "agents", name: "Human handoff", description: "Let agents hand conversations to staff in the shared inbox.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 20, implementationStatus: "implemented" },
-  { key: "agents.feature.assignment", product: "agents", name: "Inbox assignment", description: "Assign conversations to teammates.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 30, implementationStatus: "implemented" },
-  { key: "agents.feature.analytics", product: "agents", name: "Inbox analytics", description: "See handoff and response performance.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 40, implementationStatus: "implemented" },
+  { key: "agents.feature.handoff", product: "agents", name: "Human handoff", description: "Unavailable in this rollout.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 20, implementationStatus: "product_pending", visibleToCustomer: false },
+  { key: "agents.feature.assignment", product: "agents", name: "Inbox assignment", description: "Unavailable in this rollout.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 30, implementationStatus: "product_pending", visibleToCustomer: false },
+  { key: "agents.feature.analytics", product: "agents", name: "Inbox analytics", description: "Unavailable in this rollout.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 40, implementationStatus: "product_pending", visibleToCustomer: false },
   { key: "agents.feature.branding", product: "agents", name: "Remove KasiTek badge", description: "Hide the Powered by KasiTek footer on website widgets.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 50, implementationStatus: "implemented" },
   { key: "agents.feature.web_search", product: "agents", name: "Managed web search", description: "Search the public web and cite results in agent answers.", kind: "feature", scope: "org", resetPolicy: "none", enforcement: "feature_flag", valueType: "boolean", displayGroup: "Nexus", displayOrder: 60, implementationStatus: "implemented" },
   { key: "limit.agent_count", product: "agents", name: "Agents", description: "Active agent definitions.", kind: "limit", scope: "org", resetPolicy: "none", enforcement: "hard_limit", unit: "agents", valueType: "integer", displayGroup: "Nexus", displayOrder: 70, implementationStatus: "implemented" },
   { key: "limit.agent_channels", product: "agents", name: "Agent channels", description: "Connected agent channels.", kind: "limit", scope: "org", resetPolicy: "none", enforcement: "hard_limit", unit: "channels", valueType: "integer", displayGroup: "Nexus", displayOrder: 80, implementationStatus: "implemented" },
-  { key: "limit.crawl_pages", product: "agents", name: "Website crawl pages", description: "Website pages discovered by the crawler per month.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "pages", valueType: "integer", displayGroup: "Nexus", displayOrder: 90, implementationStatus: "implemented" },
+  { key: "limit.crawl_pages", product: "agents", name: "Website crawl pages", description: "Unavailable in this rollout.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "pages", valueType: "integer", displayGroup: "Nexus", displayOrder: 90, implementationStatus: "product_pending", visibleToCustomer: false },
   { key: "limit.web_search_monthly", product: "agents", name: "Monthly web searches", description: "Public web searches per month.", kind: "limit", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "searches", valueType: "integer", displayGroup: "Nexus", displayOrder: 100, implementationStatus: "implemented" },
   { key: "agent_ai_cost", product: "agents", name: "AI usage", description: "Managed model cost settled by agent tasks, in micro-USD.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "micro_usd", valueType: "decimal", displayGroup: "Nexus Usage", displayOrder: 5, implementationStatus: "implemented", creditCostPerUnit: "1", creditCostMinimum: "0" },
   { key: "agent_web_search_cost", product: "agents", name: "Web search cost", description: "Managed web search cost settled by agent tasks, in micro-USD.", kind: "meter", scope: "org", resetPolicy: "monthly", enforcement: "hard_limit", unit: "micro_usd", valueType: "decimal", displayGroup: "Nexus Usage", displayOrder: 6, implementationStatus: "implemented", creditCostPerUnit: "1", creditCostMinimum: "0" },
@@ -141,7 +141,6 @@ function kasitekPlan(spec: {
   agents: {
     count: number;
     channels: number;
-    crawlPages: number;
     webSearches: number;
     features: string[];
   };
@@ -175,13 +174,12 @@ function kasitekPlan(spec: {
       { key: "limit.connected_channels", value: spec.growth.channels },
       { key: "limit.campaign_recipients", value: spec.growth.recipients },
       { key: "limit.social_publishes", value: spec.growth.social },
-      { key: "limit.agent_deployments", value: spec.growth.deployments },
+      { key: "limit.agent_deployments", value: spec.growth.deployments, enforcement: "display_only" },
       { key: "limit.public_api_requests", value: spec.growth.api },
       // Nexus
       ...spec.agents.features.map((key) => ({ key, value: true })),
       { key: "limit.agent_count", value: spec.agents.count },
       { key: "limit.agent_channels", value: spec.agents.channels },
-      { key: "limit.crawl_pages", value: spec.agents.crawlPages },
       { key: "limit.web_search_monthly", value: spec.agents.webSearches },
       // Vessel
       ...spec.agency.features.map((key) => ({ key, value: true })),
@@ -217,7 +215,6 @@ export const PLANS: SeedPlan[] = [
     agents: {
       count: 1,
       channels: 1,
-      crawlPages: 0,
       webSearches: 0,
       features: ["agents.feature.manage"],
     },
@@ -252,9 +249,8 @@ export const PLANS: SeedPlan[] = [
     agents: {
       count: 3,
       channels: 2,
-      crawlPages: 100,
       webSearches: 250,
-      features: ["agents.feature.manage", "agents.feature.handoff", "agents.feature.web_search"],
+      features: ["agents.feature.manage", "agents.feature.web_search"],
     },
     agency: {
       workspaces: 2,
@@ -287,14 +283,10 @@ export const PLANS: SeedPlan[] = [
     agents: {
       count: 10,
       channels: 5,
-      crawlPages: 500,
       webSearches: 1_000,
       features: [
         "agents.feature.manage",
-        "agents.feature.handoff",
         "agents.feature.web_search",
-        "agents.feature.assignment",
-        "agents.feature.analytics",
         "agents.feature.branding",
       ],
     },
@@ -333,14 +325,10 @@ export const PLANS: SeedPlan[] = [
     agents: {
       count: 25,
       channels: 10,
-      crawlPages: 2_000,
       webSearches: 3_000,
       features: [
         "agents.feature.manage",
-        "agents.feature.handoff",
         "agents.feature.web_search",
-        "agents.feature.assignment",
-        "agents.feature.analytics",
         "agents.feature.branding",
       ],
     },

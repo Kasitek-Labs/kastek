@@ -49,7 +49,16 @@ test('computeCumulativeEntitlementDiffs shows only increments above prior tier',
   assert.ok(proKeys.includes('agency.feature.white_label'))
   assert.ok(proKeys.includes('platform.limit.seats'))
   assert.ok(!proKeys.includes('platform.feature.byok'))
-  assert.ok(!proKeys.includes('agents.feature.handoff'))
+  const allDemoKeys = state.plans.flatMap((plan) => plan.entitlements.map((item) => item.key))
+  for (const unavailable of [
+    'agents.feature.handoff',
+    'agents.feature.assignment',
+    'agents.feature.analytics',
+    'limit.crawl_pages',
+    'agency.feature.bulk_templates',
+    'limit.agency_agent_commands',
+  ])
+    assert.ok(!allDemoKeys.includes(unavailable), unavailable)
 })
 
 test('demo billing actions schedule downgrades, upgrade immediately, and top up packs', () => {

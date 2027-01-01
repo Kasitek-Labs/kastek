@@ -107,7 +107,6 @@ test("workspace entitlements return the verified signed product snapshot instead
     limits: {
       "limit.agent_count": 3,
       "limit.agent_channels": 5,
-      "limit.crawl_pages": 500,
       "limit.web_search_monthly": 250,
       "platform.limit.seats": 3,
     },
