@@ -52,7 +52,7 @@ Fresh schema: `cloud_control`. Migrations start at `schema/001_init.sql`.
 - `deployments`
 - `usage_events`
 - `audit_events`
-- `inference_*` and `billing_settlement_intents` (durable managed inference/search accounting and recovery, migration `008_settlement_intents.sql`)
+- `inference_*` and `billing_settlement_intents` (durable managed inference/search accounting and recovery, migrations `008_settlement_intents.sql` and `009_search_count_recovery.sql`)
 - `schema_migrations`
 
 Cloud signing keys are configured by `CLOUD_TOKEN_SIGNING_KEY` (ES256 private JWK, required

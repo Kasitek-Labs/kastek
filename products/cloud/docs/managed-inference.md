@@ -246,16 +246,28 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
   `ceil(baseCostMicroUsd * (10000 + markupBps) / 10000)` and then atomically
   reserves one `web_search` count through the shared Billing count API before
   calling the configured provider (`tavily`, `brave` or `exa`) at its fixed
-  endpoint. It filters allowed/blocked domains, persists the priced settlement
-  and count-commit intent, settles `agent_web_search_cost`, and commits the
-  count once (writing the single `web_search` usage event; there is no
-  separate `/internal/usage` call). Upstream errors, redirects, timeouts and
-  quota denial release both the credit hold and count reservation. Responses
-  include `x-kasitek-cost-micro-usd` and `x-kasitek-search-provider`. The
-  workspace grant is bound server-side to its workspace; workspace headers are
-  ignored. Cloud keeps no competing counter store; concurrent searches race
-  through the shared atomic count admission so exactly one receives the final
-  monthly slot.
+  endpoint. The durable settlement intent persists the stable
+  `search-count:<requestId>` key before the remote reserve call, marks the
+  reservation `held` after acknowledgement, and persists `provider_active`
+  before any upstream request. It filters allowed/blocked domains, persists
+  the priced settlement and count-commit intent, settles
+  `agent_web_search_cost`, and commits the count once (writing the single
+  `web_search` usage event; there is no separate `/internal/usage` call).
+  Upstream errors, redirects, timeouts and quota denial release both the
+  credit hold and count reservation. If an API process crashes or loses a
+  reserve acknowledgement before provider work starts, the settlement worker
+  replays the stable count key to release any unused Billing hold (missing
+  rows are marked released) and releases the credit hold without calling the
+  provider. A stale intent that reached `provider_active` stays
+  `reconciliation_required` for both credit and count instead of releasing a
+  hold that provider work may have consumed. Count release and commit use the
+  stored key independently of the credit settlement, preserving committed
+  usage counts and period boundaries across recovery and monthly reset.
+  Responses include `x-kasitek-cost-micro-usd` and
+  `x-kasitek-search-provider`. The workspace grant is bound server-side to its
+  workspace; workspace headers are ignored. Cloud keeps no competing counter
+  store; concurrent searches race through the shared atomic count admission so
+  exactly one receives the final monthly slot.
 - **Managed web search provisioning.** Cloud stores only the upstream
   Tavily/Brave/Exa key and exposes `search: { configured, endpoint }` in
   `GET /api/v1/workspaces/:workspaceId/inference`. A paired Agent Server opts
@@ -339,7 +351,9 @@ Migration: `api/schema/003_managed_inference.sql` adds
 `api/schema/007_workspace_organizations.sql` adds the additive
 `organization_links` mapping. `api/schema/008_settlement_intents.sql` adds
 `billing_settlement_intents` for durable inference/search settlement and
-search-count recovery. Migrations run through
+search-count recovery. `api/schema/009_search_count_recovery.sql` extends the
+count phase values with durable `reserve_pending` and `provider_active` states
+for crash-safe reserve recovery. Migrations run through
 `pnpm --filter @kasitek/cloud-api migrate` or when the Postgres store starts.
 
 ## Local setup
@@ -454,7 +468,9 @@ prompts or paid OpenRouter calls are made.
   `tests/settlement.integration.test.ts` (with `CLOUD_TEST_DATABASE_URL` and
   `CLOUD_SETTLEMENT_BILLING_DATABASE_URL`) runs the real `BillingClient`
   against the Billing API and Postgres for restart recovery, ack loss, expired
-  holds and simultaneous final-slot search admission.
+  holds, simultaneous final-slot search admission, reserve ack loss before
+  local count acknowledgement, period-reset recovery with committed counts
+  preserved, and ambiguous provider-started reconciliation.
 - `products/cloud/web/tests/platform-inference.test.ts`: UI status, error,
   quota and cancellation labels.
 - `products/cloud/api/tests/managed-billing.test.ts` and
