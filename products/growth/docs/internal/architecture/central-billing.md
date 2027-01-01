@@ -214,7 +214,8 @@ currency.
 
 A price or currency change requires a new Paystack plan code. An entitlement-only change may reuse
 the existing Paystack plan code for the same price and interval. The service rejects a publish that
-maps one Paystack plan code to a different price, currency, or interval.
+maps one Paystack plan code to a different price, currency, or interval, including through the
+provider-price mapping table. A Paystack provider-price mapping must use the plan version currency.
 
 ### Default plans
 
@@ -528,7 +529,16 @@ Trial administration:
 - `POST /admin/accounts/:id/subscriptions/:subscriptionId/trial/end`.
 
 Account, grant, credit, assignment, invoice, reconciliation, audit, and metrics endpoints remain
-available for support operations.
+available for support operations. Admin → Product billing exposes catalog and credit-pack editing,
+provider price mappings, plan assignment/trial controls, account credit adjustments, invoice lookup
+with linked credit notes, reconciliation issue resolution, dispute resolution, billing notice retry,
+and the billing audit log. These routes use the shared admin authority: viewer/support roles can
+read, while writes require `admin:write`; every operator mutation writes an audit record.
+
+Webhook events are persisted before acknowledgement. Malformed payloads (including missing
+subscription codes) are quarantined as `webhook_quarantined` reconciliation issues without an
+infinite retry loop, and unmatched charges/subscription events create reconciliation issues for
+operator review. Transient processing failures remain retryable by the worker.
 
 ## Product billing surfaces
 

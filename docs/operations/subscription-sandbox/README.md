@@ -448,11 +448,44 @@ data/keys seeded by scripts or route tests.
 - Owner decision recorded for active subscription offers at 0% tax
   (`tax_rate_bps=0`, `tax_inclusive=false`); older internal 15% VAT wording and
   historical snapshots need alignment in their owning docs/tests.
-- Trial plan configuration mismatch: `services/billing/.env.example` documents
-  `BILLING_TRIAL_PLANS_JSON`, while `config.ts` reads only
-  `BILLING_TRIAL_PLAN_KEY`; no trial plan is configured in the sandbox.
+- Trial configuration: the lifecycle reads the singular `BILLING_TRIAL_PLAN_KEY`
+  (one unified trial plan, duration `BILLING_TRIAL_DAYS`, default 14); the older
+  plural `BILLING_FREE_PLANS_JSON` and `BILLING_TRIAL_PLANS_JSON` names are not read.
+  The sandbox env template/runtime currently leaves the singular key unset, so live
+  sandbox `GET /internal/trials/eligibility` returns `eligible: false` with
+  `reason: "not_configured"` (verified against the disposable sandbox database).
+  To exercise the existing published trial policy, configure
+  `BILLING_TRIAL_PLAN_KEY=kasitek-pro` as documented in the production/test-mode
+  runbooks; this uses the existing Pro offer and adds no new commercial offer.
 - Live credentials, production deployment, real payments and external email are
   out of scope and were not touched.
+
+## Payment, webhook and Admin recovery verification (3.1, 3.3, 3.4, 6.3)
+
+Verified on Node 24.22.3 with the fake Paystack provider at the external HTTP
+boundary, the real Billing API and disposable PostgreSQL databases. No live
+credentials, provider payments or environment files were changed.
+
+- **fixture** `services/billing/tests/catalog-checkout-webhooks-admin.test.ts`
+  (4/4, no skips): singular trial config; admin catalog validation, draft/
+  published/scheduled/retired plan versions and credit packs, provider mapping
+  conflicts, pinned subscriber renewal, hidden/draft/retired rejection; every
+  published tier and pack genuine checkout mapping plus amount/currency/
+  reference mismatch, payer/forged redirect, declined/abandoned recovery and
+  duplicate submission/webhook handling; webhook persistence before ack,
+  quarantined malformed/missing-subscription-code events, unmatched subscription
+  and charge issues, reverse out-of-order subscription attach, worker retry and
+  replay, authorized/unauthorized admin recovery endpoints with audit evidence.
+- **fixture** Existing Billing suites rerun on fresh disposable databases with
+  no skips: `billing.test.ts` 20/20, `lifecycle.test.ts` 10/10,
+  `invoice-mail.test.ts` 11/11, `refunds-disputes.test.ts` 16/16;
+  `sandbox-config.test.ts` and `paystack-subscription.test.ts` 9/9.
+- **fixture** Admin site: `tests/billing-proxy-policy.test.ts`,
+  `tests/billing-api-auth.test.ts` and `tests/admin-proxy-policy.test.ts`
+  (3/3 no skips), `pnpm --filter @kasitek/admin-site typecheck` and build.
+- **historical snapshot** 0% tax on current offers, 15% managed AI markup and
+  seven-day failed-payment grace remain unchanged; existing refund financial
+  math and credit/dispute code were not edited.
 
 ## Release record
 
