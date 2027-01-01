@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, Pool } from "pg";
 import { BillingClient } from "@kasitek-labs/server-support/billing-client";
+import { sha256Json } from "@kasitek/evals-host";
 import { loadSpectraConfig, decodeSecretKey } from "../src/config.js";
+import { createManagedGraderProvider } from "../src/managed-grader.js";
 import { buildSpectraApp } from "../src/app.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { schemaDirectory } from "../src/store/index.js";
@@ -696,6 +698,180 @@ test(
     } finally {
       await stack?.cleanup().catch(() => undefined);
       await nexus.close().catch(() => undefined);
+      await provider.close().catch(() => undefined);
+    }
+  },
+);
+
+test(
+  "real Billing/PostgreSQL crash after provider result persistence before settlement intent recovers original in-flight operation on worker restart with one charge, one usage row and no provider repeat",
+  { skip, timeout: 90_000 },
+  async () => {
+    if (!baseDatabaseUrl) return;
+    const provider = await startProviderFixture();
+    let stack: RealStack | null = null;
+    try {
+      stack = await startRealStack({ label: "crash", providerApiUrl: provider.apiUrl });
+      const { app, store, billing, billingPool } = stack;
+      const email = `managed-crash-${randomBytes(4).toString("hex")}@example.test`;
+      const { body } = await session(app, email, "Managed Crash");
+      const workspaceId = body.workspaces[0]!.id as string;
+      const headers = as(email, "Managed Crash");
+      const base = `/api/workspaces/${workspaceId}`;
+      await billing.ensureAccount({ tenantId: workspaceId, name: "Managed Crash Spectra", billingEmail: email });
+      const wallet = async () => {
+        const row = await billingPool.query<{ id: string }>(
+          `SELECT billing_account_id AS id FROM billing.account_links
+            WHERE product='spectra' AND tenant_id=$1 AND status='active'`,
+          [workspaceId],
+        );
+        const accountId = row.rows[0]!.id;
+        const walletRow = await billingPool.query<{ balance: string; reserved_balance: string }>(
+          `SELECT balance::text, reserved_balance::text FROM billing.credit_accounts WHERE billing_account_id=$1`,
+          [accountId],
+        );
+        return {
+          accountId,
+          balance: BigInt(walletRow.rows[0]!.balance),
+          reserved: BigInt(walletRow.rows[0]!.reserved_balance),
+        };
+      };
+      const walletBefore = await wallet();
+      assert.ok(walletBefore.balance >= 100_000n);
+
+      const suiteResponse = await app.inject({
+        method: "POST",
+        url: `${base}/suites`,
+        headers,
+        payload: {
+          name: "Crash recovery rubric suite",
+          tasks: [{
+            id: "case-0",
+            title: "Case 0",
+            turns: [{ content: "say hello" }],
+            graders: [{ type: "llm_rubric", rubric: "The output must be ok.", min: 0.8 }],
+            requirementIds: [],
+          }],
+        },
+      });
+      assert.equal(suiteResponse.statusCode, 201, suiteResponse.body);
+      const suite = suiteResponse.json().suite;
+      const targetResponse = await app.inject({
+        method: "POST",
+        url: `${base}/targets`,
+        headers,
+        payload: { name: "Fixture target", kind: "fixture", config: { variant: "good" } },
+      });
+      assert.equal(targetResponse.statusCode, 201, targetResponse.body);
+      const target = targetResponse.json().target;
+      const runResponse = await app.inject({
+        method: "POST",
+        url: `${base}/runs`,
+        headers,
+        payload: { suiteId: suite.id, targetId: target.id },
+      });
+      assert.equal(runResponse.statusCode, 201, runResponse.body);
+      const run = runResponse.json().run;
+      const trial = await store.claimNextTrial("managed-crash-worker", 60_000);
+      assert.ok(trial);
+      assert.equal(trial.runId, run.id);
+      const reference = `spectra:grader:${run.id}:${trial.id}:primary`;
+      const tenantId = await store.getBillingTenantId(workspaceId);
+      const request = {
+        rubric: "The output must be ok.",
+        output: "ok",
+        transcriptDigest: sha256Json([
+          { role: "user", content: "say hello" },
+          { role: "assistant", content: "ok" },
+        ] as never),
+      };
+      const crashedProvider = createManagedGraderProvider({
+        config: stack.config.managedGrader!,
+        store,
+        billing,
+        markupBps: 1500,
+        tenantId,
+        workspaceId,
+        runId: run.id,
+        trialId: trial.id,
+        keys: ["primary"],
+        faultInjection: {
+          afterProviderResultPersistedBeforeIntent: () => {
+            throw new Error("simulated worker process crash after result persistence before settlement intent");
+          },
+        },
+      });
+      await assert.rejects(
+        crashedProvider.judge(request),
+        /simulated worker process crash after result persistence before settlement intent/,
+      );
+      assert.equal(provider.calls(), 1);
+      const crashedOp = await store.getBillingOperation(reference);
+      assert.equal(crashedOp?.status, "in_flight");
+      assert.equal(crashedOp?.reservedMicroUsd, "5300");
+      const persisted = await store.getWorkflow(workspaceId, "managed_grader_results", reference);
+      assert.equal(persisted?.data.status, "completed");
+      assert.equal((persisted?.data.usage as Record<string, unknown>).promptTokens, 100);
+      assert.equal((persisted?.data.usage as Record<string, unknown>).completionTokens, 20);
+      const walletAfterCrash = await wallet();
+      assert.equal(walletAfterCrash.balance, walletBefore.balance);
+      assert.equal(walletAfterCrash.reserved, walletBefore.reserved + 5300n);
+
+      // Simulate worker process loss: expire the dead lease so a fresh worker
+      // can claim the queued trial and replay the persisted judge result.
+      assert.equal(await store.expireLeases(new Date(Date.now() + 120_000), 3), 1);
+      const restartedOptions = await workerOptionsFor(stack, provider);
+      const restarted = await runWorkerOnce({
+        ...restartedOptions,
+        workerId: "managed-crash-worker-restarted",
+        // Current worker config is deliberately different: recovery must use
+        // the original operation markup and recorded bounds/rates.
+        markupBps: 5000,
+        managedGrader: {
+          ...stack.config.managedGrader!,
+          inputMicroUsdPerMillion: 9_000_000,
+          outputMicroUsdPerMillion: 9_000_000,
+        },
+      });
+      assert.equal(restarted, true);
+      assert.equal(provider.calls(), 1, "worker restart must replay the cached result without provider HTTP");
+
+      const settledOp = await store.getBillingOperation(reference);
+      assert.equal(settledOp?.status, "settled");
+      assert.equal(settledOp?.billedMicroUsd, "322");
+      assert.equal(settledOp?.actualBaseMicroUsd, "280");
+      assert.equal(settledOp?.markupBps, 1500);
+      const walletAfterRestart = await wallet();
+      assert.equal(walletAfterRestart.balance, walletBefore.balance - 322n);
+      assert.equal(walletAfterRestart.reserved, walletBefore.reserved);
+      const ledgerRows = await billingPool.query<{ amount: string; reference: string }>(
+        `SELECT amount::text, reference FROM billing.credit_ledger
+          WHERE account_id=(SELECT id FROM billing.credit_accounts WHERE billing_account_id=$1) AND type='debit'`,
+        [walletBefore.accountId],
+      );
+      assert.equal(ledgerRows.rows.length, 1);
+      assert.equal(ledgerRows.rows[0]!.amount, "-322");
+      assert.equal(ledgerRows.rows[0]!.reference, reference);
+      const usageRows = await billingPool.query<{ quantity: string; credits_charged: string }>(
+        `SELECT quantity::text, credits_charged::text FROM billing.usage_events
+          WHERE billing_account_id=$1 AND meter_key='spectra_ai_cost'`,
+        [walletBefore.accountId],
+      );
+      assert.equal(usageRows.rows.length, 1);
+      assert.equal(Number(usageRows.rows[0]!.quantity), 322);
+      assert.equal(usageRows.rows[0]!.credits_charged, "322");
+
+      const detail = (await app.inject({ method: "GET", url: `${base}/runs/${run.id}`, headers })).json();
+      assert.equal(detail.run.status, "completed");
+      assert.equal(detail.run.billedMicroUsd, "322");
+      assert.equal(detail.run.reservedBilledMicroUsd, "0");
+      assert.equal(detail.trials[0].status, "passed");
+      const graderBilling = detail.trials[0].billing.find((entry: any) => entry.operationKind === "grader");
+      assert.equal(graderBilling.status, "settled");
+      assert.equal(graderBilling.billedMicroUsd, "322");
+      assert.equal(graderBilling.actualBaseMicroUsd, "280");
+    } finally {
+      await stack?.cleanup().catch(() => undefined);
       await provider.close().catch(() => undefined);
     }
   },

@@ -64,8 +64,24 @@ test("managed grader endpoint requires HTTPS except loopback outside production"
   });
   assert.equal(loopback.managedGrader?.apiUrl, "http://127.0.0.1:4511/v1");
   assert.equal(loopback.managedGrader?.maxInputTokens, 16_384);
+  assert.equal(loopback.managedGrader?.inputTokenOverhead, 256);
   assert.equal(loopback.managedGrader?.maxOutputTokens, 512);
   assert.equal(loopback.managedGrader?.maxPromptChars, 12_000);
+  const withOverhead = loadSpectraConfig({
+    ...base,
+    ...managedGraderEnv,
+    SPECTRA_MANAGED_GRADER_API_URL: "http://127.0.0.1:4511/v1",
+    SPECTRA_MANAGED_GRADER_INPUT_TOKEN_OVERHEAD: "128",
+  });
+  assert.equal(withOverhead.managedGrader?.inputTokenOverhead, 128);
+  assert.throws(
+    () => loadSpectraConfig({
+      ...base,
+      ...managedGraderEnv,
+      SPECTRA_MANAGED_GRADER_API_URL: "http://127.0.0.1:4511/v1",
+      SPECTRA_MANAGED_GRADER_INPUT_TOKEN_OVERHEAD: "0",
+    }),
+  );
 
   const production = {
     ...base,
