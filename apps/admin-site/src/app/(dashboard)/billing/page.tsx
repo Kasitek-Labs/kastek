@@ -4,6 +4,7 @@ import {
   type AdminCreditPack,
 } from "@/components/admin/billing-credit-packs-manager";
 import { BillingCreditControls } from "@/components/admin/billing-credit-controls";
+import { BillingRecoveryControls } from "@/components/admin/billing-recovery-controls";
 import { BillingSubscriptionControls } from "@/components/admin/billing-subscription-controls";
 import { billingJson } from "@/lib/billing-api";
 import { requireAdminSession } from "@/lib/admin-auth";
@@ -41,6 +42,7 @@ export default async function BillingAdminPage() {
       <BillingCreditPacksManager packs={creditPacks.packs ?? []} />
       <BillingSubscriptionControls plans={(catalog.plans ?? []) as never[]} />
       <BillingCreditControls />
+      <BillingRecoveryControls />
     </div>
   );
 }

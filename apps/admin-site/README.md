@@ -58,6 +58,14 @@ The unsupported Web services Delete All control and collection DELETE proxy are 
 lead actions retain failed selections; field and add-lead forms retain input and show errors.
 SMTP acceptance is distinct from confirmed delivery.
 
+## Billing recovery
+
+`/billing` includes operator recovery controls for Billing catalog versions and provider mappings,
+account plan assignment/trial changes, account credit grants and balance adjustments, invoice lookup
+with credit notes, reconciliation issues, payment disputes, failed notice retry, and the billing
+audit log. The admin session is checked at the proxy and BFF; the BFF only signs allowed
+`admin:read`/`admin:write` billing authority calls.
+
 ## Commercial workflow safety
 
 Set `OUTREACH_DRAFTS_DIR` to a readable draft directory. Discovery is recursive;

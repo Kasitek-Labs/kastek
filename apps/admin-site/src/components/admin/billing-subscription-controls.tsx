@@ -94,10 +94,11 @@ export function BillingSubscriptionControls({ plans }: { plans: Plan[] }) {
   const [selected, setSelected] = useState<Organization | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
   const [trialPlan, setTrialPlan] = useState(
-    plans.find((plan) => plan.product === "growth" && plan.key === "growth-mid")?.key ??
-      plans.find((plan) => plan.product === "growth")?.key ??
+    plans.find((plan) => plan.product === "kasitek" && plan.key === "kasitek-pro")?.key ??
+      plans.find((plan) => plan.product === "kasitek")?.key ??
       "",
   );
+  const [assignStatus, setAssignStatus] = useState<"trialing" | "active">("trialing");
   const [trialDays, setTrialDays] = useState("14");
   const [extendDays, setExtendDays] = useState("7");
   const [endOpen, setEndOpen] = useState(false);
@@ -105,12 +106,12 @@ export function BillingSubscriptionControls({ plans }: { plans: Plan[] }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const growthPlans = plans.filter(
-    (plan) => plan.product === "growth" && plan.status === "active",
+  const assignablePlans = plans.filter(
+    (plan) => plan.product === "kasitek" && plan.status === "active",
   );
   const trial = account?.subscriptions.find(
     (subscription) =>
-      subscription.product === "growth" && subscription.status === "trialing",
+      subscription.product === "kasitek" && subscription.status === "trialing",
   );
 
   async function search(event: FormEvent) {
@@ -152,36 +153,30 @@ export function BillingSubscriptionControls({ plans }: { plans: Plan[] }) {
     if (selected) await load(selected);
   }
 
-  async function startTrial(event: FormEvent) {
+  async function assignPlan(event: FormEvent) {
     event.preventDefault();
     if (!selected || !account) return;
-    const growth = account.links.find(
-      (link) => link.product === "growth" && link.status === "active",
-    );
-    if (!growth) {
-      setError("This billing account has no Growth workspace");
-      return;
-    }
     setBusy(true);
     setError("");
     setMessage("");
     try {
       await json(
-        `/api/billing/orgs/${encodeURIComponent(growth.tenantId)}/subscriptions/assign`,
+        `/api/billing/accounts/${encodeURIComponent(account.account.id)}/subscriptions/assign`,
         {
           method: "POST",
           body: JSON.stringify({
             planKey: trialPlan,
-            status: "trialing",
-            trialDays: Number(trialDays),
+            status: assignStatus,
+            ...(assignStatus === "trialing" ? { trialDays: Number(trialDays) } : {}),
+            reason: "Admin recovery",
           }),
         },
       );
-      setMessage("Trial started.");
+      setMessage(assignStatus === "trialing" ? "Trial started." : "Plan assigned.");
       await reload();
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Trial could not be started");
+      setError(cause instanceof Error ? cause.message : "Plan could not be assigned");
     } finally {
       setBusy(false);
     }
@@ -233,7 +228,7 @@ export function BillingSubscriptionControls({ plans }: { plans: Plan[] }) {
       <div>
         <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">Trials and subscriptions</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Start, extend or end a workspace trial. Ending a trial restores the free plan and keeps subscription history.
+          Assign a plan or start, extend and end a trial.
         </p>
       </div>
 
@@ -370,27 +365,35 @@ export function BillingSubscriptionControls({ plans }: { plans: Plan[] }) {
               </button>
             </div>
           ) : (
-            <form className="flex flex-wrap items-end gap-3 rounded-md border border-line p-4" onSubmit={startTrial}>
+            <form className="flex flex-wrap items-end gap-3 rounded-md border border-line p-4" onSubmit={assignPlan}>
               <FormField id="trial-plan" label="Plan">
                 <Select id="trial-plan" value={trialPlan} onChange={(event) => setTrialPlan(event.target.value)} required>
-                  {growthPlans.map((plan) => (
+                  {assignablePlans.map((plan) => (
                     <option key={plan.key} value={plan.key}>{plan.name}</option>
                   ))}
                 </Select>
               </FormField>
-              <FormField id="trial-days" label="Days">
-                <Input
-                  id="trial-days"
-                  type="number"
-                  min="1"
-                  max="365"
-                  value={trialDays}
-                  onChange={(event) => setTrialDays(event.target.value)}
-                  required
-                />
+              <FormField id="trial-status" label="Status">
+                <Select id="trial-status" value={assignStatus} onChange={(event) => setAssignStatus(event.target.value === "active" ? "active" : "trialing")}>
+                  <option value="trialing">Trial</option>
+                  <option value="active">Active</option>
+                </Select>
               </FormField>
+              {assignStatus === "trialing" ? (
+                <FormField id="trial-days" label="Days">
+                  <Input
+                    id="trial-days"
+                    type="number"
+                    min="1"
+                    max="365"
+                    value={trialDays}
+                    onChange={(event) => setTrialDays(event.target.value)}
+                    required
+                  />
+                </FormField>
+              ) : null}
               <button type="submit" disabled={busy || !trialPlan} className={buttonClassName({ size: "sm" })}>
-                Start trial
+                Assign plan
               </button>
             </form>
           )}
