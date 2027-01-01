@@ -19,6 +19,7 @@ import { registerDeveloperRoutes } from "./developers.js";
 import { registerEarlyAccessRoutes } from "./early-access.js";
 import { registerEmailRoutes } from "./email.js";
 import { registerIdentityEmailRoutes } from "./identity-email.js";
+import { registerIdentityOrganisationRoutes } from "./identity-organisations.js";
 import { registerInboxRoutes } from "./inbox.js";
 import { registerLeadRoutes } from "./leads.js";
 import { registerMarketingRoutes } from "./marketing.js";
@@ -91,6 +92,7 @@ export const IDENTITY_ROUTES: RouteRegistrar[] = [
   registerProfileRoutes,
   registerOrganizationRoutes,
   registerIdentityEmailRoutes,
+  registerIdentityOrganisationRoutes,
   registerEarlyAccessRoutes,
 ];
 

@@ -9,6 +9,7 @@ import { buildApp } from "../src/app.js";
 import { readConfig } from "../src/config.js";
 import type { CoreContext } from "../src/context.js";
 import { registerIdentityOrganisationRoutes } from "../src/routes/identity-organisations.js";
+import { IDENTITY_ROUTES } from "../src/routes/index.js";
 import {
   bearerToken,
   identityServiceTokenMatches,
@@ -280,6 +281,10 @@ test("identity organisations fail closed without billing and map active entitlem
     await app.close();
     await billing.close();
   }
+});
+
+test("Core registers the identity organisation membership route for product bridges", () => {
+  assert.ok(IDENTITY_ROUTES.includes(registerIdentityOrganisationRoutes));
 });
 
 test("unlinked identities receive no organisations", async () => {

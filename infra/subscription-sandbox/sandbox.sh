@@ -73,6 +73,7 @@ const replacements = {
   CLOUD_BILLING_SNAPSHOT_SECRET: snapshot,
   PAYSTACK_TEST_SECRET_KEY: testKey || "",
   CORE_AGENCY_SERVICE_TOKEN: secret(),
+  CORE_IDENTITY_SERVICE_TOKEN: secret(),
 };
 if (dbValues.BILLING_SANDBOX_DATABASE_URL) replacements.BILLING_DATABASE_URL = dbValues.BILLING_SANDBOX_DATABASE_URL;
 for (const key of [
@@ -304,6 +305,7 @@ for (const key of [
   "AUTH_RESEND_KEY",
   "AGENCY_API_URL",
   "CORE_AGENCY_SERVICE_TOKEN",
+  "CORE_IDENTITY_SERVICE_TOKEN",
 ]) {
   if (!env[key]) throw new Error(`${key} is missing from the sandbox env file`);
 }
@@ -338,6 +340,7 @@ const values = {
   KASITEK_ADMIN_SERVICE_SECRET: env.KASITEK_ADMIN_SERVICE_SECRET,
   AGENCY_API_URL: env.AGENCY_API_URL,
   CORE_AGENCY_SERVICE_TOKEN: env.CORE_AGENCY_SERVICE_TOKEN,
+  CORE_IDENTITY_SERVICE_TOKEN: env.CORE_IDENTITY_SERVICE_TOKEN,
 };
 const body = Object.entries(values)
   .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
