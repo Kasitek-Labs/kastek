@@ -43,7 +43,7 @@ Admin requests use the existing `KASITEK_ADMIN_SERVICE_SECRET` and admin authori
 `GET /internal/entitlements?product=growth&tenantId=<id>` returns a signed snapshot:
 
 - access state: `active`, `trialing`, `grace`, `read_only`, or `none`;
-- plan and subscription identity;
+- plan and subscription identity, including any scheduled paid plan change;
 - boolean features;
 - numeric limits;
 - current-month meter usage;
@@ -107,16 +107,20 @@ reported by `GET /admin/accounts/conflicts` for operator review instead of autom
 The service charges in the plan version currency. ZAR is the default. Monthly billing is the only
 supported interval.
 
-A plan version declares whether its list price is VAT-inclusive or VAT-exclusive:
+The active unified catalog sets `taxRateBps=0` and `taxInclusive=false`, so current subscription
+offers charge the published list price with zero tax. Plan versions retain generic tax fields for
+historical invoice snapshots and any future configured tax:
 
-- **VAT-inclusive:** `amountMinor` is the gross amount the customer pays. The invoice calculates
-  the 15% VAT component inside that amount. Example: R350.00 gross, R304.35 net, R45.65 VAT.
-- **VAT-exclusive:** `amountMinor` is the net amount. The invoice adds 15% VAT, and Paystack is
-  initialized with the gross total. Example: R350.00 net, R52.50 VAT, R402.50 charged.
+- **Tax-inclusive:** `amountMinor` is the gross amount the customer pays. When a version configures
+  a nonzero rate (for example 1,500 bps = 15%), the invoice extracts that tax component from the
+  gross amount.
+- **Tax-exclusive:** `amountMinor` is the net amount. When a version configures a nonzero rate, the
+  invoice adds tax and Paystack is initialized with the gross total.
 
-Paystack always receives the gross total in minor units. The invoice stores subtotal, tax, and
-total separately. No annual interval is enabled. The currency on the plan is the currency charged;
-there is no conversion.
+Historical invoices keep the tax treatment and amounts stored in their snapshots. Paystack always
+receives the gross total in minor units. The invoice stores subtotal, tax, and total separately.
+No annual interval is enabled. The currency on the plan is the currency charged; there is no
+conversion.
 
 Paystack South Africa settles ZAR only. A USD plan version can be configured and priced, but
 checkout needs a USD-capable provider before it can be activated. Product plan lists filter by the
@@ -162,21 +166,19 @@ maps one Paystack plan code to a different price, currency, or interval.
 ### Default plans
 
 Seeded paid plans start as drafts because a paid plan cannot be published without its real Paystack
-plan code. Free plans are active.
+plan code. Free plans are active. The current catalog is one unified KasiTek subscription across
+Ripple, Nexus, Vessel and Spectra, with 0% configured tax:
 
-| Product | Plan | Price | AI usage | Notes |
-| --- | --- | --- | --- | --- |
-| Growth | Free | R0 | $0 | Inbox, contacts, calls, bookings and templates; one seat and channel |
-| Growth | Starter | R350 | $10 | Campaigns, content, agents, 3 seats, 2 channels and 1,000 recipients |
-| Growth | Growth | R999 | $25 | 10 seats, 5 channels, 5,000 recipients and workspace analytics |
-| Growth | Scale | R1,999 | $60 | 25 seats, 15 channels, 25,000 recipients and onboarding |
-| Nexus (`agents`) | Free | R0 | $1 | One agent and one channel |
-| Nexus (`agents`) | Starter | R350 | $10 | Three agents, human handoff and 100 crawl pages |
-| Nexus (`agents`) | Growth | R999 | $25 | Ten agents, assignment, analytics and unbranded widgets |
-| Nexus (`agents`) | Scale | R1,999 | $60 | 25 agents, 10 channels and 2,000 crawl pages |
-| Nexus (`agents`) | Reseller | R4,999 | $150 | 50 agents, 25 channels, 5,000 crawl pages and dedicated support |
-| Agency | Free | R0 | $0 | One client workspace |
-| Agency | Partner | R2,999 | $50 | Ten client workspaces and five staff seats |
+| Plan | Price | AI usage | Notes |
+| --- | --- | --- | --- |
+| Free (`kasitek-free`) | R0 | $1 starter credit once | One seat and one channel; no repeat plan allowance |
+| Starter (`kasitek-starter`) | R499 | $10 / month | 3 seats, 2 channels, 100 crawl pages and 250 searches |
+| Pro (`kasitek-pro`) | R1,299 | $25 / month | 10 seats, 5 channels, 500 crawl pages and 1,000 searches |
+| Scale (`kasitek-scale`) | R3,999 | $75 / month | 25 seats, 10 channels, 2,000 crawl pages and 3,000 searches |
+
+Product-specific Growth, Nexus and Agency tier names in older release records are historical.
+Product keys remain `growth`, `agents`, `spectra` and `agency`; plan versions remain pinned to the
+version each subscriber purchased.
 
 Growth seats, channels, campaign recipients, social publishes and public API requests are enforced.
 Nexus (`agents`) agent, channel, crawl-page, handoff, assignment, badge-removal and team-seat
@@ -269,20 +271,23 @@ provides the stop.
 - A failed Paystack payment moves the subscription to `past_due` with `grace_ends_at` seven days
   later; repeated failures keep the first deadline and a late failure after cancellation does not
   resurrect the subscription. Reconciliation maps provider `attention` to the same seven-day
-  grace deadline. The snapshot reports `grace`; products treat write capabilities as read-only.
-  Product-side grace enforcement differences remain product-owned.
+  grace deadline. During grace the snapshot keeps the paid plan's features, limits and meters;
+  products must allow paid features while still enforcing available wallet funds, spend caps,
+  seats and usage limits. Unpaid renewals never add credits and never extend the first deadline.
 - After grace, the worker cancels the subscription and the snapshot reports `none`. A successful
   late payment during grace or after grace cancellation clears grace and restores access once,
   with at most one invoice and one allowance.
 - Renewal success advances the period once and issues one invoice and one allowance. Duplicate and
   out-of-order deliveries are idempotent. Reconciliation recovers a missed renewal period once from
   the provider subscription period and issues the missing invoice and allowance.
-- Scheduled downgrades apply the target plan at period end and issue its period allowance without
-  minting a new starter grant for Free. The Paystack adapter does not change a plan in place, so a
-  provider-billed renewal of a downgraded paid plan requires a fresh checkout; the local switch
-  does not create a provider charge. Partial refunds mark the invoice `partially_refunded` and
-  record a reconciliation issue without changing credits or cancellation; that commercial policy
-  remains open.
+- A scheduled downgrade to Free applies at period end without minting another starter grant. A
+  scheduled downgrade to a lower paid plan keeps the old paid access through its earned period
+  end, then falls back to Free while preserving the scheduled target and effective date. The
+  target paid plan's access, allowance and invoice are created only after a fresh hosted checkout
+  payment is verified for the matching target plan; the scheduled intent can still be canceled
+  before or after the boundary. Paystack has no safe per-subscription in-place plan change API.
+  Partial refunds mark the invoice `partially_refunded` and record a reconciliation issue without
+  changing credits or cancellation; that commercial policy remains open.
 
 ## Endpoints
 
@@ -393,7 +398,7 @@ A second sandbox check linked a Growth organization and an Agents organization t
 owner identity and billing email. Agents Starter then completed for ZAR 499.00, producing invoice
 `KS-2026-000002` and USD 10.00 of AI usage under the same billing account and Paystack customer.
 
-On 2026-11-09 the catalog was repackaged into the current tiers. Active sandbox plan codes:
+On 2026-11-09 the catalog was repackaged into product-specific tiers. Historical sandbox plan codes from that period (before the unified catalog in Default plans):
 
 | Plan | Paystack sandbox plan code | Amount |
 | --- | --- | --- |
