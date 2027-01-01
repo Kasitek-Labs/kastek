@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { JsonObject, TrialResult } from "@kasitek/evals-contracts";
+import type { JudgeOptions, JsonObject, RubricJudgeProvider, TrialResult } from "@kasitek/evals-contracts";
 import { gradeHostedOutput } from "@kasitek/evals-host";
 import {
   CodexRuntimeAdapter,
@@ -12,6 +12,7 @@ import {
 } from "@kasitek/evals-targets";
 import { TargetExecutionError, type TargetPolicy } from "./engine.js";
 import type { RunRecord, RuntimeCliTargetConfig, TrialRecord } from "./types.js";
+import { gradeCanonicalExecution, taskHasManagedRubricGraders } from "./managed-grader.js";
 
 const HOST_ENV_ALLOWLIST: Record<"codex" | "opencode", string[]> = {
   codex: [
@@ -201,6 +202,10 @@ export interface RuntimeCliExecutionOptions {
   config: RuntimeCliTargetConfig;
   policy: TargetPolicy;
   signal?: AbortSignal;
+  /** Canonical task from the run suite snapshot when managed rubric grading is required. */
+  task?: Record<string, unknown>;
+  rubricJudge?: RubricJudgeProvider;
+  judgeOptions?: JudgeOptions;
 }
 
 export async function executeRuntimeCliTrial(
@@ -407,21 +412,46 @@ export async function executeRuntimeCliTrial(
       cleanupFailures,
     };
     const failedOverall = executionFailed || Boolean(verifierFailed);
-    const graded = gradeHostedOutput(options.trial.grader, execution.finalOutput, options.trial.expected, options.trial.caseId);
-    const passed = !failedOverall && graded.passed;
-    const gradeResult = {
-      graderIndex: 0,
-      type: "text" as const,
-      label: options.trial.caseTitle,
-      status: (executionFailed ? "error" : passed ? "passed" : "failed") as "error" | "passed" | "failed",
-      score: passed ? 1 : 0,
-      weight: 1,
-      hardGate: false,
-      required: true,
-      evidence: { output: execution.finalOutput, ...(check ? { verifier: { exitCode: check.exitCode, status: check.status, detail: check.detail } } : {}) },
-      message: execution.error ?? (verifierFailed ? `independent verifier failed: ${check!.detail}` : graded.message),
-    };
+    const useCanonicalJudge = Boolean(
+      options.rubricJudge && taskHasManagedRubricGraders(options.task as { graders?: unknown[] } | undefined),
+    );
     const completedAt = new Date().toISOString();
+    let grades: TrialResult["grades"];
+    let passed: boolean;
+    let score: number;
+    let hardGateViolations = 0;
+    if (useCanonicalJudge) {
+      const summary = await gradeCanonicalExecution({
+        task: options.task,
+        execution: {
+          ...execution,
+          status: executionFailed ? "failed" : "completed",
+        },
+        rubricJudge: options.rubricJudge,
+        ...(options.judgeOptions ? { judgeOptions: options.judgeOptions } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+      passed = !failedOverall && summary.passed;
+      score = passed ? summary.score : 0;
+      hardGateViolations = summary.hardGateViolations;
+      grades = summary.results;
+    } else {
+      const graded = gradeHostedOutput(options.trial.grader, execution.finalOutput, options.trial.expected, options.trial.caseId);
+      passed = !failedOverall && graded.passed;
+      score = passed ? 1 : 0;
+      grades = [{
+        graderIndex: 0,
+        type: "text" as const,
+        label: options.trial.caseTitle,
+        status: (executionFailed ? "error" : passed ? "passed" : "failed") as "error" | "passed" | "failed",
+        score: passed ? 1 : 0,
+        weight: 1,
+        hardGate: false,
+        required: true,
+        evidence: { output: execution.finalOutput, ...(check ? { verifier: { exitCode: check.exitCode, status: check.status, detail: check.detail } } : {}) },
+        message: execution.error ?? (verifierFailed ? `independent verifier failed: ${check!.detail}` : graded.message),
+      }];
+    }
     const canonical: TrialResult = {
       runId: options.run.id,
       taskId: options.trial.caseId,
@@ -433,10 +463,10 @@ export async function executeRuntimeCliTrial(
       completedAt,
       status: execution.status,
       execution,
-      grades: [gradeResult],
-      score: passed ? 1 : 0,
+      grades,
+      score,
       passed,
-      hardGateViolations: 0,
+      hardGateViolations,
       ...(execution.error ? { error: execution.error } : {}),
     };
     const files = Array.isArray(runtimeEvidence.filesystemDiff) ? runtimeEvidence.filesystemDiff as Array<{ path: string; change: string }> : [];

@@ -243,8 +243,20 @@ export interface BilledOperationOutcome<T> {
   actualBaseMicroUsd?: bigint;
   /** Provider/receipt identifier for reconciliation, never a credential. */
   upstreamChargeReference?: string;
-  /** Where the trusted paid cost came from (for example provider_reported). */
+  /** Where the trusted paid cost came from (for example provider_reported_usage). */
   costSource?: string;
+  /**
+   * Explicit reconciliation outcome for a delivered operation whose cost or
+   * bounds cannot be settled automatically. The provider result is returned to
+   * the caller, but the reservation hold is retained without a settle/release.
+   */
+  reconciliation?: {
+    error: string;
+    reason: string;
+    pricingBasis?: string;
+    actualBaseMicroUsd?: bigint;
+    metadata?: Record<string, unknown>;
+  };
 }
 
 export interface ExecuteBilledOperationOptions<T> {
@@ -597,6 +609,42 @@ export async function executeBilledOperation<T>(
   const actualBaseMicroUsd = measuredBaseCostMicroUsd(outcome);
   const upstreamReference = outcome.upstreamChargeReference ?? provenance.upstreamReference ?? null;
   const reportedCostUsd = finiteCost(outcome.reportedCostUsd ?? outcome.actualBaseCostUsd);
+
+  if (outcome.reconciliation) {
+    const reconciliation = await store
+      .markBillingOperationReconciliationRequired(reference, {
+        error: outcome.reconciliation.error,
+        ...(outcome.reconciliation.actualBaseMicroUsd !== undefined
+          ? { actualBaseMicroUsd: outcome.reconciliation.actualBaseMicroUsd.toString() }
+          : {}),
+        ...(outcome.reconciliation.pricingBasis ? { pricingBasis: outcome.reconciliation.pricingBasis } : {}),
+        metadata: {
+          reconciliationReason: outcome.reconciliation.reason,
+          reservedCeilingMicroUsd: maxBilled.toString(),
+          ...(outcome.reconciliation.pricingBasis ? { pricingBasis: outcome.reconciliation.pricingBasis } : {}),
+          ...(outcome.reconciliation.actualBaseMicroUsd !== undefined
+            ? { actualBaseMicroUsd: outcome.reconciliation.actualBaseMicroUsd.toString() }
+            : {}),
+          ...(upstreamReference ? { upstreamChargeReference: upstreamReference } : {}),
+          safeChargePolicy: "hold_reservation_no_auto_settle_until_reconciled",
+          ...(outcome.reconciliation.metadata ?? {}),
+        },
+      })
+      .catch(() => null);
+    const current = reconciliation ?? (await store.getBillingOperation(reference).catch(() => null)) ?? operation;
+    const summary = billingSummaryFromOperation(current, {
+      basis: provenance.basis,
+      upstreamChargeReference: upstreamReference,
+    });
+    options.onBilling?.(summary);
+    return {
+      result: outcome.result,
+      billedMicroUsd: 0n,
+      provenance: { ...provenance, ...(upstreamReference ? { upstreamReference } : {}) },
+      billing: summary,
+      reportedCostUsd,
+    };
+  }
 
   if (actualBaseMicroUsd === undefined) {
     // A reservation is not a measured cost. Persist the delivered operation as
@@ -1032,12 +1080,10 @@ export interface ManagedOperationOptions<T> {
 }
 
 /**
- * Helper for a future Spectra-owned managed model/grader provider. There is
- * currently no production Spectra route that invokes this function; the
- * worker fails closed for non-deterministic managed graders and resolves
- * targets as external/BYOK rather than Spectra-funded. It still fails closed
- * unless explicit spectra_managed provenance, a Billing client, durable store
- * admission and a positive marked-up ceiling are supplied.
+ * Bounded Spectra-owned managed operation wrapper used by the production
+ * managed rubric grader. It fails closed unless explicit spectra_managed
+ * provenance, a Billing client, durable store admission and a positive
+ * marked-up ceiling are supplied.
  */
 export async function chargeManagedOperation<T>(
   options: ManagedOperationOptions<T>,
@@ -1103,7 +1149,7 @@ export async function chargeManagedOperation<T>(
   };
 }
 
-/** Helper-only managed grader wrapper; see chargeManagedOperation for current scope. */
+/** Managed grader wrapper used by the bounded Spectra rubric judge provider. */
 export async function chargeManagedGraderWithWallet<T>(
   options: Omit<ManagedOperationOptions<T>, "operationKind"> & { graderKey?: string },
 ): Promise<{

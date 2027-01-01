@@ -2,7 +2,9 @@ import { compilePlan, executeTrial, redactValue, sha256Json } from "@kasitek/eva
 import type {
   FrozenPlan,
   GraderResult,
+  JudgeOptions,
   PlanResult,
+  RubricJudgeProvider,
   TargetAdapter,
   TargetCapabilities,
   TargetConfig,
@@ -81,6 +83,8 @@ export interface CanonicalTrialExecutionInput {
   trial: number;
   now?: () => string;
   extraSecrets?: string[];
+  rubricJudge?: RubricJudgeProvider;
+  judgeOptions?: JudgeOptions;
 }
 
 const sessionEnvironmentResolver: TrialHost["environmentResolver"] = {
@@ -110,6 +114,8 @@ export async function executeCanonicalTrial(input: CanonicalTrialExecutionInput)
     },
     clock: { now: input.now ?? (() => new Date().toISOString()) },
     redact: (value) => redactValue(value, extraSecrets.length > 0 ? { extraSecrets } : {}),
+    ...(input.rubricJudge ? { rubricJudge: input.rubricJudge } : {}),
+    ...(input.judgeOptions ? { judgeOptions: input.judgeOptions } : {}),
   };
   return executeTrial(input.plan, { taskId: input.taskId, trial: input.trial }, host);
 }

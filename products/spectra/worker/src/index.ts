@@ -6,6 +6,8 @@ import {
   createSpectraTelemetry,
   loadSpectraConfig,
   resolveAgentConnectionCredential,
+  spectraBillingClient,
+  spectraMarkupBps,
   startWorkerLoop,
   createSpectraStore,
 } from "@kasitek/spectra-api";
@@ -24,6 +26,9 @@ async function main(): Promise<void> {
     evidenceStore,
     productTelemetry,
     capacity: config.workerCapacity,
+    billing: spectraBillingClient(process.env),
+    markupBps: spectraMarkupBps(process.env),
+    managedGrader: config.managedGrader,
     isClaimingEnabled: () => config.maintenanceMode === "off",
     pollIntervalMs: Number(process.env.SPECTRA_WORKER_POLL_MS ?? 250),
     maxAttempts: Number(process.env.SPECTRA_WORKER_MAX_ATTEMPTS ?? 3),

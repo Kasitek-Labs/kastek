@@ -782,6 +782,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       suite: suiteInput,
       target,
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      managedGrader: Boolean(config.managedGrader),
       ...(body.taskIds ? { selection: { taskIds: body.taskIds } } : {}),
     });
     return { readiness };
@@ -810,6 +811,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       suiteVersion: suite.version,
       target,
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      managedGrader: Boolean(config.managedGrader),
       ...(body.taskIds ? { selection: { taskIds: body.taskIds } } : {}),
     });
     return { readiness };
@@ -1189,6 +1191,7 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
           suiteVersion: suiteForAdmission.version,
           target: targetForAdmission,
           ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+          managedGrader: Boolean(config.managedGrader),
         });
         const admission = admitReadiness({
           suite: suiteForAdmission,

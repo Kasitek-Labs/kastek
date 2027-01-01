@@ -23,6 +23,7 @@ import type {
   TrialResult,
 } from "@kasitek/evals-contracts";
 import { gradeHostedOutput, type HostExecutionAdapter } from "@kasitek/evals-host";
+import type { JudgeOptions, RubricJudgeProvider } from "@kasitek/evals-contracts";
 import {
   AgnoAgentOSTargetAdapter,
   AgentServerTargetAdapter,
@@ -48,6 +49,7 @@ import {
   toAgnoAgentOSConfig,
   type AgnoAgentProfileConfig,
 } from "./agno.js";
+import { gradeCanonicalExecution, taskHasManagedRubricGraders } from "./managed-grader.js";
 
 export interface RunEnvironmentContext {
   runId: string;
@@ -85,6 +87,10 @@ export interface EnvironmentTrialOptions {
   fetchImpl?: FetchLike;
   lookupImpl?: LookupLike;
   timeoutMs?: number;
+  /** Canonical task from the run suite snapshot when managed rubric grading is required. */
+  task?: Record<string, unknown>;
+  rubricJudge?: RubricJudgeProvider;
+  judgeOptions?: JudgeOptions;
 }
 
 export interface EnvironmentTrialRunInput {
@@ -896,9 +902,6 @@ export async function executeEnvironmentTrial(
             const errorText = executionFailed
               ? redactSecretsText(execOutcome.stderr.trim() || `${adapterId} exited with status ${execOutcome.exitCode}`, cliSecrets)
               : undefined;
-            const graded = gradeHostedOutput(trial.grader, finalOutput, trial.expected, trial.caseId);
-            const passed = !executionFailed && !verifierFailed && graded.passed;
-            const status = executionFailed ? "error" : passed ? "passed" : "failed";
             environmentInfo = {
               ...environmentInfo,
               exitStatus: execOutcome.exitCode,
@@ -921,6 +924,55 @@ export async function executeEnvironmentTrial(
                   }
                 : {}),
             } as unknown as JsonObject;
+            const execution: TrialResult["execution"] = {
+              finalOutput,
+              transcript,
+              toolCalls,
+              approvals: [],
+              metrics,
+              status: executionFailed ? "failed" : "completed",
+              ...(errorText ? { error: errorText } : {}),
+              runtimeEvidence,
+              ...(atifV2 ? { atifV2: atifV2 as any } : {}),
+            };
+            const useCanonicalJudge = Boolean(
+              options.rubricJudge && taskHasManagedRubricGraders(options.task as { graders?: unknown[] } | undefined),
+            );
+            let passed: boolean;
+            let score: number;
+            let hardGateViolations = 0;
+            let grades: TrialResult["grades"];
+            if (useCanonicalJudge) {
+              const summary = await gradeCanonicalExecution({
+                task: options.task,
+                execution,
+                rubricJudge: options.rubricJudge,
+                ...(options.judgeOptions ? { judgeOptions: options.judgeOptions } : {}),
+              });
+              passed = !executionFailed && !verifierFailed && summary.passed;
+              score = passed ? summary.score : 0;
+              hardGateViolations = summary.hardGateViolations;
+              grades = summary.results;
+            } else {
+              const graded = gradeHostedOutput(trial.grader, finalOutput, trial.expected, trial.caseId);
+              passed = !executionFailed && !verifierFailed && graded.passed;
+              score = passed ? 1 : 0;
+              grades = [{
+                graderIndex: 0,
+                type: "text",
+                label: trial.caseTitle,
+                status: executionFailed ? "error" : passed ? "passed" : "failed",
+                score: passed ? 1 : 0,
+                weight: 1,
+                hardGate: false,
+                required: true,
+                evidence: {
+                  output: finalOutput,
+                  ...(verifierEvidence ? { verifier: { exitCode: verifierEvidence.exitCode, status: verifierEvidence.status, detail: verifierEvidence.detail } } : {}),
+                },
+                message: errorText ?? (verifierFailed ? `independent verifier failed: ${verifierEvidence!.detail}` : graded.message),
+              }];
+            }
             return {
               runId: run.id,
               taskId: trial.caseId,
@@ -931,35 +983,11 @@ export async function executeEnvironmentTrial(
               startedAt,
               completedAt,
               status: executionFailed ? "failed" : "completed",
-              execution: {
-                finalOutput,
-                transcript,
-                toolCalls,
-                approvals: [],
-                metrics,
-                status: executionFailed ? "failed" : "completed",
-                ...(errorText ? { error: errorText } : {}),
-                runtimeEvidence,
-                ...(atifV2 ? { atifV2: atifV2 as any } : {}),
-              },
-              grades: [{
-                graderIndex: 0,
-                type: "text",
-                label: trial.caseTitle,
-                status,
-                score: passed ? 1 : 0,
-                weight: 1,
-                hardGate: false,
-                required: true,
-                evidence: {
-                  output: finalOutput,
-                  ...(verifierEvidence ? { verifier: { exitCode: verifierEvidence.exitCode, status: verifierEvidence.status, detail: verifierEvidence.detail } } : {}),
-                },
-                message: errorText ?? (verifierFailed ? `independent verifier failed: ${verifierEvidence!.detail}` : graded.message),
-              }],
-              score: passed ? 1 : 0,
+              execution,
+              grades,
+              score,
               passed,
-              hardGateViolations: 0,
+              hardGateViolations,
               ...(errorText ? { error: errorText } : {}),
             } satisfies TrialResult;
           },

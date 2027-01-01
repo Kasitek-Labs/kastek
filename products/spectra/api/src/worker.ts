@@ -12,7 +12,7 @@ import {
   type HostRuntimeOptions,
 } from "@kasitek/evals-host";
 import { AgentServerTargetAdapter } from "@kasitek/evals-targets";
-import type { TargetAdapter } from "@kasitek/evals-contracts";
+import type { JudgeOptions, RubricJudgeProvider, TargetAdapter } from "@kasitek/evals-contracts";
 import {
   EnvironmentRunnerError,
   executeEnvironmentTrial,
@@ -47,7 +47,14 @@ import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, Ru
 import { sanitizeTrialEvidence } from "./run-evidence.js";
 import { compileNativeTrialPlan, executeCanonicalTrial, nativeTrialOutcome } from "./native/execution.js";
 import { recheckRunReadiness } from "./native/service.js";
-import { DEFAULT_WORKER_CAPACITY, MAX_WORKER_CAPACITY } from "./config.js";
+import { DEFAULT_WORKER_CAPACITY, MAX_WORKER_CAPACITY, type SpectraManagedGraderConfig } from "./config.js";
+import { NATIVE_AGENT_SERVER_CAPABILITIES } from "./native/readiness.js";
+import {
+  compileCanonicalHostedPlan,
+  createManagedGraderProvider,
+  managedGraderKeysForTask,
+  taskHasManagedRubricGraders,
+} from "./managed-grader.js";
 import {
   ProductTelemetryClient,
   bucketCaseCount,
@@ -83,6 +90,8 @@ export interface WorkerOptions {
   productTelemetry?: ProductTelemetryClient;
   billing?: BillingClient | null;
   markupBps?: number;
+  /** Server-side bounded Spectra-managed rubric grader configuration. */
+  managedGrader?: SpectraManagedGraderConfig | null;
 }
 
 /** Resolve an authorized workspace agent-server connection at dispatch time. */
@@ -215,8 +224,12 @@ function hostedSuiteForRun(run: RunRecord) {
   };
 }
 
+function taskForTrial(run: RunRecord, trial: TrialRecord) {
+  return run.suiteSnapshot.tasks?.find((entry) => entry.id === trial.caseId);
+}
+
 function trialGraderTypes(run: RunRecord, trial: TrialRecord): string[] {
-  const task = run.suiteSnapshot.tasks?.find((entry) => entry.id === trial.caseId);
+  const task = taskForTrial(run, trial);
   const fromTask = (task?.graders ?? [])
     .map((grader) => (grader && typeof grader === "object" && typeof (grader as { type?: unknown }).type === "string"
       ? String((grader as { type: string }).type)
@@ -225,13 +238,40 @@ function trialGraderTypes(run: RunRecord, trial: TrialRecord): string[] {
   return [trial.grader?.type ?? "equals"];
 }
 
+function upsertTrialBilling(trialBilling: TrialBillingProvenance[], summary: TrialBillingProvenance): void {
+  const existing = trialBilling.findIndex(
+    (entry) => entry.operationKind === summary.operationKind && entry.reference === summary.reference,
+  );
+  if (existing >= 0) trialBilling[existing] = summary;
+  else trialBilling.push(summary);
+}
+
 function assertTrialGraderFunding(
   run: RunRecord,
   trial: TrialRecord,
   trialBilling: TrialBillingProvenance[],
+  options: WorkerOptions,
 ): void {
+  const task = taskForTrial(run, trial);
   const types = trialGraderTypes(run, trial);
+  let hasManagedRubric = false;
   for (const type of types) {
+    if (type === "llm_rubric") {
+      hasManagedRubric = true;
+      if (!options.managedGrader) {
+        throw new TargetExecutionError(
+          "grader_funding_unresolved",
+          `Grader "llm_rubric" requires a configured Spectra managed grader provider`,
+        );
+      }
+      if (!options.billing) {
+        throw new TargetExecutionError(
+          "billing_unavailable",
+          "Spectra managed grader requires the Billing service; refusing unmetered grading",
+        );
+      }
+      continue;
+    }
     const provenance = resolveGraderCostProvenance({ graderType: type });
     if (provenance.fundingSource === "unresolved") {
       throw new TargetExecutionError(
@@ -240,9 +280,25 @@ function assertTrialGraderFunding(
       );
     }
   }
+  if (hasManagedRubric) {
+    const keys = managedGraderKeysForTask(task);
+    for (const key of keys.length > 0 ? keys : ["primary"]) {
+      const provenance = resolveGraderCostProvenance({ graderType: "llm_rubric", managed: true });
+      upsertTrialBilling(trialBilling, {
+        operationKind: "grader",
+        fundingSource: provenance.fundingSource,
+        chargeOwner: provenance.chargeOwner,
+        credentialSource: provenance.credentialSource,
+        basis: provenance.basis,
+        reference: graderOperationReference(run.id, trial.id, key),
+        status: "pending",
+      });
+    }
+    return;
+  }
   const provenance = resolveGraderCostProvenance({ graderType: types[0] });
   const reference = graderOperationReference(run.id, trial.id);
-  const summary: TrialBillingProvenance = {
+  upsertTrialBilling(trialBilling, {
     operationKind: "grader",
     fundingSource: provenance.fundingSource,
     chargeOwner: provenance.chargeOwner,
@@ -250,10 +306,7 @@ function assertTrialGraderFunding(
     basis: provenance.basis,
     reference,
     status: "not_billable",
-  };
-  const existing = trialBilling.findIndex((entry) => entry.operationKind === "grader" && entry.reference === reference);
-  if (existing >= 0) trialBilling[existing] = summary;
-  else trialBilling.push(summary);
+  });
 }
 
 function externalExecutionReference(execution: unknown): string | undefined {
@@ -331,7 +384,35 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     const billingTenantId = options.billing
       ? await store.getBillingTenantId(run.workspaceId)
       : run.workspaceId;
-    assertTrialGraderFunding(run, trial, trialBilling);
+    const trialTask = taskForTrial(run, trial);
+    const needsManagedGrader = taskHasManagedRubricGraders(trialTask);
+    assertTrialGraderFunding(run, trial, trialBilling, options);
+    let managedProvider: RubricJudgeProvider | undefined;
+    let judgeOptions: JudgeOptions | undefined;
+    if (needsManagedGrader) {
+      if (!options.managedGrader || !options.billing) {
+        throw new TargetExecutionError(
+          !options.managedGrader ? "grader_funding_unresolved" : "billing_unavailable",
+          !options.managedGrader
+            ? "Grader \"llm_rubric\" requires a configured Spectra managed grader provider"
+            : "Spectra managed grader requires the Billing service; refusing unmetered grading",
+        );
+      }
+      managedProvider = createManagedGraderProvider({
+        config: options.managedGrader,
+        store,
+        billing: options.billing,
+        markupBps: options.markupBps ?? spectraMarkupBps(),
+        tenantId: billingTenantId,
+        workspaceId: run.workspaceId,
+        runId: run.id,
+        trialId: trial.id,
+        keys: managedGraderKeysForTask(trialTask),
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        onBilling,
+      });
+      judgeOptions = { retries: 0, timeoutMs: options.managedGrader.timeoutMs };
+    }
     if (run.targetSnapshot.kind === "http-json") {
       // Mark before dispatch: an expired lease from here on becomes a manual
       // retry rather than an automatic duplicate external write.
@@ -385,16 +466,29 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
                 ...(options.resolveOtlpToken ? { issueOtlpToken: options.resolveOtlpToken } : {}),
                 ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
                 ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+                ...(managedProvider && trialTask
+                  ? { task: trialTask as unknown as Record<string, unknown>, rubricJudge: managedProvider }
+                  : {}),
+                ...(judgeOptions ? { judgeOptions } : {}),
                 timeoutMs: policy.timeoutMs,
               },
               async ({ targetSnapshot, executionAdapter, extraSecrets }) => {
                 const suite = hostedSuiteForRun(run);
-                const compiled = compileHostedPlan({
-                  suite,
-                  target: targetSnapshot as any,
-                  planId: `run:${run.id}:${trial.caseId}:1`,
-                  now: run.startedAt ?? run.createdAt,
-                });
+                const planId = `run:${run.id}:${trial.caseId}:1`;
+                const compiled = managedProvider
+                  ? compileCanonicalHostedPlan({
+                      run,
+                      targetSnapshot,
+                      planId,
+                      now: run.startedAt ?? run.createdAt,
+                      managedGrader: true,
+                    })
+                  : compileHostedPlan({
+                      suite,
+                      target: targetSnapshot as any,
+                      planId,
+                      now: run.startedAt ?? run.createdAt,
+                    });
                 compiledForEnvironment = compiled;
                 if (!compiled.ok || !compiled.plan) {
                   throw new TargetExecutionError(
@@ -411,6 +505,8 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
                   },
                   credentials: { async resolve() { return null; } },
                   execution: executionAdapter,
+                  ...(managedProvider ? { rubricJudge: managedProvider } : {}),
+                  ...(judgeOptions ? { judgeOptions } : {}),
                 };
                 return await executeHostedTrial(runtime, {
                   plan: compiled.plan,
@@ -492,6 +588,10 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
             trial,
             config: run.targetSnapshot.config as import("./types.js").RuntimeCliTargetConfig,
             policy,
+            ...(managedProvider && trialTask
+              ? { task: trialTask as unknown as Record<string, unknown>, rubricJudge: managedProvider }
+              : {}),
+            ...(judgeOptions ? { judgeOptions } : {}),
           });
           return { result: value, reportedCostUsd: hostedTrialOutcome(value.trial).costUsd };
         },
@@ -546,6 +646,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           checkedAt: new Date().toISOString(),
           resolveConnection: options.resolveConnection,
           ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as typeof fetch } : {}),
+          managedGrader: Boolean(options.managedGrader),
         });
         await store.setRunExecutionRecheck(run.workspaceId, run.id, recheck);
         if (recheck.status !== "ready") {
@@ -639,6 +740,10 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
         planId,
         now: run.startedAt ?? run.createdAt,
         taskId: trial.caseId,
+        capabilities: {
+          ...NATIVE_AGENT_SERVER_CAPABILITIES,
+          ...(options.managedGrader ? { judge: true } : {}),
+        },
       });
       if (!compiled.ok || !compiled.plan) {
         throw new TargetExecutionError(
@@ -676,6 +781,8 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
             trial: 1,
             now: () => new Date().toISOString(),
             extraSecrets: [nexusSecret],
+            ...(managedProvider ? { rubricJudge: managedProvider } : {}),
+            ...(judgeOptions ? { judgeOptions } : {}),
           });
           return {
             result: value,
@@ -716,12 +823,21 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     }
     const secret = await resolveTargetSecret(run, options);
     const suite = hostedSuiteForRun(run);
-    const compiled = compileHostedPlan({
-      suite,
-      target: run.targetSnapshot as any,
-      planId: `run:${run.id}:${trial.caseId}:1`,
-      now: run.startedAt ?? run.createdAt,
-    });
+    const planId = `run:${run.id}:${trial.caseId}:1`;
+    const compiled = managedProvider
+      ? compileCanonicalHostedPlan({
+          run,
+          targetSnapshot: run.targetSnapshot,
+          planId,
+          now: run.startedAt ?? run.createdAt,
+          managedGrader: true,
+        })
+      : compileHostedPlan({
+          suite,
+          target: run.targetSnapshot as any,
+          planId,
+          now: run.startedAt ?? run.createdAt,
+        });
     if (!compiled.ok || !compiled.plan) {
       throw new TargetExecutionError(
         "worker_error",
@@ -744,6 +860,8 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           return null;
         },
       },
+      ...(managedProvider ? { rubricJudge: managedProvider } : {}),
+      ...(judgeOptions ? { judgeOptions } : {}),
     };
     const extraSecrets = [secret].filter((value): value is string => typeof value === "string" && value.length > 0);
     const httpCredentialSource = run.targetSnapshot.kind === "http-json" && (run.targetSnapshot.config as HttpTargetConfig).secretRef
@@ -753,6 +871,9 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       kind: run.targetSnapshot.kind,
       credentialSource: httpCredentialSource,
     });
+    if (managedProvider && run.targetSnapshot.kind !== "http-json") {
+      await store.markDispatchAttempted(trial.id, workerId);
+    }
     const { result: canonical } = await chargeTrialWithWallet({
       store,
       billing: options.billing ?? null,
