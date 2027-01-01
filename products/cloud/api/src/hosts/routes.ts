@@ -22,6 +22,11 @@ import {
 import { publicHost, type PublicCloudHost } from "./public.js";
 import type { CloudTokenAuthority } from "../pairing/tokens.js";
 import { agentServerRequest, liveWorkspace, liveWorkspaceWithRole, requireActivePairedHost, revokeRemotePairing } from "../pairing/delegation.js";
+import type { CloudBillingClient } from "../billing/client.js";
+import {
+  provisionManagedSearchOnHost,
+  revokeManagedSearchOnHost,
+} from "../search/managed.js";
 
 function headerValue(request: FastifyRequest, name: string): string | null {
   const value = request.headers[name];
@@ -102,9 +107,10 @@ export function registerHostRoutes(
     principalFor: PrincipalResolver;
     fetchImpl: FetchLike;
     tokens: CloudTokenAuthority;
+    billing?: CloudBillingClient | null;
   },
 ): void {
-  const { store, principalFor, fetchImpl, tokens } = options;
+  const { config, store, principalFor, fetchImpl, tokens, billing } = options;
 
   const visibleHost = async (
     workspaceId: string,
@@ -407,6 +413,48 @@ export function registerHostRoutes(
       });
       reply.code(200);
       return { ok: true, ...(remoteRevoked !== undefined ? { remoteRevoked } : {}) };
+    },
+  );
+
+  app.post(
+    "/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search",
+    async (request) => {
+      const account = await principalFor(request);
+      const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
+      const workspace = await liveWorkspaceWithRole(store, account.id, workspaceId, ["owner", "admin"]);
+      const host = await visibleHost(workspaceId, hostId, account.id, requestDeviceId(request));
+      return await provisionManagedSearchOnHost({
+        config,
+        store,
+        tokens,
+        fetchImpl,
+        billing,
+        account,
+        workspace,
+        workspaceId,
+        host,
+        mode: "rotate",
+      });
+    },
+  );
+
+  app.delete(
+    "/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search",
+    async (request) => {
+      const account = await principalFor(request);
+      const { workspaceId, hostId } = request.params as { workspaceId: string; hostId: string };
+      const workspace = await liveWorkspaceWithRole(store, account.id, workspaceId, ["owner", "admin"]);
+      const host = await visibleHost(workspaceId, hostId, account.id, requestDeviceId(request));
+      return await revokeManagedSearchOnHost({
+        config,
+        store,
+        tokens,
+        fetchImpl,
+        account,
+        workspace,
+        workspaceId,
+        host,
+      });
     },
   );
 

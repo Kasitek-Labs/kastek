@@ -56,7 +56,9 @@ membership. Grant/revoke/policy mutations require workspace `owner` or `admin`.
 | `PUT` | `/api/v1/workspaces/:workspaceId/inference/policy` | Enable/disable workspace entitlement or set bounded limit overrides. |
 | `GET` | `/v1/inference/models` | Catalogue authenticated by grant Bearer token: free models first, then allowlisted free-credit and paid models with tier, availability and customer pricing, plus versioned route `constraints`. |
 | `POST` | `/v1/inference/chat/completions` | OpenAI-compatible inference proxy authenticated by grant Bearer token. Free, free-credit and paid tiers use separate upstream keys and credit reservations. |
-| `POST` | `/v1/search` | Managed web search authenticated by the same workspace grant token. Requires the `agents.feature.web_search` plan feature and reserves/settles credits on `agent_web_search_cost`. |
+| `POST` | `/v1/search` | Managed web search authenticated by the same workspace grant token. Requires the `agents.feature.web_search` plan feature, paid/grace access and the `limit.web_search_monthly` quota, and reserves/settles credits on `agent_web_search_cost`. |
+| `POST` | `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` | Provision or rotate managed search on a proxy-paired Agent Server using a scoped workspace grant. Preserves explicit BYOK selection and never returns the grant token. |
+| `DELETE` | `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` | Revoke host managed-search grants and remove the remote credential when reachable, preserving BYOK credentials. |
 | `GET` | `/api/v1/workspaces/:workspaceId/billing/overview` | Workspace billing snapshot, wallet split, usage breakdown, plans, credit packs, invoices and ledger (billing must be configured). |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/subscription` | Owner/admin creates a Paystack subscription checkout for a plan. |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/credit-pack` | Owner/admin creates a one-time Paystack credit pack checkout. |
@@ -230,14 +232,41 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
   `x-kasitek-reserved-micro-usd`.
 - **Managed web search.** `POST /v1/search` accepts
   `{ query, maxResults?, allowedDomains?, blockedDomains?, safeSearch? }` with
-  the workspace grant token. It requires `agents.feature.web_search`, checks
-  the monthly `web_search` meter limit, reserves
+  the same workspace grant token as inference. It requires the
+  `agents.feature.web_search` feature and a paid plan in `active`, `trialing`
+  or `grace` access (paid features stay available during the seven-day grace
+  period while wallet funds, monthly counts and caps remain enforced; expired
+  or read-only access loses managed search). The monthly limit is read from
+  the catalog key `limit.web_search_monthly`: `null` means unlimited, `0`
+  explicitly denies every search, and a positive value denies once the
+  `web_search` meter usage reaches the limit. It reserves
   `ceil(baseCostMicroUsd * (10000 + markupBps) / 10000)`, calls the configured
   provider (`tavily`, `brave` or `exa`) at its fixed endpoint, filters
-  allowed/blocked domains, and settles `agent_web_search_cost` plus a zero-cost
-  `web_search` count event. Upstream errors, redirects and timeouts release
-  the reservation. Responses include `x-kasitek-cost-micro-usd` and
-  `x-kasitek-search-provider`.
+  allowed/blocked domains, and settles `agent_web_search_cost` plus a
+  zero-cost `web_search` count event. Upstream errors, redirects and timeouts
+  release the reservation. Responses include `x-kasitek-cost-micro-usd` and
+  `x-kasitek-search-provider`. The workspace grant is bound server-side to its
+  workspace; workspace headers are ignored. Atomic shared monthly count
+  admission remains part of the shared admission work (2.6/5.3), not a second
+  Cloud counter store.
+- **Managed web search provisioning.** Cloud stores only the upstream
+  Tavily/Brave/Exa key and exposes `search: { configured, endpoint }` in
+  `GET /api/v1/workspaces/:workspaceId/inference`. A paired Agent Server opts
+  in with `KASITEK_SEARCH_URL=<CLOUD_PUBLIC_URL>/v1/search` and advertises
+  `webSearch.managedSearch` in `/v1/capabilities`. On proxy pairing Cloud
+  best-effort provisions the Agent Server's `remote` search provider with a
+  scoped workspace grant (label `Nexus search · <hostId>`) when the workspace
+  is eligible and the host ceiling includes `web_search:manage`. Explicit
+  routes `POST` and `DELETE`
+  `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` provision or
+  rotate (revoking the previous host search grant after the Agent Server
+  accepts the new credential) and revoke (revoking grants and removing the
+  remote credential while preserving BYOK rows). Direct paired hosts are
+  provisioned by hosted Nexus through the paired transport. Existing BYOK
+  search credentials and explicit provider selections are never overwritten;
+  the browser flow also skips when a BYOK key or managed credential already
+  exists. The upstream provider key never leaves Cloud, is never returned to
+  browsers, and is never stored on the Agent Server.
 - **BYOK.** Provider connections that store customer API keys never touch the
   workspace AI wallet.
 - **Workspace billing UI.** The Cloud web **Billing & usage** page shows plan,
@@ -388,6 +417,17 @@ prompts or paid OpenRouter calls are made.
   endpoint, free model listing, default and explicit free model selection,
   BYOK/default isolation, streaming tool calls, cancellation, redacted errors
   and preflight checks.
+- Agent Server `test/managed-web-search.test.ts`: `KASITEK_SEARCH_URL`
+  validation, advertised capability, fixed endpoint restrictions, grant-backed
+  search execution, rotation, revocation, BYOK preservation and tampered
+  destination rejection; `test/nexus-pairing.test.ts` covers a paired manager
+  search journey.
+- Cloud `tests/managed-billing.test.ts`: paid/grace access, expired denial,
+  exact `limit.web_search_monthly` zero/null/positive quota semantics, grant
+  tenant binding and revocation. `tests/managed-search.test.ts` covers host
+  provisioning, rotation, BYOK preservation, auto-provisioning and revocation.
+  `tests/managed-search.e2e.test.ts` (with `CLOUD_SEARCH_E2E_DATABASE_URL`)
+  runs a real paired Cloud and Agent Server against scripted provider fixtures.
 - `products/cloud/web/tests/platform-inference.test.ts`: UI status, error,
   quota and cancellation labels.
 - `products/cloud/api/tests/managed-billing.test.ts` and

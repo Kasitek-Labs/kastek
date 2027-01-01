@@ -346,3 +346,44 @@ test("built-in web tools expose the same management entry whether configured or 
   assert.doesNotMatch(allowed, /aria-label="Manage Calculator"/);
   assert.doesNotMatch(render(false), /aria-label="Manage Web/);
 });
+
+const MANAGED_STATE: WebSearchState = {
+  provider: "remote",
+  enabled: true,
+  providers: [
+    { id: "tavily", name: "Tavily", hasApiKey: false },
+    { id: "remote", name: "Nexus Search", hasApiKey: true, managed: true },
+  ],
+};
+
+test("managed web search card and editor require no provider key entry", () => {
+  const html = renderWithDesign(createElement(WebSearchView, baseProps(MANAGED_STATE)));
+  assert.match(html, /Nexus Search/);
+  assert.match(html, /Managed by KasiTek/);
+  assert.match(html, /Workspace grant/);
+  assert.doesNotMatch(html, /API key saved/);
+  assert.doesNotMatch(html, /Replace key/);
+
+  const props = baseProps(MANAGED_STATE, { modalMode: "edit" });
+  const modal = renderWithDesign(
+    createElement(WebSearchModalBody, {
+      mode: "edit",
+      webSearch: props.webSearch,
+      draft: props.draft,
+      busy: null,
+      error: null,
+      status: "",
+      onClose: NOOP,
+      onProviderChange: NOOP,
+      onEnabledChange: NOOP,
+      onApiKeyChange: NOOP,
+      onStartReplaceKey: NOOP,
+      onSave: NOOP,
+      onTest: NOOP,
+    }),
+  );
+  assert.match(modal, /Managed by KasiTek/);
+  assert.match(modal, /Save changes/);
+  assert.doesNotMatch(modal, /id="web-search-api-key"/);
+  assert.doesNotMatch(modal, /Replace key/);
+});

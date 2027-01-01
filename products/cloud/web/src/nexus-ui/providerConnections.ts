@@ -156,6 +156,10 @@ export interface ProviderCapabilitiesState {
   canManage: boolean;
   localEndpointsApproved: boolean;
   managedInference?: { configured: boolean; presetId: string; model: string };
+  webSearch?: {
+    canManage: boolean;
+    managedSearch: { configured: boolean; provider: string };
+  };
   error?: string;
 }
 
@@ -241,9 +245,14 @@ export async function fetchProviderCapabilities(signal?: AbortSignal): Promise<P
       localEndpointsApproved?: boolean;
       managedInference?: { configured?: boolean; presetId?: string; model?: string };
     };
+    webSearch?: {
+      canManage?: boolean;
+      managedSearch?: { configured?: boolean; provider?: string };
+    };
   }>("GET", "/v1/capabilities", undefined, { signal });
   const supported = payload.providerConnections?.supported === true;
   const managed = payload.providerConnections?.managedInference;
+  const webSearch = payload.webSearch;
   return {
     supported,
     catalogue: payload.providerCatalogue ?? null,
@@ -255,6 +264,17 @@ export async function fetchProviderCapabilities(signal?: AbortSignal): Promise<P
             configured: managed.configured === true,
             presetId: managed.presetId ?? "kasitek-auto",
             model: managed.model ?? "openrouter/free",
+          },
+        }
+      : {}),
+    ...(webSearch
+      ? {
+          webSearch: {
+            canManage: webSearch.canManage === true,
+            managedSearch: {
+              configured: webSearch.managedSearch?.configured === true,
+              provider: webSearch.managedSearch?.provider ?? "remote",
+            },
           },
         }
       : {}),

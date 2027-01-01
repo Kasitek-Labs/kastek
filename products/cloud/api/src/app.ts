@@ -107,17 +107,17 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
     done(null, body);
   });
 
-  registerHostRoutes(app, { config, store, principalFor, fetchImpl, tokens });
-  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl, tokens });
-  registerNexusPairingRoutes(app, { config, store, principalFor, fetchImpl, tokens });
-  registerNexusEnrollmentRoutes(app, { config, store, principalFor, fetchImpl, tokens });
-  registerDeploymentRoutes(app, { store, principalFor });
-  registerEntitlementRoutes(app, { config, store, principalFor });
-  registerUsageRoutes(app, { store, principalFor });
   const billing =
     options.billingClient === undefined
       ? createCloudBillingClient(config)
       : options.billingClient;
+  registerHostRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
+  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl, tokens });
+  registerNexusPairingRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
+  registerNexusEnrollmentRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
+  registerDeploymentRoutes(app, { store, principalFor });
+  registerEntitlementRoutes(app, { config, store, principalFor });
+  registerUsageRoutes(app, { store, principalFor });
   registerBillingRoutes(app, { config, store, principalFor, billing });
   registerInferenceRoutes(app, { config, store, principalFor, fetchImpl, billing });
   registerSearchRoutes(app, { config, store, fetchImpl, billing });

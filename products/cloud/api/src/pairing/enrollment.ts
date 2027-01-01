@@ -39,6 +39,8 @@ import {
   type CloudTokenAuthority,
 } from "./tokens.js";
 import { liveWorkspaceWithRole } from "./delegation.js";
+import type { CloudBillingClient } from "../billing/client.js";
+import { autoProvisionManagedSearchOnHost } from "../search/managed.js";
 
 export const ENROLLMENT_PROTOCOL_VERSION = "1.0";
 export const ENROLLMENT_TOKEN_TTL_SECONDS = 300;
@@ -812,9 +814,10 @@ export function registerNexusEnrollmentRoutes(
     principalFor: PrincipalResolver;
     fetchImpl: FetchLike;
     tokens: CloudTokenAuthority;
+    billing?: CloudBillingClient | null;
   },
 ): void {
-  const { config, store, principalFor, fetchImpl, tokens } = options;
+  const { config, store, principalFor, fetchImpl, tokens, billing } = options;
 
   async function consumeProof(request: FastifyRequest) {
     const proof = await tokens.verifyBrowserDpopProof(dpopHeader(request), {
@@ -1391,6 +1394,17 @@ export function registerNexusEnrollmentRoutes(
         pairingId: checked.pairingId,
         effectivePermissions: receipt.permissions,
       },
+    });
+    await autoProvisionManagedSearchOnHost({
+      config,
+      store,
+      tokens,
+      fetchImpl,
+      billing,
+      account,
+      workspace,
+      workspaceId,
+      host: upserted.host,
     });
     return {
       mode: "proxy" as const,
