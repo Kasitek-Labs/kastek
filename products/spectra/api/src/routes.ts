@@ -63,11 +63,12 @@ import {
   compensateSpectraSeatAdmission,
   enqueueSpectraInvitationAdmission,
   enqueueSpectraInvitationRelease,
-  enqueueSpectraMemberAdmission,
   enqueueSpectraMemberRelease,
   ensureSpectraOwnerSeat,
+  filterSpectraAdmittedWorkspaces,
   processSpectraSeatOutbox,
   reconcileSpectraSeats,
+  rollbackSpectraAcceptedInvitation,
   settleSpectraSeatAdmission,
   spectraInvitationRef,
   spectraMembershipBillingClient,
@@ -344,7 +345,11 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   app.get("/api/session", async (request) => {
     const account = await principalFor(request);
     await ensurePersonalSeat(account);
-    const workspaces = await store.listWorkspaces(account.id);
+    const workspaces = await filterSpectraAdmittedWorkspaces(
+      store,
+      account.id,
+      await store.listWorkspaces(account.id),
+    );
     return { account, workspaces, authMode: "ory" };
   });
 
@@ -352,7 +357,13 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
   app.get("/api/workspaces", async (request) => {
     const account = await principalFor(request);
     await ensurePersonalSeat(account);
-    return { workspaces: await store.listWorkspaces(account.id) };
+    return {
+      workspaces: await filterSpectraAdmittedWorkspaces(
+        store,
+        account.id,
+        await store.listWorkspaces(account.id),
+      ),
+    };
   });
 
   app.post("/api/workspaces", async (request, reply) => {
@@ -477,26 +488,41 @@ export function registerSpectraRoutes(app: FastifyInstance, options: SpectraAppO
       throw forbidden("This invitation was issued for a different email address");
     }
     const managed = spectraMembershipBillingClient() !== null;
-    const priorRole = await store.getMembership(invitation.workspaceId, account.id);
     const tenantId = managed ? await store.getBillingTenantId(invitation.workspaceId) : invitation.workspaceId;
     const memberRef = spectraMembershipRef(invitation.workspaceId, account.id);
-    const accepted = await store.acceptInvitation(invitation.id, account.id);
-    if (!accepted) throw conflict("INVITATION_NOT_ACCEPTABLE", "Invitation has expired or was already accepted");
-    if (managed && !priorRole) {
-      await enqueueSpectraMemberAdmission(store, {
-        workspaceId: invitation.workspaceId,
+    let accepted: { accepted: boolean; priorRole: WorkspaceRole | null };
+    if (managed) {
+      accepted = await store.acceptInvitationWithSeat({
+        invitationId: invitation.id,
         accountId: account.id,
+        workspaceId: invitation.workspaceId,
+        tenantId,
+        membershipRef: memberRef,
         role: invitation.role,
-        status: "active",
         metadata: { invitationId: invitation.id },
       });
+    } else {
+      const priorRole = await store.getMembership(invitation.workspaceId, account.id);
+      accepted = {
+        accepted: await store.acceptInvitation(invitation.id, account.id),
+        priorRole,
+      };
+    }
+    if (!accepted.accepted) throw conflict("INVITATION_NOT_ACCEPTABLE", "Invitation has expired or was already accepted");
+    if (managed && !accepted.priorRole) {
       const outcome = await settleSpectraSeatAdmission(store, tenantId, memberRef);
       if (outcome.state !== "admitted" && outcome.state !== "noop") {
-        await store.rollbackAcceptedInvitation(invitation.id, account.id).catch(() => false);
-        await store.removeMember(invitation.workspaceId, account.id).catch(() => false);
-        if (outcome.state === "limit_exceeded")
-          await cancelSpectraSeatAdmission(store, tenantId, memberRef, "admission_rejected").catch(() => undefined);
-        else await compensateSpectraSeatAdmission(store, tenantId, memberRef, "admission_failed").catch(() => undefined);
+        await rollbackSpectraAcceptedInvitation(store, {
+          invitationId: invitation.id,
+          accountId: account.id,
+          workspaceId: invitation.workspaceId,
+          tenantId,
+          membershipRef: memberRef,
+          reason:
+            outcome.state === "limit_exceeded"
+              ? "admission_rejected"
+              : "admission_failed",
+        }).catch(() => undefined);
         spectraSeatFailure(outcome);
       }
     }

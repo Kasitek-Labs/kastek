@@ -81,6 +81,25 @@ export interface SeatOutboxRecord {
   updatedAt: string;
 }
 
+export interface AcceptInvitationWithSeatInput {
+  invitationId: string;
+  accountId: string;
+  workspaceId: string;
+  tenantId: string;
+  membershipRef: string;
+  role: WorkspaceRole;
+  metadata?: Record<string, unknown>;
+}
+
+export interface RollbackAcceptedInvitationSeatInput {
+  invitationId: string;
+  accountId: string;
+  workspaceId: string;
+  tenantId: string;
+  membershipRef: string;
+  reason: string;
+}
+
 export interface CoreMembershipInput {
   orgId: string;
   name: string;
@@ -146,11 +165,25 @@ export interface SpectraStore {
   listInvitations(workspaceId: string): Promise<InvitationRecord[]>;
   getInvitationByTokenHash(tokenHash: string): Promise<InvitationRecord | null>;
   acceptInvitation(invitationId: string, accountId: string): Promise<boolean>;
+  /** Atomically accept a local invitation, add the member and enqueue its managed seat admission. */
+  acceptInvitationWithSeat(
+    input: AcceptInvitationWithSeatInput,
+  ): Promise<{ accepted: boolean; priorRole: WorkspaceRole | null }>;
   revokeInvitation(workspaceId: string, invitationId: string): Promise<boolean>;
   listExpiredInvitations(limit?: number): Promise<InvitationRecord[]>;
   rollbackAcceptedInvitation(invitationId: string, accountId: string): Promise<boolean>;
+  /** Atomically restore an accepted invitation/member and convert its member seat intent to release. */
+  rollbackAcceptedInvitationSeat(
+    input: RollbackAcceptedInvitationSeatInput,
+  ): Promise<SeatOutboxRecord | null>;
   deleteWorkspace(workspaceId: string): Promise<boolean>;
   enqueueSeatOutbox(input: SeatOutboxInput): Promise<void>;
+  /** Serialize remote seat operations for one membership reference across workers. */
+  withSeatOutboxLock<T>(
+    tenantId: string,
+    membershipRef: string,
+    run: () => Promise<T>,
+  ): Promise<T>;
   getSeatOutbox(tenantId: string, membershipRef: string): Promise<SeatOutboxRecord | null>;
   listPendingSeatOutbox(limit?: number): Promise<SeatOutboxRecord[]>;
   markSeatOutboxDelivered(id: string, revision: number): Promise<void>;

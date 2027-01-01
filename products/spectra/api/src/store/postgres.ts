@@ -47,11 +47,13 @@ import type {
 } from "../types.js";
 import { DEFAULT_RUN_CONCURRENCY, MAX_RUN_CONCURRENCY, MIN_RUN_CONCURRENCY } from "../types.js";
 import type {
+  AcceptInvitationWithSeatInput,
   ClaimServerEnrollmentInput,
   ClaimServerEnrollmentResult,
   CoreMembershipInput,
   CreateArtifactInput,
   CreateInvitationInput,
+  RollbackAcceptedInvitationSeatInput,
   SeatOutboxInput,
   SeatOutboxRecord,
   SpectraStore,
@@ -157,6 +159,47 @@ function mapSeatOutbox(row: Row): SeatOutboxRecord {
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
+}
+
+async function upsertSeatOutboxRow(
+  db: Pool | PoolClient,
+  input: SeatOutboxInput,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO spectra.membership_seat_outbox(
+       id, workspace_id, tenant_id, membership_ref, action, status, role,
+       source_type, source_id, reason, metadata, revision, attempts,
+       next_attempt_at, created_at, updated_at
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1,0,now(),now(),now())
+     ON CONFLICT (tenant_id, membership_ref) DO UPDATE SET
+       workspace_id=EXCLUDED.workspace_id,
+       action=EXCLUDED.action,
+       status=EXCLUDED.status,
+       role=EXCLUDED.role,
+       source_type=EXCLUDED.source_type,
+       source_id=EXCLUDED.source_id,
+       reason=EXCLUDED.reason,
+       metadata=EXCLUDED.metadata,
+       revision=spectra.membership_seat_outbox.revision+1,
+       attempts=0,
+       next_attempt_at=now(),
+       delivered_at=NULL,
+       last_error=NULL,
+       updated_at=now()`,
+    [
+      randomUUID(),
+      input.workspaceId,
+      input.tenantId,
+      input.membershipRef,
+      input.action,
+      input.status,
+      input.role ?? null,
+      input.sourceType,
+      input.sourceId,
+      input.reason ?? null,
+      JSON.stringify(input.metadata ?? {}),
+    ],
+  );
 }
 
 function mapRun(row: Row): RunRecord {
@@ -859,47 +902,200 @@ export class PostgresSpectraStore implements SpectraStore {
     return (result.rowCount ?? 0) > 0;
   }
 
+  async acceptInvitationWithSeat(
+    input: AcceptInvitationWithSeatInput,
+  ): Promise<{ accepted: boolean; priorRole: WorkspaceRole | null }> {
+    return transaction(this.pool, async (client) => {
+      const invitation = (
+        await client.query<Row>(
+          "SELECT * FROM spectra.workspace_invitations WHERE id = $1 FOR UPDATE",
+          [input.invitationId],
+        )
+      ).rows[0];
+      if (
+        !invitation ||
+        invitation.workspace_id !== input.workspaceId ||
+        invitation.accepted_at ||
+        new Date(invitation.expires_at).getTime() <= Date.now()
+      )
+        return { accepted: false, priorRole: null };
+      const account = (
+        await client.query<Row>("SELECT email FROM spectra.accounts WHERE id = $1", [
+          input.accountId,
+        ])
+      ).rows[0];
+      if (
+        !account ||
+        String(account.email).toLowerCase() !==
+          String(invitation.email).toLowerCase()
+      )
+        return { accepted: false, priorRole: null };
+      const prior = (
+        await client.query<Row>(
+          `SELECT role FROM spectra.workspace_members
+            WHERE workspace_id=$1 AND account_id=$2 FOR UPDATE`,
+          [input.workspaceId, input.accountId],
+        )
+      ).rows[0];
+      const priorRole = prior ? (prior.role as WorkspaceRole) : null;
+      await client.query(
+        "UPDATE spectra.workspace_invitations SET accepted_at = now(), accepted_by = $2 WHERE id = $1",
+        [input.invitationId, input.accountId],
+      );
+      await client.query(
+        `INSERT INTO spectra.workspace_members (workspace_id, account_id, role)
+         VALUES ($1, $2, $3) ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = EXCLUDED.role`,
+        [input.workspaceId, input.accountId, invitation.role],
+      );
+      if (!priorRole) {
+        await upsertSeatOutboxRow(client, {
+          workspaceId: input.workspaceId,
+          tenantId: input.tenantId,
+          membershipRef: input.membershipRef,
+          action: "admit",
+          status: "active",
+          role: input.role,
+          sourceType: "member",
+          sourceId: input.accountId,
+          metadata: {
+            workspaceId: input.workspaceId,
+            accountId: input.accountId,
+            invitationId: input.invitationId,
+            ...(input.metadata ?? {}),
+          },
+        });
+      }
+      return { accepted: true, priorRole };
+    });
+  }
+
+  async rollbackAcceptedInvitationSeat(
+    input: RollbackAcceptedInvitationSeatInput,
+  ): Promise<SeatOutboxRecord | null> {
+    return transaction(this.pool, async (client) => {
+      const invitation = (
+        await client.query<Row>(
+          `SELECT * FROM spectra.workspace_invitations
+            WHERE id=$1 AND workspace_id=$2 FOR UPDATE`,
+          [input.invitationId, input.workspaceId],
+        )
+      ).rows[0];
+      if (
+        !invitation ||
+        invitation.accepted_by !== input.accountId ||
+        !invitation.accepted_at
+      )
+        return null;
+      await client.query(
+        `UPDATE spectra.workspace_invitations
+            SET accepted_at=NULL, accepted_by=NULL
+          WHERE id=$1`,
+        [input.invitationId],
+      );
+      await client.query(
+        `DELETE FROM spectra.workspace_members
+          WHERE workspace_id=$1 AND account_id=$2`,
+        [input.workspaceId, input.accountId],
+      );
+      const invitationRef = `spectra:invitation:${input.invitationId}`;
+      const existingInvitation = (
+        await client.query<Row>(
+          `SELECT * FROM spectra.membership_seat_outbox
+            WHERE tenant_id=$1 AND membership_ref=$2 FOR UPDATE`,
+          [input.tenantId, invitationRef],
+        )
+      ).rows[0];
+      if (!existingInvitation) {
+        await upsertSeatOutboxRow(client, {
+          workspaceId: input.workspaceId,
+          tenantId: input.tenantId,
+          membershipRef: invitationRef,
+          action: "admit",
+          status: "pending",
+          role: invitation.role,
+          sourceType: "invitation",
+          sourceId: input.invitationId,
+          metadata: {
+            workspaceId: input.workspaceId,
+            invitationId: input.invitationId,
+          },
+        });
+      } else if (
+        !(
+          existingInvitation.action === "admit" &&
+          existingInvitation.status === "pending" &&
+          existingInvitation.delivered_at === null
+        )
+      ) {
+        await client.query(
+          `UPDATE spectra.membership_seat_outbox
+              SET action='admit', status='pending',
+                  role=COALESCE(role,$3), reason=NULL, revision=revision+1,
+                  attempts=0, next_attempt_at=now(), delivered_at=NULL,
+                  last_error=NULL, updated_at=now()
+            WHERE id=$1 AND revision=$2`,
+          [
+            existingInvitation.id,
+            existingInvitation.revision,
+            invitation.role,
+          ],
+        );
+      }
+      const memberOutbox = (
+        await client.query<Row>(
+          `SELECT * FROM spectra.membership_seat_outbox
+            WHERE tenant_id=$1 AND membership_ref=$2 FOR UPDATE`,
+          [input.tenantId, input.membershipRef],
+        )
+      ).rows[0];
+      if (
+        !memberOutbox ||
+        memberOutbox.action !== "admit" ||
+        memberOutbox.metadata?.invitationId !== input.invitationId
+      )
+        return null;
+      const converted = (
+        await client.query<Row>(
+          `UPDATE spectra.membership_seat_outbox
+              SET action='release', reason=$3, revision=revision+1,
+                  attempts=0, next_attempt_at=now(), delivered_at=NULL,
+                  last_error=NULL, updated_at=now()
+            WHERE id=$1 AND revision=$2
+            RETURNING *`,
+          [memberOutbox.id, memberOutbox.revision, input.reason],
+        )
+      ).rows[0];
+      return converted ? mapSeatOutbox(converted) : null;
+    });
+  }
+
   async deleteWorkspace(workspaceId: string): Promise<boolean> {
     const result = await this.pool.query("DELETE FROM spectra.workspaces WHERE id = $1", [workspaceId]);
     return (result.rowCount ?? 0) > 0;
   }
 
   async enqueueSeatOutbox(input: SeatOutboxInput): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO spectra.membership_seat_outbox(
-         id, workspace_id, tenant_id, membership_ref, action, status, role,
-         source_type, source_id, reason, metadata, revision, attempts,
-         next_attempt_at, created_at, updated_at
-       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1,0,now(),now(),now())
-       ON CONFLICT (tenant_id, membership_ref) DO UPDATE SET
-         workspace_id=EXCLUDED.workspace_id,
-         action=EXCLUDED.action,
-         status=EXCLUDED.status,
-         role=EXCLUDED.role,
-         source_type=EXCLUDED.source_type,
-         source_id=EXCLUDED.source_id,
-         reason=EXCLUDED.reason,
-         metadata=EXCLUDED.metadata,
-         revision=spectra.membership_seat_outbox.revision+1,
-         attempts=0,
-         next_attempt_at=now(),
-         delivered_at=NULL,
-         last_error=NULL,
-         updated_at=now()`,
-      [
-        randomUUID(),
-        input.workspaceId,
-        input.tenantId,
-        input.membershipRef,
-        input.action,
-        input.status,
-        input.role ?? null,
-        input.sourceType,
-        input.sourceId,
-        input.reason ?? null,
-        JSON.stringify(input.metadata ?? {}),
-      ],
-    );
+    await upsertSeatOutboxRow(this.pool, input);
+  }
+
+  async withSeatOutboxLock<T>(
+    tenantId: string,
+    membershipRef: string,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    const key = `spectra-seat:${tenantId}:${membershipRef}`;
+    try {
+      await client.query("SELECT pg_advisory_lock(hashtextextended($1,0))", [
+        key,
+      ]);
+      return await run();
+    } finally {
+      await client
+        .query("SELECT pg_advisory_unlock(hashtextextended($1,0))", [key])
+        .catch(() => undefined);
+      client.release();
+    }
   }
 
   async getSeatOutbox(tenantId: string, membershipRef: string): Promise<SeatOutboxRecord | null> {
@@ -972,7 +1168,8 @@ export class PostgresSpectraStore implements SpectraStore {
     await this.pool.query(
       `UPDATE spectra.membership_seat_outbox
           SET action='release', reason=$3, revision=revision+1,
-              delivered_at=now(), last_error=$3, updated_at=now()
+              attempts=0, next_attempt_at=now(), delivered_at=NULL,
+              last_error=NULL, updated_at=now()
         WHERE id=$1 AND revision=$2 AND delivered_at IS NULL`,
       [id, revision, reason],
     );
@@ -1784,12 +1981,13 @@ export class PostgresSpectraStore implements SpectraStore {
               SET status = 'settlement_pending', billed_micro_usd = $2::bigint,
                   actual_base_micro_usd = COALESCE($3::bigint, actual_base_micro_usd),
                   metadata = metadata || $4::jsonb, updated_at = now(), next_attempt_at = now()
-            WHERE reference = $1 RETURNING *`,
+            WHERE reference = $1 AND status = 'in_flight' RETURNING *`,
           [reference, input.billedMicroUsd, input.actualBaseMicroUsd ?? null, JSON.stringify(extra)],
         )
-      ).rows[0]!;
+      ).rows[0];
+      const finalRow = updated ?? (await client.query<Row>("SELECT * FROM spectra.billing_operations WHERE reference = $1", [reference])).rows[0]!;
       await this.refreshRunBillingTx(client, row.run_id);
-      return mapBillingOperation(updated);
+      return mapBillingOperation(finalRow);
     });
   }
 

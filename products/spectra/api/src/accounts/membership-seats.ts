@@ -3,8 +3,17 @@ import {
   BillingRequestError,
 } from "@kasitek-labs/server-support/billing-client";
 import { SpectraError, conflict, forbidden } from "../errors.js";
-import type { InvitationRecord, SpectraAccount, WorkspaceRole } from "../types.js";
-import type { SeatOutboxRecord, SpectraStore } from "../store/types.js";
+import type {
+  InvitationRecord,
+  SpectraAccount,
+  SpectraWorkspace,
+  WorkspaceRole,
+} from "../types.js";
+import type {
+  RollbackAcceptedInvitationSeatInput,
+  SeatOutboxRecord,
+  SpectraStore,
+} from "../store/types.js";
 
 interface SeatIdentity {
   issuer?: string | null;
@@ -31,6 +40,48 @@ export function spectraMembershipRef(workspaceId: string, accountId: string): st
 
 export function spectraInvitationRef(invitationId: string): string {
   return `spectra:invitation:${invitationId}`;
+}
+
+export async function spectraMemberSeatAdmitted(
+  store: SpectraStore,
+  workspaceId: string,
+  accountId: string,
+  client = spectraMembershipBillingClient(),
+): Promise<boolean> {
+  if (!client) return true;
+  const tenantId = await store.getBillingTenantId(workspaceId);
+  const row = await store.getSeatOutbox(
+    tenantId,
+    spectraMembershipRef(workspaceId, accountId),
+  );
+  if (!row) return true;
+  return (
+    row.action === "admit" &&
+    row.status === "active" &&
+    row.deliveredAt !== null
+  );
+}
+
+export async function filterSpectraAdmittedWorkspaces(
+  store: SpectraStore,
+  accountId: string,
+  workspaces: SpectraWorkspace[],
+  client = spectraMembershipBillingClient(),
+): Promise<SpectraWorkspace[]> {
+  if (!client) return workspaces;
+  const admitted: SpectraWorkspace[] = [];
+  for (const workspace of workspaces) {
+    if (
+      await spectraMemberSeatAdmitted(
+        store,
+        workspace.id,
+        accountId,
+        client,
+      )
+    )
+      admitted.push(workspace);
+  }
+  return admitted;
 }
 
 export function spectraSeatFailure(outcome: SpectraSeatSyncOutcome): never {
@@ -216,10 +267,56 @@ async function processSeatRow(
           status,
           role,
           metadata: row.metadata,
+          revision: row.revision,
         });
+        if (result.stale) return { state: "noop" };
         if (result.admitted) {
           await store.markSeatOutboxDelivered(row.id, row.revision);
           return { state: "admitted", replayed: result.replayed };
+        }
+        if (
+          row.sourceType === "member" &&
+          typeof row.metadata?.invitationId === "string" &&
+          row.metadata.invitationId.length > 0
+        ) {
+          const converted = await store.rollbackAcceptedInvitationSeat({
+            invitationId: row.metadata.invitationId,
+            accountId: row.sourceId,
+            workspaceId: row.workspaceId,
+            tenantId: row.tenantId,
+            membershipRef: row.membershipRef,
+            reason: "admission_rejected",
+          });
+          if (converted) {
+            try {
+              const releaseResult = await client.releaseSeat({
+                tenantId: converted.tenantId,
+                membershipRef: converted.membershipRef,
+                reason: converted.reason ?? "admission_rejected",
+                revision: converted.revision,
+              });
+              if (!releaseResult.stale)
+                await store.markSeatOutboxDelivered(
+                  converted.id,
+                  converted.revision,
+                );
+            } catch (error) {
+              const attempts = converted.attempts + 1;
+              const delaySeconds = Math.min(
+                300,
+                2 ** Math.min(attempts, 8),
+              );
+              await store.markSeatOutboxFailed(
+                converted.id,
+                converted.revision,
+                error instanceof Error
+                  ? error.message
+                  : "seat release failed",
+                delaySeconds,
+              );
+            }
+          }
+          return { state: "limit_exceeded", limit: result.limit, used: result.used };
         }
         await store.markSeatOutboxLimitExceeded(row.id, row.revision);
         return { state: "limit_exceeded", limit: result.limit, used: result.used };
@@ -241,7 +338,9 @@ async function processSeatRow(
       tenantId: row.tenantId,
       membershipRef: row.membershipRef,
       reason: row.reason ?? "released",
+      revision: row.revision,
     });
+    if (result.stale) return { state: "noop" };
     await store.markSeatOutboxDelivered(row.id, row.revision);
     return { state: "released", replayed: result.replayed, seatReleased: result.seatReleased };
   } catch (error) {
@@ -268,9 +367,40 @@ export async function settleSpectraSeatAdmission(
   client = spectraMembershipBillingClient(),
 ): Promise<SpectraSeatSyncOutcome> {
   if (!client) return { state: "noop" };
-  const row = await store.getSeatOutbox(tenantId, membershipRef);
-  if (!row || row.deliveredAt) return { state: "noop" };
-  return processSeatRow(store, client, row);
+  return store.withSeatOutboxLock(tenantId, membershipRef, async () => {
+    const row = await store.getSeatOutbox(tenantId, membershipRef);
+    if (!row || row.deliveredAt) return { state: "noop" };
+    return processSeatRow(store, client, row);
+  });
+}
+
+export async function rollbackSpectraAcceptedInvitation(
+  store: SpectraStore,
+  input: RollbackAcceptedInvitationSeatInput & {
+    client?: BillingClient | null;
+  },
+): Promise<void> {
+  const client =
+    input.client === undefined
+      ? spectraMembershipBillingClient()
+      : input.client;
+  await store.withSeatOutboxLock(
+    input.tenantId,
+    input.membershipRef,
+    async () => {
+      const row = await store.getSeatOutbox(
+        input.tenantId,
+        input.membershipRef,
+      );
+      if (row && row.action === "admit") {
+        const converted = await store.rollbackAcceptedInvitationSeat(input);
+        if (converted && client) await processSeatRow(store, client, converted);
+        return;
+      }
+      if (row && !row.deliveredAt && client)
+        await processSeatRow(store, client, row);
+    },
+  );
 }
 
 export async function compensateSpectraSeatAdmission(
@@ -281,11 +411,17 @@ export async function compensateSpectraSeatAdmission(
   client = spectraMembershipBillingClient(),
 ): Promise<void> {
   if (!client) return;
-  const row = await store.getSeatOutbox(tenantId, membershipRef);
-  if (!row) return;
-  const converted = await store.convertSeatOutboxToRelease(row.id, row.revision, reason);
-  if (!converted) return;
-  await processSeatRow(store, client, converted);
+  await store.withSeatOutboxLock(tenantId, membershipRef, async () => {
+    const row = await store.getSeatOutbox(tenantId, membershipRef);
+    if (!row) return;
+    if (row.action === "release" && row.deliveredAt) return;
+    const converted =
+      row.action === "admit"
+        ? await store.convertSeatOutboxToRelease(row.id, row.revision, reason)
+        : row;
+    if (!converted) return;
+    await processSeatRow(store, client, converted);
+  });
 }
 
 export async function cancelSpectraSeatAdmission(
@@ -293,10 +429,19 @@ export async function cancelSpectraSeatAdmission(
   tenantId: string,
   membershipRef: string,
   reason: string,
+  client = spectraMembershipBillingClient(),
 ): Promise<void> {
-  const row = await store.getSeatOutbox(tenantId, membershipRef);
-  if (!row) return;
-  await store.cancelSeatOutbox(row.id, row.revision, reason);
+  await store.withSeatOutboxLock(tenantId, membershipRef, async () => {
+    const row = await store.getSeatOutbox(tenantId, membershipRef);
+    if (!row) return;
+    if (row.action === "release" && row.deliveredAt) return;
+    const converted =
+      row.action === "admit"
+        ? await store.convertSeatOutboxToRelease(row.id, row.revision, reason)
+        : row;
+    if (!converted) return;
+    if (client) await processSeatRow(store, client, converted);
+  });
 }
 
 export async function processSpectraSeatOutbox(
@@ -312,7 +457,20 @@ export async function processSpectraSeatOutbox(
   const outcomes: Array<{ tenantId: string; membershipRef: string; outcome: SpectraSeatSyncOutcome }> = [];
   for (const row of rows) {
     if (options.membershipRef && row.membershipRef !== options.membershipRef) continue;
-    const outcome = await processSeatRow(store, client, row);
+    const outcome = await store.withSeatOutboxLock(
+      row.tenantId,
+      row.membershipRef,
+      async () => {
+        const current = await store.getSeatOutbox(
+          row.tenantId,
+          row.membershipRef,
+        );
+        if (!current || current.deliveredAt) return { state: "noop" as const };
+        if (Date.parse(current.nextAttemptAt) > Date.now())
+          return { state: "noop" as const };
+        return processSeatRow(store, client, current);
+      },
+    );
     outcomes.push({ tenantId: row.tenantId, membershipRef: row.membershipRef, outcome });
   }
   return { processed: outcomes.length, outcomes };
@@ -346,7 +504,12 @@ export async function ensureSpectraOwnerSeat(
   const tenantId = await store.getBillingTenantId(workspaceId);
   const ref = spectraMembershipRef(workspaceId, account.id);
   const existing = await store.getSeatOutbox(tenantId, ref);
-  if (existing && existing.action === "admit" && existing.deliveredAt)
+  if (
+    existing &&
+    existing.action === "admit" &&
+    existing.status === "active" &&
+    existing.deliveredAt
+  )
     return { state: "admitted", replayed: true };
   await enqueueSpectraMemberAdmission(store, {
     workspaceId,

@@ -45,11 +45,13 @@ import type {
 } from "../types.js";
 import { DEFAULT_RUN_CONCURRENCY, MAX_RUN_CONCURRENCY, MIN_RUN_CONCURRENCY } from "../types.js";
 import type {
+  AcceptInvitationWithSeatInput,
   ClaimServerEnrollmentInput,
   ClaimServerEnrollmentResult,
   CoreMembershipInput,
   CreateArtifactInput,
   CreateInvitationInput,
+  RollbackAcceptedInvitationSeatInput,
   SeatOutboxInput,
   SeatOutboxRecord,
   SpectraStore,
@@ -87,6 +89,7 @@ export class MemorySpectraStore implements SpectraStore {
   private readonly members = new Map<string, { workspaceId: string; accountId: string; role: WorkspaceRole; createdAt: string }>();
   private readonly invitations = new Map<string, InvitationRecord & { tokenHash: string; invitedBy: string }>();
   private readonly seatOutbox = new Map<string, SeatOutboxRecord>();
+  private readonly seatLocks = new Map<string, Promise<void>>();
   private readonly secrets = new Map<string, { workspaceId: string; name: string; ciphertext: string; createdBy: string | null; createdAt: string; updatedAt: string }>();
   private readonly suites = new Map<string, SuiteRecord>();
   private readonly targets = new Map<string, TargetRecord>();
@@ -379,6 +382,141 @@ export class MemorySpectraStore implements SpectraStore {
     return true;
   }
 
+  async acceptInvitationWithSeat(
+    input: AcceptInvitationWithSeatInput,
+  ): Promise<{ accepted: boolean; priorRole: WorkspaceRole | null }> {
+    const invitation = this.invitations.get(input.invitationId);
+    if (
+      !invitation ||
+      invitation.workspaceId !== input.workspaceId ||
+      invitation.acceptedAt ||
+      Date.parse(invitation.expiresAt) <= Date.now()
+    )
+      return { accepted: false, priorRole: null };
+    const account = [...this.accounts.values()].find((item) => item.id === input.accountId);
+    if (!account || account.email.toLowerCase() !== invitation.email.toLowerCase())
+      return { accepted: false, priorRole: null };
+    const key = this.memberKey(input.workspaceId, input.accountId);
+    const priorRole = this.members.get(key)?.role ?? null;
+    invitation.acceptedAt = nowIso();
+    invitation.acceptedBy = input.accountId;
+    this.members.set(key, {
+      workspaceId: input.workspaceId,
+      accountId: input.accountId,
+      role: invitation.role,
+      createdAt: this.members.get(key)?.createdAt ?? nowIso(),
+    });
+    if (!priorRole) {
+      this.applySeatOutbox({
+        workspaceId: input.workspaceId,
+        tenantId: input.tenantId,
+        membershipRef: input.membershipRef,
+        action: "admit",
+        status: "active",
+        role: input.role,
+        sourceType: "member",
+        sourceId: input.accountId,
+        metadata: {
+          workspaceId: input.workspaceId,
+          accountId: input.accountId,
+          invitationId: input.invitationId,
+          ...(input.metadata ?? {}),
+        },
+      });
+    }
+    return { accepted: true, priorRole };
+  }
+
+  async rollbackAcceptedInvitationSeat(
+    input: RollbackAcceptedInvitationSeatInput,
+  ): Promise<SeatOutboxRecord | null> {
+    const invitation = this.invitations.get(input.invitationId);
+    if (
+      !invitation ||
+      invitation.workspaceId !== input.workspaceId ||
+      invitation.acceptedBy !== input.accountId ||
+      !invitation.acceptedAt
+    )
+      return null;
+    invitation.acceptedAt = null;
+    invitation.acceptedBy = null;
+    this.members.delete(this.memberKey(input.workspaceId, input.accountId));
+    const invitationRef = `spectra:invitation:${input.invitationId}`;
+    const invitationKey = `${input.tenantId}:${invitationRef}`;
+    const existingInvitation = this.seatOutbox.get(invitationKey);
+    const timestamp = nowIso();
+    if (existingInvitation) {
+      if (
+        !(
+          existingInvitation.action === "admit" &&
+          existingInvitation.status === "pending" &&
+          existingInvitation.deliveredAt === null
+        )
+      ) {
+        existingInvitation.action = "admit";
+        existingInvitation.status = "pending";
+        existingInvitation.role = existingInvitation.role ?? invitation.role;
+        existingInvitation.reason = null;
+        existingInvitation.revision += 1;
+        existingInvitation.attempts = 0;
+        existingInvitation.nextAttemptAt = timestamp;
+        existingInvitation.deliveredAt = null;
+        existingInvitation.lastError = null;
+        existingInvitation.updatedAt = timestamp;
+      }
+    } else {
+      this.applySeatOutbox({
+        workspaceId: input.workspaceId,
+        tenantId: input.tenantId,
+        membershipRef: invitationRef,
+        action: "admit",
+        status: "pending",
+        role: invitation.role,
+        sourceType: "invitation",
+        sourceId: input.invitationId,
+        metadata: { workspaceId: input.workspaceId, invitationId: input.invitationId },
+      });
+    }
+    const memberOutbox = this.seatOutbox.get(`${input.tenantId}:${input.membershipRef}`);
+    if (
+      !memberOutbox ||
+      memberOutbox.action !== "admit" ||
+      memberOutbox.metadata?.invitationId !== input.invitationId
+    )
+      return null;
+    memberOutbox.action = "release";
+    memberOutbox.reason = input.reason;
+    memberOutbox.revision += 1;
+    memberOutbox.attempts = 0;
+    memberOutbox.nextAttemptAt = timestamp;
+    memberOutbox.deliveredAt = null;
+    memberOutbox.lastError = null;
+    memberOutbox.updatedAt = timestamp;
+    return clone(memberOutbox);
+  }
+
+  async withSeatOutboxLock<T>(
+    tenantId: string,
+    membershipRef: string,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const key = `${tenantId}:${membershipRef}`;
+    const prior = this.seatLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prior.catch(() => undefined).then(() => gate);
+    this.seatLocks.set(key, tail);
+    await prior.catch(() => undefined);
+    try {
+      return await run();
+    } finally {
+      release();
+      if (this.seatLocks.get(key) === tail) this.seatLocks.delete(key);
+    }
+  }
+
   async deleteWorkspace(workspaceId: string): Promise<boolean> {
     const existed = this.workspaces.delete(workspaceId);
     for (const [key, member] of this.members) if (member.workspaceId === workspaceId) this.members.delete(key);
@@ -386,7 +524,7 @@ export class MemorySpectraStore implements SpectraStore {
     return existed;
   }
 
-  async enqueueSeatOutbox(input: SeatOutboxInput): Promise<void> {
+  private applySeatOutbox(input: SeatOutboxInput): void {
     const key = `${input.tenantId}:${input.membershipRef}`;
     const existing = this.seatOutbox.get(key);
     const timestamp = nowIso();
@@ -427,6 +565,10 @@ export class MemorySpectraStore implements SpectraStore {
       createdAt: timestamp,
       updatedAt: timestamp,
     });
+  }
+
+  async enqueueSeatOutbox(input: SeatOutboxInput): Promise<void> {
+    this.applySeatOutbox(input);
   }
 
   async getSeatOutbox(tenantId: string, membershipRef: string): Promise<SeatOutboxRecord | null> {
@@ -492,12 +634,15 @@ export class MemorySpectraStore implements SpectraStore {
   async cancelSeatOutbox(id: string, revision: number, reason: string): Promise<void> {
     for (const record of this.seatOutbox.values()) {
       if (record.id !== id || record.revision !== revision || record.deliveredAt) continue;
+      const timestamp = nowIso();
       record.action = "release";
       record.reason = reason;
       record.revision += 1;
-      record.deliveredAt = nowIso();
-      record.lastError = reason;
-      record.updatedAt = record.deliveredAt;
+      record.attempts = 0;
+      record.nextAttemptAt = timestamp;
+      record.deliveredAt = null;
+      record.lastError = null;
+      record.updatedAt = timestamp;
     }
   }
 
@@ -1433,6 +1578,10 @@ export class MemorySpectraStore implements SpectraStore {
 
   async markBillingOperationSettlementPending(reference: string, input: { billedMicroUsd: string; actualBaseMicroUsd?: string | null; pricingBasis?: string; metadata?: Record<string, unknown> }): Promise<BillingOperationRecord> {
     const operation = this.requireBillingOperation(reference);
+    // Only the original in-flight execution may record its settlement intent.
+    // Already-pending/settled/reconciled/released operations are immutable here
+    // so concurrent recovery cannot overwrite committed billing state.
+    if (operation.status !== "in_flight") return clone(operation);
     operation.status = "settlement_pending";
     operation.nextAttemptAt = nowIso();
     operation.billedMicroUsd = input.billedMicroUsd;
