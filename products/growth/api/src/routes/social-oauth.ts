@@ -11,8 +11,11 @@ import * as permissions from "../integrations/connection-permissions.js";
 import { authMode } from "../integrations/provider-permissions.js";
 import * as bluesky from "../integrations/bluesky-oauth.js";
 import {
-  syncOrgConnections,
+  beginConnectionCapacityAdmission,
   recordSyncedSourceHealth,
+  releaseConnectionCapacityAdmission,
+  withAdmittedConnectionMutation,
+  type ConnectionCapacityAdmission,
 } from "../services/connections.js";
 import { ApiError } from "../error.js";
 import { typedQuery } from "../typed-query.js";
@@ -370,355 +373,415 @@ export function registerSocialOAuthRoutes(
           );
         }
         const { code, state } = validateCallback(request, provider, query);
-        let url: string;
-        if (provider === "x") {
-          const verifier = request.cookies.kasitek_social_x_verifier;
-          if (verifier === undefined) throw bad("Invalid OAuth state");
-          const tokens = await auth.exchangeXCodeForTokens(
-            core.config,
-            code,
-            verifier,
-          );
-          if (tokens.access_token == null) throw bad("Missing X access token");
-          const profile = await auth.fetchXMe(tokens.access_token);
-          await connections.upsertXConnectionForOrg(
-            core.pool,
-            core.config,
-            user.id,
-            org,
-            tokens,
-            profile,
-          );
-          const attempt = await finish(
-            core,
-            org,
-            user.id,
-            state,
-            "X",
-            "COMPLETED",
-            null,
-          );
-          url = `${core.config.frontendUrl}/connections?connected=x${attempt ? "&access=granted" : ""}`;
-          clearCookie(reply, "kasitek_social_x_verifier");
-        } else if (provider === "linkedin") {
-          let tokens: Awaited<
-            ReturnType<typeof auth.exchangeLinkedinCodeForTokens>
-          >;
-          try {
-            tokens = await auth.exchangeLinkedinCodeForTokens(
+        const knownAttempt = await permissions.findAuthorizationAttempt(
+          core.pool,
+          org,
+          user.id,
+          state,
+        );
+        let admission: ConnectionCapacityAdmission | null = null;
+        let committed = false;
+        try {
+          admission = await beginConnectionCapacityAdmission(core.pool, org, {
+            additional: 1,
+            excludeIds: knownAttempt?.connectionId
+              ? [knownAttempt.connectionId]
+              : [],
+            allowExistingReconnect: true,
+          });
+          let url: string;
+          if (provider === "x") {
+            const verifier = request.cookies.kasitek_social_x_verifier;
+            if (verifier === undefined) throw bad("Invalid OAuth state");
+            const tokens = await auth.exchangeXCodeForTokens(
+              core.config,
+              code,
+              verifier,
+            );
+            if (tokens.access_token == null) throw bad("Missing X access token");
+            const profile = await auth.fetchXMe(tokens.access_token);
+            await withAdmittedConnectionMutation(
+              core.pool,
+              org,
+              admission,
+              (tx) =>
+                connections.upsertXConnectionForOrg(
+                  tx,
+                  core.config,
+                  user.id,
+                  org,
+                  tokens,
+                  profile,
+                ),
+            );
+            committed = true;
+            const attempt = await finish(
+              core,
+              org,
+              user.id,
+              state,
+              "X",
+              "COMPLETED",
+              null,
+            );
+            url = `${core.config.frontendUrl}/connections?connected=x${attempt ? "&access=granted" : ""}`;
+            clearCookie(reply, "kasitek_social_x_verifier");
+          } else if (provider === "linkedin") {
+            let tokens: Awaited<
+              ReturnType<typeof auth.exchangeLinkedinCodeForTokens>
+            >;
+            try {
+              tokens = await auth.exchangeLinkedinCodeForTokens(
+                core.config,
+                code,
+              );
+            } catch (error) {
+              warn(request, "linkedin", "oauth.token_exchange", error);
+              if (error instanceof ApiError && error.status === 400)
+                throw bad(`LinkedIn token exchange failed: ${error.message}`);
+              throw error;
+            }
+            if (tokens.access_token == null)
+              throw bad("Missing LinkedIn access token");
+            let profile: Awaited<ReturnType<typeof auth.fetchLinkedinProfile>>;
+            try {
+              profile = await auth.fetchLinkedinProfile(tokens.access_token);
+            } catch (error) {
+              warn(request, "linkedin", "oauth.profile_lookup", error);
+              if (error instanceof ApiError && error.status === 400)
+                throw bad(`LinkedIn profile lookup failed: ${error.message}`);
+              throw error;
+            }
+            let pages: Awaited<ReturnType<typeof auth.fetchLinkedinPages>> = [],
+              unavailable = false;
+            if (
+              oauth.linkedinOrganizationScopesConfigured(core.config) ||
+              tokens.scope
+                ?.split(/\s+/)
+                .some((value) =>
+                  ["r_organization_admin", "w_organization_social"].includes(
+                    value,
+                  ),
+                )
+            ) {
+              try {
+                pages = await auth.fetchLinkedinPages(tokens.access_token);
+              } catch (error) {
+                unavailable = true;
+                warn(request, "linkedin", "oauth.page_discovery", error);
+              }
+            }
+            const pageChannels = await withAdmittedConnectionMutation(
+              core.pool,
+              org,
+              admission,
+              async (tx) => {
+                await connections.upsertLinkedinConnectionForOrg(
+                  tx,
+                  core.config,
+                  user.id,
+                  org,
+                  tokens,
+                  profile,
+                );
+                return connections.upsertLinkedinPageConnectionsForOrg(
+                  tx,
+                  core.config,
+                  user.id,
+                  org,
+                  tokens,
+                  pages,
+                );
+              },
+            );
+            committed = true;
+            const attempt = await finish(
+              core,
+              org,
+              user.id,
+              state,
+              "LINKEDIN",
+              "COMPLETED",
+              null,
+            );
+            url = `${core.config.frontendUrl}/connections?connected=linkedin&pages_count=${pageChannels.length}&pages_status=${unavailable ? "unavailable" : "ready"}&access=${attempt ? "granted" : "connected"}`;
+          } else if (provider === "threads") {
+            const tokens = await auth.exchangeThreadsCodeForToken(
               core.config,
               code,
             );
-          } catch (error) {
-            warn(request, "linkedin", "oauth.token_exchange", error);
-            if (error instanceof ApiError && error.status === 400)
-              throw bad(`LinkedIn token exchange failed: ${error.message}`);
-            throw error;
-          }
-          if (tokens.access_token == null)
-            throw bad("Missing LinkedIn access token");
-          let profile: Awaited<ReturnType<typeof auth.fetchLinkedinProfile>>;
-          try {
-            profile = await auth.fetchLinkedinProfile(tokens.access_token);
-          } catch (error) {
-            warn(request, "linkedin", "oauth.profile_lookup", error);
-            if (error instanceof ApiError && error.status === 400)
-              throw bad(`LinkedIn profile lookup failed: ${error.message}`);
-            throw error;
-          }
-          let pages: Awaited<ReturnType<typeof auth.fetchLinkedinPages>> = [],
-            unavailable = false;
-          if (
-            oauth.linkedinOrganizationScopesConfigured(core.config) ||
-            tokens.scope
-              ?.split(/\s+/)
-              .some((value) =>
-                ["r_organization_admin", "w_organization_social"].includes(
-                  value,
+            if (tokens.access_token == null)
+              throw bad("Missing Threads access token");
+            const profile = await auth.fetchThreadsProfile(tokens.access_token);
+            if (knownAttempt && knownAttempt.provider.toUpperCase() !== "THREADS")
+              throw bad("OAuth state does not match the requested provider");
+            const scopes = oauth.threadsScopesForRequest(
+              core.config,
+              knownAttempt?.requestedCapabilities ?? [],
+            );
+            await withAdmittedConnectionMutation(
+              core.pool,
+              org,
+              admission,
+              (tx) =>
+                connections.upsertThreadsConnectionForOrg(
+                  tx,
+                  core.config,
+                  user.id,
+                  org,
+                  tokens,
+                  profile,
+                  scopes.length ? scopes.join(" ") : null,
                 ),
-              )
-          ) {
-            try {
-              pages = await auth.fetchLinkedinPages(tokens.access_token);
-            } catch (error) {
-              unavailable = true;
-              warn(request, "linkedin", "oauth.page_discovery", error);
-            }
-          }
-          await connections.upsertLinkedinConnectionForOrg(
-            core.pool,
-            core.config,
-            user.id,
-            org,
-            tokens,
-            profile,
-          );
-          const pageChannels =
-            await connections.upsertLinkedinPageConnectionsForOrg(
-              core.pool,
-              core.config,
-              user.id,
-              org,
-              tokens,
-              pages,
             );
-          await syncOrgConnections(core.pool, org);
-          const attempt = await finish(
-            core,
-            org,
-            user.id,
-            state,
-            "LINKEDIN",
-            "COMPLETED",
-            null,
-          );
-          url = `${core.config.frontendUrl}/connections?connected=linkedin&pages_count=${pageChannels.length}&pages_status=${unavailable ? "unavailable" : "ready"}&access=${attempt ? "granted" : "connected"}`;
-        } else if (provider === "threads") {
-          const tokens = await auth.exchangeThreadsCodeForToken(
-            core.config,
-            code,
-          );
-          if (tokens.access_token == null)
-            throw bad("Missing Threads access token");
-          const profile = await auth.fetchThreadsProfile(tokens.access_token),
-            attempt = await permissions.findAuthorizationAttempt(
-              core.pool,
+            committed = true;
+            const finished = await finish(
+              core,
               org,
               user.id,
               state,
-            );
-          if (attempt && attempt.provider.toUpperCase() !== "THREADS")
-            throw bad("OAuth state does not match the requested provider");
-          const scopes = oauth.threadsScopesForRequest(
-            core.config,
-            attempt?.requestedCapabilities ?? [],
-          );
-          await connections.upsertThreadsConnectionForOrg(
-            core.pool,
-            core.config,
-            user.id,
-            org,
-            tokens,
-            profile,
-            scopes.length ? scopes.join(" ") : null,
-          );
-          await syncOrgConnections(core.pool, org);
-          const finished = await finish(
-            core,
-            org,
-            user.id,
-            state,
-            "THREADS",
-            "COMPLETED",
-            null,
-          );
-          url = `${core.config.frontendUrl}/connections?connected=threads${finished ? "&access=granted" : ""}`;
-        } else if (provider === "tiktok") {
-          const tokens = await auth.exchangeTiktokCodeForTokens(
-            core.config,
-            code,
-          );
-          if (tokens.access_token == null)
-            throw bad("Missing TikTok access token");
-          const profile = await auth.fetchTiktokProfile(tokens.access_token);
-          await connections.upsertTiktokConnectionForOrg(
-            core.pool,
-            core.config,
-            user.id,
-            org,
-            tokens,
-            profile,
-          );
-          await syncOrgConnections(core.pool, org);
-          const attempt = await finish(
-            core,
-            org,
-            user.id,
-            state,
-            "TIKTOK",
-            "COMPLETED",
-            null,
-          );
-          url = `${core.config.frontendUrl}/connections?connected=tiktok${attempt ? "&access=granted" : ""}`;
-        } else if (provider === "instagram") {
-          const attempt = await permissions.findAuthorizationAttempt(
-              core.pool,
-              org,
-              user.id,
-              state,
-            ),
-            short = await auth.exchangeInstagramCodeForToken(core.config, code);
-          if (short.access_token == null)
-            throw bad("Missing Instagram access token");
-          const tokens = await auth.exchangeInstagramForLongLivedToken(
-            core.config,
-            short.access_token,
-          );
-          if (tokens.access_token == null)
-            throw bad("Missing Instagram access token");
-          const profile = await auth.fetchInstagramProfile(tokens.access_token),
-            channel = await connections.upsertInstagramConnectionForOrg(
-              core.pool,
-              core.config,
-              user.id,
-              org,
-              tokens,
-              short.permissions ?? null,
-              profile,
-            );
-          await syncOrgConnections(core.pool, org);
-          if (channel.external_account_id === null)
-            throw internal(
-              "Saved Instagram connection is missing an account ID",
-            );
-          let error: unknown = null;
-          try {
-            await auth.subscribeInstagramWebhooks(
-              tokens.access_token,
-              channel.external_account_id,
-            );
-          } catch (failure) {
-            error = failure;
-            warn(request, "instagram", "account_webhooks.subscribe", failure);
-          }
-          await recordSyncedSourceHealth(
-            core.pool,
-            org,
-            "SOCIAL",
-            channel.id,
-            error === null,
-            error === null ? "ACTIVE" : "FAILED",
-            error === null
-              ? null
-              : error instanceof Error
-                ? error.message
-                : String(error),
-          );
-          if (attempt)
-            await permissions.finishAuthorizationAttempt(
-              core.pool,
-              attempt.id,
+              "THREADS",
               "COMPLETED",
               null,
             );
-          url = `${core.config.frontendUrl}/connections?connected=instagram&access=${attempt ? "granted" : "connected"}`;
-        } else {
-          const attempt = await permissions.findAuthorizationAttempt(
+            url = `${core.config.frontendUrl}/connections?connected=threads${finished ? "&access=granted" : ""}`;
+          } else if (provider === "tiktok") {
+            const tokens = await auth.exchangeTiktokCodeForTokens(
+              core.config,
+              code,
+            );
+            if (tokens.access_token == null)
+              throw bad("Missing TikTok access token");
+            const profile = await auth.fetchTiktokProfile(tokens.access_token);
+            await withAdmittedConnectionMutation(
               core.pool,
+              org,
+              admission,
+              (tx) =>
+                connections.upsertTiktokConnectionForOrg(
+                  tx,
+                  core.config,
+                  user.id,
+                  org,
+                  tokens,
+                  profile,
+                ),
+            );
+            committed = true;
+            const attempt = await finish(
+              core,
               org,
               user.id,
               state,
-            ),
-            target =
-              attempt?.target ??
-              request.cookies.kasitek_social_meta_target ??
-              "facebook";
-          if (!["facebook", "instagram"].includes(target))
-            throw bad("Invalid Meta connection target");
-          const short = await auth.exchangeMetaCodeForTokens(core.config, code);
-          if (short.access_token == null)
-            throw bad("Missing Meta access token");
-          let tokens = short;
-          try {
-            tokens = await auth.exchangeMetaForLongLivedToken(
+              "TIKTOK",
+              "COMPLETED",
+              null,
+            );
+            url = `${core.config.frontendUrl}/connections?connected=tiktok${attempt ? "&access=granted" : ""}`;
+          } else if (provider === "instagram") {
+            const short = await auth.exchangeInstagramCodeForToken(
+              core.config,
+              code,
+            );
+            if (short.access_token == null)
+              throw bad("Missing Instagram access token");
+            const tokens = await auth.exchangeInstagramForLongLivedToken(
               core.config,
               short.access_token,
             );
-          } catch {}
-          if (tokens.access_token == null)
-            throw bad("Missing Meta access token");
-          let grants: string[] | null = null;
-          try {
-            grants = await auth.fetchMetaPermissions(
-              core.config,
-              tokens.access_token,
-            );
-          } catch (error) {
-            warn(request, "meta", "oauth.permissions.inspect", error);
-          }
-          const pages = await auth.fetchMetaPages(tokens.access_token),
-            connected = await connections.upsertMetaConnectionsForOrg(
+            if (tokens.access_token == null)
+              throw bad("Missing Instagram access token");
+            const profile = await auth.fetchInstagramProfile(tokens.access_token);
+            const channel = await withAdmittedConnectionMutation(
               core.pool,
-              core.config,
-              user.id,
               org,
-              tokens,
-              pages,
-              grants,
-              target === "facebook",
-              target === "instagram",
-              auth.fetchPageInstagramAccount,
-            ),
-            facebookCount = connected.filter(
-              (channel) => channel.platform === "FACEBOOK",
-            ).length,
-            instagramCount = connected.filter(
-              (channel) => channel.platform === "INSTAGRAM",
-            ).length;
-          await syncOrgConnections(core.pool, org);
-          let pageAppError: unknown = null,
-            instagramAppError: unknown = null;
-          if (facebookCount > 0)
-            try {
-              await auth.subscribeMetaPageAppWebhooks(core.config);
-            } catch (error) {
-              pageAppError = error;
-              warn(request, "meta", "page_app_webhooks.configure", error);
-            }
-          if (target === "instagram" && instagramCount > 0)
-            try {
-              await auth.subscribeMetaInstagramAppWebhooks(core.config);
-            } catch (error) {
-              instagramAppError = error;
-              warn(request, "meta", "instagram_app_webhooks.configure", error);
-            }
-          for (const page of pages) {
-            if (page.access_token == null) continue;
+              admission,
+              (tx) =>
+                connections.upsertInstagramConnectionForOrg(
+                  tx,
+                  core.config,
+                  user.id,
+                  org,
+                  tokens,
+                  short.permissions ?? null,
+                  profile,
+                ),
+            );
+            committed = true;
+            if (channel.external_account_id === null)
+              throw internal(
+                "Saved Instagram connection is missing an account ID",
+              );
             let error: unknown = null;
             try {
-              await auth.subscribeMetaPageWebhooks(page.access_token, page.id);
+              await auth.subscribeInstagramWebhooks(
+                tokens.access_token,
+                channel.external_account_id,
+              );
             } catch (failure) {
               error = failure;
-              warn(request, "meta", "page_webhooks.subscribe", failure);
+              warn(request, "instagram", "account_webhooks.subscribe", failure);
             }
-            for (const channel of connected.filter(
-              (channel) =>
-                channel.external_account_id === page.id ||
-                (channel.metadata as Record<string, unknown> | null)?.pageId ===
-                  page.id,
-            )) {
-              const failure =
-                error ??
-                (channel.platform === "INSTAGRAM"
-                  ? instagramAppError
-                  : pageAppError);
-              await recordSyncedSourceHealth(
-                core.pool,
-                org,
-                "SOCIAL",
-                channel.id,
-                failure === null,
-                failure === null ? "ACTIVE" : "FAILED",
-                failure === null
-                  ? null
-                  : failure instanceof Error
-                    ? failure.message
-                    : String(failure),
-              );
-            }
-          }
-          if (attempt)
-            await permissions.finishAuthorizationAttempt(
+            await recordSyncedSourceHealth(
               core.pool,
-              attempt.id,
-              "COMPLETED",
-              null,
+              org,
+              "SOCIAL",
+              channel.id,
+              error === null,
+              error === null ? "ACTIVE" : "FAILED",
+              error === null
+                ? null
+                : error instanceof Error
+                  ? error.message
+                  : String(error),
             );
-          url = `${core.config.frontendUrl}/connections?connected=meta&facebook_count=${facebookCount}&instagram_count=${instagramCount}&access=${attempt ? "granted" : "connected"}`;
-          clearCookie(reply, "kasitek_social_meta_target");
+            if (knownAttempt)
+              await permissions.finishAuthorizationAttempt(
+                core.pool,
+                knownAttempt.id,
+                "COMPLETED",
+                null,
+              );
+            url = `${core.config.frontendUrl}/connections?connected=instagram&access=${knownAttempt ? "granted" : "connected"}`;
+          } else {
+            const target =
+              knownAttempt?.target ??
+              request.cookies.kasitek_social_meta_target ??
+              "facebook";
+            if (!["facebook", "instagram"].includes(target))
+              throw bad("Invalid Meta connection target");
+            const short = await auth.exchangeMetaCodeForTokens(
+              core.config,
+              code,
+            );
+            if (short.access_token == null)
+              throw bad("Missing Meta access token");
+            let tokens = short;
+            try {
+              tokens = await auth.exchangeMetaForLongLivedToken(
+                core.config,
+                short.access_token,
+              );
+            } catch {}
+            if (tokens.access_token == null)
+              throw bad("Missing Meta access token");
+            let grants: string[] | null = null;
+            try {
+              grants = await auth.fetchMetaPermissions(
+                core.config,
+                tokens.access_token,
+              );
+            } catch (error) {
+              warn(request, "meta", "oauth.permissions.inspect", error);
+            }
+            const pages = await auth.fetchMetaPages(tokens.access_token);
+            const instagramProfiles =
+              await connections.resolveMetaInstagramProfiles(
+                pages,
+                target === "instagram",
+                auth.fetchPageInstagramAccount,
+              );
+            const connected = await withAdmittedConnectionMutation(
+              core.pool,
+              org,
+              admission,
+              (tx) =>
+                connections.upsertMetaConnectionsForOrg(
+                  tx,
+                  core.config,
+                  user.id,
+                  org,
+                  tokens,
+                  pages,
+                  grants,
+                  target === "facebook",
+                  target === "instagram",
+                  auth.fetchPageInstagramAccount,
+                  instagramProfiles,
+                ),
+            );
+            committed = true;
+            const facebookCount = connected.filter(
+                (channel) => channel.platform === "FACEBOOK",
+              ).length,
+              instagramCount = connected.filter(
+                (channel) => channel.platform === "INSTAGRAM",
+              ).length;
+            let pageAppError: unknown = null,
+              instagramAppError: unknown = null;
+            if (facebookCount > 0)
+              try {
+                await auth.subscribeMetaPageAppWebhooks(core.config);
+              } catch (error) {
+                pageAppError = error;
+                warn(request, "meta", "page_app_webhooks.configure", error);
+              }
+            if (target === "instagram" && instagramCount > 0)
+              try {
+                await auth.subscribeMetaInstagramAppWebhooks(core.config);
+              } catch (error) {
+                instagramAppError = error;
+                warn(
+                  request,
+                  "meta",
+                  "instagram_app_webhooks.configure",
+                  error,
+                );
+              }
+            for (const page of pages) {
+              if (page.access_token == null) continue;
+              let error: unknown = null;
+              try {
+                await auth.subscribeMetaPageWebhooks(
+                  page.access_token,
+                  page.id,
+                );
+              } catch (failure) {
+                error = failure;
+                warn(request, "meta", "page_webhooks.subscribe", failure);
+              }
+              for (const channel of connected.filter(
+                (channel) =>
+                  channel.external_account_id === page.id ||
+                  (channel.metadata as Record<string, unknown> | null)
+                    ?.pageId === page.id,
+              )) {
+                const failure =
+                  error ??
+                  (channel.platform === "INSTAGRAM"
+                    ? instagramAppError
+                    : pageAppError);
+                await recordSyncedSourceHealth(
+                  core.pool,
+                  org,
+                  "SOCIAL",
+                  channel.id,
+                  failure === null,
+                  failure === null ? "ACTIVE" : "FAILED",
+                  failure === null
+                    ? null
+                    : failure instanceof Error
+                      ? failure.message
+                      : String(failure),
+                );
+              }
+            }
+            if (knownAttempt)
+              await permissions.finishAuthorizationAttempt(
+                core.pool,
+                knownAttempt.id,
+                "COMPLETED",
+                null,
+              );
+            url = `${core.config.frontendUrl}/connections?connected=meta&facebook_count=${facebookCount}&instagram_count=${instagramCount}&access=${knownAttempt ? "granted" : "connected"}`;
+            clearCookie(reply, "kasitek_social_meta_target");
+          }
+          clearCookie(reply, cookie(provider));
+          return redirect(reply, url);
+        } finally {
+          if (!committed)
+            await releaseConnectionCapacityAdmission(core.pool, org, admission);
         }
-        clearCookie(reply, cookie(provider));
-        return redirect(reply, url);
       });
   }
   app.get(
@@ -788,31 +851,64 @@ export function registerSocialOAuthRoutes(
     if (query.state === undefined) throw bad("Missing Bluesky OAuth state");
     if (query.code === undefined) throw bad("Missing Bluesky OAuth code");
     if (query.iss === undefined) throw bad("Missing Bluesky OAuth issuer");
-    const authorization = await bluesky.complete(
-      core.pool,
-      core.config,
-      query.state,
-      query.code,
-      query.iss,
-    );
-    await connections.upsertBlueskyOAuthConnectionForOrg(
-      core.pool,
-      core.config,
-      authorization,
-    );
-    await syncOrgConnections(core.pool, authorization.orgId);
-    const attempt = await finish(
-      core,
-      authorization.orgId,
-      authorization.userId,
-      query.state,
-      "BLUESKY",
-      "COMPLETED",
-      null,
-    );
-    return redirect(
-      reply,
-      `${core.config.frontendUrl}/connections?connected=bluesky${attempt ? "&access=granted" : ""}`,
-    );
+    let admission: ConnectionCapacityAdmission | null = null;
+    let admissionOrg: string | null = null;
+    let committed = false;
+    try {
+      const authorization = await bluesky.complete(
+        core.pool,
+        core.config,
+        query.state,
+        query.code,
+        query.iss,
+        undefined,
+        async ({ orgId, userId }) => {
+          const attempt = await permissions.findAuthorizationAttempt(
+            core.pool,
+            orgId,
+            userId,
+            query.state!,
+          );
+          admissionOrg = orgId;
+          admission = await beginConnectionCapacityAdmission(core.pool, orgId, {
+            additional: 1,
+            excludeIds: attempt?.connectionId ? [attempt.connectionId] : [],
+            allowExistingReconnect: true,
+          });
+        },
+      );
+      await withAdmittedConnectionMutation(
+        core.pool,
+        authorization.orgId,
+        admission,
+        (tx) =>
+          connections.upsertBlueskyOAuthConnectionForOrg(
+            tx,
+            core.config,
+            authorization,
+          ),
+      );
+      committed = true;
+      const attempt = await finish(
+        core,
+        authorization.orgId,
+        authorization.userId,
+        query.state,
+        "BLUESKY",
+        "COMPLETED",
+        null,
+      );
+      return redirect(
+        reply,
+        `${core.config.frontendUrl}/connections?connected=bluesky${attempt ? "&access=granted" : ""}`,
+      );
+    } finally {
+      if (!committed && admissionOrg)
+        await releaseConnectionCapacityAdmission(
+          core.pool,
+          admissionOrg,
+          admission,
+        );
+    }
   });
 }

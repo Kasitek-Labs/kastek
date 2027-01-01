@@ -1,10 +1,14 @@
 import { apiJson, parseSerdeValueJson } from "../json.js";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { createId } from "@paralleldrive/cuid2";
 import { generateToken, sha256Base64Url } from "@kasitek-labs/server-support/crypto";
 import type { CoreConfig } from "../config.js";
 import { ApiError } from "../error.js";
-import { syncOrgConnections } from "../services/connections.js";
+import {
+  withAdmittedConnectionMutation,
+  withConnectionCapacityMutation,
+  type ConnectionCapacityAdmission,
+} from "../services/connections.js";
 import { encryptSocialSecret, decryptSocialSecret } from "./crypto.js";
 import { buildUrl } from "./social-oauth.js";
 import * as sql from "./email-sql.js";
@@ -181,7 +185,7 @@ export function authorizationUrl(
   ]);
 }
 export async function ensureInboxBinding(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   id: string,
 ): Promise<void> {
@@ -208,7 +212,7 @@ export async function ensureInboxBinding(
   ]);
 }
 export async function listEmailConnections(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
 ): Promise<EmailConnectionSummary[]> {
   return (await pool.query(sql.LIST_0, [orgId])).rows.map(
@@ -216,7 +220,7 @@ export async function listEmailConnections(
   );
 }
 export async function getConnection(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   provider: string,
   externalId: string,
@@ -227,7 +231,7 @@ export async function getConnection(
   return row ? (camel(row) as unknown as EmailConnectionSummary) : null;
 }
 export async function getConnectionById(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   id: string,
 ): Promise<EmailConnectionSummary | null> {
@@ -253,39 +257,73 @@ export async function upsertConnectionFromTokens(
   expiresAt: Date | null,
   scopes: string[],
   source: string,
+  admission?: ConnectionCapacityAdmission,
 ): Promise<EmailConnectionSummary> {
   const provider = normalizeProvider(name);
   if (!access.trim())
     throw new ApiError(400, "bad_request", "Email access token is required");
-  await pool.query(sql.UPSERT_CONNECTION_FROM_TOKENS_0, [
-    createId(),
+  const write = async (tx: PoolClient): Promise<EmailConnectionSummary> => {
+    const inserted = (
+      await tx.query<{ id: string }>(sql.UPSERT_CONNECTION_FROM_TOKENS_0, [
+        createId(),
+        orgId,
+        userId,
+        provider,
+        externalId,
+        email,
+        displayName,
+        encryptSocialSecret(config, access),
+        refresh?.trim() ? encryptSocialSecret(config, refresh) : null,
+        expiresAt,
+        scopes,
+        JSON.stringify({ provider, source }),
+      ])
+    ).rows[0]?.id;
+    const id =
+      inserted ??
+      (
+        await tx.query<{ id: string }>(sql.UPSERT_CONNECTION_FROM_TOKENS_1, [
+          orgId,
+          provider,
+          externalId,
+        ])
+      ).rows[0]!.id;
+    await ensureInboxBinding(tx, orgId, id);
+    const summary = await getConnection(tx, orgId, provider, externalId);
+    if (!summary)
+      throw new ApiError(
+        500,
+        "internal_error",
+        "Email connection projection was not created",
+      );
+    return summary;
+  };
+  if (admission !== undefined)
+    return withAdmittedConnectionMutation(pool, orgId, admission, write);
+  return withConnectionCapacityMutation(
+    pool,
     orgId,
-    userId,
-    provider,
-    externalId,
-    email,
-    displayName,
-    encryptSocialSecret(config, access),
-    refresh?.trim() ? encryptSocialSecret(config, refresh) : null,
-    expiresAt,
-    scopes,
-    JSON.stringify({ provider, source }),
-  ]);
-  const id = (
-    await pool.query<{
-      id: string;
-    }>(sql.UPSERT_CONNECTION_FROM_TOKENS_1, [orgId, provider, externalId])
-  ).rows[0]!.id;
-  await ensureInboxBinding(pool, orgId, id);
-  await syncOrgConnections(pool, orgId);
-  const summary = await getConnection(pool, orgId, provider, externalId);
-  if (!summary)
-    throw new ApiError(
-      500,
-      "internal_error",
-      "Email connection projection was not created",
-    );
-  return summary;
+    async (tx) => {
+      const existing = (
+        await tx.query<{ ext_id: string | null; ext_status: string | null }>(
+          `SELECT x.id AS ext_id, x.status::text AS ext_status
+             FROM "EmailConnection" connection
+             LEFT JOIN "ExternalConnection" x ON x."orgId"=connection."orgId"
+               AND x."sourceType"='EMAIL' AND x."sourceId"=connection.id
+            WHERE connection."orgId"=$1 AND connection.provider=$2
+              AND connection."externalAccountId"=$3
+            LIMIT 1`,
+          [orgId, provider, externalId],
+        )
+      ).rows[0];
+      const connected = existing?.ext_status === "CONNECTED";
+      return {
+        additional: connected ? 0 : 1,
+        excludeIds: existing?.ext_id ? [existing.ext_id] : [],
+      };
+    },
+    write,
+  );
 }
 interface TokenResponse {
   access_token?: string | null;
@@ -396,6 +434,7 @@ export async function finishOAuth(
   state: OAuthState,
   code: string,
   http: HttpFetch = fetch,
+  admission?: ConnectionCapacityAdmission,
 ): Promise<EmailConnectionSummary> {
   const provider = providerConfig(config, state.provider);
   if (provider.redirectUri !== state.redirectUri)
@@ -452,6 +491,7 @@ export async function finishOAuth(
       : new Date(Date.now() + Math.max(0, token.expires_in) * 1000),
     (token.scope ?? provider.scopes.join(" ")).split(/\s+/).filter(Boolean),
     "workspace_email_oauth",
+    admission,
   );
 }
 export function oauthErrorPath(state: OAuthState | null, code: string): string {

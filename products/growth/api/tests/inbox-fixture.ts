@@ -76,6 +76,9 @@ export async function inboxFixture(
     await pool.query(
       `CREATE TYPE "SocialPlatform" AS ENUM('FACEBOOK','INSTAGRAM','THREADS','TIKTOK','BLUESKY','LINKEDIN','X');CREATE TYPE "SocialChannelStatus" AS ENUM('CONNECTED','DISCONNECTED','NEEDS_REAUTH');CREATE TABLE "SocialChannelConnection"(id text PRIMARY KEY,"userId" text,"orgId" text,platform "SocialPlatform",status "SocialChannelStatus","displayName" text,handle text,"externalAccountId" text,"accessToken" text,"refreshToken" text,metadata jsonb,"lastSyncedAt" timestamp,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW(),UNIQUE("orgId",platform,"externalAccountId"));CREATE TABLE "WhatsappConnection"(id text,"orgId" text,"phoneNumberId" text,"phoneDisplayNumber" text,verified boolean,"updatedAt" timestamp,"createdAt" timestamp,"wabaId" text,"currentQualityRating" text,"dailyLimitEstimate" int,"authMethod" text,"providerPermissions" jsonb);`,
     );
+    await pool.query(
+      `CREATE TABLE "ConnectionCapacityAdmission"(id text PRIMARY KEY,"orgId" text NOT NULL,"expiresAt" timestamp NOT NULL,"createdAt" timestamp DEFAULT NOW());CREATE INDEX "ConnectionCapacityAdmission_orgId_expiresAt_idx" ON "ConnectionCapacityAdmission"("orgId","expiresAt");`,
+    );
     const config = readConfig({
         DATABASE_URL: url,
         SOCIAL_TOKEN_ENCRYPTION_KEY: 'fixture-key',

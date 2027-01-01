@@ -5,6 +5,10 @@ import { typedQuery } from '../typed-query.js';
 import { extractUser, resolveActiveOrgId } from '../identity/session.js';
 import { requireAdmin } from '../services/orgs.js';
 import * as email from '../services/email/index.js';
+import {
+  beginConnectionCapacityAdmission,
+  releaseConnectionCapacityAdmission,
+} from '../services/connections.js';
 export function registerEmailRoutes(
   app: FastifyInstance,
   context: CoreContext,
@@ -113,12 +117,27 @@ export function registerEmailRoutes(
       if (typeof query.code !== 'string')
         throw new ApiError(400, 'bad_request', 'Email OAuth code is missing');
       try {
-        await email.finishOAuth(
+        const admission = await beginConnectionCapacityAdmission(
           context.pool,
-          context.config,
-          state,
-          query.code,
+          state.orgId,
+          { additional: 1, allowExistingReconnect: true },
         );
+        try {
+          await email.finishOAuth(
+            context.pool,
+            context.config,
+            state,
+            query.code,
+            undefined,
+            admission,
+          );
+        } finally {
+          await releaseConnectionCapacityAdmission(
+            context.pool,
+            state.orgId,
+            admission,
+          );
+        }
         return redirect(email.oauthSuccessPath(state, provider));
       } catch (error) {
         return redirect(

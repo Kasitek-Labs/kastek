@@ -152,6 +152,15 @@ enum ExternalConnectionStatus {
   REVOKED
 }
 
+model ConnectionCapacityAdmission {
+  id        String   @id @default(cuid())
+  orgId     String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([orgId, expiresAt])
+}
+
 model ExternalConnection {
   id                String                    @id @default(cuid())
   orgId             String
