@@ -5,8 +5,10 @@
  * Uses only disposable databases on 127.0.0.1:55432, a local fake Paystack
  * provider (no external provider calls or spend), real Billing migrations and
  * signed webhook events, the real Growth Core Console billing routes, and the
- * real Console UI. Creates a disposable organization, buys two credit packs
- * through normal Billing checkout/verify, sends a signed partial-refund event
+ * real Console UI. Creates a disposable organization, creates/publishes/assigns
+ * a paid fixture plan through the normal Billing Admin API (credit top-up
+ * capability), buys two credit packs through normal Billing checkout/verify
+ * against the fake Paystack HTTP boundary, sends a signed partial-refund event
  * (credit note) and a signed dispute-open event (frozen balance), then verifies
  * the Console shows both linked credit-note details and the frozen balance.
  *
@@ -40,12 +42,16 @@ const {
   BILLING_AUTHORITY_HEADER,
   createBillingAuthority,
 } = await import(moduleUrl("packages/server-support/src/billing-authority.ts"));
+const { createAdminAuthority } = await import(
+  moduleUrl("packages/server-support/src/admin-authority.ts")
+);
 
 const PG_ADMIN_URL = "postgresql://postgres@127.0.0.1:55432/postgres";
 const PG_HOST = "127.0.0.1:55432";
 const INTERNAL_SECRET = `console-fin-internal-${randomBytes(16).toString("hex")}`;
 const SNAPSHOT_SECRET = `console-fin-snapshot-${randomBytes(16).toString("hex")}`;
 const PAYSTACK_SECRET = "sk_test_console_financials_fixture";
+const ADMIN_SECRET = `console-fin-admin-${randomBytes(16).toString("hex")}`;
 const CONSOLE_CLIENT = "kasitek-console-public";
 const OIDC_SUBJECT = "sub-financials-owner";
 const OIDC_EMAIL = "financials-owner@kasitek.test";
@@ -369,6 +375,7 @@ async function main() {
       PAYSTACK_MODE: "test",
       PAYSTACK_TEST_SECRET_KEY: PAYSTACK_SECRET,
       PAYSTACK_API_BASE_URL: fakePaystack.url,
+      KASITEK_ADMIN_SERVICE_SECRET: ADMIN_SECRET,
       BILLING_FREE_PLAN_KEY: "kasitek-free",
       BILLING_TRIAL_PLAN_KEY: "kasitek-pro",
       BILLING_TAX_RATE_BPS: "0",
@@ -412,6 +419,27 @@ async function main() {
       const json = await response.json().catch(() => null);
       return { status: response.status, json };
     }
+    async function billingAdmin(method, path, body) {
+      const raw = body === undefined ? "" : JSON.stringify(body);
+      const response = await fetch(`${billingBase}${path}`, {
+        method,
+        headers: {
+          accept: "application/json",
+          "x-kasitek-admin-authority": createAdminAuthority({
+            secret: ADMIN_SECRET,
+            audience: "billing",
+            method,
+            path,
+            body: raw,
+            actor: { id: "console-financials-fixture", role: "owner" },
+          }),
+          ...(raw ? { "content-type": "application/json" } : {}),
+        },
+        body: raw || undefined,
+      });
+      const json = await response.json().catch(() => null);
+      return { status: response.status, json };
+    }
     async function startPackCheckout(tenantId, email, packKey = "kasitek-credits-10usd") {
       const chk = await productRequest("growth", "POST", "/internal/checkout/credit-pack", {
         tenantId,
@@ -444,6 +472,56 @@ async function main() {
       payerOrganizationId: orgId,
     });
     assert(ensure.status === 200, `Billing account ensure HTTP ${ensure.status}: ${JSON.stringify(ensure.json)}`);
+
+    // Credit top-ups require the current plan to grant platform.feature.credit_topups.
+    // Create and publish an isolated paid fixture plan through the real Admin API,
+    // then assign it through the same API; the provider boundary stays fake.
+    const fixturePlanKey = `console-fin-paid-${randomBytes(4).toString("hex")}`;
+    const cloned = await billingAdmin("POST", "/admin/plans/kasitek-starter/clone", {
+      key: fixturePlanKey,
+      name: "Console Financials Paid Fixture",
+    });
+    assert(cloned.status === 200, `Fixture plan clone HTTP ${cloned.status}: ${JSON.stringify(cloned.json)}`);
+    const versionId = cloned.json.versionId;
+    assert(versionId, "Fixture plan version id missing");
+    const entitlements = (cloned.json.entitlements ?? []).map((entry) => ({
+      key: entry.key,
+      value: entry.key === "platform.feature.credit_topups" ? true : entry.value,
+      metadata: entry.metadata ?? {},
+    }));
+    if (!entitlements.some((entry) => entry.key === "platform.feature.credit_topups")) {
+      entitlements.push({
+        key: "platform.feature.credit_topups",
+        value: true,
+        metadata: {},
+      });
+    }
+    const updatedEntitlements = await billingAdmin(
+      "PUT",
+      `/admin/plan-versions/${versionId}/entitlements`,
+      { entitlements },
+    );
+    assert(
+      updatedEntitlements.status === 200,
+      `Fixture plan entitlements HTTP ${updatedEntitlements.status}: ${JSON.stringify(updatedEntitlements.json)}`,
+    );
+    const updatedVersion = await billingAdmin(
+      "PUT",
+      `/admin/plan-versions/${versionId}`,
+      { paystackPlanCode: `PLN_FIN_${randomBytes(4).toString("hex").toUpperCase()}` },
+    );
+    assert(
+      updatedVersion.status === 200,
+      `Fixture plan version update HTTP ${updatedVersion.status}: ${JSON.stringify(updatedVersion.json)}`,
+    );
+    const published = await billingAdmin("POST", `/admin/plan-versions/${versionId}/publish`, {});
+    assert(published.status === 200, `Fixture plan publish HTTP ${published.status}: ${JSON.stringify(published.json)}`);
+    const assigned = await billingAdmin(
+      "POST",
+      `/admin/accounts/${ensure.json.accountId}/subscriptions/assign`,
+      { planKey: fixturePlanKey, reason: "Console financials paid fixture plan" },
+    );
+    assert(assigned.status === 200, `Fixture plan assignment HTTP ${assigned.status}: ${JSON.stringify(assigned.json)}`);
 
     const pack1 = await startPackCheckout(orgId, OIDC_EMAIL);
     const refundReference = `rf-console-${randomBytes(4).toString("hex")}`;
@@ -652,6 +730,15 @@ async function main() {
 
     checks.financials = {
       isolatedOrganization: "created",
+      labels: {
+        identity: "fixture OIDC identity (isolated fake OIDC provider)",
+        provider: "local fake Paystack HTTP boundary (no external provider payment)",
+      },
+      adminFixturePlan: {
+        key: fixturePlanKey,
+        via: "normal Billing Admin API clone/publish/assign",
+        status: assigned.status,
+      },
       normalSignedEvents: {
         refundStatus: refundEvent.status,
         disputeStatus: disputeEvent.status,
