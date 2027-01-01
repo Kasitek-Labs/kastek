@@ -73,9 +73,13 @@ remain per subscription in v1 and are grouped by product in product billing surf
 ## Cancellation
 
 Cancelling a paid subscription disables renewal at Paystack and keeps local access until the end
-of the paid period. Paystack rejects re-enabling a disabled subscription, so reactivation only
-works while the provider still permits it. A customer who cancels and later wants to resume needs
-a new checkout.
+of the paid period. Provider `subscription.disable` and `subscription.not_renew` events also keep
+earned access until period end; the worker cancellation sweep cancels the subscription when the
+period ends. Reactivation while the period is active uses the provider subscription-management
+path; Paystack may create a new subscription code starting at the period end. Paystack rejects
+re-enabling a subscription that no longer permits it, and a terminally canceled subscription needs
+a fresh checkout. A fresh checkout disables previous provider subscriptions so only one recurring
+charge remains active.
 
 ## Account linking
 
@@ -245,20 +249,40 @@ provides the stop.
 
 ## Free plan, trial, and grace
 
-- A new account is assigned the product's configured free plan.
+- A new account is assigned the configured unified Free plan (`BILLING_FREE_PLAN_KEY`, default
+  `kasitek-free`) and receives its one-time `PROMOTION` starter grant once per billing account.
+  Linking another product, assigning Free, ending a trial, or downgrading to Free never replenishes
+  that allowance or creates another Free subscription.
 - A trial is created through the admin assignment endpoint or the product-facing
-  `POST /internal/trials` endpoint; it has no provider subscription and no card. Growth uses the
-  configured `growth-mid` plan for 14 days. A workspace gets one trial per product; a prior trial
-  blocks a second one.
-- Admin can start a trial, extend it in place, or end it early. Ending a trial assigns the free
-  plan, revokes unspent trial AI usage, and keeps subscription history. The trial UI is in
-  Admin → Billing → Trials and subscriptions.
+  `POST /internal/trials` endpoint; it has no provider subscription and no card.
+  `BILLING_TRIAL_PLAN_KEY` selects one unified trial plan and `BILLING_TRIAL_DAYS` defaults to 14.
+  The older plural `BILLING_FREE_PLANS_JSON` and `BILLING_TRIAL_PLANS_JSON` names are not read.
+  A billing account gets one trial across products; a prior trial blocks a second one.
+- Admin can start a trial, extend it in place, or end it early. Ending or expiring a trial assigns
+  the Free plan, revokes unspent trial AI usage, keeps the one-time starter grant, and keeps
+  subscription history. Checkout conversion and trial expiry serialize on the account lifecycle
+  lock so one active subscription and one paid allowance remain. The trial UI is in Admin → Billing
+  → Trials and subscriptions.
 - A trial receives the selected plan's AI usage allowance for the trial period. Extending the
   trial extends the grant expiry. Converting or changing plans revokes unspent plan AI usage
   before granting the new plan.
 - A failed Paystack payment moves the subscription to `past_due` with `grace_ends_at` seven days
-  later. The snapshot reports `grace`; products treat write capabilities as read-only.
-- After grace, the worker cancels the subscription and the snapshot reports `none`.
+  later; repeated failures keep the first deadline and a late failure after cancellation does not
+  resurrect the subscription. Reconciliation maps provider `attention` to the same seven-day
+  grace deadline. The snapshot reports `grace`; products treat write capabilities as read-only.
+  Product-side grace enforcement differences remain product-owned.
+- After grace, the worker cancels the subscription and the snapshot reports `none`. A successful
+  late payment during grace or after grace cancellation clears grace and restores access once,
+  with at most one invoice and one allowance.
+- Renewal success advances the period once and issues one invoice and one allowance. Duplicate and
+  out-of-order deliveries are idempotent. Reconciliation recovers a missed renewal period once from
+  the provider subscription period and issues the missing invoice and allowance.
+- Scheduled downgrades apply the target plan at period end and issue its period allowance without
+  minting a new starter grant for Free. The Paystack adapter does not change a plan in place, so a
+  provider-billed renewal of a downgraded paid plan requires a fresh checkout; the local switch
+  does not create a provider charge. Partial refunds mark the invoice `partially_refunded` and
+  record a reconciliation issue without changing credits or cancellation; that commercial policy
+  remains open.
 
 ## Endpoints
 

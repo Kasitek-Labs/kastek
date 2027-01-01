@@ -39,8 +39,8 @@ Free plans do not have Paystack codes.
   - `PAYSTACK_LIVE_SECRET_KEY`
   - `BILLING_PUBLIC_URL=https://billing.kasitek.co.za`
   - `BILLING_RETURN_ORIGINS=https://app.kasitek.co.za,https://nexus.kasitek.co.za`
-  - `BILLING_FREE_PLANS_JSON={"growth":"growth-free","agents":"agents-free","agency":"agency-free"}`
-  - `BILLING_TRIAL_PLANS_JSON={"growth":"growth-mid"}`
+  - `BILLING_FREE_PLAN_KEY=kasitek-free`
+  - `BILLING_TRIAL_PLAN_KEY=kasitek-pro` (or leave unset to disable self-serve trials)
   - `BILLING_TRIAL_DAYS=14`
 - [ ] Do not use test keys or test plan codes in this deployment.
 

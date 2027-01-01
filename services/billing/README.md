@@ -69,8 +69,13 @@ USD-capable provider.
 - `pnpm exec tsx src/apply-plans.ts` publishes the seeded plan definitions as new versions when
   `BILLING_PLAN_CODES_JSON` supplies a Paystack plan code for each paid plan. Existing subscribers
   stay pinned to the version they bought.
-- `BILLING_TRIAL_PLANS_JSON` selects the self-serve trial plan per product; `BILLING_TRIAL_DAYS`
-  defaults to 14. A workspace gets one trial per product, with no provider subscription.
+- `BILLING_FREE_PLAN_KEY` selects the unified Free plan key (default `kasitek-free`).
+- `BILLING_TRIAL_PLAN_KEY` selects the unified self-serve trial plan key; `BILLING_TRIAL_DAYS`
+  defaults to 14. The billing account gets one trial across products, with no provider subscription.
+  The older plural `BILLING_FREE_PLANS_JSON` and `BILLING_TRIAL_PLANS_JSON` names are not read.
+- Free-plan starter credits are granted once when the account opens. Assigning Free, trial expiry,
+  or a downgrade to Free never issues another plan allowance. Paid plan and trial allowances remain
+  period grants and expire or revoke with their subscription period.
 
 Admin endpoints: `GET /admin/catalog`, `POST /admin/products`, `POST /admin/capabilities`,
 `POST /admin/plans`, `GET /admin/plans/:planKey`, `POST /admin/plans/:planKey/versions`,
@@ -152,6 +157,30 @@ createBillingAuthority({
 
 The assertion covers the product, method, path, body digest, issue time, expiry, and nonce.
 Replays are rejected. Admin requests use the existing admin authority with audience `billing`.
+
+## Subscription lifecycle
+
+- Cancelling a paid subscription disables renewal at the provider and keeps local access until the
+  paid period ends. Provider `subscription.disable` / `subscription.not_renew` events also keep
+  earned access until period end. The worker cancellation sweep applies the end-of-period
+  cancellation.
+- Reactivation while the period is active uses the provider subscription-management path and may
+  return a new provider subscription code starting at the period end. A terminal canceled
+  subscription needs a fresh checkout. Fresh checkout disables previous provider subscriptions so
+  one recurring charge remains active.
+- A renewal success advances the period once and issues one invoice and one allowance. Duplicate
+  webhook deliveries, replays and reconciliation of an already invoiced period do not add another
+  invoice or grant. Reconciliation can recover a missed renewal period once from the provider
+  subscription period.
+- A failed payment moves the subscription to `past_due` with a seven-day grace deadline. Repeated
+  failure events preserve the first deadline. The snapshot reports `grace`; after the deadline the
+  worker cancels the subscription. A successful late payment clears grace or restores a canceled
+  subscription once, issuing at most one invoice and allowance.
+- Scheduled downgrades apply the target plan at period end. The current provider adapter does not
+  change a Paystack plan in place, so a provider-billed renewal for a downgraded paid plan needs a
+  fresh checkout; the local switch does not create a provider charge. Partial refunds mark the
+  invoice `partially_refunded` and record a reconciliation issue without changing credit or
+  cancellation policy; that commercial policy remains open.
 
 ## Entitlement snapshots
 
