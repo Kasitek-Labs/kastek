@@ -2,15 +2,15 @@ export const products = [
   {
     slug: "ripple",
     name: "Ripple",
-    image: "/labs-landing/growth.svg",
+    image: "/labs-v2/ripple.svg",
     tint: "#e2ebe5",
     title: "Turn conversations into customers.",
     description:
       "Plan and publish content, connect social and messaging channels, run campaigns and handle customer conversations from one workspace.",
-    url: "https://ripple.kasitek.co.za",
+    url: "https://app.kasitek.co.za",
     caption: "Design previews with sample data",
     summary:
-      "Plan content, run campaigns and manage customer conversations in one workspace.",
+      "Create and scale business growth strategies through intelligent marketing and customer engagement tools.",
     steps: [
       {
         label: "Campaigns",
@@ -45,7 +45,7 @@ export const products = [
   {
     slug: "nexus",
     name: "Nexus",
-    image: "/labs-landing/agents.svg",
+    image: "/labs-v2/nexus.svg",
     tint: "#e5e5ea",
     title: "Connect and operate your Agent Servers.",
     description:
@@ -53,7 +53,7 @@ export const products = [
     url: "https://nexus.kasitek.co.za",
     caption: "Product illustration · sample workspace",
     summary:
-      "Connect Agent Servers and operate agents, knowledge, tools, channels and runs from one workspace.",
+      "Deploy and orchestrate intelligent agents that connect to your tools, execute tasks and automate workflows.",
     steps: [
       {
         label: "Agents",
@@ -88,7 +88,7 @@ export const products = [
   {
     slug: "vessel",
     name: "Vessel",
-    image: "/labs-landing/agencies.svg",
+    image: "/labs-v2/vessel.svg",
     tint: "#eee5d9",
     title: "Give every client a workspace of their own.",
     description:
@@ -96,7 +96,7 @@ export const products = [
     url: "https://vessel.kasitek.co.za",
     caption: "Business setup preview · demo account",
     summary:
-      "Create branded client workspaces and deliver services under your own brand.",
+      "Run your agency through branded client workspaces for services, collaboration and client relationships.",
     steps: [
       {
         label: "Business setup",
@@ -131,7 +131,7 @@ export const products = [
   {
     slug: "spectra",
     name: "Spectra",
-    image: "/labs-landing/spectra.svg",
+    image: "/labs-v2/spectra.svg",
     tint: "#f1f3df",
     title: "Build more reliable agents.",
     description:
@@ -139,7 +139,7 @@ export const products = [
     url: "https://spectra.kasitek.co.za",
     caption: "Product illustration · sample workflow",
     summary:
-      "Run reproducible evaluations against agents, compare baselines and triage regressions.",
+      "Evaluate AI systems, catch regressions, benchmark performance and monitor reliability.",
     steps: [
       {
         label: "Agent profiles",

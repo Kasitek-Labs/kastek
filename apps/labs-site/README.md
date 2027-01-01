@@ -23,9 +23,9 @@ pnpm verify:boundaries
 
 ## Landing page
 
-`src/app/page.tsx` renders the live homepage (**KasiTek Labs | Applied AI Lab** — *"AI systems for real-world work."*) using `src/components/landing/landing-page.tsx`, shared chrome (`src/components/site-header.tsx` and `src/components/site-footer.tsx`), and styles in `homepage.module.css` and `showcase.css`.
+`src/app/page.tsx` renders the live homepage (**KasiTek Labs | AI systems for real-world work**) using `src/components/landing/landing-page.tsx`, `landing-v2-header.tsx`, and `landing-v2.module.css`. The page has hero, product rows, services, open-source repositories and footer sections; the Geist webfont is served from `public/fonts/`, and product marks live in `public/labs-v2/`.
 
-The homepage links to signup and to static product pages at `/products/ripple`, `/products/nexus`, `/products/vessel` and `/products/spectra`. Product copy, links and preview steps live in `src/components/landing/products.ts` and `src/components/landing/product-tour.tsx`. Active homepage graphics live in `public/labs-landing/` (`growth.svg`, `agents.svg`, `agencies.svg` and `spectra.svg` are explicitly mapped to the canonical product slugs, plus `mountains.jpg` and `stone.jpg`), and product tour images or illustrations live in `public/products/`. The preview dialog supports Escape and a close button.
+The homepage links to static product pages at `/products/nexus`, `/products/ripple`, `/products/vessel` and `/products/spectra`, and each product row opens its product app. Product copy, links and preview steps live in `src/components/landing/products.ts` and `src/components/landing/product-tour.tsx`. Product tour images or illustrations live in `public/products/`. The legacy shared chrome and product-page styles remain in `site-header.tsx`, `site-footer.tsx`, `homepage.module.css` and `showcase.css`.
 
 Company and project enquiries stay on Labs routes. Legacy product URLs (`/products/growth`, `/products/agents`, `/products/agencies` and `/products/agency`) permanently redirect to their canonical product pages. Legacy links to `/playground`, `/demo` and `/pricing` temporarily redirect to the homepage product section. Product pricing is handled through the contact page because individual product pricing endpoints are not verified.
 

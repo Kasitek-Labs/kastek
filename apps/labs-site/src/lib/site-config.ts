@@ -1,5 +1,5 @@
 export const productUrls = {
-  ripple: "https://ripple.kasitek.co.za",
+  ripple: "https://app.kasitek.co.za",
   nexus: "https://nexus.kasitek.co.za",
   vessel: "https://vessel.kasitek.co.za",
   spectra: "https://spectra.kasitek.co.za",

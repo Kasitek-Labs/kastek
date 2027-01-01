@@ -9,7 +9,7 @@ import { productUrls } from "../src/lib/site-config.ts";
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
 
 const expected = [
-  ["ripple", "Ripple", "https://ripple.kasitek.co.za"],
+  ["ripple", "Ripple", "https://app.kasitek.co.za"],
   ["nexus", "Nexus", "https://nexus.kasitek.co.za"],
   ["vessel", "Vessel", "https://vessel.kasitek.co.za"],
   ["spectra", "Spectra", "https://spectra.kasitek.co.za"],
