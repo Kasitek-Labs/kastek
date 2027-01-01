@@ -4,6 +4,7 @@ import { cn } from '@kasitek-labs/ui/utils'
 import {
   PRODUCT_LABELS,
   computeCumulativeEntitlementDiffs,
+  currentPlanHasCreditTopups,
   formatTaxSuffix,
   formatUsdMicros,
   formatZarMinor,
@@ -360,14 +361,17 @@ export function UsageWalletView({
   notify,
   canManage = true,
   onRetry,
+  onUpgrade,
 }: {
   billing: BillingHubState
   actions: BillingHubActions
   notify: (message: string) => void
   canManage?: boolean
   onRetry?: () => void
+  onUpgrade?: () => void
 }) {
   const [packsOpen, setPacksOpen] = React.useState(false)
+  const canBuyCreditTopups = currentPlanHasCreditTopups(billing)
   const [busyPack, setBusyPack] = React.useState<string | null>(null)
   const [capProduct, setCapProduct] = React.useState('agency')
   const [capWorkspace, setCapWorkspace] = React.useState('')
@@ -387,7 +391,7 @@ export function UsageWalletView({
   }, [billing.meters])
 
   async function buyPack(packKey: string) {
-    if (!canManage) return
+    if (!canManage || !canBuyCreditTopups) return
     setBusyPack(packKey)
     setError(null)
     try {
@@ -461,7 +465,7 @@ export function UsageWalletView({
                 Fungible across Ripple, Nexus, Vessel, and Spectra. Plan and promo credits drain before purchased top-ups.
               </small>
             </div>
-            {canManage ? (
+            {canManage && canBuyCreditTopups ? (
               <button
                 type="button"
                 className="btn primary"
@@ -469,6 +473,10 @@ export function UsageWalletView({
               >
                 <Plus aria-hidden="true" />
                 Buy credits
+              </button>
+            ) : canManage && onUpgrade ? (
+              <button type="button" className="btn" onClick={onUpgrade}>
+                Upgrade plan
               </button>
             ) : null}
           </div>
@@ -641,7 +649,7 @@ export function UsageWalletView({
         </div>
       </section>
 
-      {packsOpen ? (
+      {packsOpen && canBuyCreditTopups ? (
         <div className="console-overlay" onClick={() => setPacksOpen(false)}>
           <div
             className="console-dialog"

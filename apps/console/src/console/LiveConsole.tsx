@@ -23,6 +23,7 @@ import {
 } from '../lib/session'
 import { ConsoleApp, type ConsoleActions, type ConsoleBanner } from './ConsoleApp'
 import { FirstOrganisationOnboarding } from './Onboarding'
+import { resolveOrganizationId } from '../lib/org-selection'
 import type { DemoPerson, DemoState, Role } from '../lib/model'
 
 const PERSON_COLORS = ['#ffd1ae', '#bfaeff', '#85e0c4', '#efaaba', '#aecfff', '#f0dc91']
@@ -73,16 +74,11 @@ function selectOrgId(
   subject: string,
   preferredId?: string | null,
 ): string | null {
-  const deepLink = queryOrgId()
-  const stored = subject ? readStoredOrgId(subject) : null
-  return (
-    result.orgs.find((org) => org.id === preferredId)?.id ??
-    result.orgs.find((org) => org.id === deepLink)?.id ??
-    result.orgs.find((org) => org.id === stored)?.id ??
-    (result.activeOrgId && result.orgs.some((org) => org.id === result.activeOrgId)
-      ? result.activeOrgId
-      : result.orgs[0]?.id ?? null)
-  )
+  return resolveOrganizationId(result, {
+    requestedOrgId: queryOrgId(),
+    preferredOrgId: preferredId ?? null,
+    storedOrgId: subject ? readStoredOrgId(subject) : null,
+  })
 }
 
 export function LiveConsole({
@@ -322,6 +318,22 @@ export function LiveConsole({
     if (token) await revokeConsoleSession(apiUrl, token)
     await onSignOut()
   }, [apiUrl, sessionToken, onSignOut])
+
+  const chooseVerifiedOrganisation = React.useCallback(
+    (orgId: string) => {
+      if (subject) writeStoredOrgId(subject, orgId)
+      const params = new URLSearchParams(window.location.search)
+      params.set('org', orgId)
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}?${params.toString()}${window.location.hash}`,
+      )
+      setLoadError(null)
+      setActiveOrgId(orgId)
+    },
+    [subject],
+  )
 
   async function applyCreatedOrganisationList(createdId: string): Promise<void> {
     if (!client) throw new Error('Session is not ready')
@@ -719,6 +731,35 @@ export function LiveConsole({
         onRetryLoad={recoverCreatedOrganisation}
         onSignOut={handleSignOut}
       />
+    )
+  }
+
+  if (!loading && !loadError && !activeOrgId && orgs.length > 0) {
+    return (
+      <div className="gate">
+        <div className="gate-card" data-testid="unverified-organization">
+          <h1>Choose an organisation</h1>
+          <p role="alert">This link refers to an organisation your account cannot access.</p>
+          <div className="gate-actions">
+            {orgs.map((org) => (
+              <button
+                key={org.id}
+                type="button"
+                className="btn"
+                onClick={() => chooseVerifiedOrganisation(org.id)}
+              >
+                {org.name}
+              </button>
+            ))}
+          </div>
+          <div className="gate-actions">
+            <button type="button" className="btn" onClick={() => void handleSignOut()}>
+              <LogOut aria-hidden="true" />
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
     )
   }
 

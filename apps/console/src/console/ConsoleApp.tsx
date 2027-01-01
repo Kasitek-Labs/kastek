@@ -670,6 +670,7 @@ export function ConsoleApp({
         notify={notify}
         canManage={canManage}
         onRetry={onRetry}
+        onUpgrade={() => navigate('Subscriptions')}
       />
     )
   } else if (page === 'Invoices' && billing) {

@@ -42,6 +42,7 @@ export const DEMO_PLANS: UnifiedPlan[] = [
     entitlements: [
       ent('platform.limit.seats', 'platform', 'Organisation seats', 'limit', 1, 'seats', 1),
       ent('platform.feature.byok', 'platform', 'Bring your own model keys', 'feature', true, null, 2),
+      ent('platform.feature.credit_topups', 'platform', 'Credit top-up packs', 'feature', false, null, 3),
       ent('limit.connected_channels', 'growth', 'Connected channels', 'limit', 1, 'channels', 10),
       ent('limit.public_api_requests', 'growth', 'API requests / mo', 'limit', 1000, null, 11),
       ent('feature.inbox.access', 'growth', 'Shared inbox', 'feature', true, null, 12),
@@ -70,6 +71,7 @@ export const DEMO_PLANS: UnifiedPlan[] = [
     entitlements: [
       ent('platform.limit.seats', 'platform', 'Organisation seats', 'limit', 3, 'seats', 1),
       ent('platform.feature.byok', 'platform', 'Bring your own model keys', 'feature', true, null, 2),
+      ent('platform.feature.credit_topups', 'platform', 'Credit top-up packs', 'feature', true, null, 3),
       ent('limit.connected_channels', 'growth', 'Connected channels', 'limit', 2, 'channels', 10),
       ent('limit.campaign_recipients', 'growth', 'Campaign recipients / mo', 'limit', 1000, null, 11),
       ent('limit.social_publishes', 'growth', 'Social publishes / mo', 'limit', 50, null, 12),
@@ -107,6 +109,7 @@ export const DEMO_PLANS: UnifiedPlan[] = [
     entitlements: [
       ent('platform.limit.seats', 'platform', 'Organisation seats', 'limit', 10, 'seats', 1),
       ent('platform.feature.byok', 'platform', 'Bring your own model keys', 'feature', true, null, 2),
+      ent('platform.feature.credit_topups', 'platform', 'Credit top-up packs', 'feature', true, null, 3),
       ent('limit.connected_channels', 'growth', 'Connected channels', 'limit', 5, 'channels', 10),
       ent('limit.campaign_recipients', 'growth', 'Campaign recipients / mo', 'limit', 5000, null, 11),
       ent('limit.social_publishes', 'growth', 'Social publishes / mo', 'limit', 200, null, 12),
@@ -147,6 +150,7 @@ export const DEMO_PLANS: UnifiedPlan[] = [
     entitlements: [
       ent('platform.limit.seats', 'platform', 'Organisation seats', 'limit', 25, 'seats', 1),
       ent('platform.feature.byok', 'platform', 'Bring your own model keys', 'feature', true, null, 2),
+      ent('platform.feature.credit_topups', 'platform', 'Credit top-up packs', 'feature', true, null, 3),
       ent('limit.connected_channels', 'growth', 'Connected channels', 'limit', 15, 'channels', 10),
       ent('limit.campaign_recipients', 'growth', 'Campaign recipients / mo', 'limit', 25000, null, 11),
       ent('limit.social_publishes', 'growth', 'Social publishes / mo', 'limit', 750, null, 12),

@@ -208,6 +208,19 @@ export interface BillingHubState {
   errors?: BillingErrors
 }
 
+export function currentPlanHasCreditTopups(
+  billing: Pick<BillingHubState, 'plans' | 'subscription'>,
+): boolean {
+  const planKey = billing.subscription?.planKey
+  if (!planKey) return false
+  const plan = billing.plans.find((entry) => entry.key === planKey)
+  if (!plan) return false
+  const capability = plan.entitlements.find(
+    (entry) => entry.key === 'platform.feature.credit_topups',
+  )
+  return capability?.kind === 'feature' && capability.value === true && capability.available !== false
+}
+
 export interface BillingHubActions {
   checkoutPlan: (planKey: string) => Promise<void>
   scheduleDowngrade: (subscriptionId: string, planKey: string) => Promise<void>

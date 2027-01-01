@@ -37,10 +37,14 @@ cancellation, spend caps, invitations and invoice resend; ordinary members have 
 to billing data and invoice PDFs. The wallet shows balance, reserved, frozen and available with the
 `balance - reserved - frozen = available` breakdown, and invoice details list linked credit notes.
 `?org=` and a safe `return=` deep link select a verified membership and show a back link to the
-product. Organization switching clears the previous organization's data before loading the newly
-verified membership. Unavailable sections show a retryable error instead of an empty state.
-Payment-method management opens the Paystack hosted subscription management link when the
-subscription has a Paystack subscription code.
+product. An `org` that is not one of the caller's verified memberships never falls back to a
+stored or active organization; Console shows a verified organization chooser and preserves the
+return destination. Organization switching clears the previous organization's data before loading
+the newly verified membership. Unavailable sections show a retryable error instead of an empty
+state. Credit top-ups follow the current plan's `platform.feature.credit_topups` capability:
+eligible plans show `Buy credits`, while plans without it show an `Upgrade plan` action to
+Subscriptions. Payment-method management opens the Paystack hosted subscription management link
+when the subscription has a Paystack subscription code.
 
 Product destinations are configured with `VITE_CONSOLE_<PRODUCT>_URL`. Invalid or unsafe
 overrides fall back to the documented default URL.

@@ -562,6 +562,7 @@ async function startLiveFixture() {
       entitlements: [
         { key: 'platform.limit.seats', product: 'platform', name: 'Organisation seats', kind: 'limit', value: 1, unit: 'seats', displayGroup: 'platform', displayOrder: 1 },
         { key: 'agents.feature.manage', product: 'agents', name: 'Agent management', kind: 'feature', value: true, unit: null, displayGroup: 'agents', displayOrder: 2 },
+        { key: 'platform.feature.credit_topups', product: 'platform', name: 'Credit top-up packs', kind: 'feature', value: false, unit: null, displayGroup: 'platform', displayOrder: 3 },
       ],
     },
     {
@@ -579,6 +580,7 @@ async function startLiveFixture() {
         { key: 'platform.limit.seats', product: 'platform', name: 'Organisation seats', kind: 'limit', value: 10, unit: 'seats', displayGroup: 'platform', displayOrder: 1 },
         { key: 'agents.feature.manage', product: 'agents', name: 'Agent management', kind: 'feature', value: true, unit: null, displayGroup: 'agents', displayOrder: 2 },
         { key: 'agency.feature.white_label', product: 'agency', name: 'White-label portals', kind: 'feature', value: true, unit: null, displayGroup: 'agency', displayOrder: 3 },
+        { key: 'platform.feature.credit_topups', product: 'platform', name: 'Credit top-up packs', kind: 'feature', value: true, unit: null, displayGroup: 'platform', displayOrder: 4 },
       ],
     },
     {
@@ -597,6 +599,7 @@ async function startLiveFixture() {
         { key: 'agents.feature.manage', product: 'agents', name: 'Agent management', kind: 'feature', value: true, unit: null, displayGroup: 'agents', displayOrder: 2 },
         { key: 'agency.feature.white_label', product: 'agency', name: 'White-label portals', kind: 'feature', value: true, unit: null, displayGroup: 'agency', displayOrder: 3 },
         { key: 'agency.feature.bulk_templates', product: 'agency', name: 'Bulk workspace templates', kind: 'feature', value: true, unit: null, displayGroup: 'agency', displayOrder: 4 },
+        { key: 'platform.feature.credit_topups', product: 'platform', name: 'Credit top-up packs', kind: 'feature', value: true, unit: null, displayGroup: 'platform', displayOrder: 5 },
       ],
     },
   ]
@@ -1266,8 +1269,33 @@ async function verifyLiveJourney(consolePort) {
     await page.waitForFunction(() => document.querySelector('.billing-current')?.textContent?.includes('Free'), null, { timeout: 15000 })
     assert.match(page.url(), /[?&]org=org-b(?:[&#]|$)/)
 
-    // Product deep links preserve the selected organization and return destination.
+    // Free respects the catalog credit-top-up capability and offers an upgrade path.
+    await page.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Usage', exact: true }).click()
+    await page.getByRole('heading', { level: 1, name: 'Usage' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: /Buy credits/ }).count(), 0)
+    await page.getByRole('button', { name: 'Upgrade plan', exact: true }).click()
+    await page.getByRole('heading', { level: 1, name: 'Subscriptions' }).waitFor()
+
+    // Unverified product deep links never fall back to a stored organization.
     const returnDestination = 'https://nexus.kasitek.co.za/usage?workspace=ws-a'
+    await page.goto(
+      `${consoleUrl}?org=agency_partner%3Aprt_1&return=${encodeURIComponent(returnDestination)}`,
+      { waitUntil: 'load' },
+    )
+    const unverifiedOrg = page.getByTestId('unverified-organization')
+    await unverifiedOrg.waitFor({ timeout: 15000 })
+    assert.match(await unverifiedOrg.innerText(), /organisation your account cannot access/)
+    assert.equal(await page.getByRole('heading', { level: 1, name: 'Products & access' }).count(), 0)
+    await unverifiedOrg.getByRole('button', { name: 'Sandbox Org A' }).click()
+    await page.getByRole('heading', { level: 1, name: 'Products & access' }).waitFor({ timeout: 15000 })
+    assert.match(await page.locator('#org').innerText(), /Sandbox Org A/)
+    assert.match(page.url(), /[?&]org=org-a(?:[&#]|$)/)
+    assert.equal(
+      await page.getByRole('link', { name: 'Return to product' }).getAttribute('href'),
+      returnDestination,
+    )
+
+    // Product deep links preserve the selected organization and return destination.
     await page.goto(
       `${consoleUrl}?org=org-b&return=${encodeURIComponent(returnDestination)}`,
       { waitUntil: 'load' },

@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import {
   computeCumulativeEntitlementDiffs,
   createConsoleApiClient,
+  currentPlanHasCreditTopups,
   exchangeConsoleSession,
   revokeConsoleSession,
   validateOrganisationName,
 } from '../src/lib/billing-data.ts'
+import { resolveOrganizationId } from '../src/lib/org-selection.ts'
 
 function jsonResponse(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -14,6 +16,81 @@ function jsonResponse(value, status = 200) {
     headers: { 'content-type': 'application/json' },
   })
 }
+
+test('deep-linked organizations require a verified membership and never fall back', () => {
+  const result = {
+    orgs: [{ id: 'org-a' }, { id: 'org-b' }],
+    activeOrgId: 'org-a',
+  }
+  assert.equal(
+    resolveOrganizationId(result, {
+      requestedOrgId: 'local-workspace-id',
+      storedOrgId: 'org-b',
+    }),
+    null,
+  )
+  assert.equal(
+    resolveOrganizationId(result, {
+      requestedOrgId: 'agency_partner:prt_1',
+      storedOrgId: 'org-b',
+    }),
+    null,
+  )
+  assert.equal(
+    resolveOrganizationId(result, {
+      requestedOrgId: 'org-b',
+      storedOrgId: 'org-a',
+    }),
+    'org-b',
+  )
+  assert.equal(
+    resolveOrganizationId(result, {
+      requestedOrgId: null,
+      storedOrgId: 'org-b',
+    }),
+    'org-b',
+  )
+  assert.equal(
+    resolveOrganizationId(result, {
+      requestedOrgId: 'org-not-verified',
+      preferredOrgId: 'org-a',
+      storedOrgId: 'org-b',
+    }),
+    'org-a',
+  )
+})
+
+test('credit top-ups require the current plan capability and fail closed', () => {
+  const plans = [
+    {
+      key: 'kasitek-free',
+      entitlements: [
+        { key: 'platform.feature.credit_topups', kind: 'feature', value: false, available: true },
+      ],
+    },
+    {
+      key: 'kasitek-pro',
+      entitlements: [
+        { key: 'platform.feature.credit_topups', kind: 'feature', value: true, available: true },
+      ],
+    },
+    {
+      key: 'kasitek-unavailable',
+      entitlements: [
+        { key: 'platform.feature.credit_topups', kind: 'feature', value: true, available: false },
+      ],
+    },
+    { key: 'kasitek-missing', entitlements: [] },
+  ]
+  assert.equal(currentPlanHasCreditTopups({ plans, subscription: { planKey: 'kasitek-free' } }), false)
+  assert.equal(currentPlanHasCreditTopups({ plans, subscription: { planKey: 'kasitek-pro' } }), true)
+  assert.equal(
+    currentPlanHasCreditTopups({ plans, subscription: { planKey: 'kasitek-unavailable' } }),
+    false,
+  )
+  assert.equal(currentPlanHasCreditTopups({ plans, subscription: { planKey: 'kasitek-missing' } }), false)
+  assert.equal(currentPlanHasCreditTopups({ plans, subscription: null }), false)
+})
 
 test('plan comparison omits catalog capabilities marked unavailable', () => {
   const diffs = computeCumulativeEntitlementDiffs([
