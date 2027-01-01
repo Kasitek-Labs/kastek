@@ -119,6 +119,7 @@ test("models discovery advertises versioned route constraints from the enforced 
       CLOUD_ORY_CLIENT_SECRET: "cloud-client-secret",
       CLOUD_ORY_REDIRECT_URI: "http://localhost:4160/api/auth/callback",
       CLOUD_SESSION_SECRET: "test-session-secret-with-at-least-32-chars",
+      CLOUD_INFERENCE_ALLOW_UNBILLED: "true",
       ...CONFIG_OVERRIDES,
     });
     assert.equal(constraints.limits.maxInputTokens, config.inference.maxInputTokens);
