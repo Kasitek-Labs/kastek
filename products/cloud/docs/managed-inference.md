@@ -61,7 +61,7 @@ membership. Grant/revoke/policy mutations require workspace `owner` or `admin`.
 | `DELETE` | `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` | Revoke host managed-search grants and remove the remote credential when reachable, preserving BYOK credentials. |
 | `GET` | `/api/v1/workspaces/:workspaceId/billing/overview` | Workspace billing snapshot, wallet split, usage breakdown, plans, credit packs, invoices and ledger (billing must be configured). |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/subscription` | Owner/admin creates a Paystack subscription checkout for a plan. |
-| `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/credit-pack` | Owner/admin creates a one-time Paystack credit pack checkout. |
+| `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/credit-pack` | Owner/admin creates a one-time Paystack credit pack checkout when the snapshot has `platform.feature.credit_topups` strictly `true` and active, trialing or grace access; central Billing enforces the same admission policy. |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/:reference/verify` | Owner/admin verifies a Paystack return reference and refreshes the billing snapshot. |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/subscription/cancel` | Owner/admin cancels at period end. |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/subscription/reactivate` | Owner/admin reactivates a subscription scheduled to cancel. |
@@ -282,7 +282,12 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
 - **Workspace billing UI.** The Cloud web **Billing & usage** page shows plan,
   wallet split, usage breakdown, invoices and ledger, and starts Paystack
   checkouts for plans and credit packs. Paystack returns to `/usage`; the page
-  verifies the `reference`, refreshes the snapshot and clears the query.
+  verifies the `reference`, refreshes the snapshot and clears the query. The
+  **Buy credits** action and checkout handler require the billing snapshot's
+  `platform.feature.credit_topups` to be strict boolean `true` with active,
+  trialing or grace access; denied, missing or malformed values show the
+  Console **Upgrade plan** link with the canonical `org` and `return` query
+  instead of a purchase action.
 
 ## Configuration
 
@@ -464,8 +469,9 @@ prompts or paid OpenRouter calls are made.
   idempotency and promo ceiling, concurrent reservation races, shortfall
   clamping, release and expiry sweep.
 - `products/cloud/web/tests/browser/billing.browser.test.mjs`: Playwright
-  journey over Usage/Billing (wallet, credit-pack checkout, upgrade, invoices,
-  cancel/reactivate and responsive layouts).
+  journey over Usage/Billing (wallet, paid credit-pack checkout, Free
+  false/missing entitlement denial with Console upgrade link, organization
+  linking, invoices, and responsive layouts).
 - `agents/test/managed-inference-catalog.test.ts` and
   `managed-inference.test.ts`: gateway tier metadata mapping, allowlist cache
   and managed override validation.

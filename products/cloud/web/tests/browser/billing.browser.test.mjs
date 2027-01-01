@@ -73,8 +73,10 @@ async function readActionStyles(locator) {
 function createBillingApi(fixtureOrigin) {
   const now = () => new Date().toISOString();
   const state = {
-    plan: { key: "kasitek-free", name: "Free", version: 1 },
-    paid: false,
+    plan: { key: "kasitek-starter", name: "Starter", version: 1 },
+    paid: true,
+    access: "active",
+    creditTopupsFeature: true,
     subscription: null,
     balance: 1_000_000n,
     expiring: 1_000_000n,
@@ -152,13 +154,21 @@ function createBillingApi(fixtureOrigin) {
         : { organization: null, organizationLinkRequired: false }),
     accountId: state.organizationRequired && !state.organizationLinked ? null : "acct_billing",
     tenantId: "ws_e2e",
-    access: "active",
+    access: state.access,
     revision: "1",
     plan: state.plan,
     subscription: state.subscription,
     features: {
       "agents.feature.manage": true,
       "agents.feature.web_search": state.paid,
+      ...(state.creditTopupsFeature === "missing"
+        ? {}
+        : {
+            "platform.feature.credit_topups":
+              state.creditTopupsFeature === "malformed"
+                ? "true"
+                : state.creditTopupsFeature,
+          }),
     },
     limits: {
       "limit.agent_count": state.paid ? 3 : 1,
@@ -226,6 +236,20 @@ function createBillingApi(fixtureOrigin) {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(value));
     };
+    if (req.method === "POST" && url.pathname === "/__fixture/billing-state") {
+      if (body.mode === "paid" || body.mode === "grace") {
+        state.plan = { key: "kasitek-starter", name: "Starter", version: 1 };
+        state.paid = true;
+        state.access = body.mode === "grace" ? "grace" : "active";
+        state.creditTopupsFeature = true;
+      } else if (body.mode === "free-false" || body.mode === "free-missing") {
+        state.plan = { key: "kasitek-free", name: "Free", version: 1 };
+        state.paid = false;
+        state.access = "active";
+        state.creditTopupsFeature = body.mode === "free-missing" ? "missing" : false;
+      }
+      return json(200, { ok: true });
+    }
     if (req.method === "POST" && url.pathname === "/__fixture/organization-required") {
       state.organizationRequired = true;
       state.organizationLinked = false;
@@ -459,7 +483,7 @@ if (skip) {
         });
         await page.getByRole("heading", { name: "Billing & usage" }).waitFor();
         await page.getByText("$1.00", { exact: true }).first().waitFor();
-        await page.getByText("Free", { exact: true }).first().waitFor();
+        await page.getByText("Starter", { exact: true }).first().waitFor();
         const managePlan = page.getByRole("link", { name: "Manage plan →" });
         await managePlan.waitFor();
         const standaloneManageHref = new URL((await managePlan.getAttribute("href")) ?? "");
@@ -506,8 +530,41 @@ if (skip) {
           assert.ok(overflow <= 1, `horizontal overflow ${overflow}px at ${viewport.width}px`);
           assert.equal(await page.getByRole("button", { name: "Buy credits", exact: true }).isVisible(), true);
         }
+
+        // Free without the entitlement denies purchase and links to Console plan management.
+        await page.setViewportSize({ width: 1280, height: 900 });
+        for (const mode of ["free-false", "free-missing"]) {
+          await fetch(`${apiBaseUrl}/__fixture/billing-state`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ mode }),
+          });
+          await page.goto(`${fixtureOrigin}/tests/fixtures/billing/index.html`, {
+            waitUntil: "networkidle",
+          });
+          await page.getByText("Free", { exact: true }).first().waitFor();
+          assert.equal(
+            await page.getByRole("button", { name: "Buy credits", exact: true }).count(),
+            0,
+          );
+          const upgradePlan = page.getByRole("link", { name: "Upgrade plan →" });
+          await upgradePlan.waitFor();
+          const upgradeHref = new URL((await upgradePlan.getAttribute("href")) ?? "");
+          assert.equal(upgradeHref.hash, "#subscriptions");
+          assert.equal(upgradeHref.searchParams.get("org"), null);
+          assert.equal(
+            upgradeHref.searchParams.get("return"),
+            `${fixtureOrigin}/tests/fixtures/billing/index.html`,
+          );
+          assert.equal(await page.getByRole("button", { name: "Buy", exact: true }).count(), 0);
+        }
         assert.deepEqual(pageErrors, []);
       } finally {
+        await fetch(`${apiBaseUrl}/__fixture/billing-state`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ mode: "paid" }),
+        }).catch(() => undefined);
         await page.close();
       }
     });

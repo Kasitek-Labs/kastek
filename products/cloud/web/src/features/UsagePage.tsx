@@ -57,6 +57,7 @@ import { SettingsTabs } from "./SettingsTabs";
 import {
   accessLabel,
   accessTone,
+  canBuyCreditTopups,
   formatCredits,
   formatPercent,
   formatSignedCredits,
@@ -190,6 +191,12 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     };
   }, [activeWorkspace, canManage, load, navigate, refresh, returnReference]);
 
+  const creditTopupsIncluded = canBuyCreditTopups(overview);
+
+  useEffect(() => {
+    if (!creditTopupsIncluded) setBuyOpen(false);
+  }, [creditTopupsIncluded]);
+
   if (error && !overview) {
     return (
       <div className="cloud-stack">
@@ -212,7 +219,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
   }
 
   const buyCredits = async (pack: BillingCreditPackSummary) => {
-    if (!activeWorkspace) return;
+    if (!activeWorkspace || !canBuyCreditTopups(overview)) return;
     setPackBusy(pack.key);
     setNotice(null);
     try {
@@ -263,7 +270,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     (pack) => pack.active !== false,
   );
   const webSearchMeter = billing?.meters.web_search ?? null;
-  const webSearchIncluded = billing?.features["agents.feature.web_search"] === true;
+  const webSearchIncluded = billing?.features?.["agents.feature.web_search"] === true;
   const webSearchMonthlyLimitRaw = billing?.limits["limit.web_search_monthly"];
   const webSearchMonthlyLimit =
     webSearchMonthlyLimitRaw === null || webSearchMonthlyLimitRaw === undefined
@@ -541,7 +548,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                   <CardDescription>
                     {credits ? `${formatCredits(credits.totalAvailable)} available` : "Unavailable"}
                   </CardDescription>
-                  {canManage && activePurchasePacks.length > 0 ? (
+                  {canManage && creditTopupsIncluded && activePurchasePacks.length > 0 ? (
                     <CardAction>
                       <Button
                         type="button"
@@ -549,6 +556,21 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                         onClick={() => setBuyOpen(true)}
                       >
                         Buy credits
+                      </Button>
+                    </CardAction>
+                  ) : canManage && !creditTopupsIncluded ? (
+                    <CardAction>
+                      <Button variant="outline" size="sm" asChild>
+                        <a
+                          href={consoleBillingUrl(
+                            billing.organization?.id,
+                            `${window.location.origin}${window.location.pathname}`,
+                          )}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Upgrade plan →
+                        </a>
                       </Button>
                     </CardAction>
                   ) : null}
@@ -659,7 +681,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
       ) : null}
 
       <Dialog
-        open={buyOpen}
+        open={buyOpen && creditTopupsIncluded}
         onOpenChange={(next) => {
           if (!next && packBusy) return;
           setBuyOpen(next);
