@@ -101,7 +101,7 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | `limit.spectra.max_cases_per_run` | spectra | 25 | 100 | 250 | 500 | none | Core maps `limit.spectra.max_cases_per_run` into workspace limits; Spectra store enforces on run/suite creation. Good base; enforcement at worker/target boundary in 5.7. |
 | `limit.spectra.max_concurrent_runs` | spectra | 1 | 4 | 8 | 16 | none | Mapped and enforced in Spectra store active-run admission. Good base; race proof in 5.7. |
 | `limit.spectra.max_runs_per_day` | spectra | 20 | 250 | 1,000 | 2,500 | daily | Mapped and enforced in Spectra store `runsToday` admission. Good base; time-zone/day boundary in 5.7. |
-| `limit.spectra.max_cost_usd` | spectra | 1 | 5 | 15 | 25 | none | Mapped to workspace limits; Spectra store checks spent+reserved before run admission. Worker `chargeTrialWithWallet` treats `runMaxCostUsd=0` as no limit while store treats 0 as a cap; fixed estimates remain in 5.7. |
+| `limit.spectra.max_cost_usd` | spectra | 1 | 5 | 15 | 25 | none | Mapped to workspace limits and published as a per-run ceiling, not a workspace lifetime cap. Spectra run admission rejects zero ceiling for non-free targets; managed helper admission checks the run budget (settled wallet charges + active holds + external target reported cost without double counting managed targets or dropping external cost beside a managed grader); non-managed worker circuit breaker checks current run reported cost. No fixed trial estimate remains. No production managed target/grader caller exists; managed helper scope is helper-only and fails closed. |
 
 ## Meter and wallet matrix
 
@@ -118,7 +118,7 @@ Legend: F = Free, S = Starter, P = Pro, Sc = Scale. All listed features are
 | `agent_deployments` | growth | 0 | No writer found. Gap. |
 | `public_api_requests` | growth | 0 | Usage event per public API request; count limit separate. |
 | `agency_agent_commands` | agency | 0 | Outbox forwarding implemented; route callers for command recording/access checks incomplete. Gap 5.8. |
-| `spectra_ai_cost` | spectra | 1 micro-USD per micro-USD | Spectra worker reserves/settles wallet for managed targets with `SPECTRA_AI_MARKUP_BPS` default 1500; fixture/BYOK/$0 paths release/no-charge. Target/grader split and provenance gaps in 5.6/5.7. |
+| `spectra_ai_cost` | spectra | 1 micro-USD per micro-USD | Managed helper operations reserve/settle at `SPECTRA_AI_MARKUP_BPS` default 1500 (15% once) with separate target/grader references; fixture/external/BYOK/Cloud-settled Nexus paths make no Spectra wallet call. Missing measured cost or measured cost above the reserved ceiling becomes `reconciliation_required` with hold retained and no fabricated debit; ambiguous execution failure also retains hold and blocks re-execution. No production managed target/grader caller is wired; current worker fails closed on unresolved managed graders. |
 
 ## Policy matrix
 

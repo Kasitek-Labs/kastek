@@ -258,12 +258,22 @@ Two policies apply, chosen by who pays the model provider.
   `managed_cost_micros`. Tokens are still recorded, and `agent_tokens` and `growth_agent_tokens`
   remain as analytics meters priced at zero.
 
-For product operations that settle unknown usage as an upper bound, Billing charges the
+Products differ in how they handle missing provider usage. Ripple caption operations retain an
+explicit `unresolved_cost` state for reconciliation and do not fabricate a charge from the
+reservation hold when measured provider usage is unavailable. Spectra managed-operation helpers
+also retain a `reconciliation_required` state and hold when measured provider cost is missing or
+exceeds the reserved ceiling, with no fabricated debit; those helpers are not wired to a current
+production managed route and Spectra's worker fails closed for unresolved managed graders. For
+other product operations that settle unknown usage as an upper bound, Billing charges the
 reserved ceiling so an unresolved call is not free; the model usage report shows the same
-figure. Ripple caption operations are stricter: when measured provider usage is unavailable
-they retain an explicit `unresolved_cost` state for reconciliation and do not fabricate a
-charge from the reservation hold. Ripple voice-direction transcription, remote or local, is
-included in the subscription and does not debit or reserve wallet credit.
+figure. Ripple voice-direction transcription, remote or local, is included in the subscription
+and does not debit or reserve wallet credit.
+
+Spectra's `limit.spectra.max_cost_usd` is a per-run cost ceiling, not a workspace lifetime cap.
+Spectra aggregates a run's settled wallet charges, active holds and reported external target cost
+without double counting managed target cost or dropping external target cost beside a managed
+grader; central Billing account/workspace spend caps remain enforced at credit reservation. See
+[Spectra billing and managed-operation scope](./spectra-billing.md).
 
 A reservation that expires after delivery can still settle once under the original
 reservation identity. Expiry already released the hold, so settlement does not release it
