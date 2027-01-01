@@ -208,6 +208,7 @@ export async function extractTenantUserSession(
 ): Promise<TenantUserSessionContext> {
   const tenantToken = request.cookies[context.config.session_cookie_name]?.trim();
   const partnerToken = request.cookies[context.config.partner_session_cookie_name]?.trim();
+  if (!tenantToken && !partnerToken) throw unauthorized();
   const workspace = await resolveWorkspaceFromRequest(request, context);
   const seatAccess = agencyStaffSeatAccessSql(
     agencySeatSyncEnabled(context),
