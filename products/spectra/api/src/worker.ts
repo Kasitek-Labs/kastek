@@ -258,10 +258,10 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     void store.heartbeatTrial(trial.id, workerId, leaseMs).catch(() => undefined);
   }, heartbeatIntervalMs);
   heartbeat.unref?.();
-  const billingTenantId = options.billing
-    ? await store.getBillingTenantId(run.workspaceId)
-    : run.workspaceId;
   try {
+    const billingTenantId = options.billing
+      ? await store.getBillingTenantId(run.workspaceId)
+      : run.workspaceId;
     if (run.targetSnapshot.kind === "http-json") {
       // Mark before dispatch: an expired lease from here on becomes a manual
       // retry rather than an automatic duplicate external write.
