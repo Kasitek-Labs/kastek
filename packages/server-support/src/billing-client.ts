@@ -4,6 +4,12 @@ import type {
   BillingCheckoutInput,
   BillingCheckoutResult,
   BillingCheckoutVerification,
+  BillingCountAdmissionInput,
+  BillingCountAdmissionResult,
+  BillingCountCommitInput,
+  BillingCountCommitResult,
+  BillingCountReleaseInput,
+  BillingCountReleaseResult,
   BillingCreditPackCheckoutInput,
   BillingCreditPackCheckoutResult,
   BillingCreditPackSummary,
@@ -188,6 +194,41 @@ export class BillingClient {
     );
     this.cache.delete(input.tenantId);
     return result;
+  }
+
+  async reserveCount(
+    input: Omit<BillingCountAdmissionInput, "product">,
+  ): Promise<BillingCountAdmissionResult> {
+    return this.json<BillingCountAdmissionResult>(
+      await this.request("POST", "/internal/counts/reserve", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+  }
+
+  async commitCount(
+    input: Omit<BillingCountCommitInput, "product">,
+  ): Promise<BillingCountCommitResult> {
+    const result = await this.json<BillingCountCommitResult>(
+      await this.request("POST", "/internal/counts/commit", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+    this.cache.delete(input.tenantId);
+    return result;
+  }
+
+  async releaseCount(
+    input: Omit<BillingCountReleaseInput, "product">,
+  ): Promise<BillingCountReleaseResult> {
+    return this.json<BillingCountReleaseResult>(
+      await this.request("POST", "/internal/counts/release", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
   }
 
   async grantCredits(input: {

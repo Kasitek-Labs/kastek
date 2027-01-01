@@ -372,6 +372,82 @@ export interface BillingInvoiceResendResult {
   replayed: boolean;
 }
 
+export interface BillingCountAdmissionInput {
+  tenantId: string;
+  meterKey: string;
+  /** Whole units to reserve. Use "1" for a single metered operation. */
+  quantity: string;
+  workspaceId?: string | null;
+  reference?: string | null;
+  /** Stable operation id for this admission attempt. Replays return the same reservation. */
+  idempotencyKey: string;
+  /**
+   * Stable business usage key recorded once when the reservation commits.
+   * Defaults to idempotencyKey. Retries of a failed attempt may use a new
+   * idempotencyKey while preserving the same usageIdempotencyKey.
+   */
+  usageIdempotencyKey?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BillingCountAdmissionResult {
+  admitted: boolean;
+  replayed: boolean;
+  reservationId: string | null;
+  status: "pending" | "committed" | "released" | null;
+  meterKey: string;
+  quantity: string;
+  /** null means unlimited; "0" denies every positive quantity. */
+  limit: string | null;
+  used: string;
+  pending: string;
+  remaining: string | null;
+  periodStart: string;
+  periodEnd: string | null;
+  rejectionReason?: "limit_exceeded" | null;
+}
+
+export interface BillingCountCommitInput {
+  tenantId: string;
+  idempotencyKey: string;
+  meterKey?: string;
+  quantity?: string;
+  workspaceId?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BillingCountCommitResult {
+  committed: boolean;
+  replayed: boolean;
+  reservationId: string;
+  status: "committed";
+  meterKey: string;
+  quantity: string;
+  usageEventId: string | null;
+  usageIdempotencyKey: string;
+  limit: string | null;
+  used: string;
+  pending: string;
+  remaining: string | null;
+  periodStart: string;
+  periodEnd: string | null;
+}
+
+export interface BillingCountReleaseInput {
+  tenantId: string;
+  idempotencyKey: string;
+  meterKey?: string;
+  workspaceId?: string | null;
+  reason?: string | null;
+}
+
+export interface BillingCountReleaseResult {
+  released: boolean;
+  replayed: boolean;
+  reservationId: string;
+  status: "released" | "committed";
+}
+
 // The payload is signed by the billing service. Products verify it with the
 // shared snapshot secret before trusting a cached entitlement projection.
 export interface SignedBillingSnapshot {
