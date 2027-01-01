@@ -18,6 +18,9 @@ async function start() {
   const container = document.getElementById('root')
   if (!container) throw new Error('Missing root element')
   const root = createRoot(container)
+  if (import.meta.hot) {
+    import.meta.hot.dispose(() => root.unmount())
+  }
 
   if (import.meta.env.MODE === 'demo') {
     const { DemoApp } = await import('./demo/DemoApp')
