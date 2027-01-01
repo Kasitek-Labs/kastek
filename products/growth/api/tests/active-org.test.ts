@@ -15,7 +15,7 @@ async function fixture(frontend = 'https://growth.test') {
       return {
         async query(sql: string) {
           if (sql.includes('SELECT "userId","refreshToken"'))
-            return { rows: sessionValid ? [{ userId: 'user', check: false, refresh: false }] : [] };
+            return { rows: sessionValid ? [{ userId: 'user', refreshToken: 'fixture-refresh', check: false, refresh: false }] : [] };
           return { rows: [] };
         },
         release() {},

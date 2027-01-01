@@ -18,7 +18,7 @@ test('push subscription expiry retains signed i64 values through the HTTP write'
  const pool={
   async connect(){return {
    async query(sql:string){
-    if(sql.includes('SELECT "userId","refreshToken"'))return {rows:[{userId:'user',refreshToken:null,check:false,refresh:false}]};
+    if(sql.includes('SELECT "userId","refreshToken"'))return {rows:[{userId:'user',refreshToken:'fixture-refresh',check:false,refresh:false}]};
     return {rows:[]};
    },release(){},
   };},

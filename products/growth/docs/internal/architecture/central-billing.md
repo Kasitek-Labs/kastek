@@ -553,8 +553,10 @@ untriggered because no verified payment-method-update provider event is availabl
 Each product exposes `GET /api/public/plans` for its public pricing page. The endpoint:
 
 - returns only active plans and active versions, filtered to ZAR;
-- includes only customer-visible entitlements;
-- omits Paystack plan codes, internal costs, tenant identifiers and draft metadata;
+- includes only customer-visible entitlements with a public `available` boolean derived from
+  implementation status;
+- omits Paystack plan codes, internal costs, tenant identifiers, internal status values and draft
+  metadata;
 - caches for 60 seconds at the browser and shared cache, with a 300-second stale window;
 - returns an empty `configured: false` response rather than internal errors when billing is
   unavailable.

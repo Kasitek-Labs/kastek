@@ -43,6 +43,7 @@ test("public plans expose only customer-visible, non-internal fields", async () 
     for (const item of plan.entitlements) {
       assert.equal("metadata" in item, false);
       assert.equal("implementationStatus" in item, false);
+      assert.equal(item.available, true);
     }
 
     const raw = JSON.stringify(body);

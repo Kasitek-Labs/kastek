@@ -77,7 +77,6 @@ function publicPlan(plan: Awaited<ReturnType<typeof billingPlans>>[number]) {
         unit: item.unit,
         displayGroup: item.displayGroup,
         displayOrder: item.displayOrder,
-        implementationStatus: item.implementationStatus,
         available: item.implementationStatus === "implemented",
       })),
   };
