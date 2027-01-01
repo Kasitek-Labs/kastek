@@ -5,7 +5,7 @@ import { ApiError } from "../error.js";
 import { stringQueryMap } from "../typed-query.js";
 import { extractUser, resolveActiveOrgId } from "../identity/session.js";
 import * as inbox from "../services/inbox/index.js";
-import { requireCapability } from "../services/billing.js";
+import { isWriteMethod, requireCapability } from "../services/billing.js";
 export function registerInboxRoutes(
   app: FastifyInstance,
   context: CoreContext,
@@ -14,7 +14,7 @@ export function registerInboxRoutes(
   async function scope(request: FastifyRequest) {
     const user = await extractUser(request, context),
       org = await resolveActiveOrgId(request, context, user.id);
-    await requireCapability(context.pool, org, "feature.inbox.access");
+    await requireCapability(context.pool, org, "feature.inbox.access", false, isWriteMethod(request.method));
     return { user, org };
   }
   app.get("/api/inbox/conversations", async (request) =>

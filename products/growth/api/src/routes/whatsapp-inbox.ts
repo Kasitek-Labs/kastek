@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { CoreContext } from "../context.js";
 import { extractUser, resolveActiveOrgId } from "../identity/session.js";
 import * as inbox from "../services/whatsapp/inbox.js";
-import { requireCapability } from "../services/billing.js";
+import { isWriteMethod, requireCapability } from "../services/billing.js";
 
 const string = { type: ["string", "null"] },
   boolean = { type: ["boolean", "null"] };
@@ -20,7 +20,7 @@ export function registerWhatsappInboxRoutes(
   async function scope(request: FastifyRequest) {
     const user = await extractUser(request, context),
       org = await resolveActiveOrgId(request, context, user.id);
-    await requireCapability(context.pool, org, "feature.inbox.access");
+    await requireCapability(context.pool, org, "feature.inbox.access", false, isWriteMethod(request.method));
     return { userId: user.id, orgId: org };
   }
   const params = (request: FastifyRequest) =>

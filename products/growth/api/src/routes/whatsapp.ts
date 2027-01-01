@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { CoreContext } from "../context.js";
 import { extractUser, resolveActiveOrgId } from "../identity/session.js";
 import { requireAdmin } from "../services/orgs.js";
-import { requireCapability } from "../services/billing.js";
+import { isWriteMethod, requireCapability } from "../services/billing.js";
 import { publishWhatsappEvent } from "../services/realtime.js";
 import * as contacts from "../services/whatsapp/contacts.js";
 import * as templates from "../services/whatsapp/templates.js";
@@ -168,7 +168,7 @@ export function registerWhatsappMarketingRoutes(
       : Array.isArray(capability)
         ? capability
         : [capability])
-      await requireCapability(core.pool, org, key);
+      await requireCapability(core.pool, org, key, false, isWriteMethod(request.method));
     return { userId: user.id, orgId: org };
   };
   const id = (request: FastifyRequest) =>

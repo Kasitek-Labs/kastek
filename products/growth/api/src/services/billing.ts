@@ -66,11 +66,16 @@ export function billingEnforcementEnabled(): boolean {
   return billingServiceConfig(process.env) !== null;
 }
 
+export function isWriteMethod(method: string | undefined): boolean {
+  return !["GET", "HEAD", "OPTIONS"].includes((method ?? "GET").toUpperCase());
+}
+
 export async function requireCapability(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   key: string,
   force = false,
+  write = false,
 ): Promise<void> {
   if (!billingEnforcementEnabled()) return;
   const definition = CAPABILITIES.find((item) => item.key === key);
@@ -84,7 +89,7 @@ export async function requireCapability(
     );
   if (
     snapshot.access === "read_only" &&
-    WRITE_CAPABILITIES.has(definition.key)
+    (WRITE_CAPABILITIES.has(definition.key) || write)
   )
     throw new ApiError(
       403,
@@ -112,7 +117,7 @@ export async function meterLimit(
 
 
 export async function resourceLimit(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   key: string,
 ): Promise<number | null> {

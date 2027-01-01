@@ -43,8 +43,10 @@ it is guidance, not authorization.
 
 During the seven-day payment-failure `grace` state, paid features remain usable while credits,
 caps and usage/resource limits are still enforced. `read_only` denies write capabilities and
-`none` denies access entirely. Scheduled social publication and campaign workers force a fresh
-capability check before provider I/O even when a job has no delegated agent authority.
+mutation methods on read-access keys: inbox and contacts keep GET/HEAD reads while POST, PATCH,
+PUT and DELETE are denied by the route capability guard. `none` denies access entirely.
+Scheduled social publication and campaign workers force a fresh capability check before
+provider I/O even when a job has no delegated agent authority.
 
 ## Meters
 

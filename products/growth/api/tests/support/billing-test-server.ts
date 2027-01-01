@@ -24,6 +24,7 @@ function snapshot(
   product: string,
   tenantId: string,
   featureOverrides?: Record<string, boolean>,
+  accessOverride?: BillingEntitlementSnapshot["access"],
 ): BillingEntitlementSnapshot {
   const issuedAt = new Date();
   return {
@@ -32,13 +33,13 @@ function snapshot(
     product: product as BillingEntitlementSnapshot["product"],
     tenantId,
     revision: "1",
-    access: tenantId.startsWith("read-only")
+    access: accessOverride ?? (tenantId.startsWith("read-only")
       ? "read_only"
       : tenantId.startsWith("no-access")
         ? "none"
         : tenantId.startsWith("grace")
           ? "grace"
-          : "active",
+          : "active"),
     plan: { key: `${product}-test`, name: "Test plan", version: 1 },
     subscription: {
       id: `sub_test_${tenantId}`,
@@ -113,6 +114,7 @@ export async function startBillingFixture(): Promise<{
       path: string;
       body: Record<string, unknown>;
     }>;
+    accessOverrides: Map<string, BillingEntitlementSnapshot["access"]>;
   };
   close(): Promise<void>;
 }> {
@@ -143,6 +145,7 @@ export async function startBillingFixture(): Promise<{
     body: Record<string, unknown>;
   }> = [];
   const featureOverrides = new Map<string, Record<string, boolean>>();
+  const accessOverrides = new Map<string, BillingEntitlementSnapshot["access"]>();
   const server: Server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const chunks: Buffer[] = [];
@@ -164,7 +167,12 @@ export async function startBillingFixture(): Promise<{
     if (request.method === "GET" && url.pathname === "/internal/entitlements") {
       const product = url.searchParams.get("product") ?? "growth";
       const tenantId = url.searchParams.get("tenantId") ?? "org";
-      const value = snapshot(product, tenantId, featureOverrides.get(tenantId));
+      const value = snapshot(
+        product,
+        tenantId,
+        featureOverrides.get(tenantId),
+        accessOverrides.get(tenantId),
+      );
       return send({
         snapshot: value,
         token: billingSnapshotToken(value, TEST_SNAPSHOT_SECRET),
@@ -529,7 +537,7 @@ export async function startBillingFixture(): Promise<{
     throw new Error("Billing fixture failed to listen");
   return {
     url: `http://127.0.0.1:${address.port}`,
-    state: { reservations: countReservations, requests, featureOverrides },
+    state: { reservations: countReservations, requests, featureOverrides, accessOverrides },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

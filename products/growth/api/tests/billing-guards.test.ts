@@ -54,6 +54,25 @@ test("content capabilities deny missing plan features", async () => {
   );
 });
 
+test("read-only snapshots keep inbox and contacts reads while denying mutation writes", async () => {
+  await requireCapability(null as never, "read-only-org", "feature.inbox.access");
+  await requireCapability(null as never, "read-only-org", "feature.contacts.access");
+  await assert.rejects(
+    requireCapability(null as never, "read-only-org", "feature.inbox.access", false, true),
+    /read-only/,
+  );
+  await assert.rejects(
+    requireCapability(null as never, "read-only-org", "feature.contacts.access", false, true),
+    /read-only/,
+  );
+  await requireCapability(null as never, "grace-org", "feature.inbox.access", false, true);
+  await requireCapability(null as never, "grace-org", "feature.contacts.access", false, true);
+  await assert.rejects(
+    requireCapability(null as never, "business-denied", "feature.inbox.access"),
+    /not included/,
+  );
+});
+
 test("billing guards and the usage forwarder are disabled when central billing is not configured", async () => {
   const keys = [
     "BILLING_SERVICE_URL",

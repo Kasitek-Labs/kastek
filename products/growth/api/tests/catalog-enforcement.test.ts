@@ -58,12 +58,12 @@ async function setupSchema(url: string) {
       CREATE TABLE "Organization"(id text PRIMARY KEY,name text,slug text,logo text,"ownerId" text,"reportingTimezone" text DEFAULT 'UTC',"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "OrganizationMember"(id text PRIMARY KEY,"orgId" text,"userId" text,role "OrgRole","joinedAt" timestamp DEFAULT NOW(),"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "BillingSeatOutbox"(id text PRIMARY KEY,"tenantId" text,"membershipRef" text,action text,status text,role text,"sourceType" text,"sourceId" text,reason text,metadata jsonb DEFAULT '{}'::jsonb,revision integer DEFAULT 1,attempts integer DEFAULT 0,"nextAttemptAt" timestamp DEFAULT NOW(),"deliveredAt" timestamp,"lastError" text,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
-      CREATE TABLE "Conversation"(id text PRIMARY KEY,channel text,"customerIdentifier" text,"customerName" text,status text,"orgId" text,"externalConnectionId" text,"customerId" text,"lastMessageAt" timestamp,"lastReadAt" timestamp,"unreadCount" integer DEFAULT 0,starred boolean DEFAULT false,"updatedAt" timestamp DEFAULT NOW());
+      CREATE TABLE "Conversation"(id text PRIMARY KEY,channel text,"customerIdentifier" text,"customerName" text,status text,"orgId" text,"externalConnectionId" text,"customerId" text,"lastMessageAt" timestamp,"lastReadAt" timestamp,"unreadCount" integer DEFAULT 0,starred boolean DEFAULT false,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "Message"(id text PRIMARY KEY,"conversationId" text,sender text,content text,"contentType" text,"providerMetadata" jsonb,timestamp timestamp DEFAULT NOW());
       CREATE TABLE "SocialChannelConnection"(id text PRIMARY KEY,"userId" text,"orgId" text,platform text,status text,"displayName" text,handle text,"externalAccountId" text,"accessToken" text,"refreshToken" text,metadata jsonb,"lastSyncedAt" timestamp,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "ExternalConnection"(id text PRIMARY KEY,"orgId" text,provider text,"sourceType" text,"sourceId" text,"displayName" text,handle text,status "ExternalConnectionStatus","credentialStatus" text,"healthStatus" text,"webhookStatus" text,"lastCheckedAt" timestamp,"lastError" text,metadata jsonb,"statusOverride" text,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "Customer"(id text PRIMARY KEY,"orgId" text,"displayName" text,metadata jsonb,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
-      CREATE TABLE "CustomerIdentity"(id text PRIMARY KEY,"orgId" text,"customerId" text,channel text,"scopeId" text,"externalId" text,"identityKey" text,"displayName" text,metadata jsonb,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
+      CREATE TABLE "CustomerIdentity"(id text PRIMARY KEY,"orgId" text,"customerId" text,channel text,"scopeId" text,"externalId" text,"identityKey" text,"displayName" text,metadata jsonb,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW(),UNIQUE("orgId","identityKey"));
       CREATE TABLE "WhatsappContact"(id text PRIMARY KEY,"userId" text,"orgId" text,"customerId" text,phone text,"fullName" text,tags text[],location text,"listLabel" text,metadata jsonb,"optIn" boolean DEFAULT false,"optInSource" text,"optInDate" timestamp,"lastMarketingSent" timestamp,excluded boolean DEFAULT false,notes text,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "WhatsappContactListMembership"(id text PRIMARY KEY,"userId" text,"orgId" text,"contactId" text,"listLabel" text,"fullName" text,tags text[],location text,metadata jsonb,"optIn" boolean DEFAULT false,"optInSource" text,"optInDate" timestamp,excluded boolean DEFAULT false,notes text,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "BookingService"(id text PRIMARY KEY,"orgId" text,name text,description text,"durationMinutes" integer,active boolean DEFAULT true,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
@@ -72,6 +72,8 @@ async function setupSchema(url: string) {
       CREATE TABLE "WhatsappTemplate"(id text PRIMARY KEY,"userId" text,"orgId" text,"connectionId" text,"templateName" text,language text,category "WhatsappTemplateCategory" DEFAULT 'MARKETING',header text,body text,footer text,buttons jsonb,"variablesCount" integer DEFAULT 0,status "WhatsappTemplateStatus" DEFAULT 'PENDING',"lastSynced" timestamp,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW(),UNIQUE("orgId","templateName",language));
       CREATE TABLE "WhatsappCampaign"(id text PRIMARY KEY,"userId" text,"orgId" text,"connectionId" text,"templateId" text,name text,description text,"templateName" text,"templateLanguage" text,"variableMappings" jsonb,"listLabel" text,"defaultBatchSize" integer,status "WhatsappCampaignStatus" DEFAULT 'DRAFT',"scheduledAt" timestamp,"launchedAt" timestamp,"completedAt" timestamp,"totalRecipients" integer DEFAULT 0,"sentCount" integer DEFAULT 0,"deliveredCount" integer DEFAULT 0,"readCount" integer DEFAULT 0,"failedCount" integer DEFAULT 0,"blockedCount" integer DEFAULT 0,"unsubscribedCount" integer DEFAULT 0,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
       CREATE TABLE "WhatsappCampaignRecipient"(id text PRIMARY KEY,"campaignId" text,"contactId" text,"snapshotPhone" text,"snapshotFullName" text,"snapshotLocation" text,"snapshotListLabel" text,"snapshotMetadata" jsonb,status "WhatsappRecipientStatus" DEFAULT 'PENDING',"attemptCount" integer DEFAULT 1,"lastAttemptAt" timestamp,"waMessageId" text,"sentAt" timestamp,"deliveredAt" timestamp,"readAt" timestamp,"failedAt" timestamp,"errorCode" text,"errorMessage" text,"createdAt" timestamp DEFAULT NOW(),"updatedAt" timestamp DEFAULT NOW());
+      CREATE TABLE "ConnectionCapacityAdmission"(id text PRIMARY KEY,"orgId" text NOT NULL,"expiresAt" timestamp NOT NULL,"createdAt" timestamp DEFAULT NOW());
+      CREATE INDEX "ConnectionCapacityAdmission_orgId_expiresAt_idx" ON "ConnectionCapacityAdmission"("orgId","expiresAt");
     `);
     return { pool, close };
   } catch (error) {
@@ -98,6 +100,10 @@ async function seed(pool: pg.Pool) {
     "org-campaigns",
     "org-campaign-send",
     "org-analytics",
+    "read-only-inbox",
+    "read-only-contacts",
+    "grace-inbox",
+    "grace-contacts",
     "no-access-inbox",
     "no-access-contacts",
     "no-access-bookings",
@@ -138,6 +144,73 @@ async function seed(pool: pg.Pool) {
      VALUES('membership-contacts',$1,'org-contacts','contact-contacts','Catalog List','Catalog Contact',ARRAY[]::text[],true,NOW())`,
     [OWNER],
   );
+  for (const [orgId, conversationId, label] of [
+    ["read-only-inbox", "conversation-read-only-inbox", "Read Only Inbox"],
+    ["grace-inbox", "conversation-grace-inbox", "Grace Inbox"],
+  ] as const) {
+    await pool.query(
+      `INSERT INTO "ExternalConnection"(id,"orgId",provider,"sourceType","sourceId","displayName",status,"credentialStatus","healthStatus","webhookStatus")
+       VALUES($1,$2,'GOOGLE','EMAIL','mailbox','Catalog mailbox','CONNECTED'::"ExternalConnectionStatus",'VALID','HEALTHY','ACTIVE')`,
+      [`external-${orgId}`, orgId],
+    );
+    const whatsapp = orgId === "grace-inbox";
+    if (whatsapp)
+      await pool.query(
+        `INSERT INTO "WhatsappConnection"(id,"userId","orgId","phoneNumberId","phoneDisplayNumber","accessTokenEncrypted","wabaId","authMethod","currentQualityRating","dailyLimitEstimate",verified,"providerPermissions")
+         VALUES('connection-grace-inbox',$1,$2,'phone-grace','+27820000123','cipher','waba-grace','whatsapp_manual','UNKNOWN',100,true,'[]'::jsonb)`,
+        [OWNER, orgId],
+      );
+    await pool.query(
+      `INSERT INTO "Conversation"(id,channel,"customerIdentifier","customerName",status,"orgId","externalConnectionId","lastMessageAt","unreadCount")
+       VALUES($1,$2,$3,$4,'active',$5,$6,NOW(),1)`,
+      [
+        conversationId,
+        whatsapp ? "whatsapp" : "email",
+        whatsapp ? "wa:connection-grace-inbox:+27820000123" : "email:box:customer@example.test",
+        label,
+        orgId,
+        `external-${orgId}`,
+      ],
+    );
+    await pool.query(
+      `INSERT INTO "Message"(id,"conversationId",sender,content,timestamp)
+       VALUES($1,$2,'customer','Catalog inbox message',NOW())`,
+      [`message-${orgId}`, conversationId],
+    );
+  }
+  for (const [orgId, prefix, label] of [
+    ["read-only-contacts", "read-only", "Read Only Contact"],
+    ["grace-contacts", "grace", "Grace Contact"],
+  ] as const) {
+    await pool.query(
+      `INSERT INTO "Customer"(id,"orgId","displayName") VALUES($1,$2,$3)`,
+      [`customer-${prefix}`, orgId, label],
+    );
+    await pool.query(
+      `INSERT INTO "WhatsappContact"(id,"userId","orgId","customerId",phone,"fullName","listLabel","optIn","updatedAt")
+       VALUES($1,$2,$3,$4,'+27820000124',$5,$6,true,NOW())`,
+      [
+        `contact-${prefix}`,
+        OWNER,
+        orgId,
+        `customer-${prefix}`,
+        label,
+        `${label} List`,
+      ],
+    );
+    await pool.query(
+      `INSERT INTO "WhatsappContactListMembership"(id,"userId","orgId","contactId","listLabel","fullName",tags,"optIn","updatedAt")
+       VALUES($1,$2,$3,$4,$5,$6,ARRAY[]::text[],true,NOW())`,
+      [
+        `membership-${prefix}`,
+        OWNER,
+        orgId,
+        `contact-${prefix}`,
+        `${label} List`,
+        label,
+      ],
+    );
+  }
   await pool.query(
     `INSERT INTO "BookingService"(id,"orgId",name,"durationMinutes",active)
      VALUES('service-bookings','org-bookings','Catalog Consultation',30,true)`,
@@ -277,6 +350,12 @@ test(
         },
       },
       publishEvent: async () => {},
+      events: {
+        publishConversationUpdated: async () => {},
+        publishMessageCreated: async () => {},
+        publishMessageUpdated: async () => {},
+        publishMessageSendFailed: async () => {},
+      },
     };
     const app = await buildApp(context, [
       (instance) => registerInboxRoutes(instance, context, whatsappInboxOptions),
@@ -423,6 +502,122 @@ test(
       });
       assert.equal(response.statusCode, 200, response.body);
       assert.equal(response.json().status, "SENDING");
+
+      // Read-only snapshots keep inbox/contacts reads but deny mutations; grace writes stay allowed.
+      response = await app.inject({
+        url: "/api/inbox/conversations",
+        headers: headers("read-only-inbox"),
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      assert.equal(
+        response.json().conversations.some((row: { id: string }) => row.id === "conversation-read-only-inbox"),
+        true,
+      );
+      response = await app.inject({
+        method: "POST",
+        url: "/api/inbox/conversation-read-only-inbox/messages",
+        headers: headers("read-only-inbox", true),
+        payload: { text: "blocked while read-only" },
+      });
+      assert.equal(response.statusCode, 403, response.body);
+      assert.match(response.body, /read-only/);
+      response = await app.inject({
+        url: "/api/whatsapp/inbox/conversations",
+        headers: headers("read-only-inbox"),
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      response = await app.inject({
+        method: "PATCH",
+        url: "/api/whatsapp/inbox/conversation-read-only-inbox",
+        headers: headers("read-only-inbox", true),
+        payload: { starred: true },
+      });
+      assert.equal(response.statusCode, 403, response.body);
+      assert.match(response.body, /read-only/);
+      response = await app.inject({
+        url: "/api/whatsapp/contacts",
+        headers: headers("read-only-contacts"),
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      assert.equal(response.json().contacts.length, 1);
+      response = await app.inject({
+        url: "/api/customers/customer-read-only",
+        headers: headers("read-only-contacts"),
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      response = await app.inject({
+        method: "PATCH",
+        url: "/api/whatsapp/contacts/membership-read-only",
+        headers: headers("read-only-contacts", true),
+        payload: { notes: "blocked" },
+      });
+      assert.equal(response.statusCode, 403, response.body);
+      assert.match(response.body, /read-only/);
+      response = await app.inject({
+        method: "PATCH",
+        url: "/api/whatsapp/contacts/lists/Read%20Only%20Contact%20List",
+        headers: headers("read-only-contacts", true),
+        payload: { nextLabel: "Blocked List" },
+      });
+      assert.equal(response.statusCode, 403, response.body);
+      assert.match(response.body, /read-only/);
+
+      response = await app.inject({
+        url: "/api/inbox/conversations",
+        headers: headers("grace-inbox"),
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      response = await app.inject({
+        method: "PATCH",
+        url: "/api/whatsapp/inbox/conversation-grace-inbox",
+        headers: headers("grace-inbox", true),
+        payload: { starred: true },
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      const graceConversation = await db.pool.query(
+        `SELECT starred FROM "Conversation" WHERE id='conversation-grace-inbox'`,
+      );
+      assert.equal(graceConversation.rows[0]?.starred, true);
+      response = await app.inject({
+        url: "/api/whatsapp/contacts",
+        headers: headers("grace-contacts"),
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      response = await app.inject({
+        method: "PATCH",
+        url: "/api/whatsapp/contacts/membership-grace",
+        headers: headers("grace-contacts", true),
+        payload: { notes: "grace write" },
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      const graceContact = await db.pool.query(
+        `SELECT notes FROM "WhatsappContactListMembership" WHERE id='membership-grace'`,
+      );
+      assert.equal(graceContact.rows[0]?.notes, "grace write");
+
+      billing.state.accessOverrides.set("read-only-contacts", "active");
+      invalidateBillingSnapshot("read-only-contacts");
+      response = await app.inject({
+        method: "PATCH",
+        url: "/api/whatsapp/contacts/membership-read-only",
+        headers: headers("read-only-contacts", true),
+        payload: { notes: "restored write" },
+      });
+      assert.equal(response.statusCode, 200, response.body);
+      const restoredContact = await db.pool.query(
+        `SELECT notes FROM "WhatsappContactListMembership" WHERE id='membership-read-only'`,
+      );
+      assert.equal(restoredContact.rows[0]?.notes, "restored write");
+      billing.state.accessOverrides.delete("read-only-contacts");
+      invalidateBillingSnapshot("read-only-contacts");
+      response = await app.inject({
+        method: "PATCH",
+        url: "/api/whatsapp/contacts/membership-read-only",
+        headers: headers("read-only-contacts", true),
+        payload: { notes: "blocked again" },
+      });
+      assert.equal(response.statusCode, 403, response.body);
+      assert.match(response.body, /read-only/);
 
       // Analytics report query requires analytics.view; overview summary stays free.
       const report = {
