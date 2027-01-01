@@ -146,7 +146,9 @@ Console session and sends the same service token and verified identity. Agency i
 verifies the active, email-verified `agency_partners` row for that issuer/subject, checks the
 requested canonical context matches that partner, and executes the operation with its own
 `BillingClient` (`product: "agency"`, canonical payer tenant `agency_partner:<id>`). Partner
-layout/namespace mismatches return 403 before Billing; internal Agency auth failures become 503
+contexts must carry an explicit `OWNER`, `ADMIN`, or `MEMBER` role; unrecognized or missing roles
+are rejected instead of defaulting to owner. Partner layout/namespace mismatches return 403 before
+Billing; internal Agency auth failures become 503
 on Core so they never sign out a Console user with 401. The existing tenant partner/staff billing
 route stays read/write for owner/admin staff and portal sessions stay rejected with 401. When
 either variable is unset, partner contexts are omitted and explicit partner billing requests are

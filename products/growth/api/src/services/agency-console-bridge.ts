@@ -121,8 +121,14 @@ export async function listAgencyPartnerContexts(
       typeof entry.name === "string" && entry.name.trim()
         ? entry.name.trim().slice(0, 200)
         : "Vessel partner";
-    const role =
-      entry.role === "ADMIN" ? "ADMIN" : entry.role === "MEMBER" ? "MEMBER" : "OWNER";
+    if (
+      entry.role !== "OWNER" &&
+      entry.role !== "ADMIN" &&
+      entry.role !== "MEMBER"
+    ) {
+      continue;
+    }
+    const role = entry.role;
     contexts.push({
       id,
       name,

@@ -198,7 +198,12 @@ async function startAgencyFixture() {
           ? [{ id: "agency_partner:prt_a", name: "Partner A", role: "OWNER" }]
           : identity.subject === "sub-partner-b"
             ? [{ id: "agency_partner:prt_b", name: "Partner B", role: "OWNER" }]
-            : [];
+            : identity.subject === "sub-partner-malformed"
+              ? [
+                  { id: "agency_partner:prt_malformed", name: "Malformed Partner", role: "SUPERADMIN" },
+                  { id: "agency_partner:prt_missing_role", name: "Missing Role Partner" },
+                ]
+              : [];
       return send(200, { contexts });
     }
     if (!url.pathname.startsWith("/internal/console/api/billing/")) {
@@ -442,6 +447,25 @@ test(
         },
       });
       assert.equal(cross.statusCode, 403, cross.body);
+
+      // Unrecognized or missing Agency roles are rejected instead of becoming OWNER.
+      const malformed = await signIn("sub-partner-malformed", "malformed@partner.test");
+      const orgsMalformed = await app.inject({
+        method: "GET",
+        url: "/api/orgs",
+        headers: { authorization: `Bearer ${malformed}` },
+      });
+      assert.equal(orgsMalformed.statusCode, 200, orgsMalformed.body);
+      assert.deepEqual(orgsMalformed.json().orgs, []);
+      const malformedBilling = await app.inject({
+        method: "GET",
+        url: "/api/billing/console-summary",
+        headers: {
+          authorization: `Bearer ${malformed}`,
+          "x-kasitek-org-id": "agency_partner:prt_malformed",
+        },
+      });
+      assert.equal(malformedBilling.statusCode, 403, malformedBilling.body);
 
       // Internal Agency auth failures become 503, not a Console session-expiring 401.
       const unavailable = await app.inject({
