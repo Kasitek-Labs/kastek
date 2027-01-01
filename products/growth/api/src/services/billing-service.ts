@@ -133,6 +133,7 @@ export async function ensureBillingAccount(
       billingEmail: email,
       ownerIssuer: org.rows[0].issuer,
       ownerSubject: org.rows[0].subject,
+      payerOrganizationId: orgId,
     },
   );
   const result = await json<{

@@ -258,6 +258,9 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     void store.heartbeatTrial(trial.id, workerId, leaseMs).catch(() => undefined);
   }, heartbeatIntervalMs);
   heartbeat.unref?.();
+  const billingTenantId = options.billing
+    ? await store.getBillingTenantId(run.workspaceId)
+    : run.workspaceId;
   try {
     if (run.targetSnapshot.kind === "http-json") {
       // Mark before dispatch: an expired lease from here on becomes a manual
@@ -280,6 +283,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
         const { result: environmentResult } = await chargeTrialWithWallet({
           billing: options.billing ?? null,
           markupBps: options.markupBps ?? spectraMarkupBps(),
+          tenantId: billingTenantId,
           workspaceId: run.workspaceId,
           runId: run.id,
           trialId: trial.id,
@@ -387,6 +391,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       const { result: cli } = await chargeTrialWithWallet({
         billing: options.billing ?? null,
         markupBps: options.markupBps ?? spectraMarkupBps(),
+        tenantId: billingTenantId,
         workspaceId: run.workspaceId,
         runId: run.id,
         trialId: trial.id,
@@ -559,6 +564,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       const { result: canonical } = await chargeTrialWithWallet({
         billing: options.billing ?? null,
         markupBps: options.markupBps ?? spectraMarkupBps(),
+        tenantId: billingTenantId,
         workspaceId: run.workspaceId,
         runId: run.id,
         trialId: trial.id,
@@ -645,6 +651,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     const { result: canonical } = await chargeTrialWithWallet({
       billing: options.billing ?? null,
       markupBps: options.markupBps ?? spectraMarkupBps(),
+      tenantId: billingTenantId,
       workspaceId: run.workspaceId,
       runId: run.id,
       trialId: trial.id,

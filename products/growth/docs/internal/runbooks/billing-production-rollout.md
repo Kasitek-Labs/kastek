@@ -89,9 +89,10 @@ Free plans do not have Paystack codes.
 - [ ] Buy Growth Starter with a real card.
 - [ ] Confirm one billing account, one Paystack customer, one paid invoice, an active subscription
       and USD 10.00 AI usage.
-- [ ] Buy Nexus Starter (`agents` product key) with the same owner identity and billing email.
+- [ ] Buy Nexus Starter (`agents` product key) for the same verified paying organization.
 - [ ] Confirm the Nexus workspace links to the same billing account, with a second subscription and
-      a second invoice.
+      a second invoice. If Nexus has no organization mapping yet, confirm it stays isolated rather
+      than pooling by shared owner identity or email.
 - [ ] Confirm the product entitlement snapshots update.
 - [ ] Process a live renewal.
 - [ ] Process a live refund and confirm only that subscription's unspent plan usage is revoked.

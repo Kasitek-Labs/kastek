@@ -195,6 +195,13 @@ export class MemorySpectraStore implements SpectraStore {
     return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
+  async getBillingTenantId(workspaceId: string): Promise<string> {
+    for (const [orgId, mapping] of this.coreOrgs) {
+      if (mapping.workspaceId === workspaceId) return orgId;
+    }
+    return workspaceId;
+  }
+
   async getWorkspace(workspaceId: string): Promise<SpectraWorkspace | null> {
     const workspace = this.workspaces.get(workspaceId);
     if (!workspace) return null;

@@ -91,6 +91,12 @@ export interface SpectraStore {
   createWorkspace(accountId: string, name: string): Promise<SpectraWorkspace>;
   listWorkspaces(accountId: string): Promise<SpectraWorkspace[]>;
   getWorkspace(workspaceId: string): Promise<SpectraWorkspace | null>;
+  /**
+   * Canonical billing tenant for a workspace. Core-linked team workspaces use
+   * their Core organization id; personal or unmapped workspaces stay on the
+   * local workspace id. The local workspace id remains the attribution key.
+   */
+  getBillingTenantId(workspaceId: string): Promise<string>;
   updateWorkspace(workspaceId: string, patch: { name?: string; limits?: Partial<WorkspaceLimits> }): Promise<SpectraWorkspace | null>;
   getMembership(workspaceId: string, accountId: string): Promise<WorkspaceRole | null>;
   listMembers(workspaceId: string): Promise<WorkspaceMember[]>;

@@ -13,12 +13,65 @@ export function agencyBillingClient(
   return new BillingClient({ url, secret, snapshotSecret, product: "agency" });
 }
 
+export interface AgencyWorkspacePartner {
+  id: string;
+  issuer: string;
+  subject: string;
+  email: string;
+  display_name: string | null;
+}
+
+export function agencyPartnerPayerOrganizationId(partnerId: string): string {
+  return `agency_partner:${partnerId}`;
+}
+
+/**
+ * Resolve the verified Agency partner that owns a client workspace. This is
+ * read from server-side membership rows, never from request input. Multiple
+ * partners on one workspace are reported instead of guessing the payer.
+ */
+export async function resolveAgencyWorkspacePartner(
+  pool: TenantContext["pool"],
+  workspaceId: string,
+): Promise<AgencyWorkspacePartner | null> {
+  const rows = await pool.query<AgencyWorkspacePartner>(
+    `SELECT p.id, p.issuer, p.subject, p.email, p.display_name
+       FROM agency_partner_memberships m
+       JOIN agency_partners p ON p.id=m.partner_id
+      WHERE m.workspace_id=$1
+      ORDER BY p.id
+      LIMIT 2`,
+    [workspaceId],
+  );
+  if (rows.rows.length > 1)
+    throw new TenantError(
+      409,
+      "Workspace is linked to multiple Agency partners; resolve the payer mapping",
+    );
+  return rows.rows[0] ?? null;
+}
+
 export async function ensureAgencyBillingAccount(
   context: TenantContext,
   workspaceId: string,
 ): Promise<void> {
   const client = agencyBillingClient(context);
   if (!client) throw new TenantError(503, "Customer billing is not configured");
+  const partner = await resolveAgencyWorkspacePartner(context.pool, workspaceId);
+  if (partner) {
+    const email = partner.email.trim();
+    if (!email)
+      throw new TenantError(409, "The Agency partner needs an email before billing can start");
+    await client.ensureAccount({
+      tenantId: workspaceId,
+      name: partner.display_name?.trim() || email,
+      billingEmail: email,
+      ownerIssuer: partner.issuer,
+      ownerSubject: partner.subject,
+      payerOrganizationId: agencyPartnerPayerOrganizationId(partner.id),
+    });
+    return;
+  }
   const row = await context.pool.query<{
     display_name: string;
     email: string | null;
@@ -72,6 +125,7 @@ export async function assertAgencyWorkspaceLimit(
       billingEmail: partner.email,
       ownerIssuer: partner.issuer,
       ownerSubject: partner.subject,
+      payerOrganizationId: agencyPartnerPayerOrganizationId(partner.id),
     });
     const snapshot = await client.snapshot(tenantId);
     const raw = snapshot.limits["limit.agency_workspaces"];

@@ -34,6 +34,12 @@ export function usdToMicroUsd(usd: number): bigint {
 export interface ChargeTrialWithWalletOptions<T> {
   billing: BillingClient | null;
   markupBps: number;
+  /**
+   * Canonical billing tenant resolved from the workspace's Core organization
+   * mapping. Falls back to the local workspace id only for non-Core workspaces.
+   */
+  tenantId?: string;
+  /** Local Spectra workspace id retained for spend caps and usage attribution. */
   workspaceId: string;
   runId: string;
   trialId: string;
@@ -74,11 +80,12 @@ export async function chargeTrialWithWallet<T>(
   );
   const reserveMicroUsd = reserveRaw > 0n ? reserveRaw : 1n;
   const reference = `spectra:trial:${options.runId}:${options.trialId}`;
+  const tenantId = options.tenantId ?? options.workspaceId;
 
   let reservation;
   try {
     reservation = await options.billing.reserveCredits({
-      tenantId: options.workspaceId,
+      tenantId,
       workspaceId: options.workspaceId,
       amountMicroUsd: reserveMicroUsd.toString(),
       idempotencyKey: reference,
@@ -111,7 +118,7 @@ export async function chargeTrialWithWallet<T>(
   } catch (error) {
     await options.billing
       .releaseCreditReservation(reservationId, {
-        tenantId: options.workspaceId,
+        tenantId,
         reason: "trial_execution_failed",
       })
       .catch(() => undefined);
@@ -126,7 +133,7 @@ export async function chargeTrialWithWallet<T>(
   if (actualMicroUsd === 0n) {
     await options.billing
       .releaseCreditReservation(reservationId, {
-        tenantId: options.workspaceId,
+        tenantId,
         reason: "zero_cost_trial",
       })
       .catch(() => undefined);
@@ -134,7 +141,7 @@ export async function chargeTrialWithWallet<T>(
   }
 
   await options.billing.settleCreditReservation(reservationId, {
-    tenantId: options.workspaceId,
+    tenantId,
     workspaceId: options.workspaceId,
     actualMicroUsd: actualMicroUsd.toString(),
     meterKey: "spectra_ai_cost",

@@ -483,6 +483,20 @@ export class PostgresSpectraStore implements SpectraStore {
     return result.rows.map(mapWorkspace);
   }
 
+  async getBillingTenantId(workspaceId: string): Promise<string> {
+    const rows = await this.pool.query<{ org_id: string }>(
+      "SELECT org_id FROM spectra.core_organisations WHERE workspace_id::text = $1 LIMIT 2",
+      [workspaceId],
+    );
+    if (rows.rows.length > 1) {
+      throw conflict(
+        "BILLING_TENANT_AMBIGUOUS",
+        "Workspace maps to multiple Core organizations",
+      );
+    }
+    return rows.rows[0]?.org_id ?? workspaceId;
+  }
+
   async getWorkspace(workspaceId: string): Promise<SpectraWorkspace | null> {
     const row = (await this.pool.query<Row>("SELECT w.*, 'owner'::text AS role FROM spectra.workspaces w WHERE w.id = $1", [workspaceId])).rows[0];
     return row ? mapWorkspace(row) : null;

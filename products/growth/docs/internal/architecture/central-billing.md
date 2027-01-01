@@ -79,19 +79,24 @@ a new checkout.
 
 ## Account linking
 
-A billing account links to one active product workspace per product. Growth and Nexus (`agents`)
-can share one payer account when both of these match:
+A billing account represents one verified paying organization. The owning product resolves that
+organization server-side from verified membership or tenant mapping and sends the canonical id as
+`payerOrganizationId` to `POST /internal/accounts/ensure`. Shared OIDC identity or billing email
+alone never links accounts.
 
-- the workspace owner's shared OIDC issuer and subject;
-- the normalized verified billing email.
+- Growth and Spectra use the Core organization id. Spectra's local workspace UUID stays the
+  workspace attribution key for caps and usage while the Core organization id is the billing
+  tenant.
+- Vessel uses the owning partner as payer for every client workspace
+  (`agency_partner:<partnerId>`), sharing one account, subscription and wallet across clients.
+  Client portal users cannot act as payers.
+- Products without a verified organization mapping keep separate accounts.
 
-When both match, `POST /internal/accounts/ensure` attaches the new product organization to the
-existing account in the background and assigns that product's free plan if needed. A second
-workspace for a product that is already linked to the account is rejected; it needs a different
-billing email and account. Different identity or email means a separate account. Team members do
-not create or link billing accounts; only the workspace owner's billing identity is used.
-
-Agency workspace linking is deferred with the Agency commercial workstream.
+The database enforces one account per verified paying organization, and first activation across
+products serializes on the payer organization lock. A product link is unique per tenant; a second
+workspace for a single-tenant product is rejected. Legacy accounts without a payer organization
+are adopted only when one unambiguous canonical tenant matches; ambiguous or duplicate links are
+reported by `GET /admin/accounts/conflicts` for operator review instead of automatic merging.
 
 ## Currency, tax, and Paystack
 

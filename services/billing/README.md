@@ -108,11 +108,24 @@ Additional internal endpoints (signed product authority): `GET /internal/credit-
 
 ## Account linking and payer identity
 
-A billing account may link to one active workspace per product. Growth and Nexus (`agents`)
-auto-link when the workspace owner's shared OIDC issuer/subject and normalized verified billing
-email both match.
-A second workspace for an already-linked product needs a different billing email and account.
-Different identity or email stays separate; Agency workspace linking is deferred.
+A billing account may represent one verified paying organization. Products resolve that
+organization server-side from verified membership or tenant links and send its canonical id as
+`payerOrganizationId` on `POST /internal/accounts/ensure`. `billing.accounts.payer_organization_id`
+is unique when set, and cross-product first activation serializes on the payer organization lock.
+A shared OIDC login or billing email never pools unrelated organizations on its own.
+
+Growth and Spectra use the Core organization id. Spectra keeps its local workspace UUID as the
+workspace attribution key for spend caps and usage while using the Core organization id as the
+billing tenant. Vessel (Agency) uses the owning partner as payer for every client workspace
+(`agency_partner:<partnerId>`), so multiple client workspaces share one account, subscription and
+wallet; client portal users never gain payer access. Nexus workspaces without an explicit
+organization link stay isolated until an identity contract maps them.
+
+Each product link is unique per tenant; single-tenant products allow one active workspace per
+account and multi-tenant Vessel allows several client workspaces on the partner account. Legacy
+accounts without `payer_organization_id` are adopted only when one unambiguous canonical tenant
+matches. Ambiguous or duplicate legacy links are reported by `GET /admin/accounts/conflicts` for
+operator review instead of being merged or deleted automatically.
 
 Checkout uses `billing.accounts.billing_email`, not the product user's email. The account stores
 the provider customer code after the first successful payment. A different customer code on a
