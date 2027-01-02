@@ -96,7 +96,7 @@ The current Vercel token was rejected with HTTP 403; the accessible Railway acco
 the KasiTek projects. No hosted settings were changed. Required-check protection, source
 connections, runtime credentials and provider webhook/OIDC bindings still require live inventory.
 
-[PR 20](https://github.com/Kasitek-Labs/kastek/pull/20) is merged into Growth `rewrite`
+[PR 20](https://github.com/Kasitek-Labs/kasitek/pull/20) is merged into Growth `rewrite`
 using a merge commit, preserving source ancestry. The original Growth checkout is synchronized
 and its root frozen install and product-boundary check passed. Growth `main` and all hosting
 settings remain unchanged.
@@ -127,12 +127,13 @@ were removed during the local layout cleanup on 2026-10-16.
 Remote deletion was attempted but GitHub returned HTTP 403 because the current CLI credential
 lacks `delete_repo`, despite reporting repository admin permission. None of the four remote
 repositories was deleted by that attempt. The owner chose to handle remote deletion personally.
-Keep `Kasitek-Labs/kastek`; remote deletion is separate from the local cleanup.
+Keep `Kasitek-Labs/kasitek`; remote deletion is separate from the local cleanup.
 
 ## Repository rename
 
 On 2026-10-15 the owner requested the exact name `kastek`. GitHub now uses
-`Kasitek-Labs/kastek`, and the primary local folder is `kastek`. The Git origin and worktree
+`Kasitek-Labs/kasitek` (the repository-name typo was corrected on 2027-01-02),
+and the primary local folder remains `kastek`. The Git origin and worktree
 metadata were updated. Temporary old Growth/Labs aliases were retired after the workspace
 switched to the canonical `kastek` path. The `rewrite` development branch, `main` and hosted settings
 were not changed by this rename. GitHub deletion of the four retired repositories is still

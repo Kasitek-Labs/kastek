@@ -59,7 +59,7 @@ Supporting database / sidecar images:
    passes, `Publish container image` pushes attested `:sha-<full>`, `:sha-<12>`, and `:main` tags
    to GHCR.
 2. Run **Deploy Nexus runtime** (`.github/workflows/deploy-nexus-runtime.yml`) via
-   `workflow_dispatch` in `Kasitek-Labs/kastek` (`environment: production`), supplying `agents_tag`
+   `workflow_dispatch` in `Kasitek-Labs/kasitek` (`environment: production`), supplying `agents_tag`
    and/or `engine_tag` (default `main`; leave blank to keep a service unchanged; `dry_run: true`
    prints the planned digest diff without deploying).
 3. `scripts/hosting/deploy-nexus-runtime.mjs` resolves the exact GHCR `@sha256:...` digest, updates

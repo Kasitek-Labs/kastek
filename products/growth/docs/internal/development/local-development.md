@@ -22,7 +22,7 @@ Growth imports workspace controls and theme tokens from `@kasitek-labs/ui` in
 `packages/ui/`. Growth dev, build and typecheck commands build its JavaScript and
 declarations first. Rebuild that package after changing a shared React control during
 a running development session. Theme CSS is consumed directly from source. See the
-[root package guide](https://github.com/Kasitek-Labs/kastek/blob/main/packages/ui/README.md) for exports and styling boundaries.
+[root package guide](https://github.com/Kasitek-Labs/kasitek/blob/main/packages/ui/README.md) for exports and styling boundaries.
 
 ## Toolchain
 
@@ -46,7 +46,7 @@ pnpm --dir api build
 
 The compiler writes `api/dist`. Growth no longer carries a Rust
 Core build directory. The prior Rust source remains recoverable from Git history.
-For standalone Core setup, use [`api/.env.example`](https://github.com/Kasitek-Labs/kastek/blob/main/products/growth/api/.env.example)
+For standalone Core setup, use [`api/.env.example`](https://github.com/Kasitek-Labs/kasitek/blob/main/products/growth/api/.env.example)
 as the non-secret baseline. OIDC client values are listed separately in
 [`api/.env.identity.example`](https://github.com/iamenochchirima/kastek/blob/main/products/growth/api/.env.identity.example).
 
@@ -203,7 +203,7 @@ service changes its port, update the launcher and this table together.
 ## Local OpenTelemetry export
 
 The Collector is under root `infra/observability/`. Use its
-[local-run instructions](https://github.com/Kasitek-Labs/kastek/blob/main/infra/observability/otel-collector/README.md).
+[local-run instructions](https://github.com/Kasitek-Labs/kasitek/blob/main/infra/observability/otel-collector/README.md).
 It accepts OTLP over gRPC on `4317`, OTLP over HTTP/protobuf on `4318`, and exposes its health
 endpoint on `13133`. The debug exporter is for local inspection only; it is not durable storage.
 When a local Collector is running, point a Growth producer at it with:
@@ -218,7 +218,7 @@ export OTEL_SERVICE_NAME=kasitek-core
 For Core also set `KASITEK_VERSION`, `KASITEK_RELEASE_ID`, and `KASITEK_COMMIT_SHA`
 when testing release identity. The application continues with stdout logging when these
 variables are absent or `OTEL_SDK_DISABLED=true`. For Collector operation, see the
-[Labs Collector runbook](https://github.com/Kasitek-Labs/kastek/blob/main/docs/labs/otel-collector-runbook.md).
+[Labs Collector runbook](https://github.com/Kasitek-Labs/kasitek/blob/main/docs/labs/otel-collector-runbook.md).
 
 ## Local Phase 5 marketing acceptance stack
 

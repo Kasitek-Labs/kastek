@@ -2,7 +2,7 @@
 
 Status: source implementation in shared `main`, operator documentation added; no release or
 deployment requested or performed. This record covers the Nexus implementation tracked in
-`Kasitek-Labs/kastek#161` and the Agent Server contracts tracked in `Kasitek-Labs/agents#176`.
+`Kasitek-Labs/kasitek#161` and the Agent Server contracts tracked in `Kasitek-Labs/agents#176`.
 
 Source baseline reviewed for this record: `kastek` `main` at `56e8fb7bf` (docs-only commit
 follows), including `547ce786d`, `02fec79f1`, `81b26807b`, `eabb88048`, `a4d4ee381`, `356a2c9f0`,

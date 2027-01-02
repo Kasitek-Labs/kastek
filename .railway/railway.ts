@@ -14,7 +14,7 @@ export default defineRailway((context) => {
   }
 
   const collector = service("otel-collector", {
-    source: github("Kasitek-Labs/kastek", {
+    source: github("Kasitek-Labs/kasitek", {
       branch: "rewrite",
       rootDirectory: "infra/observability/otel-collector",
     }),
