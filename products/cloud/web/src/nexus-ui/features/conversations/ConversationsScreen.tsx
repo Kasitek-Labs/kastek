@@ -14,7 +14,7 @@ import {
   SelectValue,
 } from "@kasitek-labs/ui/select";
 import { Notice } from "@kasitek-labs/ui/feedback";
-import { cn as cx } from "@kasitek-labs/ui/utils";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@kasitek-labs/ui/tabs";
 import { useAgentsUi } from "../../context";
 import { useTransportEpoch } from "../../providerConnections";
 import { ConversationBrowser, type ConversationListUiState } from "./ConversationBrowser";
@@ -29,6 +29,7 @@ import {
   fetchConversationAnalytics,
   fetchConversationMessages,
   fetchConversations,
+  conversationQueueScope,
   parseConversationFilters,
   patchConversationReview,
   restoreConversation,
@@ -73,7 +74,7 @@ export function ConversationsScreen({
     : "/conversations";
   const queryString = route.includes("?") ? route.slice(route.indexOf("?") + 1) : "";
   const routeSearch = useMemo(() => new URLSearchParams(queryString), [queryString]);
-  const view: ConversationView = routeSearch.get("tab") === "all" ? "all" : "overview";
+  const view: ConversationView = routeSearch.get("tab") === "overview" ? "overview" : "all";
   const selectedId = routeSearch.get("thread");
   const filterKey = useMemo(() => {
     const params = new URLSearchParams(queryString);
@@ -197,14 +198,14 @@ export function ConversationsScreen({
 
   const live = runtimeMode === "live";
 
-  // Overview analytics load.
+  // Share the same scope for analytics and quick-filter counts.
   useEffect(() => {
-    if (!live || view !== "overview") return;
+    if (!live) return;
     const controller = new AbortController();
     setAnalytics(null);
     setAnalyticsError(null);
     setAnalyticsLoading(true);
-    void fetchConversationAnalytics(filters, {
+    void fetchConversationAnalytics(conversationQueueScope(filters), {
       ...(agentScope ? { fixedAgentId: agentScope.id } : {}),
       signal: controller.signal,
     })
@@ -426,7 +427,7 @@ export function ConversationsScreen({
     const requestFilters = filtersRef.current;
     if (runtimeMode !== "live") return;
     try {
-      const data = await fetchConversationAnalytics(requestFilters, {
+      const data = await fetchConversationAnalytics(conversationQueueScope(requestFilters), {
         ...(agentScope ? { fixedAgentId: agentScope.id } : {}),
       });
       if (scopeKeyRef.current !== requestScope || filtersRef.current !== requestFilters) return;
@@ -442,9 +443,8 @@ export function ConversationsScreen({
   const refreshRef = useRef<() => void>(() => {});
   refreshRef.current = () => {
     if (runtimeMode !== "live") return;
-    if (viewRef.current === "overview") {
-      void refreshAnalyticsSilently();
-    } else {
+    void refreshAnalyticsSilently();
+    if (viewRef.current === "all") {
       void refreshListSilently();
       if (selectedIdRef.current) void refreshSelectedSilently();
     }
@@ -592,6 +592,7 @@ export function ConversationsScreen({
         ),
       }));
       pushToast(successMessage);
+      void refreshAnalyticsSilently();
       if (viewRef.current === "all") void refreshListSilently();
     } catch (error) {
       pushToast(conversationErrorMessage(error), "danger");
@@ -628,8 +629,8 @@ export function ConversationsScreen({
   ];
 
   const tabs: Array<{ id: ConversationView; label: string }> = [
-    { id: "overview", label: "Overview" },
-    { id: "all", label: "All conversations" },
+    { id: "all", label: "Conversations" },
+    { id: "overview", label: "Analytics" },
   ];
 
   const toolbar = (
@@ -709,7 +710,6 @@ export function ConversationsScreen({
         </Select>
       ) : null}
       <div className="conv-toolbar-spacer" />
-      <span className="conv-toolbar-note">Times shown in UTC for aggregation</span>
       <Button type="button" size="sm" variant="outline" onClick={manualRefresh}>
         <Icon name="RefreshCw" size={13} /> Refresh
       </Button>
@@ -722,9 +722,6 @@ export function ConversationsScreen({
         <PageHeader>
           <PageHeaderContent>
             <PageHeaderTitle>Conversations</PageHeaderTitle>
-            <p className="page-subtitle">
-              See customer conversations across connected channels, understand agent delivery and cost, and track review work.
-            </p>
           </PageHeaderContent>
         </PageHeader>
       ) : null}
@@ -732,42 +729,37 @@ export function ConversationsScreen({
       {!live ? (
         <Notice tone="info">Conversations require a live Agent Server connection.</Notice>
       ) : (
-        <>
-          <div className="subtabs" style={{ marginBottom: 12 }} role="tablist" aria-label="Conversation views">
+        <Tabs value={view} onValueChange={(value) =>
+          navigateWith(filtersRef.current, {
+            view: value === "overview" ? "overview" : "all",
+            conversationId: selectedIdRef.current,
+          })
+        }>
+          <TabsList aria-label="Conversation views">
             {tabs.map((tab) => (
-              <Button
-                key={tab.id}
-                type="button"
-                variant="ghost"
-                size="sm"
-                role="tab"
-                aria-selected={view === tab.id}
-                className={cx("pill-filter", view === tab.id && "active")}
-                onClick={() =>
-                  navigateWith(filtersRef.current, {
-                    view: tab.id,
-                    conversationId: tab.id === "all" ? null : selectedIdRef.current,
-                  })
-                }
-              >
-                {tab.label}
-              </Button>
+              <TabsTrigger key={tab.id} value={tab.id}>{tab.label}</TabsTrigger>
             ))}
-          </div>
-
+          </TabsList>
           {toolbar}
-
-          {view === "overview" ? (
+          {view === "overview" && (filters.search || filters.status) && (
+            <div className="conv-filter-note">
+              {[filters.search, filters.status && (filters.status === "active" ? "Active" : "Paused for handoff")].filter(Boolean).join(" · ")}{" "}
+              <button className="conv-link-btn" onClick={() => applyFilters({ search: "", status: "" })}>Clear</button>
+            </div>
+          )}
+          <TabsContent value="overview">
             <ConversationsOverview
               analytics={analytics}
               loading={analyticsLoading}
               error={analyticsError}
               onRetry={manualRefresh}
               onOpenConversation={openFromOverview}
-              onDrill={(patch) => applyFilters(patch, { view: "all" })}
+              onDrill={(patch) => navigateWith({ ...conversationQueueScope(filters), ...patch }, { view: "all" })}
             />
-          ) : (
+          </TabsContent>
+          <TabsContent value="all">
             <ConversationBrowser
+              metrics={analyticsError ? undefined : analytics?.metrics}
               list={list}
               filters={filters}
               searchValue={searchInput}
@@ -819,7 +811,7 @@ export function ConversationsScreen({
               onRetryDetail={manualRefresh}
               onRetryList={manualRefresh}
             />
-          )}
+          </TabsContent>
           {hasAttentionFilters && view === "all" ? (
             <div className="conv-filter-note">
               Attention filters are active.{" "}
@@ -828,7 +820,7 @@ export function ConversationsScreen({
               </button>
             </div>
           ) : null}
-        </>
+        </Tabs>
       )}
     </div>
   );

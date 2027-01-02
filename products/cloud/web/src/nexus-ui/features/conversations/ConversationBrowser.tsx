@@ -10,6 +10,7 @@ import {
   formatConversationDateTime,
   formatConversationTime,
   formatUsd,
+  type ConversationAnalytics,
   type ConversationAttachment,
   type ConversationCapabilities,
   type ConversationDetail,
@@ -39,7 +40,7 @@ function FilterChip({
 }: {
   label: string;
   active: boolean;
-  count?: number;
+  count?: number | undefined;
   onClick: () => void;
 }) {
   return (
@@ -52,7 +53,7 @@ function FilterChip({
       onClick={onClick}
     >
       {label}
-      {count !== undefined ? <span className="conv-chip-count">{count}</span> : null}
+      {count !== undefined && count > 0 ? <span className="conv-chip-count">{count}</span> : null}
     </Button>
   );
 }
@@ -283,6 +284,7 @@ function DetailsPanel({
 
 export function ConversationBrowser({
   list,
+  metrics,
   filters,
   searchValue,
   selectedId,
@@ -318,6 +320,7 @@ export function ConversationBrowser({
   onRetryList,
 }: {
   list: ConversationListUiState;
+  metrics: ConversationAnalytics["metrics"] | undefined;
   filters: ConversationFilterState;
   searchValue: string;
   selectedId: string | null;
@@ -401,6 +404,7 @@ export function ConversationBrowser({
             />
             <FilterChip
               label="Needs review"
+              count={metrics?.needsReview}
               active={filters.review === "needs_review"}
               onClick={() =>
                 onFilterPatch({
@@ -415,6 +419,7 @@ export function ConversationBrowser({
             />
             <FilterChip
               label="Awaiting"
+              count={metrics?.awaitingResponse}
               active={filters.awaitingResponse}
               onClick={() =>
                 onFilterPatch({
@@ -429,6 +434,7 @@ export function ConversationBrowser({
             />
             <FilterChip
               label="Unanswered"
+              count={metrics?.unanswered}
               active={filters.unanswered}
               onClick={() =>
                 onFilterPatch({
@@ -443,6 +449,7 @@ export function ConversationBrowser({
             />
             <FilterChip
               label="Delivery failed"
+              count={metrics?.failedDeliveries}
               active={filters.deliveryFailed}
               onClick={() =>
                 onFilterPatch({
@@ -457,6 +464,7 @@ export function ConversationBrowser({
             />
             <FilterChip
               label="Flagged"
+              count={metrics?.flagged}
               active={filters.flagged}
               onClick={() =>
                 onFilterPatch({

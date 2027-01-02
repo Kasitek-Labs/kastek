@@ -8,6 +8,7 @@ import {
   conversationFilterQuery,
   conversationListPath,
   conversationRangeWindow,
+  conversationQueueScope,
   deliveryStatusLabel,
   formatConversationTime,
   formatDurationMs,
@@ -159,4 +160,16 @@ test("workspace navigation exposes Conversations and routes the agent tab", () =
     "utf8",
   );
   assert.match(detail, /agentScope=\{\{ id: agent\.id, name: agent\.name \}\}/);
+});
+
+test("analytics links retain the selected thread and counts span all active review states", () => {
+  const filters = parseConversationFilters(new URLSearchParams("channel=website&range=24h&q=shipping"));
+  const scope = conversationQueueScope({
+    ...filters, archived: "archived", flagged: true, deliveryFailed: true,
+    review: "needs_review", unanswered: true, awaitingResponse: true,
+  });
+  assert.deepEqual(scope, filters);
+  const url = new URLSearchParams(conversationFilterQuery(scope, { tab: "overview", conversationId: "cc_1" }));
+  assert.equal(url.get("tab"), "overview");
+  assert.equal(url.get("thread"), "cc_1");
 });

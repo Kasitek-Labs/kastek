@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kasitek-labs/ui/tooltip";
+import { Table, TableHeader, TableBody, TableHead, TableCell, TableRow } from "@kasitek-labs/ui/table";
+import { Button } from "@kasitek-labs/ui/button";
 import { SocialBrandIcon } from "@kasitek-labs/ui/brand";
 import { StatusPill } from "@kasitek-labs/ui/feedback";
 import { Icon } from "@kasitek-labs/ui/icons";
@@ -52,34 +54,29 @@ export function ConversationAttentionBadges({
   );
 }
 
-function MetricCard({
-  label,
-  value,
-  hint,
-  onOpen,
-  tone,
-}: {
+function Metric({ label, value, hint, onOpen }: {
   label: string;
-  value: ReactNode;
-  hint?: ReactNode;
+  value: string | number;
+  hint: string;
   onOpen?: () => void;
-  tone?: "danger" | "warning" | "success";
 }) {
-  const className = `conv-metric${tone ? ` is-${tone}` : ""}`;
   const content = (
     <>
       <span className="conv-metric-label">{label}</span>
       <span className="conv-metric-value">{value}</span>
-      {hint ? <span className="conv-metric-hint">{hint}</span> : null}
     </>
   );
-  if (!onOpen) {
-    return <div className={className}>{content}</div>;
-  }
   return (
-    <button type="button" className={className} onClick={onOpen}>
-      {content}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {onOpen ? (
+          <button type="button" className="conv-metric" onClick={onOpen}>{content}</button>
+        ) : (
+          <div className="conv-metric" tabIndex={0}>{content}</div>
+        )}
+      </TooltipTrigger>
+      <TooltipContent sideOffset={6}>{hint}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -126,11 +123,6 @@ function TrendChart({ trend }: { trend: ConversationAnalytics["trend"] }) {
           );
         })}
       </div>
-      <div className="conv-chart-legend">
-        <span>
-          <span className="conv-legend-swatch" /> Messages per UTC {trend.length > 31 ? "day" : "bucket"}
-        </span>
-      </div>
     </div>
   );
 }
@@ -175,10 +167,6 @@ export function ConversationsOverview({
     1,
     analytics.channels.reduce((sum, entry) => sum + entry.conversations, 0),
   );
-  const maxAgentConversations = Math.max(
-    1,
-    ...analytics.agents.map((entry) => entry.conversations),
-  );
   const maxWeekday = Math.max(1, ...analytics.busyPeriods.byWeekday.map((entry) => entry.messages));
   const maxHour = Math.max(1, ...analytics.busyPeriods.byHour.map((entry) => entry.messages));
   const weekdayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -191,145 +179,57 @@ export function ConversationsOverview({
         </div>
       ) : null}
       <div className="conv-metrics">
-        <MetricCard
-          label="Conversations"
-          value={metrics.conversations}
-          hint={`${metrics.newConversations} new in interval`}
-          onOpen={() =>
-            onDrill({
-              unanswered: false,
-              awaitingResponse: false,
-              deliveryFailed: false,
-              flagged: false,
-              review: "",
-              archived: "active",
-            })
-          }
-        />
-        <MetricCard
-          label="Messages"
-          value={metrics.messages.total}
-          hint={`${metrics.messages.inbound} in · ${metrics.messages.outbound} out`}
-          onOpen={() =>
-            onDrill({
-              unanswered: false,
-              awaitingResponse: false,
-              deliveryFailed: false,
-              flagged: false,
-              review: "",
-              archived: "active",
-            })
-          }
-        />
-        <MetricCard
-          label="Known channel participants"
-          value={metrics.knownChannelParticipants}
-          hint="Distinct identities per channel connection"
-        />
-        <MetricCard
-          label="Median first response"
-          value={metrics.medianFirstResponseMs === null ? "Unavailable" : formatDurationValue(metrics.medianFirstResponseMs)}
-          hint={
-            metrics.firstResponseSamples > 0
-              ? `${metrics.firstResponseSamples} timing sample${metrics.firstResponseSamples === 1 ? "" : "s"}`
-              : "No timing samples in interval"
-          }
-        />
-        <MetricCard
-          label="Awaiting response"
-          value={metrics.awaitingResponse}
-          hint="Latest customer turn has no successful reply"
-          tone={metrics.awaitingResponse > 0 ? "warning" : undefined}
-          onOpen={() =>
-            onDrill({
-              awaitingResponse: true,
-              unanswered: false,
-              deliveryFailed: false,
-              flagged: false,
-              review: "",
-              archived: "active",
-            })
-          }
-        />
-        <MetricCard
-          label="Unanswered"
-          value={metrics.unanswered}
-          hint={`Awaiting longer than ${thresholdMinutes} minutes`}
-          tone={metrics.unanswered > 0 ? "danger" : undefined}
-          onOpen={() =>
-            onDrill({
-              unanswered: true,
-              awaitingResponse: false,
-              deliveryFailed: false,
-              flagged: false,
-              review: "",
-              archived: "active",
-            })
-          }
-        />
-        <MetricCard
-          label="Failed deliveries"
-          value={metrics.failedDeliveries}
-          hint="Outbound messages whose latest delivery failed"
-          tone={metrics.failedDeliveries > 0 ? "danger" : undefined}
-          onOpen={() =>
-            onDrill({
-              deliveryFailed: true,
-              unanswered: false,
-              awaitingResponse: false,
-              flagged: false,
-              review: "",
-              archived: "active",
-            })
-          }
-        />
-        <MetricCard
-          label="Needs review"
-          value={metrics.needsReview}
-          hint={`${metrics.flagged} flagged · ${metrics.conversations} in scope`}
-          onOpen={() =>
-            onDrill({
-              review: "needs_review",
-              unanswered: false,
-              awaitingResponse: false,
-              deliveryFailed: false,
-              flagged: false,
-              archived: "active",
-            })
-          }
-        />
-        <MetricCard
-          label="Recorded cost"
+        <Metric label="Conversations" value={metrics.conversations}
+          hint={`${metrics.newConversations} new · ${metrics.knownChannelParticipants} known channel participants`}
+          onOpen={() => onDrill({})} />
+        <Metric label="Messages" value={metrics.messages.total}
+          hint={`${metrics.messages.inbound} received · ${metrics.messages.outbound} sent`}
+          onOpen={() => onDrill({})} />
+        <Metric label="Median first response"
+          value={metrics.medianFirstResponseMs === null ? "—" : formatDurationValue(metrics.medianFirstResponseMs)}
+          hint={metrics.firstResponseSamples ? `Based on ${metrics.firstResponseSamples} first replies` : "No first replies recorded"} />
+        <Metric label={metrics.cost.complete ? "Recorded cost" : "Recorded cost (partial)"}
           value={formatUsdValue(metrics.cost.recordedUsd)}
-          hint={
-            metrics.cost.recordedUsd === null
-              ? "No cost records in interval"
-              : `${formatUsdValue(metrics.cost.averageUsd)} avg across ${metrics.cost.applicableConversations} conversation${metrics.cost.applicableConversations === 1 ? "" : "s"}${metrics.cost.complete ? "" : " · partial coverage"}`
-          }
-        />
+          hint={metrics.cost.recordedUsd === null ? "No recorded costs" :
+            `${formatUsdValue(metrics.cost.averageUsd)} average across ${metrics.cost.applicableConversations} conversations`} />
       </div>
 
-      <div className="conv-grid-2">
-        <section className="conv-card card card-pad">
-          <div className="conv-section-head">
-            <div>
-              <h3 className="card-title">Conversation volume</h3>
-              <p className="card-subtitle">Customer-visible messages in UTC buckets.</p>
-            </div>
-          </div>
-          <TrendChart trend={analytics.trend} />
-        </section>
+      <section className="conv-report">
+        <h3 className="card-title">Message volume <span className="conv-dist-sub">UTC</span></h3>
+        <TrendChart trend={analytics.trend} />
+      </section>
 
-        <section className="conv-card card card-pad">
-          <div className="conv-section-head">
-            <div>
-              <h3 className="card-title">Channel distribution</h3>
-              <p className="card-subtitle">Conversations with activity in this interval.</p>
-            </div>
-          </div>
-          {analytics.channels.length === 0 ? (
-            <div className="conv-empty-chart">No channel activity in this interval.</div>
-          ) : (
+      <div className="conv-grid-2">
+        {analytics.agents.length > 1 && (
+          <section className="conv-report">
+            <h3 className="card-title">Agent performance</h3>
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>Agent</TableHead>
+                <TableHead>Conversations</TableHead>
+                <TableHead>Messages</TableHead>
+                <TableHead>Unanswered</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {analytics.agents.map((entry) => (
+                  <TableRow key={entry.agentId}>
+                    <TableCell>
+                      <button type="button" className="conv-link-btn" onClick={() => onDrill({ agentId: entry.agentId })}>
+                        {entry.agentName}
+                      </button>
+                    </TableCell>
+                    <TableCell>{entry.conversations}</TableCell>
+                    <TableCell>{entry.messages}</TableCell>
+                    <TableCell>{entry.unanswered}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </section>
+        )}
+        {analytics.channels.length > 1 && (
+          <section className="conv-report">
+            <h3 className="card-title">Channels</h3>
             <div className="conv-dist-list">
               {analytics.channels.map((entry) => (
                 <button
@@ -368,65 +268,13 @@ export function ConversationsOverview({
                 </button>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+        )}
       </div>
 
-      <div className="conv-grid-2">
-        <section className="conv-card card card-pad">
-          <div className="conv-section-head">
-            <div>
-              <h3 className="card-title">Agent comparison</h3>
-              <p className="card-subtitle">Conversations and attention per agent in scope.</p>
-            </div>
-          </div>
-          {analytics.agents.length === 0 ? (
-            <div className="conv-empty-chart">No agents with conversations in this interval.</div>
-          ) : (
-            <div className="conv-dist-list">
-              {analytics.agents.map((entry) => (
-                <button
-                  key={entry.agentId}
-                  type="button"
-                  className="conv-dist-row"
-                  onClick={() =>
-                    onDrill({
-                      agentId: entry.agentId,
-                      unanswered: false,
-                      awaitingResponse: false,
-                      deliveryFailed: false,
-                      flagged: false,
-                      review: "",
-                      archived: "active",
-                    })
-                  }
-                >
-                  <span className="conv-dist-name" title={entry.agentName}>
-                    {entry.agentName}
-                  </span>
-                  <span className="conv-dist-track" aria-hidden="true">
-                    <span
-                      className="conv-dist-fill"
-                      style={{ width: `${Math.max(4, Math.round((entry.conversations / maxAgentConversations) * 100))}%` }}
-                    />
-                  </span>
-                  <span className="conv-dist-count">
-                    {entry.conversations}
-                    {entry.unanswered > 0 ? <span className="conv-dist-sub"> · {entry.unanswered} unanswered</span> : null}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="conv-card card card-pad">
-          <div className="conv-section-head">
-            <div>
-              <h3 className="card-title">Busiest periods</h3>
-              <p className="card-subtitle">Messages by UTC weekday and hour.</p>
-            </div>
-          </div>
+      {metrics.messages.total > 0 && (
+        <details className="conv-report">
+          <summary>Busiest periods</summary>
           <div className="conv-busy-grid">
             <div>
               <div className="conv-mini-label">Weekday</div>
@@ -463,22 +311,15 @@ export function ConversationsOverview({
               </div>
             </div>
           </div>
-        </section>
-      </div>
+        </details>
+      )}
 
-      <section className="conv-card card card-pad">
-        <div className="conv-section-head">
-          <div>
-            <h3 className="card-title">Conversations needing attention</h3>
-            <p className="card-subtitle">Unanswered, failed delivery or flagged conversations in this scope.</p>
+      {analytics.attentionConversations.length > 0 && (
+        <section className="conv-report">
+          <div className="conv-section-head">
+            <h3 className="card-title">Needs attention</h3>
+            <Button variant="ghost" size="sm" onClick={() => onDrill({})}>View conversations</Button>
           </div>
-          <button type="button" className="kt-btn kt-secondary kt-sm" onClick={() => onDrill({})}>
-            View all conversations
-          </button>
-        </div>
-        {analytics.attentionConversations.length === 0 ? (
-          <div className="conv-empty-chart">No conversations need attention right now.</div>
-        ) : (
           <div className="conv-attention-list">
             {analytics.attentionConversations.map((conversation) => (
               <button
@@ -502,10 +343,12 @@ export function ConversationsOverview({
               </button>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
-      <div className="conv-coverage">
+      <details className="conv-report">
+        <summary>Metric details</summary>
+        <div className="conv-coverage">
         <div>
           <strong>Coverage.</strong> {coverage.receipts}
         </div>
@@ -515,7 +358,8 @@ export function ConversationsOverview({
           Evaluated {new Date(analytics.evaluatedAt).toLocaleString()} · Unanswered threshold{" "}
           {thresholdMinutes} minutes · Times shown in UTC for aggregation.
         </div>
-      </div>
+        </div>
+      </details>
     </div>
   );
 }

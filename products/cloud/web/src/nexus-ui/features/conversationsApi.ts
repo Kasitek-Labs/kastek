@@ -302,7 +302,7 @@ export function conversationFilterQuery(
   options: { fixedAgentId?: string; tab?: string; conversationId?: string; includeArchived?: boolean } = {},
 ): string {
   const params = new URLSearchParams();
-  if (options.tab && options.tab !== "overview") params.set("tab", options.tab);
+  if (options.tab) params.set("tab", options.tab);
   if (options.conversationId) params.set("thread", options.conversationId);
   const agentId = options.fixedAgentId ?? filters.agentId;
   if (!options.fixedAgentId && agentId) params.set("agentId", agentId);
@@ -361,6 +361,14 @@ export function conversationListPath(
   if (options.limit) params.set("limit", String(options.limit));
   if (options.cursor) params.set("cursor", options.cursor);
   return `/v1/conversations?${params.toString()}`;
+}
+
+// Counts describe the whole active queue, even when one chip is selected.
+export function conversationQueueScope(filters: ConversationFilterState): ConversationFilterState {
+  return {
+    ...filters, archived: "active", review: "", flagged: false,
+    deliveryFailed: false, awaitingResponse: false, unanswered: false,
+  };
 }
 
 export function conversationAnalyticsPath(
