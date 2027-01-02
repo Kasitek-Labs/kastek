@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@kasitek-labs/contracts": "workspace:*",
-    "fastify": "^5.6.2",
+    "fastify": "^5.12.6",
     "pg": "^8.16.3"
   },
   "devDependencies": {
