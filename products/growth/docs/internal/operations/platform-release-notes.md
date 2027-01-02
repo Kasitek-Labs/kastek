@@ -97,7 +97,7 @@ manifest.
    instead of describing the release as complete.
 4. Complete the dated entry's `Validation and deployment` section with:
 
-   - Source commit link `https://github.com/Kasitek-Labs/kastek/commit/<SHA>`.
+   - Source commit link `https://github.com/Kasitek-Labs/kasitek/commit/<SHA>`.
    - The successful required CI run link for that commit.
    - Links to the selected `Build and deploy` and `Deploy frontends` runs, plus available image
      digests and frontend deployment identifiers.

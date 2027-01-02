@@ -1,7 +1,7 @@
 # Shared chat integration audit (#169 / #170)
 
 Date: 2026-12-29. Read-only code audit against the checklists in
-`Kasitek-Labs/kastek#169` and `#170`. Baseline branch: `feat/shared-chat-ui` at
+`Kasitek-Labs/kasitek#169` and `#170`. Baseline branch: `feat/shared-chat-ui` at
 `951cdbea4` (includes `ae18d5166`, `9913830c4`, `74147f401`; parent reasoning
 picker committed in `951cdbea4`). Design baseline: `5b3d7d4` plus `8d24b13`. No
 live/browser run was executed for this audit. Findings are from source, tests

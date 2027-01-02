@@ -14,7 +14,7 @@ are [MCP integration](https://docs.kasitek.co.za/api/mcp-integration) and
 [Agent REST](https://docs.kasitek.co.za/api/agent-rest).
 
 The [coverage matrix](../architecture/growth-operations.md) records implemented operation families
-and exclusions. [ADR 0001](https://github.com/Kasitek-Labs/kastek/blob/main/products/growth/docs/adr/0001-growth-owned-delegation-and-operation-parity.md) records
+and exclusions. [ADR 0001](https://github.com/Kasitek-Labs/kasitek/blob/main/products/growth/docs/adr/0001-growth-owned-delegation-and-operation-parity.md) records
 the ownership decision. Managed defaults and publication target revision `13` (adapter release `10`);
 retained requests at revisions `2`–`12` keep their matching publication and adapter. Revision `13`
 lets the Assistant delegate to all three specialists and lets Content/Campaigns delegate focused

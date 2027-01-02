@@ -8,8 +8,8 @@ last_reviewed: 2026-12-22
 
 Change: inline AI caption generation and per-platform tailoring in the Ripple
 Content Studio composer. Implements GitHub issues
-[#132](https://github.com/Kasitek-Labs/kastek/issues/132) and
-[#134](https://github.com/Kasitek-Labs/kastek/issues/134).
+[#132](https://github.com/Kasitek-Labs/kasitek/issues/132) and
+[#134](https://github.com/Kasitek-Labs/kasitek/issues/134).
 
 Owner: Ripple engineering. Risk: standard because the feature adds server-side
 model and optional transcription integrations, but no schema, migration,
