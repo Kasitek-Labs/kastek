@@ -21,9 +21,6 @@ const SAMPLE_COMPOSE = `services:
   engine:
     image: ghcr.io/kasitek-labs/execution:sha-oldengine
     restart: unless-stopped
-  engine-ticker:
-    image: curlimages/curl:8.12.1
-    restart: unless-stopped
   migrate:
     image: ghcr.io/kasitek-labs/agents:sha-oldagents
     restart: "no"
@@ -77,7 +74,7 @@ test("formatPinnedImage validates repository, tag, and sha256 digest", () => {
   assert.throws(() => formatPinnedImage("agents", "main", "sha256:short"));
 });
 
-test("updateServiceCompose updates agents services only and preserves DBs/ticker/engine", () => {
+test("updateServiceCompose updates agents services only and preserves DBs/engine", () => {
   const nextAgents = formatPinnedImage("agents", "main", DIGEST_A);
   const { raw, updatedServices } = updateServiceCompose(SAMPLE_COMPOSE, {
     agentsImage: nextAgents,
@@ -89,7 +86,6 @@ test("updateServiceCompose updates agents services only and preserves DBs/ticker
   }
   assert.equal(images.get("engine"), "ghcr.io/kasitek-labs/execution:sha-oldengine");
   assert.equal(images.get("nexus-agents-db"), "pgvector/pgvector:pg16");
-  assert.equal(images.get("engine-ticker"), "curlimages/curl:8.12.1");
   assert.equal(
     images.get("nexus-execution-db"),
     "postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
@@ -116,7 +112,6 @@ test("updateServiceCompose updates engine only and both together", () => {
   const images = currentServiceImages(both.raw);
   assert.equal(images.get("api"), nextAgents);
   assert.equal(images.get("engine"), nextEngine);
-  assert.equal(images.get("engine-ticker"), "curlimages/curl:8.12.1");
 });
 
 test("resolveGhcrDigest fetches anonymous pull token and reads docker-content-digest", async () => {
