@@ -128,11 +128,12 @@ sample-data chunk.
 
 Sign-in uses Ory authorization code with PKCE and defaults to `<console-origin>/callback` for the
 redirect URI and `<console-origin>` for post-logout. Without OIDC configuration the app shows
-`Sign-in unavailable`. No customer Console API exists in the repository, so leave
-`VITE_CONSOLE_API_URL` unset and do not add a fabricated backend; a signed-in session without an
-API shows `Console data unavailable`. The Nexus and Spectra product switchers default their
-Console link to `https://console.kasitek.co.za`; confirm the actual Console production origin
-before registering Ory and before promotion.
+`Sign-in unavailable`. Console uses `VITE_CONSOLE_API_URL` to call Core's authenticated session
+bridge, organization and billing routes with a Bearer Core session token; it does not require a
+Vercel backend or same-origin `/api` rewrite. A signed-in session without an API shows
+`Console data unavailable`. The Nexus and Spectra product switchers default their Console link
+to `https://console.kasitek.co.za`; confirm the actual Console production origin before
+registering Ory and before promotion.
 
 ### Demo (`demo`)
 
@@ -206,16 +207,24 @@ Ory client:
 The Console production origin is `https://console.kasitek.co.za`. The public PKCE client
 `kasitek-console-public` (`token_endpoint_auth_method: none`, no client secret) is registered in
 production Ory Hydra and defined in `infra/identity-ory/hydra/clients.production.json` with
-redirect URI `https://console.kasitek.co.za/callback` and post-logout URI
-`https://console.kasitek.co.za`. Supply the public client ID in `VITE_OIDC_CLIENT_ID`; never add a
-client secret to the browser build. The Vercel production environment sets
+redirect URI `https://console.kasitek.co.za/callback`, post-logout URI
+`https://console.kasitek.co.za` and backchannel logout URI
+`https://api.kasitek.co.za/api/auth/backchannel-logout` with
+`backchannel_logout_session_required: true`. Supply the public client ID in
+`VITE_OIDC_CLIENT_ID`; never add a client secret to the browser build. After changing the client
+definition, update the live Hydra client with `register-clients.mjs` or the admin API. The Vercel
+production environment sets
 `VITE_OIDC_AUTHORITY=https://auth.kasitek.co.za`, `VITE_OIDC_CLIENT_ID=kasitek-console-public` and
 `FRONTEND_URL=https://console.kasitek.co.za`. Without OIDC configuration the Console fails closed
 with `Sign-in unavailable`.
 
-There is no production Console API origin to configure and no `/api` proxy is generated. Do not
-invent a backend or rewrite for Console. `VITE_CONSOLE_API_URL` remains unset until a real
-Console service exists.
+Console has no Vercel backend or same-origin `/api` rewrite. It calls the configured Core API
+origin in `VITE_CONSOLE_API_URL` (for example the production Core origin). Core must set
+`CONSOLE_FRONTEND_URL=https://console.kasitek.co.za` so CORS allows the Console origin and the
+OIDC session bridge accepts the public client audience (`CONSOLE_OIDC_CLIENT_ID`, default
+`kasitek-console-public`). The Billing service's `BILLING_RETURN_ORIGINS` must also include
+`https://console.kasitek.co.za` for checkout and top-up returns. Without
+`VITE_CONSOLE_API_URL`, Console stays fail-closed with `Console data unavailable`.
 
 ### Demo public host
 

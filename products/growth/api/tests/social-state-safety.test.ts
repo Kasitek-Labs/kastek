@@ -15,7 +15,7 @@ import { refreshBatchStatus } from "../src/capabilities/content-batch.js";
 const database = process.env.CORE_SOCIAL_RECOVERY_TEST_DATABASE_URL;
 test("content edits preserve delivery references and stale approvals cannot mutate a newer revision", { skip: !database }, async () => {
   installPgTimestampParsers();
-  const db = await isolatedDatabase(database!, "social_state_safety", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection", "SocialPublishBatch", "SocialPublishBatchItem"]);
+  const db = await isolatedDatabase(database!, "social_state_safety", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection", "SocialPublishBatch", "SocialPublishBatchItem", "BillingUsageOutbox"]);
   try {
     await db.pool.query('ALTER TABLE "SocialPost" ALTER COLUMN channels DROP DEFAULT; ALTER TABLE "SocialPost" ALTER COLUMN channels TYPE "SocialPlatform"[] USING channels::text[]::"SocialPlatform"[]');
     await db.pool.query(`INSERT INTO "SocialChannelConnection"(id,"userId","orgId",platform,status,"displayName","updatedAt") VALUES('x','user','org','X','CONNECTED','Fixture',NOW())`);
@@ -72,7 +72,7 @@ test("content edits preserve delivery references and stale approvals cannot muta
 
 test("reviewed provider deletion captures its target before network and replays its confirmed receipt", { skip: !database }, async () => {
   installPgTimestampParsers();
-  const db = await isolatedDatabase(database!, "social_delete_admission", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection"]);
+  const db = await isolatedDatabase(database!, "social_delete_admission", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection", "BillingUsageOutbox"]);
   const config = readConfig({ DATABASE_URL: database!, SOCIAL_TOKEN_ENCRYPTION_KEY: "isolated-deletion-fixture" });
   try {
     await db.pool.query('ALTER TABLE "SocialPost" ALTER COLUMN channels DROP DEFAULT; ALTER TABLE "SocialPost" ALTER COLUMN channels TYPE "SocialPlatform"[] USING channels::text[]::"SocialPlatform"[]');
@@ -108,7 +108,7 @@ test("reviewed provider deletion captures its target before network and replays 
 
 test("interrupted publish claims become unknown once and can never be blindly retried", { skip: !database }, async () => {
   installPgTimestampParsers();
-  const db = await isolatedDatabase(database!, "social_claim_recovery", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection"]);
+  const db = await isolatedDatabase(database!, "social_claim_recovery", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection", "BillingUsageOutbox"]);
   try {
     await db.pool.query('ALTER TABLE "SocialPost" ALTER COLUMN channels DROP DEFAULT; ALTER TABLE "SocialPost" ALTER COLUMN channels TYPE "SocialPlatform"[] USING channels::text[]::"SocialPlatform"[]');
     await db.pool.query(`INSERT INTO "SocialChannelConnection"(id,"userId","orgId",platform,status,"displayName","updatedAt") VALUES('x','user','org','X','CONNECTED','Fixture',NOW())`);
@@ -133,7 +133,7 @@ test("interrupted publish claims become unknown once and can never be blindly re
 
 test("delegated queues require fresh review for edits or retries and revoked authority never reaches a provider", { skip: !database }, async () => {
   installPgTimestampParsers();
-  const db = await isolatedDatabase(database!, "social_delegated_safety", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection"]);
+  const db = await isolatedDatabase(database!, "social_delegated_safety", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection", "BillingUsageOutbox"]);
   try {
     await db.pool.query('ALTER TABLE "SocialPost" ALTER COLUMN channels DROP DEFAULT; ALTER TABLE "SocialPost" ALTER COLUMN channels TYPE "SocialPlatform"[] USING channels::text[]::"SocialPlatform"[]');
     await db.pool.query(`INSERT INTO "SocialChannelConnection"(id,"userId","orgId",platform,status,"displayName","updatedAt") VALUES('x','user','org','X','CONNECTED','Fixture',NOW())`);
@@ -157,7 +157,7 @@ test("delegated queues require fresh review for edits or retries and revoked aut
 
 test("reviewed account changes fence draft writes and queued publication reaches no provider after reconnect", { skip: !database }, async () => {
   installPgTimestampParsers();
-  const db = await isolatedDatabase(database!, "social_account_safety", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection"]);
+  const db = await isolatedDatabase(database!, "social_account_safety", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection", "BillingUsageOutbox"]);
   try {
     await db.pool.query('ALTER TABLE "SocialPost" ALTER COLUMN channels DROP DEFAULT; ALTER TABLE "SocialPost" ALTER COLUMN channels TYPE "SocialPlatform"[] USING channels::text[]::"SocialPlatform"[]');
     const config = readConfig({ DATABASE_URL: database!, SOCIAL_TOKEN_ENCRYPTION_KEY: "fixture" });
@@ -211,7 +211,7 @@ test("reviewed account changes fence draft writes and queued publication reaches
 
 test("unreadable publication confirmations and Bluesky lost responses become unknown and cannot be retried", { skip: !database }, async () => {
   installPgTimestampParsers();
-  const db = await isolatedDatabase(database!, "social_provider_unknown", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection"]);
+  const db = await isolatedDatabase(database!, "social_provider_unknown", ["SocialPost", "SocialPostVariant", "SocialPublishJob", "SocialPostMedia", "ContentMediaAsset", "SocialChannelConnection", "BillingUsageOutbox"]);
   try {
     await db.pool.query('ALTER TABLE "SocialPost" ALTER COLUMN channels DROP DEFAULT; ALTER TABLE "SocialPost" ALTER COLUMN channels TYPE "SocialPlatform"[] USING channels::text[]::"SocialPlatform"[]');
     const key = createECDH("prime256v1"); key.generateKeys();

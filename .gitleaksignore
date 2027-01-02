@@ -1,2 +1,6 @@
 # Synthetic, nonfunctional JWT used to verify HTTP diagnostic redaction.
 a7cb78be637bc39b18a6ce70c0f2eecf3c664b84:products/cloud/web/tests/http-tools.test.ts:jwt:414
+# Synthetic nonfunctional test fixture keys used to verify redaction and provider contracts.
+7d19f2b4bc3e22a54250e2e4b94a2c3ba3321c4a:products/cloud/api/tests/settlement-recovery.test.ts:generic-api-key:12
+46f2f29760570427062ac4f74bb45ee520f7743e:products/cloud/api/tests/managed-search.e2e.test.ts:generic-api-key:25
+7d19f2b4bc3e22a54250e2e4b94a2c3ba3321c4a:products/cloud/api/tests/settlement.integration.test.ts:generic-api-key:31

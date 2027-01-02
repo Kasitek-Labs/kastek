@@ -60,6 +60,7 @@ model Organization {
   onboardingProfile              OrganizationOnboardingProfile?
   productTours                   UserProductTour[]
   billingUsageOutbox             BillingUsageOutbox[]
+  captionGenerationOperations    CaptionGenerationOperation[]
   marketingCampaigns             MarketingCampaign[]
   marketingCampaignLinks         MarketingCampaignContentLink[]
   marketingCampaignTransitions   MarketingCampaignTransition[]
@@ -149,6 +150,15 @@ enum ExternalConnectionStatus {
   NEEDS_ATTENTION
   DISCONNECTED
   REVOKED
+}
+
+model ConnectionCapacityAdmission {
+  id        String   @id @default(cuid())
+  orgId     String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([orgId, expiresAt])
 }
 
 model ExternalConnection {
@@ -2785,6 +2795,67 @@ model BillingUsageOutbox {
 
   @@index([deliveredAt, nextAttemptAt])
   @@index([orgId])
+}
+
+model BillingSeatOutbox {
+  id            String    @id
+  tenantId      String
+  membershipRef String
+  action        String
+  status        String
+  role          String?
+  sourceType    String
+  sourceId      String
+  reason        String?
+  metadata      Json      @default("{}")
+  revision      Int       @default(1)
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @db.Timestamptz(6)
+  deliveredAt   DateTime? @db.Timestamptz(6)
+  lastError     String?
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@unique([tenantId, membershipRef])
+  @@index([deliveredAt, nextAttemptAt], map: "BillingSeatOutbox_pending_idx")
+  @@index([tenantId], map: "BillingSeatOutbox_tenant_idx")
+}
+
+model CaptionGenerationOperation {
+  id                     String                    @id @default(cuid())
+  orgId                  String
+  org                    Organization              @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  operationKey           String
+  reference              String                    @unique
+  requestHash            String
+  mode                   String
+  model                  String
+  status                 String                    @default("CREATED")
+  settlementStatus       String                    @default("none")
+  reconciliationRequired Boolean                   @default(false)
+  reservationId          String?
+  reservedMicroUsd       String?
+  reserveMicroUsd        String
+  pricingBasis           Json
+  providerResult         Json?
+  providerUsage          Json?
+  providerCostMicroUsd   String?
+  billedMicroUsd         String?
+  costSource             String?
+  receipt                Json?
+  settlementMethod       String?
+  settlementAttempts     Int                       @default(0)
+  nextAttemptAt          DateTime                  @default(now()) @db.Timestamptz(6)
+  lastError              String?                   @db.Text
+  providerStartedAt      DateTime?                 @db.Timestamptz(6)
+  providerCompletedAt    DateTime?                 @db.Timestamptz(6)
+  settledAt              DateTime?                 @db.Timestamptz(6)
+  createdAt              DateTime                  @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime                  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@index([status, nextAttemptAt])
+  @@index([orgId, createdAt])
 }
 
 // ─── Phase 5 live marketing records ─────────────────────────

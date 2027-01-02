@@ -7,6 +7,7 @@ import {
   Cpu,
   House,
   ListChecks,
+  MessagesSquare,
   Plug,
   Settings,
   ShieldCheck,
@@ -47,6 +48,13 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroupDef[] = [
         path: "/agents",
         icon: Bot,
         match: (path) => path === "/agents" || path.startsWith("/agents/"),
+      },
+      {
+        id: "conversations",
+        label: "Conversations",
+        path: "/conversations",
+        icon: MessagesSquare,
+        match: (path) => path === "/conversations" || path.startsWith("/conversations/"),
       },
     ],
   },
@@ -165,6 +173,8 @@ export function workspaceRouteTitle(route: string): string {
       return "Overview";
     case "agents":
       return segments[1] ? "Agent" : "Agents";
+    case "conversations":
+      return "Conversations";
     case "approvals":
       return "Approvals";
     case "providers":

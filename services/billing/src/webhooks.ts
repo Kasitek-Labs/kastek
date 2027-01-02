@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { BillingConfig } from "./config.js";
 import { paystackEventKey, type BillingProvider } from "./paystack.js";
 import { processProviderEvent, recordIssue } from "./subscriptions.js";
-import { jsonObject, optionalText } from "./util.js";
+import { HttpError, jsonObject, optionalText } from "./util.js";
 
 export async function recordWebhookEvent(
   pool: Pool,
@@ -44,6 +44,7 @@ export async function processStoredWebhook(
   eventKey: string,
   payload: unknown,
 ): Promise<boolean> {
+  const eventType = optionalText(jsonObject(payload).event) ?? "unknown";
   try {
     const event = provider.parseWebhook(payload);
     const processed = await processProviderEvent(pool, config, provider, event);
@@ -56,13 +57,45 @@ export async function processStoredWebhook(
     );
     return processed;
   } catch (error) {
-    await finishWebhookEvent(
-      pool,
-      provider.name,
-      eventKey,
-      "failed",
-      error instanceof Error ? error.message.slice(0, 1000) : "Webhook failed",
-    );
+    const message =
+      error instanceof Error ? error.message.slice(0, 1000) : "Webhook failed";
+    if (
+      error instanceof HttpError &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500
+    ) {
+      let quarantined = false;
+      try {
+        await recordIssue(pool, {
+          billingAccountId: null,
+          provider: provider.name,
+          resourceType: "webhook",
+          resourceId: eventKey,
+          issueType: "webhook_quarantined",
+          details: {
+            eventKey,
+            eventType,
+            statusCode: error.statusCode,
+            code: error.code,
+            reason: message.slice(0, 500),
+          },
+        });
+        quarantined = true;
+      } catch {
+        quarantined = false;
+      }
+      if (quarantined) {
+        await finishWebhookEvent(
+          pool,
+          provider.name,
+          eventKey,
+          "ignored",
+          `Quarantined: ${message}`.slice(0, 1000),
+        );
+        return false;
+      }
+    }
+    await finishWebhookEvent(pool, provider.name, eventKey, "failed", message);
     throw error;
   }
 }
@@ -76,8 +109,40 @@ export async function handleWebhook(
   const event = jsonObject(payload);
   const eventType = optionalText(event.event) ?? "unknown";
   const eventKey = paystackEventKey(payload);
-  if (!(await recordWebhookEvent(pool, provider.name, eventKey, eventType, payload)))
-    return { received: true, duplicate: true, processed: true };
+  if (!(await recordWebhookEvent(pool, provider.name, eventKey, eventType, payload))) {
+    const existing = await pool.query<{ status: string; payload: unknown }>(
+      `SELECT status, payload FROM billing.webhook_events
+        WHERE provider=$1 AND event_key=$2`,
+      [provider.name, eventKey],
+    );
+    const row = existing.rows[0];
+    if (!row) return { received: true, duplicate: true, processed: true };
+    if (row.status === "processed" || row.status === "ignored")
+      return { received: true, duplicate: true, processed: true };
+    if (
+      row.status === "processing" &&
+      !(await isStaleProcessing(pool, provider.name, eventKey))
+    )
+      return { received: true, duplicate: true, processed: true };
+    const claimed = await pool.query(
+      `UPDATE billing.webhook_events
+          SET status='processing', processed_at=now(), error_message=NULL
+        WHERE provider=$1 AND event_key=$2
+          AND (status IN ('received','failed')
+            OR (status='processing' AND processed_at < now() - interval '10 minutes'))`,
+      [provider.name, eventKey],
+    );
+    if (!claimed.rowCount)
+      return { received: true, duplicate: true, processed: true };
+    const processed = await processStoredWebhook(
+      pool,
+      config,
+      provider,
+      eventKey,
+      row.payload ?? payload,
+    );
+    return { received: true, duplicate: true, processed };
+  }
   const processed = await processStoredWebhook(
     pool,
     config,
@@ -86,6 +151,20 @@ export async function handleWebhook(
     payload,
   );
   return { received: true, duplicate: false, processed };
+}
+
+async function isStaleProcessing(
+  pool: Pool,
+  provider: string,
+  eventKey: string,
+): Promise<boolean> {
+  const result = await pool.query<{ stale: boolean }>(
+    `SELECT (processed_at IS NULL OR processed_at < now() - interval '10 minutes') AS stale
+       FROM billing.webhook_events
+      WHERE provider=$1 AND event_key=$2`,
+    [provider, eventKey],
+  );
+  return result.rows[0]?.stale === true;
 }
 
 export async function retryFailedWebhooks(

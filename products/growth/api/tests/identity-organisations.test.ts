@@ -9,6 +9,7 @@ import { buildApp } from "../src/app.js";
 import { readConfig } from "../src/config.js";
 import type { CoreContext } from "../src/context.js";
 import { registerIdentityOrganisationRoutes } from "../src/routes/identity-organisations.js";
+import { IDENTITY_ROUTES } from "../src/routes/index.js";
 import {
   bearerToken,
   identityServiceTokenMatches,
@@ -138,7 +139,7 @@ test("Spectra grants fail closed unless explicitly enabled and keep only support
 test("billing snapshots yield fail-closed Spectra entitlements and mapped limits", () => {
   assert.equal(spectraEntitlementFromSnapshot(null), undefined);
   assert.equal(spectraEntitlementFromSnapshot(snapshotFor("org", { features: { "feature.spectra.access": true }, access: "none" })), undefined);
-  assert.equal(spectraEntitlementFromSnapshot(snapshotFor("org", { features: { "feature.spectra.access": true }, access: "grace" })), undefined);
+  assert.deepEqual(spectraEntitlementFromSnapshot(snapshotFor("org", { features: { "feature.spectra.access": true }, access: "grace", limits: {} })), { enabled: true });
   assert.equal(spectraEntitlementFromSnapshot(snapshotFor("org", { features: { "feature.spectra.access": true }, access: "read_only" })), undefined);
   assert.equal(spectraEntitlementFromSnapshot(snapshotFor("org", { features: {} })), undefined);
   assert.deepEqual(
@@ -200,7 +201,16 @@ test("identity organisations fail closed without billing and map active entitlem
     });
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.json(), {
-      organisations: [{ id: "no-billing-org", name: "No Billing", role: "owner", entitlements: {} }],
+      organisations: [
+        {
+          id: "no-billing-org",
+          name: "No Billing",
+          role: "owner",
+          membershipRole: "OWNER",
+          billingOwner: true,
+          entitlements: {},
+        },
+      ],
     });
   } finally {
     await noBilling.app.close();
@@ -239,10 +249,26 @@ test("identity organisations fail closed without billing and map active entitlem
           id: "org-owned",
           name: "Owned",
           role: "owner",
+          membershipRole: "OWNER",
+          billingOwner: true,
           entitlements: { spectra: { enabled: true, limits: { maxCasesPerRun: 7, maxCostUsd: 3.5 } } },
         },
-        { id: "org-admin-trialing", name: "Trialing", role: "editor", entitlements: { spectra: { enabled: true } } },
-        { id: "org-member-disabled", name: "Disabled", role: "viewer", entitlements: {} },
+        {
+          id: "org-admin-trialing",
+          name: "Trialing",
+          role: "editor",
+          membershipRole: "ADMIN",
+          billingOwner: false,
+          entitlements: { spectra: { enabled: true } },
+        },
+        {
+          id: "org-member-disabled",
+          name: "Disabled",
+          role: "viewer",
+          membershipRole: "MEMBER",
+          billingOwner: false,
+          entitlements: {},
+        },
       ],
     });
     const identityQuery = queries.find((entry) => entry.sql.includes('FROM "ExternalIdentity"'));
@@ -255,6 +281,10 @@ test("identity organisations fail closed without billing and map active entitlem
     await app.close();
     await billing.close();
   }
+});
+
+test("Core registers the identity organisation membership route for product bridges", () => {
+  assert.ok(IDENTITY_ROUTES.includes(registerIdentityOrganisationRoutes));
 });
 
 test("unlinked identities receive no organisations", async () => {

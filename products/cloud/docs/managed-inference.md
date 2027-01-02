@@ -56,10 +56,12 @@ membership. Grant/revoke/policy mutations require workspace `owner` or `admin`.
 | `PUT` | `/api/v1/workspaces/:workspaceId/inference/policy` | Enable/disable workspace entitlement or set bounded limit overrides. |
 | `GET` | `/v1/inference/models` | Catalogue authenticated by grant Bearer token: free models first, then allowlisted free-credit and paid models with tier, availability and customer pricing, plus versioned route `constraints`. |
 | `POST` | `/v1/inference/chat/completions` | OpenAI-compatible inference proxy authenticated by grant Bearer token. Free, free-credit and paid tiers use separate upstream keys and credit reservations. |
-| `POST` | `/v1/search` | Managed web search authenticated by the same workspace grant token. Requires the `agents.feature.web_search` plan feature and reserves/settles credits on `agent_web_search_cost`. |
+| `POST` | `/v1/search` | Managed web search authenticated by the same workspace grant token. Requires the `agents.feature.web_search` plan feature, paid/grace access and an atomic monthly `web_search` count admission, and reserves/settles credits on `agent_web_search_cost`. |
+| `POST` | `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` | Provision or rotate managed search on a proxy-paired Agent Server using a scoped workspace grant. Preserves explicit BYOK selection and never returns the grant token. |
+| `DELETE` | `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` | Revoke host managed-search grants and remove the remote credential when reachable, preserving BYOK credentials. |
 | `GET` | `/api/v1/workspaces/:workspaceId/billing/overview` | Workspace billing snapshot, wallet split, usage breakdown, plans, credit packs, invoices and ledger (billing must be configured). |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/subscription` | Owner/admin creates a Paystack subscription checkout for a plan. |
-| `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/credit-pack` | Owner/admin creates a one-time Paystack credit pack checkout. |
+| `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/credit-pack` | Owner/admin creates a one-time Paystack credit pack checkout when the snapshot has `platform.feature.credit_topups` strictly `true` and active, trialing or grace access; central Billing enforces the same admission policy. |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/checkout/:reference/verify` | Owner/admin verifies a Paystack return reference and refreshes the billing snapshot. |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/subscription/cancel` | Owner/admin cancels at period end. |
 | `POST` | `/api/v1/workspaces/:workspaceId/billing/subscription/reactivate` | Owner/admin reactivates a subscription scheduled to cancel. |
@@ -199,10 +201,21 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
 - **Billing account and entitlements.** On first use Cloud resolves the
   workspace owner contact (`getWorkspaceBillingContact`) and calls
   `ensureAccount` with the shared OIDC issuer/subject and email, then reads the
-  signed snapshot. The Free plan receives a one-time starter credit
-  (`PROMOTION`) at account setup. Paid plans grant monthly `PLAN` credits;
-  credit pack purchases grant non-expiring `PURCHASE` credits. Settled debits
-  drain included/starter credits first, then top-ups.
+  signed snapshot. When `CLOUD_CORE_API_URL` and `CLOUD_CORE_SERVICE_TOKEN` are
+  configured, the workspace owner must first link the workspace to a Core
+  organization they own. Cloud verifies the signed-in Ory issuer/subject
+  through Core's `GET /v1/identities/:issuer/:subject/organisations` bridge and
+  accepts only an explicit `OWNER` membership. The mapping is stored in
+  `cloud_control.organization_links` and is immutable; its canonical Core
+  organization id is sent as `payerOrganizationId`, while the Nexus workspace
+  id remains the `agents` tenant and attribution key. Billing then shares one
+  account, subscription and starter grant with Growth, Spectra and Vessel for
+  that organization. Conflicting legacy links return a conflict instead of
+  merging. When the Core variables are unset, standalone/self-hosted
+  deployments keep workspace-scoped billing. The Free plan receives a one-time
+  starter credit (`PROMOTION`) at account setup. Paid plans grant monthly
+  `PLAN` credits; credit pack purchases grant non-expiring `PURCHASE` credits.
+  Settled debits drain included/starter credits first, then top-ups.
 - **Pre-flight reservations.** Billed requests reserve worst-case cost before
   local admission: estimated input tokens plus explicit `max_tokens`, or
   `CLOUD_INFERENCE_MAX_RESERVATION_OUTPUT_TOKENS` default output cap when the
@@ -211,28 +224,82 @@ product for plans and a micro-USD credit wallet (`$1.00 = 1,000,000`).
   outputRate) * (10000 + markupBps)) / (10000 * 1_000_000))` micro-USD, minimum
   1, with idempotency key `inference:<requestId>` and TTL request timeout +
   15s. Local admission failure, upstream error/timeout or client cancellation
-  before output releases the reservation. Completed responses settle the actual
-  cost from OpenRouter `usage.cost` (or token counts at catalogue rates) with
-  markup and record an `agent_ai_cost` usage event. Streams settle or release
-  when the stream ends; the billing worker expires abandoned reservations.
-  Non-stream responses include `x-kasitek-cost-micro-usd`; streams include
+  before output persists and releases the reservation. Completed responses and
+  streams with measured partial output persist the priced actual cost from
+  OpenRouter `usage.cost` (or token counts at catalogue rates) with markup in a
+  durable settlement intent, then settle `agent_ai_cost`; the Cloud settlement
+  worker replays pending intents after Billing outages, lost acknowledgements
+  or restarts without repeating provider work. Title and summary calls through
+  the same route follow the same single-charge path. Non-stream responses
+  include `x-kasitek-cost-micro-usd`; streams include
   `x-kasitek-reserved-micro-usd`.
 - **Managed web search.** `POST /v1/search` accepts
   `{ query, maxResults?, allowedDomains?, blockedDomains?, safeSearch? }` with
-  the workspace grant token. It requires `agents.feature.web_search`, checks
-  the monthly `web_search` meter limit, reserves
-  `ceil(baseCostMicroUsd * (10000 + markupBps) / 10000)`, calls the configured
-  provider (`tavily`, `brave` or `exa`) at its fixed endpoint, filters
-  allowed/blocked domains, and settles `agent_web_search_cost` plus a zero-cost
-  `web_search` count event. Upstream errors, redirects and timeouts release
-  the reservation. Responses include `x-kasitek-cost-micro-usd` and
-  `x-kasitek-search-provider`.
+  the same workspace grant token as inference. It requires the
+  `agents.feature.web_search` feature and a paid plan in `active`, `trialing`
+  or `grace` access (paid features stay available during the seven-day grace
+  period while wallet funds, monthly counts and caps remain enforced; expired
+  or read-only access loses managed search). The monthly limit is read from
+  the catalog key `limit.web_search_monthly`: `null` means unlimited, `0`
+  explicitly denies every search, and a positive value denies once the
+  `web_search` meter usage reaches the limit. It reserves
+  `ceil(baseCostMicroUsd * (10000 + markupBps) / 10000)` and then atomically
+  reserves one `web_search` count through the shared Billing count API before
+  calling the configured provider (`tavily`, `brave` or `exa`) at its fixed
+  endpoint. The durable settlement intent persists the stable
+  `search-count:<requestId>` key before the remote reserve call, marks the
+  reservation `held` after acknowledgement, and persists `provider_active`
+  before any upstream request. It filters allowed/blocked domains, persists
+  the priced settlement and count-commit intent, settles
+  `agent_web_search_cost`, and commits the count once (writing the single
+  `web_search` usage event; there is no separate `/internal/usage` call).
+  Upstream errors, redirects, timeouts and quota denial release both the
+  credit hold and count reservation. If an API process crashes or loses a
+  reserve acknowledgement before provider work starts, the settlement worker
+  replays the stable count key to release any unused Billing hold (missing
+  rows are marked released) and releases the credit hold without calling the
+  provider. A stale intent that reached `provider_active` stays
+  `reconciliation_required` for both credit and count instead of releasing a
+  hold that provider work may have consumed. Count release and commit use the
+  stored key independently of the credit settlement, preserving committed
+  usage counts and period boundaries across recovery and monthly reset.
+  Responses include `x-kasitek-cost-micro-usd` and
+  `x-kasitek-search-provider`. The workspace grant is bound server-side to its
+  workspace; workspace headers are ignored. Cloud keeps no competing counter
+  store; concurrent searches race through the shared atomic count admission so
+  exactly one receives the final monthly slot.
+- **Managed web search provisioning.** Cloud stores only the upstream
+  Tavily/Brave/Exa key and exposes `search: { configured, endpoint }` in
+  `GET /api/v1/workspaces/:workspaceId/inference`. A paired Agent Server opts
+  in with `KASITEK_SEARCH_URL=<CLOUD_PUBLIC_URL>/v1/search` and advertises
+  `webSearch.managedSearch` in `/v1/capabilities`. On proxy pairing Cloud
+  best-effort provisions the Agent Server's `remote` search provider with a
+  scoped workspace grant (label `Nexus search · <hostId>`) when the workspace
+  is eligible and the host ceiling includes `web_search:manage`. Explicit
+  routes `POST` and `DELETE`
+  `/api/v1/workspaces/:workspaceId/hosts/:hostId/managed-search` provision or
+  rotate (revoking the previous host search grant after the Agent Server
+  accepts the new credential) and revoke (revoking grants and removing the
+  remote credential while preserving BYOK rows). Provision and revoke
+  operations serialize per workspace host through a store-backed lock (a
+  PostgreSQL advisory lock in production), so concurrent rotations cannot
+  overwrite and revoke each other's new credential. Direct paired hosts are
+  provisioned by hosted Nexus through the paired transport. Existing BYOK
+  search credentials and explicit provider selections are never overwritten;
+  the browser flow also skips when a BYOK key or managed credential already
+  exists. The upstream provider key never leaves Cloud, is never returned to
+  browsers, and is never stored on the Agent Server.
 - **BYOK.** Provider connections that store customer API keys never touch the
   workspace AI wallet.
 - **Workspace billing UI.** The Cloud web **Billing & usage** page shows plan,
   wallet split, usage breakdown, invoices and ledger, and starts Paystack
   checkouts for plans and credit packs. Paystack returns to `/usage`; the page
-  verifies the `reference`, refreshes the snapshot and clears the query.
+  verifies the `reference`, refreshes the snapshot and clears the query. The
+  **Buy credits** action and checkout handler require the billing snapshot's
+  `platform.feature.credit_topups` to be strict boolean `true` with active,
+  trialing or grace access; denied, missing or malformed values show the
+  Console **Upgrade plan** link with the canonical `org` and `return` query
+  instead of a purchase action.
 
 ## Configuration
 
@@ -253,6 +320,8 @@ Server-only environment (see `api/.env.example`; never commit real values):
 | `CLOUD_BILLING_SERVICE_URL` | unset | Billing service URL (`agents` product). |
 | `CLOUD_BILLING_SERVICE_SECRET` | unset | Product authority secret; must match `BILLING_INTERNAL_SECRET`. |
 | `CLOUD_BILLING_SNAPSHOT_SECRET` | unset | Signed snapshot verification; must match `BILLING_SNAPSHOT_SECRET`. |
+| `CLOUD_CORE_API_URL` | unset | Core API origin for verified organization membership and billing-owner resolution. Set with `CLOUD_CORE_SERVICE_TOKEN`. |
+| `CLOUD_CORE_SERVICE_TOKEN` | unset | Shared Core identity service token; must match `CORE_IDENTITY_SERVICE_TOKEN` and is never exposed to browsers. |
 | `CLOUD_PUBLIC_URL` | `http://HOST:PORT` | Public Cloud API origin that Agent Servers can reach for `/v1/inference`. Required in production when inference is configured. |
 | `CLOUD_INFERENCE_ENABLED` | `true` | Operator kill switch. |
 | `CLOUD_INFERENCE_GLOBAL_DAILY_REQUESTS` | `1000` | Global daily admitted requests. |
@@ -279,8 +348,13 @@ deployments can remove them. Callers that need a specific output limit send
 Migration: `api/schema/003_managed_inference.sql` adds
 `inference_workspace_policies`, `inference_grants`, `inference_requests`,
 `inference_daily_usage` and `inference_global_state` under `cloud_control`.
-Migrations run through `pnpm --filter @kasitek/cloud-api migrate` or when the
-Postgres store starts.
+`api/schema/007_workspace_organizations.sql` adds the additive
+`organization_links` mapping. `api/schema/008_settlement_intents.sql` adds
+`billing_settlement_intents` for durable inference/search settlement and
+search-count recovery. `api/schema/009_search_count_recovery.sql` extends the
+count phase values with durable `reserve_pending` and `provider_active` states
+for crash-safe reserve recovery. Migrations run through
+`pnpm --filter @kasitek/cloud-api migrate` or when the Postgres store starts.
 
 ## Local setup
 
@@ -335,6 +409,7 @@ Postgres store starts.
   additive tables can be left in place; to remove them after all instances are
   on a version without this module:
   ```sql
+  DROP TABLE IF EXISTS cloud_control.billing_settlement_intents;
   DROP TABLE IF EXISTS cloud_control.inference_daily_usage;
   DROP TABLE IF EXISTS cloud_control.inference_requests;
   DROP TABLE IF EXISTS cloud_control.inference_grants;
@@ -374,6 +449,28 @@ prompts or paid OpenRouter calls are made.
   endpoint, free model listing, default and explicit free model selection,
   BYOK/default isolation, streaming tool calls, cancellation, redacted errors
   and preflight checks.
+- Agent Server `test/managed-web-search.test.ts`: `KASITEK_SEARCH_URL`
+  validation, advertised capability, fixed endpoint restrictions, grant-backed
+  search execution, rotation, revocation, BYOK preservation and tampered
+  destination rejection; `test/nexus-pairing.test.ts` covers a paired manager
+  search journey.
+- Cloud `tests/managed-billing.test.ts`: paid/grace access, expired denial,
+  exact `limit.web_search_monthly` zero/null/positive quota semantics, grant
+  tenant binding and revocation. `tests/managed-search.test.ts` covers host
+  provisioning, rotation, BYOK preservation, auto-provisioning and revocation.
+  `tests/managed-search.e2e.test.ts` (with `CLOUD_SEARCH_E2E_DATABASE_URL`)
+  runs a real paired Cloud and Agent Server against scripted provider fixtures.
+  `tests/managed-search.postgres.test.ts` (with `CLOUD_TEST_DATABASE_URL`)
+  proves per-host provisioning serialization across two Postgres-backed Cloud
+  instances. `tests/settlement-recovery.test.ts` covers durable inference and
+  search settlement intents, streaming partial output/cancellation, titles and
+  summaries, redaction, Billing outage, lost acknowledgement and worker replay.
+  `tests/settlement.integration.test.ts` (with `CLOUD_TEST_DATABASE_URL` and
+  `CLOUD_SETTLEMENT_BILLING_DATABASE_URL`) runs the real `BillingClient`
+  against the Billing API and Postgres for restart recovery, ack loss, expired
+  holds, simultaneous final-slot search admission, reserve ack loss before
+  local count acknowledgement, period-reset recovery with committed counts
+  preserved, and ambiguous provider-started reconciliation.
 - `products/cloud/web/tests/platform-inference.test.ts`: UI status, error,
   quota and cancellation labels.
 - `products/cloud/api/tests/managed-billing.test.ts` and
@@ -388,8 +485,9 @@ prompts or paid OpenRouter calls are made.
   idempotency and promo ceiling, concurrent reservation races, shortfall
   clamping, release and expiry sweep.
 - `products/cloud/web/tests/browser/billing.browser.test.mjs`: Playwright
-  journey over Usage/Billing (wallet, credit-pack checkout, upgrade, invoices,
-  cancel/reactivate and responsive layouts).
+  journey over Usage/Billing (wallet, paid credit-pack checkout, Free
+  false/missing entitlement denial with Console upgrade link, organization
+  linking, invoices, and responsive layouts).
 - `agents/test/managed-inference-catalog.test.ts` and
   `managed-inference.test.ts`: gateway tier metadata mapping, allowlist cache
   and managed override validation.

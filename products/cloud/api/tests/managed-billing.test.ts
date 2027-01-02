@@ -203,6 +203,9 @@ async function setup(options: {
       CLOUD_SEARCH_PROVIDER: "tavily",
       CLOUD_SEARCH_API_KEY: "tvly-test",
       CLOUD_SEARCH_BASE_COST_MICRO_USD: "5000",
+      CLOUD_BILLING_SERVICE_URL: "http://127.0.0.1:4510",
+      CLOUD_BILLING_SERVICE_SECRET: "b".repeat(64),
+      CLOUD_BILLING_SNAPSHOT_SECRET: "c".repeat(64),
       ...options.configOverrides,
     }),
     store,
@@ -330,6 +333,7 @@ test("billing catalog tiers gate requests, reserve worst-case credits and settle
     assert.equal(reservations[0]!.status, "settled");
     assert.equal(reservations[0]!.actual, 4n);
     const reservedCall = fake.callsOf("reserveCredits")[0]!;
+    assert.equal(reservedCall.workspaceId, workspaceId);
     assert.ok(BigInt(reservedCall.amountMicroUsd as string) > 4n);
     assert.equal(fake.ensureTenant(workspaceId).balance, 999_996n);
 
@@ -565,9 +569,18 @@ test("managed web search enforces plans, reserves and settles credits and record
     const settle = fake.callsOf("settleCreditReservation").at(-1)!;
     assert.equal(settle.actualMicroUsd, "5750");
     assert.equal(settle.meterKey, "agent_web_search_cost");
-    assert.equal(fake.usageCalls.length, 1);
-    assert.equal(fake.usageCalls[0]!.meterKey, "web_search");
-    assert.equal(fake.usageCalls[0]!.quantity, "1");
+    assert.equal(fake.usageCalls.length, 0);
+    const countReserve = fake.callsOf("reserveCount").at(-1)!;
+    assert.equal(countReserve.tenantId, workspaceId);
+    assert.equal(countReserve.meterKey, "web_search");
+    assert.equal(countReserve.quantity, "1");
+    const countCommit = fake.callsOf("commitCount").at(-1)!;
+    assert.equal(countCommit.tenantId, workspaceId);
+    assert.equal(countCommit.meterKey, "web_search");
+    assert.equal(countCommit.quantity, "1");
+    assert.equal(fake.countUsageEvents.length, 1);
+    assert.equal(fake.countUsageEvents[0]!.meterKey, "web_search");
+    assert.equal(fake.countUsageEvents[0]!.quantity, "1");
     assert.equal(fake.ensureTenant(workspaceId).balance, 994_250n);
 
     fake.configure(workspaceId, { ...FREE_PLAN, creditsMicroUsd: "1000000" });
@@ -933,5 +946,214 @@ test("billing fails closed when disabled or unavailable", async () => {
     );
   } finally {
     await unavailable.app.close();
+  }
+});
+
+test("managed web search keeps paid access during grace and reads the catalog monthly limit key", async () => {
+  const { app, fake, headers, workspaceId, token, upstream } = await setup({
+    tenant: { ...PAID_PLAN, access: "grace", creditsMicroUsd: "1000000" },
+  });
+  try {
+    fake.configure(workspaceId, { ...PAID_PLAN, access: "grace", creditsMicroUsd: "1000000" });
+    const status = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/inference`,
+      headers,
+    });
+    assert.equal(status.statusCode, 200, status.body);
+    const inference = (status.json() as { inference: CloudInferenceStatus }).inference;
+    assert.equal(inference.billing?.access, "grace");
+    assert.equal(inference.billing?.canUseManagedSearch, true);
+    assert.deepEqual(inference.search, {
+      configured: true,
+      endpoint: "http://127.0.0.1:4160/v1/search",
+    });
+
+    const grace = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: "grace search" },
+    });
+    assert.equal(grace.statusCode, 200, grace.body);
+    assert.equal(upstream.searchCalls.length, 1);
+    assert.equal(fake.callsOf("commitCount").at(-1)!.meterKey, "web_search");
+
+    // Expired access loses the paid feature even though the signed snapshot
+    // still lists plan features.
+    fake.configure(workspaceId, { ...PAID_PLAN, access: "read_only", creditsMicroUsd: "1000000" });
+    const expired = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: "expired search" },
+    });
+    assert.equal(expired.statusCode, 402, expired.body);
+    assert.equal((expired.json() as { error: { code: string } }).error.code, "PLAN_REQUIRED");
+    assert.equal(upstream.searchCalls.length, 1);
+
+    // Exact catalog key: limit.web_search_monthly = 0 denies even though the
+    // legacy meter mirror still reports a positive limit.
+    fake.configure(workspaceId, {
+      ...PAID_PLAN,
+      creditsMicroUsd: "1000000",
+      limits: { "limit.agent_count": 3, "limit.web_search_monthly": 0 },
+      meters: {
+        web_search: { used: "0", limit: "250" },
+        agent_ai_cost: { used: "0", limit: null },
+        agent_web_search_cost: { used: "0", limit: null },
+      },
+    });
+    const zero = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: "zero quota" },
+    });
+    assert.equal(zero.statusCode, 429, zero.body);
+    const zeroError = (zero.json() as { error: { code: string; details?: Record<string, unknown> } }).error;
+    assert.equal(zeroError.code, "SEARCH_QUOTA_EXCEEDED");
+    assert.deepEqual(zeroError.details, { used: 0, limit: 0 });
+    assert.equal(upstream.searchCalls.length, 1);
+
+    // null means unlimited even if the old meter mirror is zero.
+    fake.configure(workspaceId, {
+      ...PAID_PLAN,
+      creditsMicroUsd: "1000000",
+      limits: { "limit.agent_count": 3, "limit.web_search_monthly": null },
+      meters: {
+        web_search: { used: "500", limit: "0" },
+        agent_ai_cost: { used: "0", limit: null },
+        agent_web_search_cost: { used: "0", limit: null },
+      },
+    });
+    const unlimited = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: "unlimited search" },
+    });
+    assert.equal(unlimited.statusCode, 200, unlimited.body);
+    assert.equal(upstream.searchCalls.length, 2);
+
+    // A positive monthly limit denies at the final allowed slot.
+    fake.configure(workspaceId, {
+      ...PAID_PLAN,
+      creditsMicroUsd: "1000000",
+      limits: { "limit.agent_count": 3, "limit.web_search_monthly": 3 },
+      meters: {
+        web_search: { used: "2", limit: null },
+        agent_ai_cost: { used: "0", limit: null },
+        agent_web_search_cost: { used: "0", limit: null },
+      },
+    });
+    const beforeLast = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: "last allowed" },
+    });
+    assert.equal(beforeLast.statusCode, 200, beforeLast.body);
+    fake.configure(workspaceId, {
+      ...PAID_PLAN,
+      creditsMicroUsd: "1000000",
+      limits: { "limit.agent_count": 3, "limit.web_search_monthly": 3 },
+      meters: {
+        web_search: { used: "3", limit: null },
+        agent_ai_cost: { used: "0", limit: null },
+        agent_web_search_cost: { used: "0", limit: null },
+      },
+    });
+    const atLimit = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: "over limit" },
+    });
+    assert.equal(atLimit.statusCode, 429, atLimit.body);
+    assert.deepEqual(
+      (atLimit.json() as { error: { details?: Record<string, unknown> } }).error.details,
+      { used: 3, limit: 3 },
+    );
+    assert.equal(upstream.searchCalls.length, 3);
+  } finally {
+    await app.close();
+  }
+});
+
+test("managed web search binds grant identity to its workspace and ignores workspace headers", async () => {
+  const { app, fake, headers, workspaceId, token, upstream } = await setup({
+    tenant: { ...FREE_PLAN, creditsMicroUsd: "1000000" },
+  });
+  try {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/workspaces",
+      headers,
+      payload: { name: "Other workspace" },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    const otherWorkspaceId = (created.json() as { workspace: CloudWorkspace }).workspace.id;
+    fake.configure(otherWorkspaceId, { ...PAID_PLAN, creditsMicroUsd: "1000000" });
+
+    const denied = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-workspace-id": otherWorkspaceId,
+        "x-cloud-workspace-id": otherWorkspaceId,
+        "x-workspace-tenant-id": otherWorkspaceId,
+      },
+      payload: { query: "wrong tenant header" },
+    });
+    assert.equal(denied.statusCode, 402, denied.body);
+    assert.equal(upstream.searchCalls.length, 0);
+
+    fake.configure(workspaceId, { ...PAID_PLAN, creditsMicroUsd: "1000000" });
+    const allowed = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-workspace-id": otherWorkspaceId,
+        "x-cloud-workspace-id": otherWorkspaceId,
+        "x-workspace-tenant-id": otherWorkspaceId,
+      },
+      payload: { query: "grant workspace" },
+    });
+    assert.equal(allowed.statusCode, 200, allowed.body);
+    assert.equal(upstream.searchCalls.length, 1);
+    const reserve = fake.callsOf("reserveCredits").at(-1)!;
+    assert.equal(reserve.tenantId, workspaceId);
+    const settle = fake.callsOf("settleCreditReservation").at(-1)!;
+    assert.equal(settle.tenantId, workspaceId);
+    assert.equal(fake.callsOf("commitCount").at(-1)!.tenantId, workspaceId);
+
+    // Revoking the workspace grant immediately stops search.
+    const grants = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/inference`,
+      headers,
+    });
+    const grantId = (grants.json() as { inference: CloudInferenceStatus }).inference.grants[0]!.id;
+    const revoked = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/inference/grants/${grantId}/revoke`,
+      headers,
+      payload: {},
+    });
+    assert.equal(revoked.statusCode, 200, revoked.body);
+    const afterRevoke = await app.inject({
+      method: "POST",
+      url: "/v1/search",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: "revoked" },
+    });
+    assert.equal(afterRevoke.statusCode, 403, afterRevoke.body);
+    assert.equal((afterRevoke.json() as { error: { code: string } }).error.code, "GRANT_REVOKED");
+    assert.equal(upstream.searchCalls.length, 1);
+  } finally {
+    await app.close();
   }
 });

@@ -89,6 +89,21 @@ export function accessLabel(access: CloudBillingOverview["access"]): string {
   }
 }
 
+export function canBuyCreditTopups(
+  overview:
+    | Pick<CloudBillingOverview, "features" | "access">
+    | null
+    | undefined,
+): boolean {
+  const access = overview?.access;
+  if (access !== "active" && access !== "trialing" && access !== "grace") return false;
+  const features = overview?.features as unknown;
+  if (typeof features !== "object" || features === null || Array.isArray(features)) {
+    return false;
+  }
+  return (features as Record<string, unknown>)["platform.feature.credit_topups"] === true;
+}
+
 export function accessTone(access: CloudBillingOverview["access"]): Tone {
   switch (access) {
     case "active":

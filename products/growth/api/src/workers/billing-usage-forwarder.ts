@@ -1,9 +1,12 @@
 import type { Pool } from "pg";
 import { setTimeout as sleep } from "node:timers/promises";
+import { BillingClient } from "@kasitek-labs/server-support/billing-client";
 import type { CoreConfig } from "../config.js";
 import { workerSpan } from "../observability/operations.js";
 import { billingServiceConfig } from "../services/billing-service.js";
 import { forwardPendingUsage } from "../services/billing.js";
+import { recoverPendingCaptionSettlements } from "../services/caption-operations.js";
+import { reconcileGrowthSeats } from "../services/seat-admission.js";
 import type { WorkerLogger } from "./runtime.js";
 
 export async function runBillingUsageForwarder(
@@ -21,17 +24,43 @@ export async function runBillingUsageForwarder(
     });
     return;
   }
+  const billingClient = new BillingClient({
+    url: config.url,
+    secret: config.secret,
+    snapshotSecret: config.snapshotSecret,
+    product: "growth",
+    timeoutMs: config.timeoutMs,
+  });
   log.info({ event: "worker.started", worker: "billing_usage_forwarder" });
   while (!signal.aborted) {
     try {
       const forwarded = await workerSpan("billing_usage_forwarder.process_batch", () =>
         forwardPendingUsage(pool, config, 100),
       );
-      if (forwarded > 0)
+      const seats = await workerSpan("billing_usage_forwarder.seat_reconcile", () =>
+        reconcileGrowthSeats(pool),
+      );
+      const recovered = await workerSpan(
+        "billing_usage_forwarder.caption_recovery",
+        () => recoverPendingCaptionSettlements(pool, billingClient, log, 100),
+      );
+      if (
+        forwarded > 0 ||
+        seats.processed > 0 ||
+        seats.expiredInvitations > 0 ||
+        recovered.settled > 0 ||
+        recovered.failed > 0 ||
+        recovered.ambiguous > 0
+      )
         log.info({
           event: "queue.item.completed",
           worker: "billing_usage_forwarder",
           forwarded,
+          seatProcessed: seats.processed,
+          seatExpiredInvitations: seats.expiredInvitations,
+          captionSettled: recovered.settled,
+          captionFailed: recovered.failed,
+          captionAmbiguous: recovered.ambiguous,
         });
     } catch (error) {
       log.error({

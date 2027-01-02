@@ -283,6 +283,15 @@ roles receive only the approved ceiling.
 - **Server-side revoke**: An Agent Server admin can revoke any pairing immediately
   (`POST /v1/pairing/:id/revoke` or CLI); existing tokens and open streams stop within
   the next stream refresh (<= ~0.5 s) or immediately on the next request.
+- **Managed search provisioning**: When Cloud search is configured and the
+  workspace has paid or grace access, proxy pairing best-effort provisions the
+  Agent Server's managed `remote` web search with a scoped workspace grant when
+  the host ceiling includes `web_search:manage`. Cloud can rotate or revoke that
+  host credential through `/hosts/:hostId/managed-search`; the grant is bound to
+  the workspace and the upstream search provider key never reaches the Agent
+  Server or browser. Explicit BYOK search credentials and selections are
+  preserved. Direct paired hosts use the same grant and paired transport from
+  hosted Nexus.
 - **Rotation**: New pairing codes for the same local tenant/Cloud issuer/workspace
   atomically revoke the old active local pairing when the new one completes. Cloud
   re-pairing updates the existing link id. Agent Server identity signing keys can be

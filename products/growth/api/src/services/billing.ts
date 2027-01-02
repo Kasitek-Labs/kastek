@@ -1,17 +1,22 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { createId } from "@paralleldrive/cuid2";
 import type {
   BillingEntitlementSnapshot,
   BillingInvoiceSummary,
+  BillingProduct,
 } from "@kasitek-labs/contracts";
 import { ApiError } from "../error.js";
 import {
   billingServiceConfig,
+  commitServiceCount,
   ensureBillingAccount,
   getBillingSnapshot,
   invalidateBillingSnapshot,
   recordServiceUsage,
+  releaseServiceCount,
+  reserveServiceCount,
   serviceAccount,
+  serviceActivations,
   serviceInvoices,
   type BillingServiceConfig,
 } from "./billing-service.js";
@@ -61,15 +66,21 @@ export function billingEnforcementEnabled(): boolean {
   return billingServiceConfig(process.env) !== null;
 }
 
+export function isWriteMethod(method: string | undefined): boolean {
+  return !["GET", "HEAD", "OPTIONS"].includes((method ?? "GET").toUpperCase());
+}
+
 export async function requireCapability(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   key: string,
+  force = false,
+  write = false,
 ): Promise<void> {
   if (!billingEnforcementEnabled()) return;
   const definition = CAPABILITIES.find((item) => item.key === key);
   if (!definition) throw new ApiError(500, "internal_error", `Unknown capability: ${key}`);
-  const snapshot = await getBillingSnapshot(pool, serviceConfig(), orgId);
+  const snapshot = await getBillingSnapshot(pool, serviceConfig(), orgId, force);
   if (snapshot.access === "none")
     throw new ApiError(
       403,
@@ -77,8 +88,8 @@ export async function requireCapability(
       `${definition.name} requires an active billing plan`,
     );
   if (
-    (snapshot.access === "grace" || snapshot.access === "read_only") &&
-    WRITE_CAPABILITIES.has(definition.key)
+    snapshot.access === "read_only" &&
+    (WRITE_CAPABILITIES.has(definition.key) || write)
   )
     throw new ApiError(
       403,
@@ -106,7 +117,7 @@ export async function meterLimit(
 
 
 export async function resourceLimit(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   key: string,
 ): Promise<number | null> {
@@ -165,9 +176,10 @@ export async function requireMeterAvailable(
   orgId: string,
   key: string,
   quantity: number | bigint | string,
+  force = false,
 ): Promise<void> {
   if (!billingEnforcementEnabled()) return;
-  const snapshot = await getBillingSnapshot(pool, serviceConfig(), orgId);
+  const snapshot = await getBillingSnapshot(pool, serviceConfig(), orgId, force);
   const meter = snapshot.meters[key];
   if (
     meter?.limit != null &&
@@ -180,8 +192,98 @@ export async function requireMeterAvailable(
     );
 }
 
-export async function recordMeterUsage(
-  pool: Pool,
+export const BILLING_COUNT_ADMISSION_KEY = "billingCountAdmission";
+export const BILLING_COUNT_RESERVATION_KEY = "countReservationKey";
+
+export function countAdmissionMetadata(
+  metadata: Record<string, unknown>,
+  reservationKey: string | null | undefined,
+): Record<string, unknown> {
+  if (!reservationKey) return metadata;
+  return {
+    ...metadata,
+    [BILLING_COUNT_ADMISSION_KEY]: true,
+    [BILLING_COUNT_RESERVATION_KEY]: reservationKey,
+  };
+}
+
+/** Reserve one atomic monthly count unit before provider I/O. */
+export async function reserveMeterCount(
+  _pool: Pool,
+  orgId: string,
+  key: string,
+  quantity: number,
+  input: {
+    reservationKey: string;
+    usageKey: string;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<{
+  admitted: boolean;
+  replayed: boolean;
+  reservationId: string | null;
+  status: string | null;
+  limit: string | null;
+  used: string;
+  pending: string;
+  remaining: string | null;
+} | null> {
+  if (!billingEnforcementEnabled()) return null;
+  const result = await reserveServiceCount(serviceConfig(), {
+    orgId,
+    meterKey: key,
+    quantity: String(quantity),
+    workspaceId: orgId,
+    reference: input.reservationKey,
+    idempotencyKey: input.reservationKey,
+    usageIdempotencyKey: input.usageKey,
+    metadata: input.metadata,
+  });
+  if (!result.admitted)
+    throw new ApiError(
+      403,
+      "forbidden",
+      `The ${key} monthly limit for this workspace has been reached`,
+    );
+  return result;
+}
+
+/** Best-effort release of a definitively failed count admission. */
+export async function releaseMeterCount(
+  _pool: Pool | null,
+  orgId: string,
+  key: string,
+  reservationKey: string,
+  reason: string,
+  log?: { error(fields: Record<string, unknown>, message?: string): void },
+): Promise<void> {
+  if (!billingEnforcementEnabled()) return;
+  try {
+    await releaseServiceCount(serviceConfig(), {
+      orgId,
+      meterKey: key,
+      workspaceId: orgId,
+      idempotencyKey: reservationKey,
+      reason,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return;
+    log?.error(
+      {
+        event: "operation.failed",
+        operation: "billing_count.release",
+        org_id: orgId,
+        meter_key: key,
+        error_type: error instanceof Error ? error.name : "unknown",
+      },
+      "count reservation release failed",
+    );
+  }
+}
+
+/** Insert an idempotent usage intent using the caller's connection or transaction. */
+export async function recordMeterUsageTx(
+  db: Pool | PoolClient,
   orgId: string,
   key: string,
   quantity: number,
@@ -190,11 +292,11 @@ export async function recordMeterUsage(
   idempotencyKey: string,
   metadata?: Record<string, unknown>,
 ): Promise<boolean> {
-  const inserted = await pool.query(
+  const inserted = await db.query(
     `INSERT INTO "BillingUsageOutbox"(
        id, "orgId", "meterKey", quantity, "sourceType", "sourceId",
-       "idempotencyKey", metadata
-     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+       "idempotencyKey", metadata, "updatedAt"
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW())
      ON CONFLICT ("idempotencyKey") DO NOTHING`,
     [
       createId(),
@@ -207,7 +309,17 @@ export async function recordMeterUsage(
       JSON.stringify(metadata ?? {}),
     ],
   );
-  if (inserted.rowCount && billingEnforcementEnabled()) {
+  return (inserted.rowCount ?? 0) === 1;
+}
+
+/** Best-effort forwarding after the durable local state and outbox row commit. */
+export async function forwardRecordedMeterUsage(
+  pool: Pool,
+  idempotencyKey: string,
+  log?: { error(fields: Record<string, unknown>, message?: string): void },
+): Promise<void> {
+  if (!billingEnforcementEnabled()) return;
+  try {
     const row = await pool.query<UsageOutboxRow>(
       `SELECT id, "orgId", "meterKey", quantity, "sourceType", "sourceId",
               "idempotencyKey", attempts, metadata
@@ -216,8 +328,42 @@ export async function recordMeterUsage(
       [idempotencyKey],
     );
     if (row.rows[0]) await forwardUsageRow(pool, serviceConfig(), row.rows[0]);
+  } catch (error) {
+    log?.error(
+      {
+        event: "operation.failed",
+        operation: "billing_usage.forward",
+        error_type: error instanceof Error ? error.name : "unknown",
+      },
+      "durable usage recorded but forwarding failed",
+    );
   }
-  return (inserted.rowCount ?? 0) === 1;
+}
+
+export async function recordMeterUsage(
+  pool: Pool,
+  orgId: string,
+  key: string,
+  quantity: number,
+  sourceType: string,
+  sourceId: string,
+  idempotencyKey: string,
+  metadata?: Record<string, unknown>,
+): Promise<boolean> {
+  const inserted = await recordMeterUsageTx(
+    pool,
+    orgId,
+    key,
+    quantity,
+    sourceType,
+    sourceId,
+    idempotencyKey,
+    metadata,
+  );
+  if (inserted && billingEnforcementEnabled()) {
+    await forwardRecordedMeterUsage(pool, idempotencyKey);
+  }
+  return inserted;
 }
 
 export interface UsageOutboxRow {
@@ -238,15 +384,36 @@ export async function forwardUsageRow(
   row: UsageOutboxRow,
 ): Promise<void> {
   try {
-    await recordServiceUsage(config, {
-      orgId: row.orgId,
-      meterKey: row.meterKey,
-      quantity: row.quantity,
-      sourceType: row.sourceType,
-      sourceId: row.sourceId,
-      idempotencyKey: row.idempotencyKey,
-      metadata: row.metadata,
-    });
+    const reservationKey =
+      typeof row.metadata?.[BILLING_COUNT_RESERVATION_KEY] === "string"
+        ? (row.metadata[BILLING_COUNT_RESERVATION_KEY] as string)
+        : null;
+    if (
+      row.metadata?.[BILLING_COUNT_ADMISSION_KEY] === true ||
+      reservationKey !== null
+    ) {
+      await commitServiceCount(config, {
+        orgId: row.orgId,
+        meterKey: row.meterKey,
+        quantity: String(row.quantity),
+        idempotencyKey: reservationKey ?? row.idempotencyKey,
+        workspaceId:
+          typeof row.metadata?.workspaceId === "string"
+            ? row.metadata.workspaceId
+            : row.orgId,
+        metadata: row.metadata,
+      });
+    } else {
+      await recordServiceUsage(config, {
+        orgId: row.orgId,
+        meterKey: row.meterKey,
+        quantity: row.quantity,
+        sourceType: row.sourceType,
+        sourceId: row.sourceId,
+        idempotencyKey: row.idempotencyKey,
+        metadata: row.metadata,
+      });
+    }
     await pool.query(
       `UPDATE "BillingUsageOutbox"
           SET "deliveredAt"=NOW(), "lastError"=NULL, "attempts"="attempts"+1, "updatedAt"=NOW()
@@ -408,6 +575,7 @@ export async function getBillingSummary(
           planName: String(item.planName ?? ""),
           subscriptionStatus: item.status ? String(item.status) : null,
           subscriptionId: String(item.id),
+          provider: item.provider ? String(item.provider) : null,
           currentPeriodStart: item.currentPeriodStart ?? null,
           currentPeriodEnd: item.currentPeriodEnd ?? null,
           trialEndsAt: item.trialEndsAt ?? null,
@@ -429,6 +597,7 @@ export async function getBillingSummary(
           planName: snapshot.plan?.name ?? null,
           subscriptionStatus: snapshot.subscription?.status ?? null,
           subscriptionId: snapshot.subscription?.id ?? null,
+          provider: snapshot.subscription?.provider ?? null,
           currentPeriodStart: snapshot.subscription?.currentPeriodStart ?? null,
           currentPeriodEnd: snapshot.subscription?.currentPeriodEnd ?? null,
           trialEndsAt: snapshot.subscription?.trialEndsAt ?? null,
@@ -442,6 +611,7 @@ export async function getBillingSummary(
   const invoiceItems = invoices.map((invoice) => {
     const product = invoice.lines[0]?.product ?? "kasitek";
     return {
+      id: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
       productName: productDefinitions[product]?.name ?? product,
       planName: invoicePlanName(invoice),
@@ -471,11 +641,92 @@ export async function getBillingSummary(
     orgId,
     accountId: snapshot.accountId,
     features,
+    effectiveFeatures: snapshot.effectiveFeatures ?? {},
     meters,
     products,
     manualGrants: [],
     payments,
     invoices: invoiceItems,
+  };
+}
+
+export async function getConsoleBillingSummary(
+  pool: Pool,
+  orgId: string,
+): Promise<Record<string, unknown>> {
+  const config = serviceConfig();
+  const summary = await getBillingSummary(pool, orgId);
+  const meters = new Map<
+    string,
+    { key: string; product: string; name: string; used: number; limit: number | null }
+  >();
+  const addMeter = (
+    product: string,
+    key: string,
+    used: number,
+    limit: number | null,
+  ) => {
+    const id = `${product}:${key}`;
+    const existing = meters.get(id);
+    if (existing) {
+      existing.used += used;
+      if (existing.limit == null && limit != null) existing.limit = limit;
+      return;
+    }
+    meters.set(id, { key, product, name: key, used, limit });
+  };
+  const growthMeters = Array.isArray(summary.meters)
+    ? (summary.meters as Array<Record<string, unknown>>)
+    : [];
+  for (const meter of growthMeters) {
+    addMeter(
+      "growth",
+      String(meter.key ?? ""),
+      numberValue(meter.used),
+      meter.limit == null ? null : numberValue(meter.limit),
+    );
+  }
+  const meterErrors: Array<{ product: string; message: string }> = [];
+  let activations: Array<Record<string, unknown>> = [];
+  try {
+    activations = await serviceActivations(config, orgId);
+  } catch {
+    meterErrors.push({ product: "products", message: "Product activations unavailable" });
+  }
+  for (const activation of activations) {
+    const product = String(activation.product ?? "");
+    if (!product || product === "growth" || activation.status !== "active") continue;
+    const tenants = Array.isArray(activation.tenants)
+      ? (activation.tenants as Array<Record<string, unknown>>)
+      : [];
+    for (const tenant of tenants) {
+      const tenantId = typeof tenant.tenantId === "string" ? tenant.tenantId : "";
+      if (!tenantId) continue;
+      try {
+        const snapshot = await getBillingSnapshot(
+          pool,
+          config,
+          tenantId,
+          false,
+          product as BillingProduct,
+        );
+        for (const [key, value] of Object.entries(snapshot.meters)) {
+          addMeter(
+            product,
+            key,
+            numberValue(value.used),
+            value.limit == null ? null : numberValue(value.limit),
+          );
+        }
+      } catch {
+        meterErrors.push({ product, message: "Product usage unavailable" });
+      }
+    }
+  }
+  return {
+    ...summary,
+    meters: [...meters.values()],
+    meterErrors,
   };
 }
 

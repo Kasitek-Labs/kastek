@@ -122,7 +122,10 @@ import * as auth from "../integrations/provider-auth.js";
 import * as batch from "../capabilities/content-batch.js";
 import * as webhooks from "../services/social/webhooks.js";
 import { resolveProductContext } from "../identity/request-context.js";
-import { syncOrgConnections } from "../services/connections.js";
+import {
+  syncOrgConnections,
+  withConnectionCapacityMutation,
+} from "../services/connections.js";
 import { createId } from "@paralleldrive/cuid2";
 import {
   requiredFormField,
@@ -155,16 +158,22 @@ export function registerSocialRoutes(
       const status = input.status ?? "CONNECTED";
       if (!CHANNEL_STATUSES.includes(status))
         throw bad("Invalid channel status");
-      const channel = await channels.createSocialChannel(
+      const channel = await withConnectionCapacityMutation(
         context.pool,
-        user.id,
         org,
-        input.platform,
-        name,
-        trimmed(input.handle),
-        trimmed(input.externalAccountId),
-        status,
-        input.metadata ?? null,
+        { additional: status === "CONNECTED" ? 1 : 0 },
+        (tx) =>
+          channels.createSocialChannel(
+            tx,
+            user.id,
+            org,
+            input.platform!,
+            name,
+            trimmed(input.handle),
+            trimmed(input.externalAccountId),
+            status,
+            input.metadata ?? null,
+          ),
       );
       return reply.code(201).send({ channel });
     },
@@ -174,36 +183,59 @@ export function registerSocialRoutes(
     { schema: { body: channelSchema } },
     async (request) => {
       const { org } = await scope(request, context, true);
-      const existing = await channels.getSocialChannel(
+      type Existing = NonNullable<Awaited<ReturnType<typeof channels.getSocialChannel>>>;
+      let planned: {
+        existing: Existing;
+        input: {
+          platform?: string | null;
+          displayName?: string | null;
+          status?: string | null;
+          handle?: string | null;
+          metadata?: unknown;
+        };
+        platform: string;
+        status: string;
+      } | null = null;
+      const channel = await withConnectionCapacityMutation(
         context.pool,
         org,
-        id(request),
+        async (tx) => {
+          const existing = await channels.getSocialChannel(tx, org, id(request));
+          if (!existing) throw missing("Channel not found");
+          const input = request.body as {
+            platform?: string | null;
+            displayName?: string | null;
+            status?: string | null;
+            handle?: string | null;
+            metadata?: unknown;
+          };
+          const platform = input.platform ?? existing.platform,
+            status = input.status ?? existing.status;
+          if (!isValidPlatform(platform)) throw bad("Invalid platform");
+          if (!CHANNEL_STATUSES.includes(status))
+            throw bad("Invalid channel status");
+          planned = { existing, input, platform, status };
+          return {
+            additional:
+              status === "CONNECTED" && existing.status !== "CONNECTED" ? 1 : 0,
+            excludeIds: [`ext_${existing.id}`],
+          };
+        },
+        async (tx) => {
+          const plan = planned!;
+          return channels.updateSocialChannel(
+            tx,
+            org,
+            id(request),
+            plan.platform,
+            trimmed(plan.input.displayName) ?? plan.existing.display_name,
+            trimmed(plan.input.handle) ?? plan.existing.handle,
+            plan.status,
+            plan.input.metadata ?? plan.existing.metadata,
+          );
+        },
       );
-      if (!existing) throw missing("Channel not found");
-      const input = request.body as {
-        platform?: string | null;
-        displayName?: string | null;
-        status?: string | null;
-        handle?: string | null;
-        metadata?: unknown;
-      };
-      const platform = input.platform ?? existing.platform,
-        status = input.status ?? existing.status;
-      if (!isValidPlatform(platform)) throw bad("Invalid platform");
-      if (!CHANNEL_STATUSES.includes(status))
-        throw bad("Invalid channel status");
-      return {
-        channel: await channels.updateSocialChannel(
-          context.pool,
-          org,
-          id(request),
-          platform,
-          trimmed(input.displayName) ?? existing.display_name,
-          trimmed(input.handle) ?? existing.handle,
-          status,
-          input.metadata ?? existing.metadata,
-        ),
-      };
+      return { channel };
     },
   );
   app.delete("/api/social/channels/:id", async (request) => {

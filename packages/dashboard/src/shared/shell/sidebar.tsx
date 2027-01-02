@@ -3,6 +3,9 @@ import { Link, useLocation, useNavigate } from "react-router";
 
 import { Sidebar as DesignSidebar } from "@kasitek-labs/ui/sidebar";
 
+import { CreditCard } from "@/shared/icons";
+import { vesselPartnerConsoleBillingUrl } from "@/shared/console-billing";
+import { useOptionalRealAuth } from "@/shared/auth/real-auth";
 import { getActiveNavItem, type ProductConfig } from "@/shared/products";
 import { useDemoStore } from "@/shared/store/demo-store";
 import { ProductSwitcher } from "@/shared/shell/product-switcher";
@@ -162,8 +165,23 @@ export function SidebarContent({
 }: SidebarContentProps) {
   const { pathname } = useLocation();
   const { unreadCount } = useDemoStore();
+  const realAuth = useOptionalRealAuth();
   const navigate = useNavigate();
   const activeItem = getActiveNavItem(product, pathname);
+  const partnerId =
+    product.id === "agency" &&
+    realAuth?.mode === "real" &&
+    realAuth.user?.agencyPartner
+      ? realAuth.user.partnerId
+      : null;
+  const partnerConsoleHref =
+    partnerId && typeof window !== "undefined"
+      ? vesselPartnerConsoleBillingUrl({
+          baseUrl: import.meta.env.VITE_CONSOLE_URL,
+          partnerId,
+          returnUrl: `${window.location.origin}/agency/overview`,
+        })
+      : null;
   const [collapsed, setCollapsed] = React.useState(false);
   const { collapsedGroups, toggleGroup } = useSidebarGroups(
     product,
@@ -172,23 +190,36 @@ export function SidebarContent({
     workspaceId,
   );
 
-  const sections = product.navGroups.map((group) => ({
+  const sections = product.navGroups.map((group, index) => ({
     id: group.id,
     label: group.label,
     collapsible: true,
     collapsed: Boolean(collapsedGroups[group.id]),
     onToggle: () => toggleGroup(group.id),
-    items: group.items.map((item) => {
-      const Icon = item.icon;
-      const badge = item.badgeKey === "inbox" ? unreadCount : 0;
-      return {
-        id: item.href,
-        label: item.name,
-        icon: <Icon className="size-4 shrink-0" />,
-        badge: badge > 0 ? (badge > 99 ? "99+" : badge) : undefined,
-        href: item.href,
-      };
-    }),
+    items: [
+      ...group.items.map((item) => {
+        const Icon = item.icon;
+        const badge = item.badgeKey === "inbox" ? unreadCount : 0;
+        return {
+          id: item.href,
+          label: item.name,
+          icon: <Icon className="size-4 shrink-0" />,
+          badge: badge > 0 ? (badge > 99 ? "99+" : badge) : undefined,
+          href: item.href,
+        };
+      }),
+      ...(index === 0 && partnerConsoleHref
+        ? [
+            {
+              id: "console-billing",
+              label: "Billing",
+              icon: <CreditCard className="size-4 shrink-0" />,
+              badge: undefined,
+              href: partnerConsoleHref,
+            },
+          ]
+        : []),
+    ],
   }));
 
   // The shared Sidebar renders plain anchors for its route table; route normal

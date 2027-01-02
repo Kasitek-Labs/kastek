@@ -23,6 +23,15 @@ import type {
   InferencePolicyRecord,
   InferenceUsageSnapshot,
 } from "../inference/types.js";
+import type {
+  ClaimSettlementIntentsInput,
+  CreateSettlementIntentInput,
+  MarkSettlementPendingInput,
+  MarkSettlementReleasePendingInput,
+  RecordSettlementCountReservationInput,
+  SettlementIntentRecord,
+  StaleSettlementIntentsInput,
+} from "../billing/settlement.js";
 
 export interface EnsureAccountInput {
   issuer: string;
@@ -39,6 +48,22 @@ export interface WorkspaceBillingContact {
   ownerSubject: string | null;
   billingEmail: string;
   billingName: string;
+}
+
+export interface WorkspaceOrganizationLink {
+  workspaceId: string;
+  organizationId: string;
+  organizationName: string;
+  linkedByAccountId: string | null;
+  linkedAt: string;
+  updatedAt: string;
+}
+
+export interface LinkWorkspaceOrganizationInput {
+  workspaceId: string;
+  organizationId: string;
+  organizationName: string;
+  linkedByAccountId: string;
 }
 
 export type CloudHostPairingStatus = "unpaired" | "active" | "revoked";
@@ -231,11 +256,16 @@ export interface HostRecord extends CloudHost {
 
 export interface CloudStore {
   ensureAccount(input: EnsureAccountInput): Promise<CloudAccount>;
+  getAccountIdentity(accountId: string): Promise<{ issuer: string; subject: string } | null>;
   ensureDefaultWorkspace(accountId: string): Promise<CloudWorkspace>;
   listWorkspaces(accountId: string): Promise<CloudWorkspace[]>;
   getWorkspace(accountId: string, workspaceId: string): Promise<CloudWorkspace | null>;
   getWorkspaceName(workspaceId: string): Promise<string | null>;
   getWorkspaceBillingContact(workspaceId: string): Promise<WorkspaceBillingContact | null>;
+  getWorkspaceOrganization(workspaceId: string): Promise<WorkspaceOrganizationLink | null>;
+  linkWorkspaceOrganization(
+    input: LinkWorkspaceOrganizationInput,
+  ): Promise<{ link: WorkspaceOrganizationLink; created: boolean }>;
   createWorkspace(accountId: string, name: string, role?: CloudWorkspaceRole): Promise<CloudWorkspace>;
   addWorkspaceMember(workspaceId: string, accountId: string, role: CloudWorkspaceRole): Promise<void>;
   removeWorkspaceMember(workspaceId: string, accountId: string): Promise<void>;
@@ -256,6 +286,13 @@ export interface CloudStore {
   listHosts(workspaceId: string): Promise<HostRecord[]>;
   getHost(workspaceId: string, hostId: string): Promise<HostRecord | null>;
   findHostByEndpoint(workspaceId: string, ownerAccountId: string, endpointUrl: string): Promise<HostRecord | null>;
+  /**
+   * Serializes a host-scoped remote provisioning/revocation sequence across
+   * API processes for the same workspace and host. Callers keep remote calls
+   * inside the callback bounded by request timeouts; the lock is released on
+   * completion or error.
+   */
+  withWorkspaceHostLock<T>(workspaceId: string, hostId: string, fn: () => Promise<T>): Promise<T>;
   createHost(input: CreateHostInput): Promise<HostRecord>;
   updateHost(workspaceId: string, hostId: string, patch: HostPatch): Promise<HostRecord | null>;
   deleteHost(workspaceId: string, hostId: string): Promise<boolean>;
@@ -282,6 +319,79 @@ export interface CloudStore {
   admitInferenceRequest(input: InferenceAdmissionInput): Promise<InferenceAdmissionResult>;
   finalizeInferenceRequest(input: InferenceFinalizationInput): Promise<void>;
   inferenceUsage(workspaceId: string, now?: Date): Promise<InferenceUsageSnapshot>;
+  createSettlementIntent(input: CreateSettlementIntentInput): Promise<SettlementIntentRecord>;
+  getSettlementIntent(workspaceId: string, reference: string): Promise<SettlementIntentRecord | null>;
+  markSettlementPending(input: MarkSettlementPendingInput): Promise<SettlementIntentRecord | null>;
+  markSettlementReleasePending(
+    input: MarkSettlementReleasePendingInput,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementSettled(
+    workspaceId: string,
+    reference: string,
+    receipt: Record<string, unknown>,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementReleased(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementAttemptFailed(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementReconciliationRequired(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+  ): Promise<SettlementIntentRecord | null>;
+  claimPendingSettlementIntents(
+    input: ClaimSettlementIntentsInput,
+  ): Promise<SettlementIntentRecord[]>;
+  markStaleSettlementIntentsReconciliation(
+    input: StaleSettlementIntentsInput,
+  ): Promise<number>;
+  recordSettlementCountReservation(
+    input: RecordSettlementCountReservationInput,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountProviderStarted(
+    workspaceId: string,
+    reference: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountCommitPending(
+    workspaceId: string,
+    reference: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountReleasePending(
+    workspaceId: string,
+    reference: string,
+    reason: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountCommitted(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountReleased(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountAttemptFailed(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+    now?: Date,
+  ): Promise<SettlementIntentRecord | null>;
+  markSettlementCountReconciliationRequired(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+  ): Promise<SettlementIntentRecord | null>;
+  claimPendingCountIntents(
+    input: ClaimSettlementIntentsInput,
+  ): Promise<SettlementIntentRecord[]>;
   recordAudit(input: AuditEventInput): Promise<void>;
   close(): Promise<void>;
 }

@@ -1,5 +1,8 @@
 import type {
+  AdmitBillingOperationInput,
+  AdmitBillingOperationResult,
   ArtifactRecord,
+  BillingOperationRecord,
   AuditInput,
   AuditRecord,
   BaselineRecord,
@@ -42,6 +45,59 @@ export interface CreateInvitationInput {
   tokenHash: string;
   invitedBy: string;
   expiresAt: string;
+}
+
+export interface SeatOutboxInput {
+  workspaceId: string;
+  tenantId: string;
+  membershipRef: string;
+  action: "admit" | "release";
+  status: "active" | "pending";
+  role?: string | null;
+  sourceType: "member" | "invitation";
+  sourceId: string;
+  reason?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface SeatOutboxRecord {
+  id: string;
+  workspaceId: string;
+  tenantId: string;
+  membershipRef: string;
+  action: "admit" | "release";
+  status: "active" | "pending";
+  role: string | null;
+  sourceType: "member" | "invitation";
+  sourceId: string;
+  reason: string | null;
+  metadata: Record<string, unknown>;
+  revision: number;
+  attempts: number;
+  nextAttemptAt: string;
+  deliveredAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcceptInvitationWithSeatInput {
+  invitationId: string;
+  accountId: string;
+  workspaceId: string;
+  tenantId: string;
+  membershipRef: string;
+  role: WorkspaceRole;
+  metadata?: Record<string, unknown>;
+}
+
+export interface RollbackAcceptedInvitationSeatInput {
+  invitationId: string;
+  accountId: string;
+  workspaceId: string;
+  tenantId: string;
+  membershipRef: string;
+  reason: string;
 }
 
 export interface CoreMembershipInput {
@@ -91,6 +147,12 @@ export interface SpectraStore {
   createWorkspace(accountId: string, name: string): Promise<SpectraWorkspace>;
   listWorkspaces(accountId: string): Promise<SpectraWorkspace[]>;
   getWorkspace(workspaceId: string): Promise<SpectraWorkspace | null>;
+  /**
+   * Canonical billing tenant for a workspace. Core-linked team workspaces use
+   * their Core organization id; personal or unmapped workspaces stay on the
+   * local workspace id. The local workspace id remains the attribution key.
+   */
+  getBillingTenantId(workspaceId: string): Promise<string>;
   updateWorkspace(workspaceId: string, patch: { name?: string; limits?: Partial<WorkspaceLimits> }): Promise<SpectraWorkspace | null>;
   getMembership(workspaceId: string, accountId: string): Promise<WorkspaceRole | null>;
   listMembers(workspaceId: string): Promise<WorkspaceMember[]>;
@@ -103,7 +165,32 @@ export interface SpectraStore {
   listInvitations(workspaceId: string): Promise<InvitationRecord[]>;
   getInvitationByTokenHash(tokenHash: string): Promise<InvitationRecord | null>;
   acceptInvitation(invitationId: string, accountId: string): Promise<boolean>;
+  /** Atomically accept a local invitation, add the member and enqueue its managed seat admission. */
+  acceptInvitationWithSeat(
+    input: AcceptInvitationWithSeatInput,
+  ): Promise<{ accepted: boolean; priorRole: WorkspaceRole | null }>;
   revokeInvitation(workspaceId: string, invitationId: string): Promise<boolean>;
+  listExpiredInvitations(limit?: number): Promise<InvitationRecord[]>;
+  rollbackAcceptedInvitation(invitationId: string, accountId: string): Promise<boolean>;
+  /** Atomically restore an accepted invitation/member and convert its member seat intent to release. */
+  rollbackAcceptedInvitationSeat(
+    input: RollbackAcceptedInvitationSeatInput,
+  ): Promise<SeatOutboxRecord | null>;
+  deleteWorkspace(workspaceId: string): Promise<boolean>;
+  enqueueSeatOutbox(input: SeatOutboxInput): Promise<void>;
+  /** Serialize remote seat operations for one membership reference across workers. */
+  withSeatOutboxLock<T>(
+    tenantId: string,
+    membershipRef: string,
+    run: () => Promise<T>,
+  ): Promise<T>;
+  getSeatOutbox(tenantId: string, membershipRef: string): Promise<SeatOutboxRecord | null>;
+  listPendingSeatOutbox(limit?: number): Promise<SeatOutboxRecord[]>;
+  markSeatOutboxDelivered(id: string, revision: number): Promise<void>;
+  markSeatOutboxFailed(id: string, revision: number, error: string, delaySeconds: number): Promise<void>;
+  markSeatOutboxLimitExceeded(id: string, revision: number): Promise<void>;
+  convertSeatOutboxToRelease(id: string, revision: number, reason: string): Promise<SeatOutboxRecord | null>;
+  cancelSeatOutbox(id: string, revision: number, reason: string): Promise<void>;
 
   setSecret(workspaceId: string, name: string, ciphertext: string, createdBy: string | null): Promise<SecretRecord>;
   listSecrets(workspaceId: string): Promise<SecretRecord[]>;
@@ -134,6 +221,28 @@ export interface SpectraStore {
   markDispatchAttempted(trialId: string, workerId: string): Promise<void>;
   heartbeatTrial(trialId: string, workerId: string, leaseMs: number): Promise<void>;
   completeTrial(input: CompleteTrialInput): Promise<{ trial: TrialRecord; run: RunRecord }>;
+
+  /** Atomically admit a platform-funded operation against run/workspace remaining cost. */
+  admitBillingOperation(input: AdmitBillingOperationInput): Promise<AdmitBillingOperationResult>;
+  getBillingOperation(reference: string): Promise<BillingOperationRecord | null>;
+  listBillingOperationsForRun(runId: string): Promise<BillingOperationRecord[]>;
+  listBillingOperationsForTrial(trialId: string): Promise<BillingOperationRecord[]>;
+  markBillingOperationReserved(reference: string, input: { reservationId: string; reservedMicroUsd?: string }): Promise<BillingOperationRecord>;
+  markBillingOperationReserveFailed(reference: string, input: { definitive: boolean; reason?: string; error?: string }): Promise<BillingOperationRecord>;
+  startBillingOperationExecution(reference: string): Promise<{ started: boolean; reason?: "cancelled" | "not_running" | "already_started" | "not_found"; operation: BillingOperationRecord | null }>;
+  markBillingOperationSettlementPending(reference: string, input: { billedMicroUsd: string; actualBaseMicroUsd?: string | null; pricingBasis?: string; metadata?: Record<string, unknown> }): Promise<BillingOperationRecord>;
+  markBillingOperationReleasePending(reference: string, input: { reason: string }): Promise<BillingOperationRecord>;
+  markBillingOperationSettled(reference: string, input: { receipt: Record<string, unknown>; billedMicroUsd?: string }): Promise<BillingOperationRecord>;
+  markBillingOperationReleased(reference: string, input?: { reason?: string }): Promise<BillingOperationRecord>;
+  markBillingOperationReconciliationRequired(reference: string, input: {
+    error: string;
+    actualBaseMicroUsd?: string | null;
+    pricingBasis?: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<BillingOperationRecord>;
+  markBillingOperationAttemptFailed(reference: string, input: { error: string; nextAttemptAt?: string }): Promise<BillingOperationRecord>;
+  claimRecoverableBillingOperations(input: { now: Date; limit: number; leaseMs: number }): Promise<BillingOperationRecord[]>;
+  markStaleBillingOperationsReconciliation(input: { now: Date; staleBefore: Date; limit: number }): Promise<number>;
   setRunExecutionRecheck(workspaceId: string, runId: string, recheck: ExecutionRecheck): Promise<RunRecord | null>;
   expireLeases(now: Date, maxAttempts: number): Promise<number>;
   cancelRun(workspaceId: string, runId: string): Promise<RunRecord | null>;

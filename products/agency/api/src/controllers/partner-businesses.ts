@@ -5,7 +5,18 @@ import type { TenantContext } from '../context.js';
 import { transaction } from '../db.js';
 import { TenantError, bad, forbidden, missing } from '../error.js';
 import { createWorkspaceBase } from '../workspace-provisioning.js';
-import { assertAgencyWorkspaceLimit } from '../capabilities/billing.js';
+import {
+  agencyStaffMembershipRef,
+  assertAgencyFeature,
+  assertAgencyWorkspaceLimit,
+} from '../capabilities/billing.js';
+import {
+  admitAgencyStaffSeatTx,
+  assertAgencySeatOutcome,
+  cancelAgencySeatAdmission,
+  compensateAgencySeatAdmission,
+  settleAgencyStaffSeat,
+} from '../capabilities/seat-sync.js';
 import {
   requireAgencyPartner,
   requirePartnerSameOrigin,
@@ -127,7 +138,7 @@ async function createBusiness(
   const base = slugBase(name);
   const fingerprint = requestFingerprint(name, reportingTimezone, initialPrimaryColor);
   const time = new Date();
-  return transaction(context.pool, async (tx) => {
+  const result = await transaction(context.pool, async (tx) => {
     const account = (await tx.query(
       "SELECT status FROM agency_partners WHERE id=$1 FOR UPDATE",
       [partner.id],
@@ -201,6 +212,13 @@ async function createBusiness(
        VALUES($1,$2,'agency_partner',$3,'business.created','workspace',$4,$5,NOW())`,
       [createId(), workspaceId, partner.id, workspaceId, JSON.stringify({ slug })],
     );
+    await admitAgencyStaffSeatTx(context, tx, {
+      workspaceId,
+      tenantUserId: ownerUserId,
+      status: 'active',
+      role: 'owner',
+      metadata: { partnerId: partner.id },
+    });
     return {
       row: {
         id: workspaceId,
@@ -213,8 +231,35 @@ async function createBusiness(
         logo_url: null,
       },
       replayed: false,
+      ownerUserId,
     };
   });
+  if (!result.replayed) {
+    const outcome = await settleAgencyStaffSeat(
+      context,
+      String(result.row.id),
+      result.ownerUserId!,
+    );
+    if (outcome.state !== 'admitted' && outcome.state !== 'noop') {
+      await context.pool.query('DELETE FROM workspaces WHERE id=$1', [result.row.id]).catch(() => undefined);
+      if (outcome.state === 'limit_exceeded')
+        await cancelAgencySeatAdmission(
+          context,
+          String(result.row.id),
+          agencyStaffMembershipRef(String(result.row.id), result.ownerUserId!),
+          'admission_rejected',
+        ).catch(() => undefined);
+      else
+        await compensateAgencySeatAdmission(
+          context,
+          String(result.row.id),
+          agencyStaffMembershipRef(String(result.row.id), result.ownerUserId!),
+          'admission_failed',
+        ).catch(() => undefined);
+      assertAgencySeatOutcome(outcome);
+    }
+  }
+  return { row: result.row, replayed: result.replayed };
 }
 
 function businessView(row: Record<string, unknown>) {
@@ -285,6 +330,12 @@ export function registerPartnerBusinessRoutes(app: FastifyInstance, context: Ten
       requirePartnerSameOrigin(request, context);
       const partner = await requireAgencyPartner(request, context);
       const current = await ownedBusiness(context, partner.id, request.params.id);
+      await assertAgencyFeature(
+        context,
+        current.id,
+        'agency.feature.white_label',
+        'White-label branding',
+      );
       const displayName = request.body.displayName === undefined
         ? String(current.display_name)
         : businessName(request.body.displayName);

@@ -39,6 +39,8 @@ import {
   type CloudTokenAuthority,
 } from "./tokens.js";
 import { liveWorkspaceWithRole } from "./delegation.js";
+import type { CloudBillingClient } from "../billing/client.js";
+import { autoProvisionManagedSearchOnHost } from "../search/managed.js";
 
 export const ENROLLMENT_PROTOCOL_VERSION = "1.0";
 export const ENROLLMENT_TOKEN_TTL_SECONDS = 300;
@@ -514,7 +516,7 @@ export function buildEnrollmentCommands(input: {
   const serverFlag = input.expectedServerUrl ? ` --server-url ${shellArg(input.expectedServerUrl)}` : "";
   const issuerArg = shellArg(input.issuer);
   return {
-    env: `NEXUS_ENROLL_TOKEN=${input.token}`,
+    env: `NEXUS_ENROLL_TOKEN=${input.token}\nKASITEK_ENTITLEMENTS_URL=${issuerArg}`,
     cli: `printf '%s\\n' "$NEXUS_ENROLL_TOKEN" | AGENTS_API_URL=http://127.0.0.1:3100 AGENTS_ADMIN_API_KEY="$ADMIN_KEY" pnpm pairing enroll --cloud-issuer ${issuerArg} ${permFlag} --token-stdin${serverFlag}`,
     docker: `printf '%s\\n' "$NEXUS_ENROLL_TOKEN" | docker exec -i -e NEXUS_ENROLL_TOKEN -e AGENTS_API_URL=http://127.0.0.1:3100 -e AGENTS_ADMIN_API_KEY="$ADMIN_KEY" <container-name> node /app/dist/apps/api/src/pairing-cli.js enroll --cloud-issuer ${issuerArg} ${permFlag} --token-stdin${serverFlag}`,
   };
@@ -812,9 +814,10 @@ export function registerNexusEnrollmentRoutes(
     principalFor: PrincipalResolver;
     fetchImpl: FetchLike;
     tokens: CloudTokenAuthority;
+    billing?: CloudBillingClient | null;
   },
 ): void {
-  const { config, store, principalFor, fetchImpl, tokens } = options;
+  const { config, store, principalFor, fetchImpl, tokens, billing } = options;
 
   async function consumeProof(request: FastifyRequest) {
     const proof = await tokens.verifyBrowserDpopProof(dpopHeader(request), {
@@ -1391,6 +1394,17 @@ export function registerNexusEnrollmentRoutes(
         pairingId: checked.pairingId,
         effectivePermissions: receipt.permissions,
       },
+    });
+    await autoProvisionManagedSearchOnHost({
+      config,
+      store,
+      tokens,
+      fetchImpl,
+      billing,
+      account,
+      workspace,
+      workspaceId,
+      host: upserted.host,
     });
     return {
       mode: "proxy" as const,

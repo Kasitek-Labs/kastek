@@ -4,6 +4,12 @@ import type {
   BillingCheckoutInput,
   BillingCheckoutResult,
   BillingCheckoutVerification,
+  BillingCountAdmissionInput,
+  BillingCountAdmissionResult,
+  BillingCountCommitInput,
+  BillingCountCommitResult,
+  BillingCountReleaseInput,
+  BillingCountReleaseResult,
   BillingCreditPackCheckoutInput,
   BillingCreditPackCheckoutResult,
   BillingCreditPackSummary,
@@ -14,10 +20,17 @@ import type {
   BillingCreditSettlementResult,
   BillingCreditSummary,
   BillingEntitlementSnapshot,
+  BillingInvoicePdf,
+  BillingInvoiceResendResult,
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingProduct,
   BillingProductActivation,
+  BillingSeatAdmissionInput,
+  BillingSeatAdmissionResult,
+  BillingSeatReleaseInput,
+  BillingSeatReleaseResult,
+  BillingSeatSummary,
   BillingSpendCap,
   BillingUsageEventInput,
   BillingUsageEventResult,
@@ -38,6 +51,7 @@ export interface BillingClientConfig {
 
 interface CacheEntry {
   snapshot: BillingEntitlementSnapshot;
+  token: string;
   expiresAt: number;
 }
 
@@ -137,9 +151,13 @@ export class BillingClient {
     return result;
   }
 
-  async snapshot(tenantId: string, force = false): Promise<BillingEntitlementSnapshot> {
+  async signedSnapshot(
+    tenantId: string,
+    force = false,
+  ): Promise<{ snapshot: BillingEntitlementSnapshot; token: string }> {
     const cached = this.cache.get(tenantId);
-    if (!force && cached && cached.expiresAt > Date.now()) return cached.snapshot;
+    if (!force && cached && cached.expiresAt > Date.now())
+      return { snapshot: cached.snapshot, token: cached.token };
     let response = await this.request(
       "GET",
       `/internal/entitlements?product=${this.config.product}&tenantId=${encodeURIComponent(tenantId)}`,
@@ -166,9 +184,14 @@ export class BillingClient {
       throw new Error("Billing snapshot identity mismatch");
     this.cache.set(tenantId, {
       snapshot,
+      token: body.token,
       expiresAt: Math.min(Date.parse(snapshot.expiresAt), Date.now() + 60_000),
     });
-    return snapshot;
+    return { snapshot, token: body.token };
+  }
+
+  async snapshot(tenantId: string, force = false): Promise<BillingEntitlementSnapshot> {
+    return (await this.signedSnapshot(tenantId, force)).snapshot;
   }
 
   invalidate(tenantId: string): void {
@@ -186,6 +209,76 @@ export class BillingClient {
     );
     this.cache.delete(input.tenantId);
     return result;
+  }
+
+  async reserveCount(
+    input: Omit<BillingCountAdmissionInput, "product">,
+  ): Promise<BillingCountAdmissionResult> {
+    return this.json<BillingCountAdmissionResult>(
+      await this.request("POST", "/internal/counts/reserve", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+  }
+
+  async commitCount(
+    input: Omit<BillingCountCommitInput, "product">,
+  ): Promise<BillingCountCommitResult> {
+    const result = await this.json<BillingCountCommitResult>(
+      await this.request("POST", "/internal/counts/commit", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+    this.cache.delete(input.tenantId);
+    return result;
+  }
+
+  async releaseCount(
+    input: Omit<BillingCountReleaseInput, "product">,
+  ): Promise<BillingCountReleaseResult> {
+    return this.json<BillingCountReleaseResult>(
+      await this.request("POST", "/internal/counts/release", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+  }
+
+  async admitSeat(
+    input: Omit<BillingSeatAdmissionInput, "product">,
+  ): Promise<BillingSeatAdmissionResult> {
+    const result = await this.json<BillingSeatAdmissionResult>(
+      await this.request("POST", "/internal/seats/admit", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+    if (result.admitted) this.cache.delete(input.tenantId);
+    return result;
+  }
+
+  async releaseSeat(
+    input: Omit<BillingSeatReleaseInput, "product">,
+  ): Promise<BillingSeatReleaseResult> {
+    const result = await this.json<BillingSeatReleaseResult>(
+      await this.request("POST", "/internal/seats/release", {
+        ...input,
+        product: this.config.product,
+      }),
+    );
+    this.cache.delete(input.tenantId);
+    return result;
+  }
+
+  async seats(tenantId: string): Promise<BillingSeatSummary> {
+    return this.json<BillingSeatSummary>(
+      await this.request(
+        "GET",
+        `/internal/seats?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+      ),
+    );
   }
 
   async grantCredits(input: {
@@ -475,11 +568,23 @@ export class BillingClient {
     tenantId: string,
     subscriptionId: string,
     planKey: string,
-  ): Promise<{ scheduled: boolean; planKey: string; effectiveAt: string | null }> {
+  ): Promise<{
+    scheduled: boolean;
+    planKey: string;
+    planName?: string;
+    effectiveAt: string | null;
+    amountDueMinor?: string;
+    currency?: string;
+    requiresPayment?: boolean;
+  }> {
     const result = await this.json<{
       scheduled: boolean;
       planKey: string;
+      planName?: string;
       effectiveAt: string | null;
+      amountDueMinor?: string;
+      currency?: string;
+      requiresPayment?: boolean;
     }>(
       await this.request(
         "POST",
@@ -504,5 +609,57 @@ export class BillingClient {
     );
     this.cache.delete(tenantId);
     return result;
+  }
+
+  async invoice(
+    tenantId: string,
+    invoiceId: string,
+  ): Promise<BillingInvoiceSummary> {
+    const result = await this.json<{ invoice: BillingInvoiceSummary }>(
+      await this.request(
+        "GET",
+        `/internal/invoices/${encodeURIComponent(invoiceId)}?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+      ),
+    );
+    return result.invoice;
+  }
+
+  async invoicePdf(
+    tenantId: string,
+    invoiceId: string,
+  ): Promise<BillingInvoicePdf> {
+    return this.json<BillingInvoicePdf>(
+      await this.request(
+        "GET",
+        `/internal/invoices/${encodeURIComponent(invoiceId)}/pdf?product=${encodeURIComponent(this.config.product)}&tenantId=${encodeURIComponent(tenantId)}`,
+      ),
+    );
+  }
+
+  async resendInvoice(
+    tenantId: string,
+    invoiceId: string,
+    idempotencyKey: string,
+  ): Promise<BillingInvoiceResendResult> {
+    return this.json<BillingInvoiceResendResult>(
+      await this.request(
+        "POST",
+        `/internal/invoices/${encodeURIComponent(invoiceId)}/resend`,
+        { tenantId, idempotencyKey, product: this.config.product },
+      ),
+    );
+  }
+
+  async subscriptionManageLink(
+    tenantId: string,
+    subscriptionId: string,
+  ): Promise<{ link: string; subscriptionId: string; provider: string }> {
+    return this.json<{ link: string; subscriptionId: string; provider: string }>(
+      await this.request(
+        "POST",
+        `/internal/subscriptions/${encodeURIComponent(subscriptionId)}/manage-link`,
+        { tenantId, product: this.config.product },
+      ),
+    );
   }
 }

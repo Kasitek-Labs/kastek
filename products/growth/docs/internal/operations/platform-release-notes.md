@@ -147,6 +147,27 @@ manifest.
 
 ## Platform releases
 
+## [0.9.12] - 2027-01-02
+
+### Summary
+- Central subscription billing lifecycle, catalog enforcement, checkout/webhook hardening, invoices, admin recovery, and shared seat/count admission across Ripple, Nexus, Spectra and Vessel.
+- Nexus conversations observability and operator workspace in Cloud/Nexus and Agent Server, including scoped conversation APIs, managed entitlements, managed web search and the hosted conversations UI.
+- Dependent Agents and Evals changes add conversation management, managed entitlement enforcement, native suite requirements and hosted async rubric judge pass-through; the Evals host artifact is vendored for Spectra.
+
+### Component and dependency changes
+- Kasitek platform release combines the local billing/subscription and Nexus conversations release line with the current `origin/main` history via a merge commit; shared contracts, server-support, dashboard and Console changes are included.
+- Agent Server and Evals changes are released from their own repositories; Agent Server retains its independent package version and image digest identity.
+
+### Migrations and operator instructions
+- Growth, Cloud, Spectra and Agency schema changes are applied by their release one-shot migration jobs; Agent Server migration `0084_conversation_management` runs through the Nexus runtime migrate service.
+- Central Billing production deployment requires the separately provisioned production Billing database and hostname, live-mode secrets and Paystack plan codes, then Billing migrations `001`–`020` in order. Migration `010_unified_kasitek_platform` has a fail-closed legacy-data preflight: populated legacy targets require a preserving rehearsal/migration and must never be reset or bypassed. Do not enable live checkout until the rollout runbook steps are complete.
+
+### Validation and deployment
+- Release candidate is the merge commit on this release branch; required `Monorepo validation`, secret scan, release-version and product checks are run for the merged commit. Staging and production deployment run links and image digests are recorded from the selected GitHub Actions runs for the exact release commit.
+
+### Recovery
+- Roll back application images to the previous Coolify digests and frontend aliases to the previous verified Vercel deployment; retain applied additive migrations. Stop live checkout by retiring active plan versions and restoring prior Paystack webhook configuration while preserving subscriber and invoice history.
+
 ## [0.9.11] - 2026-11-16
 
 ### Summary

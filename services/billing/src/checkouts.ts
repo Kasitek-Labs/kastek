@@ -12,11 +12,12 @@ import { assertReturnUrl } from "./config.js";
 import { getAccountForTenant } from "./accounts.js";
 import { getActivePlanVersion, resolveProviderPriceCode } from "./catalog.js";
 import { getCreditPack } from "./credit-packs.js";
+import { currentFeatureEntitlement } from "./entitlements.js";
 import { taxBreakdown } from "./money.js";
 import type { BillingProvider } from "./paystack.js";
-import { activateCheckout, checkoutForAccount } from "./subscriptions.js";
+import { activateCheckout, checkoutForAccount, recordIssue } from "./subscriptions.js";
 import { CHECKOUT_COLUMNS, type CheckoutRow } from "./types.js";
-import { bad, conflict, text } from "./util.js";
+import { bad, conflict, forbidden, text } from "./util.js";
 
 export async function createCheckout(
   pool: Pool,
@@ -207,6 +208,15 @@ export async function createCreditPackCheckout(
     conflict("Checkout already failed; use a new idempotency key");
   }
 
+  const entitlement = await currentFeatureEntitlement(
+    pool,
+    account.id,
+    input.product,
+    "platform.feature.credit_topups",
+  );
+  if (!entitlement.allowed)
+    forbidden("Credit top-ups are not included in this account's current plan");
+
   const reference = `ks_${randomUUID().replaceAll("-", "")}`;
   const inserted = await pool.query<CheckoutRow>(
     `INSERT INTO billing.checkouts(
@@ -331,6 +341,20 @@ export async function verifyCheckout(
       kind: checkout.kind,
     };
   const verification = await provider.verifyTransaction(checkout.reference);
+  if (verification.reference !== checkout.reference) {
+    await recordIssue(pool, {
+      billingAccountId: account.id,
+      provider: provider.name,
+      resourceType: "checkout",
+      resourceId: checkout.reference,
+      issueType: "reference_mismatch",
+      details: {
+        expectedReference: checkout.reference,
+        receivedReference: verification.reference,
+      },
+    });
+    conflict("Payment reference did not match the checkout");
+  }
   if (!verification.successful)
     return {
       reference: checkout.reference,

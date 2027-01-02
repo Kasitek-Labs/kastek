@@ -9,16 +9,29 @@ import {
   createBillingAuthority,
   parseBillingSnapshotToken,
 } from "@kasitek-labs/server-support/billing-authority";
+import {
+  BillingClient,
+  BillingRequestError,
+} from "@kasitek-labs/server-support/billing-client";
 import { createAdminAuthority } from "@kasitek-labs/server-support/admin-authority";
 import { buildApi } from "../src/api.js";
 import { activateDueScheduledPlanVersions } from "../src/catalog.js";
 import { loadConfig, type BillingConfig } from "../src/config.js";
-import { expireCreditReservations } from "../src/credits.js";
+import {
+  debitCreditsTx,
+  expireCreditGrants,
+  expireCreditReservations,
+  grantCredits,
+  grantCreditsTx,
+  reserveCredits,
+  settleCreditReservation,
+} from "../src/credits.js";
 import { createPool } from "../src/db.js";
 import { migrate } from "../src/migrate-main.js";
 import { seed } from "../src/seed-main.js";
 import {
   applyDueScheduledDowngrades,
+  assignPlan,
   expireTrialsAndGrace,
   renewalPeriod,
 } from "../src/subscriptions.js";
@@ -192,6 +205,23 @@ let pool: pg.Pool;
 let app: FastifyInstance;
 let config: BillingConfig;
 let paystack: FakePaystack;
+let billingHttpUrl: string | null = null;
+
+async function growthBillingClient(): Promise<BillingClient> {
+  if (!billingHttpUrl) {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Billing test server failed to listen");
+    billingHttpUrl = `http://127.0.0.1:${address.port}`;
+  }
+  return new BillingClient({
+    url: billingHttpUrl,
+    secret: INTERNAL_SECRET,
+    snapshotSecret: SNAPSHOT_SECRET,
+    product: "growth",
+  });
+}
 
 function productHeaders(product: string, method: string, path: string, body = ""): Record<string, string> {
   return {
@@ -264,6 +294,7 @@ async function ensureOrg(input: {
   email: string;
   ownerIssuer?: string;
   ownerSubject?: string;
+  payerOrganizationId?: string;
 }): Promise<string> {
   const res = await productRequest(input.product, "POST", "/internal/accounts/ensure", {
     tenantId: input.tenantId,
@@ -271,9 +302,75 @@ async function ensureOrg(input: {
     billingEmail: input.email,
     ownerIssuer: input.ownerIssuer ?? "https://id.kasitek.test",
     ownerSubject: input.ownerSubject ?? `usr_${randomUUID()}`,
+    ...(input.payerOrganizationId ? { payerOrganizationId: input.payerOrganizationId } : {}),
   });
   assert.equal(res.statusCode, 200, res.body);
   return (res.json() as { accountId: string }).accountId;
+}
+
+async function waitForAdvisoryWait(pid: number): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const result = await pool.query<{ waiting: boolean }>(
+      `SELECT EXISTS(
+         SELECT 1 FROM pg_locks
+          WHERE pid=$1 AND NOT granted AND locktype='advisory'
+       ) AS waiting`,
+      [pid],
+    );
+    if (result.rows[0]?.waiting) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("Timed out waiting for competing transaction to block on wallet lock");
+}
+
+async function waitForBackendLock(applicationName: string): Promise<number> {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const result = await pool.query<{
+      pid: number;
+      wait_event_type: string | null;
+    }>(
+      `SELECT pid, wait_event_type FROM pg_stat_activity
+        WHERE application_name=$1 AND state='active'`,
+      [applicationName],
+    );
+    const row = result.rows[0];
+    if (row?.wait_event_type === "Lock") return row.pid;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${applicationName} to block on a lock`);
+}
+
+async function waitForBackendBlockedOrSettled(
+  applicationName: string,
+  settled: () => boolean,
+): Promise<"blocked" | "settled"> {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    if (settled()) return "settled";
+    const result = await pool.query<{
+      pid: number;
+      wait_event_type: string | null;
+    }>(
+      `SELECT pid, wait_event_type FROM pg_stat_activity
+        WHERE application_name=$1 AND state='active'`,
+      [applicationName],
+    );
+    if (result.rows[0]?.wait_event_type === "Lock") return "blocked";
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${applicationName} to block or settle`);
+}
+
+function isolatedPool(applicationName: string): pg.Pool {
+  return new pg.Pool({
+    connectionString: databaseUrl,
+    max: 1,
+    options: `-c timezone=UTC -c application_name=${applicationName}`,
+  });
+}
+
+async function releaseClient(client: pg.PoolClient, committed: boolean): Promise<void> {
+  if (!committed) await client.query("ROLLBACK").catch(() => {});
+  client.release();
 }
 
 async function publishSeededPaidPlans(): Promise<void> {
@@ -396,12 +493,14 @@ test("unified catalog lists only kasitek tiers, hides unlisted $0 plans, and use
 test("entitlement snapshots project only surface + platform capabilities and honor MANUAL overrides", { skip }, async () => {
   const ownerSub = `usr_proj_${randomUUID()}`;
   const email = `proj-${randomUUID()}@kasitek.test`;
+  const payerOrganizationId = `core_org_${randomUUID()}`;
   const accountId = await ensureOrg({
     product: "growth",
     tenantId: `gr_${randomUUID()}`,
     name: "Projection Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   const agentsTenant = `ag_${randomUUID()}`;
   await ensureOrg({
@@ -410,6 +509,7 @@ test("entitlement snapshots project only surface + platform capabilities and hon
     name: "Projection Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   const agencyTenant1 = `vc_${randomUUID()}`;
   const agencyTenant2 = `vc_${randomUUID()}`;
@@ -419,6 +519,7 @@ test("entitlement snapshots project only surface + platform capabilities and hon
     name: "Projection Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   // Vessel is tenant_mode='multi': linking a second client workspace under the same Org succeeds.
   const secondAgency = await ensureOrg({
@@ -427,6 +528,7 @@ test("entitlement snapshots project only surface + platform capabilities and hon
     name: "Projection Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   assert.equal(secondAgency, accountId);
 
@@ -437,6 +539,7 @@ test("entitlement snapshots project only surface + platform capabilities and hon
     billingEmail: email,
     ownerIssuer: "https://id.kasitek.test",
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   assert.equal(dupAgent.statusCode, 409);
 
@@ -498,12 +601,14 @@ test("shared fungible wallet drains PROMOTION -> PLAN -> PURCHASE across surface
   const email = `wal-${randomUUID()}@kasitek.test`;
   const agTenant = `ag_w_${randomUUID()}`;
   const spTenant = `sp_w_${randomUUID()}`;
+  const payerOrganizationId = `core_org_${randomUUID()}`;
   const accountId = await ensureOrg({
     product: "agents",
     tenantId: agTenant,
     name: "Wallet Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
   await ensureOrg({
     product: "spectra",
@@ -511,6 +616,7 @@ test("shared fungible wallet drains PROMOTION -> PLAN -> PURCHASE across surface
     name: "Wallet Org",
     email,
     ownerSubject: ownerSub,
+    payerOrganizationId,
   });
 
   // Add a PLAN grant ($2) and a PURCHASE grant ($3) alongside the $1 starter PROMOTION grant.
@@ -659,6 +765,1094 @@ test("20 concurrent reservations against $5 wallet cannot overdraw, settle idemp
   assert.equal(after.rows[0]!.reserved_balance, "0");
 });
 
+test("concurrent distinct grants preserve every credit under synchronized overlap", { skip }, async () => {
+  const tenantId = `ag_grants_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Grant Race Org",
+    email: `grant-race-${randomUUID()}@kasitek.test`,
+  });
+  const keyA = `race-grant-a-${accountId}`;
+  const keyB = `race-grant-b-${accountId}`;
+  const blocker = await pool.connect();
+  const clientA = await pool.connect();
+  const clientB = await pool.connect();
+  let unlocked = false;
+  let committedA = false;
+  let committedB = false;
+  let pendingA: ReturnType<typeof grantCreditsTx> | null = null;
+  let grantAResult: Awaited<ReturnType<typeof grantCreditsTx>> | null = null;
+  try {
+    await blocker.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [`credit:${keyA}`]);
+    const pidA = (await clientA.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+    await clientA.query("BEGIN");
+    pendingA = grantCreditsTx(clientA, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      source: "PROMOTION",
+      amount: 1_000_000n,
+      idempotencyKey: keyA,
+    });
+    await waitForAdvisoryWait(pidA);
+    await clientB.query("BEGIN");
+    const grantB = await grantCreditsTx(clientB, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      source: "PROMOTION",
+      amount: 1_000_000n,
+      idempotencyKey: keyB,
+    });
+    assert.equal(grantB.replayed, false);
+    await clientB.query("COMMIT");
+    committedB = true;
+    await blocker.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`credit:${keyA}`]);
+    unlocked = true;
+    grantAResult = await pendingA;
+    pendingA = null;
+    assert.equal(grantAResult.replayed, false);
+    await clientA.query("COMMIT");
+    committedA = true;
+  } finally {
+    if (!unlocked)
+      await blocker
+        .query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`credit:${keyA}`])
+        .catch(() => {});
+    if (pendingA) await pendingA.catch(() => {});
+    await releaseClient(clientA, committedA);
+    await releaseClient(clientB, committedB);
+    blocker.release();
+  }
+  assert.ok(grantAResult);
+  const account = await pool.query<{ balance: string }>(
+    `SELECT balance::text FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "3000000");
+  const grants = await pool.query<{ remaining: string; count: string }>(
+    `SELECT COALESCE(SUM(remaining),0)::text AS remaining, count(*)::text AS count
+       FROM billing.credit_grants
+      WHERE account_id=(SELECT id FROM billing.credit_accounts WHERE billing_account_id=$1)`,
+    [accountId],
+  );
+  assert.equal(grants.rows[0]!.remaining, "3000000");
+  assert.equal(grants.rows[0]!.count, "3");
+
+  const replayClient = await pool.connect();
+  let replayed: Awaited<ReturnType<typeof grantCreditsTx>> | null = null;
+  let replayCommitted = false;
+  try {
+    await replayClient.query("BEGIN");
+    replayed = await grantCreditsTx(replayClient, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      source: "PROMOTION",
+      amount: 1_000_000n,
+      idempotencyKey: keyA,
+    });
+    await replayClient.query("COMMIT");
+    replayCommitted = true;
+  } finally {
+    await releaseClient(replayClient, replayCommitted);
+  }
+  assert.equal(replayed!.replayed, true);
+  assert.equal(replayed!.grantId, grantAResult.grantId);
+  assert.equal(replayed!.balance, 3_000_000n);
+
+  const mismatchClient = await pool.connect();
+  try {
+    await mismatchClient.query("BEGIN");
+    await assert.rejects(
+      () =>
+        grantCreditsTx(mismatchClient, {
+          billingAccountId: accountId,
+          product: "kasitek",
+          source: "PROMOTION",
+          amount: 2_000_000n,
+          idempotencyKey: keyA,
+        }),
+      /different grant details/,
+    );
+  } finally {
+    await releaseClient(mismatchClient, false);
+  }
+});
+
+test("grant racing debit does not lose either effect and debit replay is stable", { skip }, async () => {
+  const tenantId = `ag_grant_debit_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Grant Debit Race Org",
+    email: `grant-debit-race-${randomUUID()}@kasitek.test`,
+  });
+  const grantKey = `race-grant-debit-${accountId}`;
+  const debitKey = `race-debit-${accountId}`;
+  const blocker = await pool.connect();
+  const clientA = await pool.connect();
+  const clientB = await pool.connect();
+  let unlocked = false;
+  let committedA = false;
+  let committedB = false;
+  let pendingA: ReturnType<typeof grantCreditsTx> | null = null;
+  let grantAResult: Awaited<ReturnType<typeof grantCreditsTx>> | null = null;
+  let debitResult: Awaited<ReturnType<typeof debitCreditsTx>> | null = null;
+  try {
+    await blocker.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [`credit:${grantKey}`]);
+    const pidA = (await clientA.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+    await clientA.query("BEGIN");
+    pendingA = grantCreditsTx(clientA, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      source: "PROMOTION",
+      amount: 1_000_000n,
+      idempotencyKey: grantKey,
+    });
+    await waitForAdvisoryWait(pidA);
+    await clientB.query("BEGIN");
+    debitResult = await debitCreditsTx(clientB, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      amount: 500_000n,
+      reference: "grant-debit-race",
+      idempotencyKey: debitKey,
+    });
+    assert.equal(debitResult.charged, 500_000n);
+    assert.equal(debitResult.shortfall, 0n);
+    assert.equal(debitResult.balance, 500_000n);
+    await clientB.query("COMMIT");
+    committedB = true;
+    await blocker.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`credit:${grantKey}`]);
+    unlocked = true;
+    grantAResult = await pendingA;
+    pendingA = null;
+    assert.equal(grantAResult.replayed, false);
+    await clientA.query("COMMIT");
+    committedA = true;
+  } finally {
+    if (!unlocked)
+      await blocker
+        .query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`credit:${grantKey}`])
+        .catch(() => {});
+    if (pendingA) await pendingA.catch(() => {});
+    await releaseClient(clientA, committedA);
+    await releaseClient(clientB, committedB);
+    blocker.release();
+  }
+  assert.ok(grantAResult);
+  assert.ok(debitResult);
+  const account = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "1500000");
+  assert.equal(account.rows[0]!.reserved_balance, "0");
+  const grants = await pool.query<{ remaining: string }>(
+    `SELECT COALESCE(SUM(remaining),0)::text AS remaining
+       FROM billing.credit_grants
+      WHERE account_id=(SELECT id FROM billing.credit_accounts WHERE billing_account_id=$1)`,
+    [accountId],
+  );
+  assert.equal(grants.rows[0]!.remaining, "1500000");
+
+  const replayClient = await pool.connect();
+  let replayed: Awaited<ReturnType<typeof debitCreditsTx>> | null = null;
+  let replayCommitted = false;
+  try {
+    await replayClient.query("BEGIN");
+    replayed = await debitCreditsTx(replayClient, {
+      billingAccountId: accountId,
+      product: "kasitek",
+      amount: 500_000n,
+      reference: "grant-debit-race",
+      idempotencyKey: debitKey,
+    });
+    await replayClient.query("COMMIT");
+    replayCommitted = true;
+  } finally {
+    await releaseClient(replayClient, replayCommitted);
+  }
+  assert.equal(replayed!.charged, 500_000n);
+  assert.equal(replayed!.shortfall, 0n);
+  assert.equal(replayed!.balance, 500_000n);
+  assert.equal(replayed!.ledgerId, debitResult.ledgerId);
+
+  const mismatchClient = await pool.connect();
+  try {
+    await mismatchClient.query("BEGIN");
+    await assert.rejects(
+      () =>
+        debitCreditsTx(mismatchClient, {
+          billingAccountId: accountId,
+          product: "kasitek",
+          amount: 600_000n,
+          reference: "grant-debit-race",
+          idempotencyKey: debitKey,
+        }),
+      /another amount/,
+    );
+  } finally {
+    await releaseClient(mismatchClient, false);
+  }
+});
+
+async function runAssignPlanAgainstWallet(
+  label: string,
+  accountId: string,
+  wallet: (walletPool: pg.Pool) => Promise<unknown>,
+): Promise<{ assignment: unknown; wallet: unknown }> {
+  const blocker = await pool.connect();
+  let blockerCommitted = false;
+  const assignName = `lock-assign-${label}`;
+  const walletName = `lock-wallet-${label}`;
+  const assignPool = isolatedPool(assignName);
+  const walletPool = isolatedPool(walletName);
+  let pendingAssign: Promise<unknown> | null = null;
+  let pendingWallet: Promise<unknown> | null = null;
+  let walletSettled = false;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query(
+      `SELECT id FROM billing.subscriptions
+        WHERE billing_account_id=$1 AND status IN ('trialing','active','past_due','grace')
+        FOR UPDATE`,
+      [accountId],
+    );
+    pendingAssign = assignPlan(assignPool, {
+      accountId,
+      planKey: "kasitek-starter",
+      status: "active",
+      reason: `Lock order race ${label}`,
+    });
+    await waitForBackendLock(assignName);
+    pendingWallet = wallet(walletPool);
+    pendingWallet.catch(() => {});
+    const trackedWallet = pendingWallet.then(
+      (value) => {
+        walletSettled = true;
+        return value;
+      },
+      (error) => {
+        walletSettled = true;
+        throw error;
+      },
+    );
+    trackedWallet.catch(() => {});
+    pendingWallet = trackedWallet;
+    // Before the fix the wallet transaction blocked on the account row held by
+    // assignPlan; after the fix it completes while assignPlan waits on the
+    // subscription row. Releasing the blocker in both cases either exposes the
+    // deadlock cycle or lets both operations finish.
+    await waitForBackendBlockedOrSettled(walletName, () => walletSettled);
+    await blocker.query("COMMIT");
+    blockerCommitted = true;
+    const [assignment, walletResult] = await Promise.allSettled([pendingAssign, pendingWallet]);
+    pendingAssign = null;
+    pendingWallet = null;
+    assert.equal(
+      assignment.status,
+      "fulfilled",
+      assignment.status === "rejected" ? String(assignment.reason) : "",
+    );
+    assert.equal(
+      walletResult.status,
+      "fulfilled",
+      walletResult.status === "rejected" ? String(walletResult.reason) : "",
+    );
+    return { assignment: assignment.value, wallet: walletResult.value };
+  } finally {
+    if (!blockerCommitted) await blocker.query("ROLLBACK").catch(() => {});
+    if (pendingAssign) await pendingAssign.catch(() => {});
+    if (pendingWallet) await pendingWallet.catch(() => {});
+    blocker.release();
+    await assignPool.end();
+    await walletPool.end();
+  }
+}
+
+async function assertWalletMatchesGrants(accountId: string): Promise<void> {
+  const result = await pool.query<{ balance: string; remaining: string }>(
+    `SELECT c.balance::text,
+            COALESCE((
+              SELECT SUM(g.remaining) FROM billing.credit_grants g WHERE g.account_id=c.id
+            ), 0)::text AS remaining
+       FROM billing.credit_accounts c WHERE c.billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(result.rows[0]!.balance, result.rows[0]!.remaining);
+}
+
+test("assignPlan racing an admin grant does not deadlock between account and wallet locks", { skip }, async () => {
+  const tenantId = `ag_lock_grant_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Lock Grant Race Org",
+    email: `lock-grant-${randomUUID()}@kasitek.test`,
+  });
+  const grantKey = `lock-grant-${accountId}`;
+  const { wallet } = await runAssignPlanAgainstWallet(
+    "grant",
+    accountId,
+    (walletPool) =>
+      grantCredits(walletPool, {
+        billingAccountId: accountId,
+        product: "kasitek",
+        source: "PURCHASE",
+        amount: 1_000_000n,
+        idempotencyKey: grantKey,
+      }),
+  );
+  assert.equal((wallet as { replayed: boolean }).replayed, false);
+  const grant = await pool.query<{ remaining: string }>(
+    `SELECT remaining::text FROM billing.credit_grants WHERE idempotency_key=$1`,
+    [grantKey],
+  );
+  assert.equal(grant.rows[0]!.remaining, "1000000");
+  const active = await pool.query(
+    `SELECT 1 FROM billing.subscriptions
+      WHERE billing_account_id=$1 AND status='active'`,
+    [accountId],
+  );
+  assert.equal(active.rowCount, 1);
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("assignPlan racing settlement does not deadlock between account and wallet locks", { skip }, async () => {
+  const tenantId = `ag_lock_settle_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Lock Settlement Race Org",
+    email: `lock-settle-${randomUUID()}@kasitek.test`,
+  });
+  const reserved = await reserveCredits(pool, {
+    billingAccountId: accountId,
+    product: "agents",
+    amountMicroUsd: 1_000n,
+    idempotencyKey: `lock-settle-res-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  assert.equal(reserved.reserved, true);
+  const reservationId = reserved.reservationId!;
+  const { wallet } = await runAssignPlanAgainstWallet(
+    "settle",
+    accountId,
+    (walletPool) =>
+      settleCreditReservation(walletPool, {
+        billingAccountId: accountId,
+        product: "agents",
+        tenantId,
+        reservationId,
+        actualMicroUsd: 400n,
+        meterKey: "agent_ai_cost",
+        reference: "lock-settle",
+      }),
+  );
+  assert.equal((wallet as { settled: boolean }).settled, true);
+  const reservation = await pool.query<{ status: string; settled_micro_usd: string }>(
+    `SELECT status, settled_micro_usd::text FROM billing.credit_reservations WHERE id=$1`,
+    [reservationId],
+  );
+  assert.equal(reservation.rows[0]!.status, "settled");
+  assert.equal(reservation.rows[0]!.settled_micro_usd, "400");
+  const account = await pool.query<{ reserved_balance: string }>(
+    `SELECT reserved_balance::text FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.reserved_balance, "0");
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("assignPlan racing grant expiry does not deadlock between account and wallet locks", { skip }, async () => {
+  const tenantId = `ag_lock_expiry_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Lock Expiry Race Org",
+    email: `lock-expiry-${randomUUID()}@kasitek.test`,
+  });
+  const expiringKey = `lock-expiry-${accountId}`;
+  await grantCredits(pool, {
+    billingAccountId: accountId,
+    product: "kasitek",
+    source: "PROMOTION",
+    amount: 500n,
+    startsAt: new Date(Date.now() - 60_000),
+    endsAt: new Date(Date.now() - 1_000),
+    idempotencyKey: expiringKey,
+  });
+  const { wallet } = await runAssignPlanAgainstWallet(
+    "expiry",
+    accountId,
+    (walletPool) => expireCreditGrants(walletPool, 50),
+  );
+  assert.ok((wallet as number) >= 1);
+  const grant = await pool.query<{ remaining: string }>(
+    `SELECT remaining::text FROM billing.credit_grants WHERE idempotency_key=$1`,
+    [expiringKey],
+  );
+  assert.equal(grant.rows[0]!.remaining, "0");
+  const active = await pool.query(
+    `SELECT 1 FROM billing.subscriptions
+      WHERE billing_account_id=$1 AND status='active'`,
+    [accountId],
+  );
+  assert.equal(active.rowCount, 1);
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("settlement replay preserves original charged amount, shortfall and ledger reference", { skip }, async () => {
+  const tenantId = `ag_settle_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "agents",
+    tenantId,
+    name: "Settlement Replay Org",
+    email: `settle-replay-${randomUUID()}@kasitek.test`,
+  });
+  const addGrant = await adminRequest("POST", `/admin/accounts/${accountId}/credits/grant`, {
+    product: "kasitek",
+    source: "PURCHASE",
+    amount: "2000000",
+    idempotencyKey: `settle-add-${accountId}`,
+  });
+  assert.equal(addGrant.statusCode, 200, addGrant.body);
+  const reserved = await reserveCredits(pool, {
+    billingAccountId: accountId,
+    product: "agents",
+    amountMicroUsd: 1_000_000n,
+    idempotencyKey: `settle-res-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  assert.equal(reserved.reserved, true);
+  const reservationId = reserved.reservationId!;
+
+  const debitClient = await pool.connect();
+  let debitCommitted = false;
+  try {
+    await debitClient.query("BEGIN");
+    const competing = await debitCreditsTx(debitClient, {
+      billingAccountId: accountId,
+      product: "agents",
+      amount: 2_000_000n,
+      reference: "competing-debit",
+      idempotencyKey: `settle-debit-${accountId}`,
+    });
+    assert.equal(competing.charged, 2_000_000n);
+    assert.equal(competing.shortfall, 0n);
+    await debitClient.query("COMMIT");
+    debitCommitted = true;
+  } finally {
+    await releaseClient(debitClient, debitCommitted);
+  }
+
+  const settleInput = {
+    billingAccountId: accountId,
+    product: "agents" as const,
+    tenantId,
+    reservationId,
+    actualMicroUsd: 2_000_000n,
+    meterKey: "agent_ai_cost",
+    reference: "settle-replay",
+  };
+  const first = await settleCreditReservation(pool, settleInput);
+  assert.equal(first.replayed, false);
+  assert.equal(first.chargedMicroUsd, "1000000");
+  assert.equal(first.shortfallMicroUsd, "1000000");
+  assert.equal(first.balance, "0");
+  assert.ok(first.ledgerId);
+
+  const replay = await settleCreditReservation(pool, settleInput);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.chargedMicroUsd, "1000000");
+  assert.equal(replay.shortfallMicroUsd, "1000000");
+  assert.equal(replay.balance, first.balance);
+  assert.equal(replay.ledgerId, first.ledgerId);
+
+  await assert.rejects(
+    () => settleCreditReservation(pool, { ...settleInput, actualMicroUsd: 3_000_000n }),
+    /different amount/,
+  );
+
+  const ledger = await pool.query<{ amount: string }>(
+    `SELECT amount::text FROM billing.credit_ledger WHERE idempotency_key=$1`,
+    [`debit:reservation:${reservationId}`],
+  );
+  assert.equal(ledger.rowCount, 1);
+  assert.equal(ledger.rows[0]!.amount, "-1000000");
+  const usage = await pool.query<{ credits_charged: string; credit_ledger_id: string }>(
+    `SELECT credits_charged::text, credit_ledger_id
+       FROM billing.usage_events
+      WHERE source_type='credit_reservation' AND source_id=$1`,
+    [reservationId],
+  );
+  assert.equal(usage.rowCount, 1);
+  assert.equal(usage.rows[0]!.credits_charged, "1000000");
+  assert.equal(usage.rows[0]!.credit_ledger_id, first.ledgerId);
+  const reservation = await pool.query<{
+    status: string;
+    settled_micro_usd: string;
+    metadata: Record<string, unknown>;
+  }>(
+    `SELECT status, settled_micro_usd::text, metadata
+       FROM billing.credit_reservations WHERE id=$1`,
+    [reservationId],
+  );
+  assert.equal(reservation.rows[0]!.status, "settled");
+  assert.equal(reservation.rows[0]!.settled_micro_usd, "2000000");
+  assert.equal(reservation.rows[0]!.metadata.chargedMicroUsd, "1000000");
+  assert.equal(reservation.rows[0]!.metadata.shortfallMicroUsd, "1000000");
+  assert.equal(reservation.rows[0]!.metadata.ledgerId, first.ledgerId);
+  assert.equal(reservation.rows[0]!.metadata.balanceAfterMicroUsd, "0");
+  const account = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "0");
+  assert.equal(account.rows[0]!.reserved_balance, "0");
+});
+
+test("expired reservation settles delivered Ripple usage once with original identity, workspace and replay", { skip }, async () => {
+  const tenantId = `gr_expired_${randomUUID()}`;
+  const workspaceId = `ws_expired_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "growth",
+    tenantId,
+    name: "Expired Ripple Org",
+    email: `expired-${randomUUID()}@kasitek.test`,
+  });
+  const addGrant = await adminRequest("POST", `/admin/accounts/${accountId}/credits/grant`, {
+    product: "kasitek",
+    source: "PURCHASE",
+    amount: "4000000",
+    idempotencyKey: `expired-add-${accountId}`,
+  });
+  assert.equal(addGrant.statusCode, 200, addGrant.body);
+  const client = await growthBillingClient();
+  const reserved = await client.reserveCredits({
+    tenantId,
+    workspaceId,
+    amountMicroUsd: "1000000",
+    reference: `caption:${tenantId}:expired`,
+    idempotencyKey: `caption:${tenantId}:expired`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    metadata: { kind: "caption_generation", orgId: tenantId, workspaceId },
+  });
+  assert.equal(reserved.reserved, true);
+  const reservationId = reserved.reservationId!;
+  await pool.query(
+    `UPDATE billing.credit_reservations
+        SET expires_at=now() - interval '1 minute'
+      WHERE id=$1`,
+    [reservationId],
+  );
+  assert.equal(await expireCreditReservations(pool, 50), 1);
+  const expired = await pool.query<{
+    status: string;
+    metadata: Record<string, unknown>;
+  }>(`SELECT status, metadata FROM billing.credit_reservations WHERE id=$1`, [reservationId]);
+  assert.equal(expired.rows[0]!.status, "expired");
+  assert.ok(expired.rows[0]!.metadata.expiredAt);
+
+  const settleInput = {
+    tenantId,
+    actualMicroUsd: "400000",
+    meterKey: "growth_ai_cost",
+    reference: `caption:${tenantId}:expired`,
+    metadata: {
+      kind: "caption_generation",
+      providerCostMicroUsd: "300000",
+      billedMicroUsd: "400000",
+    },
+  };
+  const first = await client.settleCreditReservation(reservationId, settleInput);
+  assert.equal(first.settled, true);
+  assert.equal(first.replayed, false);
+  assert.equal(first.status, "settled");
+  assert.equal(first.chargedMicroUsd, "400000");
+  assert.equal(first.shortfallMicroUsd, "0");
+  assert.equal(first.balance, "4600000");
+  assert.ok(first.ledgerId);
+
+  const reservation = await pool.query<{
+    status: string;
+    settled_micro_usd: string;
+    metadata: Record<string, unknown>;
+  }>(
+    `SELECT status, settled_micro_usd::text, metadata
+       FROM billing.credit_reservations WHERE id=$1`,
+    [reservationId],
+  );
+  assert.equal(reservation.rows[0]!.status, "settled");
+  assert.equal(reservation.rows[0]!.settled_micro_usd, "400000");
+  assert.ok(reservation.rows[0]!.metadata.expiredAt);
+  assert.equal(reservation.rows[0]!.metadata.settledAfterExpiry, true);
+  assert.equal(reservation.rows[0]!.metadata.workspaceId, workspaceId);
+  assert.equal(reservation.rows[0]!.metadata.chargedMicroUsd, "400000");
+  assert.equal(reservation.rows[0]!.metadata.shortfallMicroUsd, "0");
+  assert.equal(reservation.rows[0]!.metadata.ledgerId, first.ledgerId);
+
+  const account = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "4600000");
+  assert.equal(account.rows[0]!.reserved_balance, "0");
+  const ledger = await pool.query<{ amount: string; metadata: Record<string, unknown> }>(
+    `SELECT amount::text, metadata FROM billing.credit_ledger
+      WHERE idempotency_key=$1`,
+    [`debit:reservation:${reservationId}`],
+  );
+  assert.equal(ledger.rowCount, 1);
+  assert.equal(ledger.rows[0]!.amount, "-400000");
+  assert.equal(ledger.rows[0]!.metadata.workspaceId, workspaceId);
+  assert.equal(ledger.rows[0]!.metadata.settledAfterExpiry, true);
+  const usage = await pool.query<{
+    tenant_id: string;
+    workspace_id: string | null;
+    meter_key: string;
+    quantity: string;
+    credits_charged: string;
+    credit_ledger_id: string | null;
+    metadata: Record<string, unknown>;
+  }>(
+    `SELECT tenant_id, workspace_id, meter_key, quantity::text,
+            credits_charged::text, credit_ledger_id, metadata
+       FROM billing.usage_events
+      WHERE source_type='credit_reservation' AND source_id=$1`,
+    [reservationId],
+  );
+  assert.equal(usage.rowCount, 1);
+  assert.equal(usage.rows[0]!.tenant_id, tenantId);
+  assert.equal(usage.rows[0]!.workspace_id, workspaceId);
+  assert.equal(usage.rows[0]!.meter_key, "growth_ai_cost");
+  assert.equal(usage.rows[0]!.quantity, "400000.000000");
+  assert.equal(usage.rows[0]!.credits_charged, "400000");
+  assert.equal(usage.rows[0]!.credit_ledger_id, first.ledgerId);
+  assert.equal(usage.rows[0]!.metadata.settledAfterExpiry, true);
+
+  const replay = await client.settleCreditReservation(reservationId, settleInput);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.chargedMicroUsd, first.chargedMicroUsd);
+  assert.equal(replay.shortfallMicroUsd, first.shortfallMicroUsd);
+  assert.equal(replay.balance, first.balance);
+  assert.equal(replay.ledgerId, first.ledgerId);
+  assert.equal(
+    (
+      await pool.query(
+        `SELECT 1 FROM billing.credit_ledger WHERE idempotency_key=$1`,
+        [`debit:reservation:${reservationId}`],
+      )
+    ).rowCount,
+    1,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        `SELECT 1 FROM billing.usage_events
+          WHERE source_type='credit_reservation' AND source_id=$1`,
+        [reservationId],
+      )
+    ).rowCount,
+    1,
+  );
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("expired reservation settlement records shortfall without consuming another active hold", { skip }, async () => {
+  const tenantId = `gr_shortfall_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "growth",
+    tenantId,
+    name: "Expired Shortfall Org",
+    email: `shortfall-${randomUUID()}@kasitek.test`,
+  });
+  const addGrant = await adminRequest("POST", `/admin/accounts/${accountId}/credits/grant`, {
+    product: "kasitek",
+    source: "PURCHASE",
+    amount: "1000000",
+    idempotencyKey: `shortfall-add-${accountId}`,
+  });
+  assert.equal(addGrant.statusCode, 200, addGrant.body);
+  const client = await growthBillingClient();
+  const expiredHold = await client.reserveCredits({
+    tenantId,
+    workspaceId: "ws-expired-hold",
+    amountMicroUsd: "1000000",
+    idempotencyKey: `shortfall-expired-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal(expiredHold.reserved, true);
+  await pool.query(
+    `UPDATE billing.credit_reservations
+        SET expires_at=now() - interval '1 minute'
+      WHERE id=$1`,
+    [expiredHold.reservationId],
+  );
+  assert.equal(await expireCreditReservations(pool, 50), 1);
+  const activeHold = await client.reserveCredits({
+    tenantId,
+    workspaceId: "ws-active-hold",
+    amountMicroUsd: "500000",
+    idempotencyKey: `shortfall-active-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal(activeHold.reserved, true);
+
+  const settleInput = {
+    tenantId,
+    workspaceId: "ws-expired-hold",
+    actualMicroUsd: "1800000",
+    meterKey: "growth_ai_cost",
+    reference: `caption:${tenantId}:shortfall`,
+  };
+  const first = await client.settleCreditReservation(
+    expiredHold.reservationId!,
+    settleInput,
+  );
+  assert.equal(first.chargedMicroUsd, "1500000");
+  assert.equal(first.shortfallMicroUsd, "300000");
+  assert.equal(first.balance, "500000");
+  const account = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "500000");
+  assert.equal(account.rows[0]!.reserved_balance, "500000");
+  const reservation = await pool.query<{
+    status: string;
+    metadata: Record<string, unknown>;
+  }>(
+    `SELECT status, metadata FROM billing.credit_reservations WHERE id=$1`,
+    [expiredHold.reservationId],
+  );
+  assert.equal(reservation.rows[0]!.status, "settled");
+  assert.equal(reservation.rows[0]!.metadata.chargedMicroUsd, "1500000");
+  assert.equal(reservation.rows[0]!.metadata.shortfallMicroUsd, "300000");
+  assert.equal(reservation.rows[0]!.metadata.reconciliationRequired, true);
+  assert.ok(reservation.rows[0]!.metadata.expiredAt);
+  const ledger = await pool.query<{ amount: string; metadata: Record<string, unknown> }>(
+    `SELECT amount::text, metadata FROM billing.credit_ledger
+      WHERE idempotency_key=$1`,
+    [`debit:reservation:${expiredHold.reservationId}`],
+  );
+  assert.equal(ledger.rowCount, 1);
+  assert.equal(ledger.rows[0]!.amount, "-1500000");
+  assert.equal(ledger.rows[0]!.metadata.shortfall, "300000");
+  const usage = await pool.query<{
+    quantity: string;
+    credits_charged: string;
+    metadata: Record<string, unknown>;
+  }>(
+    `SELECT quantity::text, credits_charged::text, metadata
+       FROM billing.usage_events
+      WHERE source_type='credit_reservation' AND source_id=$1`,
+    [expiredHold.reservationId],
+  );
+  assert.equal(usage.rowCount, 1);
+  assert.equal(usage.rows[0]!.quantity, "1800000.000000");
+  assert.equal(usage.rows[0]!.credits_charged, "1500000");
+  assert.equal(usage.rows[0]!.metadata.reconciliationRequired, true);
+
+  const replay = await client.settleCreditReservation(
+    expiredHold.reservationId!,
+    settleInput,
+  );
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.chargedMicroUsd, "1500000");
+  assert.equal(replay.shortfallMicroUsd, "300000");
+  assert.equal(replay.balance, "500000");
+  assert.equal(replay.ledgerId, first.ledgerId);
+
+  const released = await client.releaseCreditReservation(activeHold.reservationId!, {
+    tenantId,
+    reason: "test cleanup",
+  });
+  assert.equal(released.released, true);
+  const after = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(after.rows[0]!.balance, "500000");
+  assert.equal(after.rows[0]!.reserved_balance, "0");
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("released reservation settlement is denied without debiting or recording usage", { skip }, async () => {
+  const tenantId = `gr_released_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "growth",
+    tenantId,
+    name: "Released Hold Org",
+    email: `released-${randomUUID()}@kasitek.test`,
+  });
+  const client = await growthBillingClient();
+  const reserved = await client.reserveCredits({
+    tenantId,
+    amountMicroUsd: "500000",
+    idempotencyKey: `released-res-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal(reserved.reserved, true);
+  const released = await client.releaseCreditReservation(reserved.reservationId!, {
+    tenantId,
+    reason: "provider_failed",
+  });
+  assert.equal(released.released, true);
+  await assert.rejects(
+    () =>
+      client.settleCreditReservation(reserved.reservationId!, {
+        tenantId,
+        actualMicroUsd: "100000",
+        meterKey: "growth_ai_cost",
+        reference: `caption:${tenantId}:released`,
+      }),
+    (error: unknown) =>
+      error instanceof BillingRequestError &&
+      error.status === 409 &&
+      /released/i.test(error.message),
+  );
+  const reservation = await pool.query<{ status: string }>(
+    `SELECT status FROM billing.credit_reservations WHERE id=$1`,
+    [reserved.reservationId],
+  );
+  assert.equal(reservation.rows[0]!.status, "released");
+  assert.equal(
+    (
+      await pool.query(
+        `SELECT 1 FROM billing.credit_ledger WHERE idempotency_key=$1`,
+        [`debit:reservation:${reserved.reservationId}`],
+      )
+    ).rowCount,
+    0,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        `SELECT 1 FROM billing.usage_events
+          WHERE source_type='credit_reservation' AND source_id=$1`,
+        [reserved.reservationId],
+      )
+    ).rowCount,
+    0,
+  );
+  const account = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "1000000");
+  assert.equal(account.rows[0]!.reserved_balance, "0");
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("expired settlement counts delivered usage against spend caps without blocking the obligation", { skip }, async () => {
+  const tenantId = `gr_cap_expired_${randomUUID()}`;
+  const workspaceId = `ws_cap_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "growth",
+    tenantId,
+    name: "Expired Cap Org",
+    email: `cap-expired-${randomUUID()}@kasitek.test`,
+  });
+  const addGrant = await adminRequest("POST", `/admin/accounts/${accountId}/credits/grant`, {
+    product: "kasitek",
+    source: "PURCHASE",
+    amount: "1000000",
+    idempotencyKey: `cap-expired-add-${accountId}`,
+  });
+  assert.equal(addGrant.statusCode, 200, addGrant.body);
+  const capRes = await productRequest("growth", "PUT", "/internal/spend-caps", {
+    tenantId,
+    targetProduct: "growth",
+    workspaceId,
+    monthlyLimitMicroUsd: "500000",
+  });
+  assert.equal(capRes.statusCode, 200, capRes.body);
+  const client = await growthBillingClient();
+  const reserved = await client.reserveCredits({
+    tenantId,
+    workspaceId,
+    amountMicroUsd: "400000",
+    idempotencyKey: `cap-expired-res-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal(reserved.reserved, true);
+  await pool.query(
+    `UPDATE billing.credit_reservations
+        SET expires_at=now() - interval '1 minute'
+      WHERE id=$1`,
+    [reserved.reservationId],
+  );
+  assert.equal(await expireCreditReservations(pool, 50), 1);
+  const otherHold = await client.reserveCredits({
+    tenantId,
+    workspaceId,
+    amountMicroUsd: "500000",
+    idempotencyKey: `cap-expired-other-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal(otherHold.reserved, true);
+
+  const settled = await client.settleCreditReservation(reserved.reservationId!, {
+    tenantId,
+    workspaceId,
+    actualMicroUsd: "400000",
+    meterKey: "growth_ai_cost",
+    reference: `caption:${tenantId}:cap`,
+  });
+  assert.equal(settled.chargedMicroUsd, "400000");
+  assert.equal(settled.shortfallMicroUsd, "0");
+  const caps = await productRequest(
+    "growth",
+    "GET",
+    `/internal/spend-caps?product=growth&tenantId=${encodeURIComponent(tenantId)}`,
+  );
+  assert.equal(caps.statusCode, 200, caps.body);
+  const cap = (caps.json() as {
+    caps: Array<{ workspaceId: string; currentSpentMicroUsd: string }>;
+  }).caps.find((item) => item.workspaceId === workspaceId);
+  assert.equal(cap?.currentSpentMicroUsd, "900000");
+  const denied = await client.reserveCredits({
+    tenantId,
+    workspaceId,
+    amountMicroUsd: "1",
+    idempotencyKey: `cap-expired-denied-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal(denied.reserved, false);
+  assert.equal(denied.rejectionReason, "spend_cap_exceeded");
+  await client.releaseCreditReservation(otherHold.reservationId!, {
+    tenantId,
+    reason: "test cleanup",
+  });
+  await assertWalletMatchesGrants(accountId);
+});
+
+test("concurrent expired-reservation settlement and expiry sweep converge on one settled charge", { skip }, async () => {
+  const tenantId = `gr_expire_race_${randomUUID()}`;
+  const workspaceId = `ws_race_${randomUUID()}`;
+  const accountId = await ensureOrg({
+    product: "growth",
+    tenantId,
+    name: "Expire Race Org",
+    email: `expire-race-${randomUUID()}@kasitek.test`,
+  });
+  const addGrant = await adminRequest("POST", `/admin/accounts/${accountId}/credits/grant`, {
+    product: "kasitek",
+    source: "PURCHASE",
+    amount: "1000000",
+    idempotencyKey: `expire-race-add-${accountId}`,
+  });
+  assert.equal(addGrant.statusCode, 200, addGrant.body);
+  const client = await growthBillingClient();
+  const reserved = await client.reserveCredits({
+    tenantId,
+    workspaceId,
+    amountMicroUsd: "1000000",
+    idempotencyKey: `expire-race-res-${accountId}`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal(reserved.reserved, true);
+  const reservationId = reserved.reservationId!;
+  await pool.query(
+    `UPDATE billing.credit_reservations
+        SET expires_at=now() - interval '1 minute'
+      WHERE id=$1`,
+    [reservationId],
+  );
+  const creditAccount = await pool.query<{ id: string }>(
+    `SELECT id FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  const blocker = await pool.connect();
+  let blockerCommitted = false;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `credit-account:${creditAccount.rows[0]!.id}`,
+    ]);
+    const settlePromise = client.settleCreditReservation(reservationId, {
+      tenantId,
+      workspaceId,
+      actualMicroUsd: "400000",
+      meterKey: "growth_ai_cost",
+      reference: `caption:${tenantId}:race`,
+    });
+    const expirePromise = expireCreditReservations(pool, 50);
+    let waiting = 0;
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const result = await pool.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM pg_locks
+          WHERE NOT granted AND locktype='advisory'`,
+      );
+      waiting = Number(result.rows[0]!.count);
+      if (waiting >= 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(waiting >= 2, "settlement and expiry should both wait on the wallet lock");
+    await blocker.query("COMMIT");
+    blockerCommitted = true;
+    const [settled, expiredCount] = await Promise.all([settlePromise, expirePromise]);
+    assert.equal(settled.settled, true);
+    assert.equal(settled.chargedMicroUsd, "400000");
+    assert.equal(settled.shortfallMicroUsd, "0");
+    assert.ok(expiredCount === 0 || expiredCount === 1);
+  } finally {
+    await releaseClient(blocker, blockerCommitted);
+  }
+  const reservation = await pool.query<{
+    status: string;
+    settled_micro_usd: string;
+    metadata: Record<string, unknown>;
+  }>(
+    `SELECT status, settled_micro_usd::text, metadata
+       FROM billing.credit_reservations WHERE id=$1`,
+    [reservationId],
+  );
+  assert.equal(reservation.rows[0]!.status, "settled");
+  assert.equal(reservation.rows[0]!.settled_micro_usd, "400000");
+  const account = await pool.query<{ balance: string; reserved_balance: string }>(
+    `SELECT balance::text, reserved_balance::text
+       FROM billing.credit_accounts WHERE billing_account_id=$1`,
+    [accountId],
+  );
+  assert.equal(account.rows[0]!.balance, "1600000");
+  assert.equal(account.rows[0]!.reserved_balance, "0");
+  assert.equal(
+    (
+      await pool.query(
+        `SELECT 1 FROM billing.credit_ledger WHERE idempotency_key=$1`,
+        [`debit:reservation:${reservationId}`],
+      )
+    ).rowCount,
+    1,
+  );
+  const usage = await pool.query<{ workspace_id: string | null }>(
+    `SELECT workspace_id FROM billing.usage_events
+      WHERE source_type='credit_reservation' AND source_id=$1`,
+    [reservationId],
+  );
+  assert.equal(usage.rowCount, 1);
+  assert.equal(usage.rows[0]!.workspace_id, workspaceId);
+  const replay = await client.settleCreditReservation(reservationId, {
+    tenantId,
+    workspaceId,
+    actualMicroUsd: "400000",
+    meterKey: "growth_ai_cost",
+    reference: `caption:${tenantId}:race`,
+  });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.chargedMicroUsd, "400000");
+  assert.equal(replay.balance, "1600000");
+  await assertWalletMatchesGrants(accountId);
+});
+
 test("Paystack upgrade, scheduled downgrade, failed payment grace, and zero-VAT invoice lifecycle", { skip }, async () => {
   const tenantId = `ag_life_${randomUUID()}`;
   const email = `life-${randomUUID()}@kasitek.test`;
@@ -750,8 +1944,8 @@ test("Paystack upgrade, scheduled downgrade, failed payment grace, and zero-VAT 
     ((await productRequest("agents", "GET", `/internal/entitlements?product=agents&tenantId=${encodeURIComponent(tenantId)}`)).json() as { token: string }).token,
     SNAPSHOT_SECRET,
   );
-  assert.equal(afterDown.plan?.key, "kasitek-starter");
-  assert.equal(afterDown.subscription?.scheduledPlanKey, null);
+  assert.equal(afterDown.plan?.key, "kasitek-free");
+  assert.equal(afterDown.subscription?.scheduledPlanKey, "kasitek-starter");
 
   // Failed payment webhook -> past_due / grace
   const chk3 = await productRequest("agents", "POST", "/internal/checkout", {
@@ -790,6 +1984,14 @@ test("credit pack checkout, refund revocation, and VAT-exclusive invoice calcula
     name: "Pack Org",
     email,
   });
+  // Enable the catalog top-up capability for this isolated account through
+  // the normal admin grant API before purchasing a pack on the Free baseline.
+  const topupGrant = await adminRequest("POST", `/admin/accounts/${accountId}/grants`, {
+    key: "platform.feature.credit_topups",
+    value: true,
+    reason: "Credit pack fixture capability",
+  });
+  assert.equal(topupGrant.statusCode, 200, topupGrant.body);
   // Purchase kasitek-credits-10usd (R249, 0% tax)
   const chk = await productRequest("agents", "POST", "/internal/checkout/credit-pack", {
     tenantId,

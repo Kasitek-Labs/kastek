@@ -44,6 +44,7 @@ export interface TenantConfig {
   billing_service_secret: string | null;
   billing_snapshot_secret: string | null;
   billing_enforcement: boolean;
+  core_agency_service_token: string | null;
   env: Record<string, string | undefined>;
 }
 const uint = (value: string | undefined, max: number): number | undefined => {
@@ -68,6 +69,15 @@ export function readConfig(source: Record<string,string|undefined> = process.env
  const client_session_cookie_name=str('TENANT_CLIENT_SESSION_COOKIE_NAME','kasitenant.client.session');
  if(new Set([session_cookie_name,client_session_cookie_name,partner_session_cookie_name]).size!==3)
   throw Error('Tenant, client, and partner session cookies must use different names');
+ const billing_service_url=optional('BILLING_SERVICE_URL');
+ const billing_service_secret=optional('BILLING_SERVICE_SECRET');
+ const billing_snapshot_secret=optional('BILLING_SNAPSHOT_SECRET');
+ const billing_enforcement=bool('AGENCY_BILLING_ENFORCEMENT',false);
+ const billingConfigured=Boolean(billing_service_url&&billing_service_secret&&billing_snapshot_secret);
+ if((billing_service_url||billing_service_secret||billing_snapshot_secret)&&!billingConfigured)
+  throw Error('BILLING_SERVICE_URL, BILLING_SERVICE_SECRET and BILLING_SNAPSHOT_SECRET must be set together');
+ if(billing_enforcement&&!billingConfigured)
+  throw Error('AGENCY_BILLING_ENFORCEMENT requires complete billing service configuration');
  return {
   port: uint(env.TENANT_SERVER_PORT,65535) ?? uint(env.PORT,65535) ?? 8090,
   environment,database_url,
@@ -106,10 +116,11 @@ export function readConfig(source: Record<string,string|undefined> = process.env
   analytics_reporting_issuer:str('ANALYTICS_REPORTING_ISSUER','kasitek-tenant-platform'),
   analytics_reporting_audience:str('ANALYTICS_REPORTING_AUDIENCE','kasitek-analytics-reporting'),
   analytics_reporting_timeout_ms:Math.min(120000,Math.max(250,n('ANALYTICS_REPORTING_TIMEOUT_MS',5000))),
-  billing_service_url:optional('BILLING_SERVICE_URL'),
-  billing_service_secret:optional('BILLING_SERVICE_SECRET'),
-  billing_snapshot_secret:optional('BILLING_SNAPSHOT_SECRET'),
-  billing_enforcement:bool('AGENCY_BILLING_ENFORCEMENT',false),
+  billing_service_url:billing_service_url,
+  billing_service_secret:billing_service_secret,
+  billing_snapshot_secret:billing_snapshot_secret,
+  billing_enforcement:billing_enforcement,
+  core_agency_service_token:optional('CORE_AGENCY_SERVICE_TOKEN'),
   env,
  };
 }

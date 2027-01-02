@@ -55,8 +55,11 @@ function isRecommended(plan: AvailablePlan): boolean {
 
 function signupHref(plan: AvailablePlan): string {
   if (Number(plan.amountMinor ?? 0) === 0) return "/signup";
-  const consoleUrl = import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za";
-  return `${consoleUrl}/#subscriptions`;
+  const consoleUrl = (import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "");
+  const returnUrl = typeof window !== "undefined" ? window.location.href : "";
+  return returnUrl
+    ? `${consoleUrl}/?return=${encodeURIComponent(returnUrl)}#subscriptions`
+    : `${consoleUrl}/#subscriptions`;
 }
 
 function groupComparisonRows(plans: AvailablePlan[]) {

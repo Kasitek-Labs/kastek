@@ -30,6 +30,8 @@ import {
   requireActivePairedHost,
   signRevocationToken,
 } from "./delegation.js";
+import type { CloudBillingClient } from "../billing/client.js";
+import { autoProvisionManagedSearchOnHost } from "../search/managed.js";
 
 const PAIRING_INFO_TYPE = "nexus-pairing-info";
 const PAIRING_RECEIPT_TYPE = "nexus-pairing-receipt";
@@ -393,9 +395,10 @@ export function registerNexusPairingRoutes(
     principalFor: PrincipalResolver;
     fetchImpl: FetchLike;
     tokens: CloudTokenAuthority;
+    billing?: CloudBillingClient | null;
   },
 ): void {
-  const { store, principalFor, fetchImpl, tokens } = options;
+  const { config, store, principalFor, fetchImpl, tokens, billing } = options;
   async function consumeProof(request: FastifyRequest) {
     const proof = await tokens.verifyBrowserDpopProof(dpopHeader(request), {
       method: request.method,
@@ -612,6 +615,17 @@ export function registerNexusPairingRoutes(
         permissionCeiling: info.permissionCeiling,
       },
     });
+    await autoProvisionManagedSearchOnHost({
+      config,
+      store,
+      tokens,
+      fetchImpl,
+      billing,
+      account,
+      workspace,
+      workspaceId,
+      host: upserted.host,
+    });
     reply.code(upserted.created ? 201 : 200);
     return {
       mode: "proxy",
@@ -710,6 +724,9 @@ export function registerNexusPairingRoutes(
       host,
       channel: "direct",
       jkt: proof.jkt,
+      store,
+      config,
+      billing,
     });
     await store.recordAudit({
       workspaceId,

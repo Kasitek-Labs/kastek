@@ -7,6 +7,7 @@ import { ApiError } from "../error.js";
 import type { RequestContext } from "../identity/request-context.js";
 import { extractUser, requireOrigin, resolveActiveOrgId } from "../identity/session.js";
 import { clientMetadata, fetchClientMetadata, OAuthError, type OAuthClient } from "./clients.js";
+import { growthMemberAccessSql } from "../services/seat-admission.js";
 
 export { OAuthError } from "./clients.js";
 export const GROWTH_OAUTH_SCOPES = ["growth:read", "growth:draft", "growth:publish", "growth:manage"] as const;
@@ -37,7 +38,8 @@ function secureEqual(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 async function member(db: PoolClient | CoreContext["pool"], org: string, user: string): Promise<void> {
-  const found = await db.query(`SELECT 1 FROM "OrganizationMember" m JOIN "User" u ON u.id=m."userId" WHERE m."orgId"=$1 AND m."userId"=$2 AND u."emailVerified" IS NOT NULL`, [org, user]);
+  const access = await growthMemberAccessSql(db, 'm."orgId"', 'm."userId"');
+  const found = await db.query(`SELECT 1 FROM "OrganizationMember" m JOIN "User" u ON u.id=m."userId" WHERE m."orgId"=$1 AND m."userId"=$2 AND u."emailVerified" IS NOT NULL AND ${access}`, [org, user]);
   if (!found.rowCount) throw new OAuthError("access_denied", "Workspace access is no longer available", 403);
 }
 interface CodeRow {
@@ -145,7 +147,8 @@ export function registerGrowthOAuthRoutes(app: FastifyInstance, core: CoreContex
       await db.query(`UPDATE "GrowthOAuthRequest" SET "userId"=$2 WHERE hash=$1`,[oauthDigest(nonce),user.id]);
       return row;
     });
-    const organizations=(await core.pool.query(`SELECT o.id,o.name FROM "Organization" o JOIN "OrganizationMember" m ON m."orgId"=o.id WHERE m."userId"=$1 ORDER BY o.name ASC`,[user.id])).rows;
+    const orgAccess=await growthMemberAccessSql(core.pool,'m."orgId"','m."userId"');
+    const organizations=(await core.pool.query(`SELECT o.id,o.name FROM "Organization" o JOIN "OrganizationMember" m ON m."orgId"=o.id WHERE m."userId"=$1 AND ${orgAccess} ORDER BY o.name ASC`,[user.id])).rows;
     return {request:{clientId:result.clientId,clientName:result.name,scopes:result.scopes,resource},organizations};
   });
 

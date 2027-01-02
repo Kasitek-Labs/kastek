@@ -3,8 +3,11 @@ import type { FastifyRequest } from 'fastify';
 import type { CoreContext } from '../context.js';
 import { ApiError } from '../error.js';
 import { providerRequest, setting, unauthorized } from './provider.js';
+import { growthMemberAccessSql } from '../services/seat-admission.js';
 export const USER_SESSION_COOKIE = 'kasitek_session';
 export const ACTIVE_ORG_COOKIE = 'kasitek_active_org';
+export const ACTIVE_ORG_HEADER = 'x-kasitek-org-id';
+export const CONSOLE_SESSION_PREFIX = 'console:';
 export const sha256 = (value: string): string =>
   createHash('sha256').update(value).digest('hex');
 export interface UserRecord {
@@ -71,8 +74,13 @@ export async function checkSession(
     const session = result.rows[0];
     if (!session) throw unauthorized();
     const interactive = interactiveActivity(request);
-    const refresh = interactive && session.refresh;
-    if (session.check || refresh) {
+    // Console sessions are established from a verified Ory ID token and do not
+    // carry an Ory refresh token for Core's confidential client. They stay
+    // bounded by the local session expiry/idle rules and are revoked by
+    // Console logout or provider backchannel logout (providerSid).
+    const consoleSession = session.refreshToken.startsWith(CONSOLE_SESSION_PREFIX);
+    const refresh = !consoleSession && interactive && session.refresh;
+    if (!consoleSession && (session.check || refresh)) {
       let body: Record<string, unknown>;
       try {
         body = await providerRequest(
@@ -166,19 +174,27 @@ export async function extractUser(
 export function activeOrgCookie(request: FastifyRequest): string | undefined {
   return request.cookies[ACTIVE_ORG_COOKIE]?.trim() || undefined;
 }
+export function requestedOrgId(request: FastifyRequest): string | undefined {
+  const raw = request.headers[ACTIVE_ORG_HEADER];
+  const value = (Array.isArray(raw) ? raw[0] : raw)?.trim();
+  return value && value.length <= 256 ? value : undefined;
+}
 export async function resolveActiveOrgId(
   request: FastifyRequest,
   context: CoreContext,
   userId: string,
 ): Promise<string> {
-  const preferred = activeOrgCookie(request);
+  const headerOrg = requestedOrgId(request);
+  const cookieOrg = activeOrgCookie(request);
+  const preferred = headerOrg ?? cookieOrg;
+  const allowed = await growthMemberAccessSql(context.pool, 'm."orgId"', 'm."userId"');
   const result = preferred
     ? await context.pool.query<{ orgId: string }>(
-        'SELECT "orgId" FROM "OrganizationMember" WHERE "orgId"=$1 AND "userId"=$2',
+        `SELECT m."orgId" FROM "OrganizationMember" m WHERE m."orgId"=$1 AND m."userId"=$2 AND ${allowed}`,
         [preferred, userId],
       )
     : await context.pool.query<{ orgId: string }>(
-        'SELECT m."orgId" FROM "OrganizationMember" m JOIN "Organization" o ON o.id=m."orgId" WHERE m."userId"=$1 ORDER BY o."createdAt" ASC LIMIT 1',
+        `SELECT m."orgId" FROM "OrganizationMember" m JOIN "Organization" o ON o.id=m."orgId" WHERE m."userId"=$1 AND ${allowed} ORDER BY o."createdAt" ASC LIMIT 1`,
         [userId],
       );
   if (!result.rows[0])
@@ -186,7 +202,9 @@ export async function resolveActiveOrgId(
       403,
       'forbidden',
       preferred
-        ? 'Insufficient permissions'
+        ? headerOrg
+          ? 'Organization access denied'
+          : 'Insufficient permissions'
         : 'No organisation is available for this user',
     );
   return result.rows[0].orgId;

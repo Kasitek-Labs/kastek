@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@kasitek-labs/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@kasitek-labs/ui/tabs";
 import { useSpectra } from "../state/session";
+import { consoleBillingUrl } from "../lib/console-billing";
 import { errorMessage, hasRole, managedApi } from "../lib/managed";
 import { useQuery } from "../lib/useQuery";
 import type { WorkspaceLimits, WorkspaceRole } from "../lib/types";
@@ -75,6 +76,7 @@ export function SettingsPage() {
           {tab === "workspace" ? (
             <WorkspaceTab
               workspaceId={workspaceId}
+              billingOrganizationId={workspace.billingOrganizationId}
               name={workspace.name}
               limits={workspace.limits}
               isOwner={isOwner}
@@ -147,6 +149,7 @@ export function SettingsPage() {
 
 function WorkspaceTab({
   workspaceId,
+  billingOrganizationId,
   name,
   limits,
   isOwner,
@@ -156,6 +159,7 @@ function WorkspaceTab({
   createWorkspace,
 }: {
   workspaceId: string;
+  billingOrganizationId: string | null;
   name: string;
   limits: WorkspaceLimits;
   isOwner: boolean;
@@ -224,7 +228,11 @@ function WorkspaceTab({
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <Button asChild variant="outline" size="sm">
               <a
-                href={`${import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za"}/#subscriptions`}
+                href={consoleBillingUrl({
+                  baseUrl: import.meta.env.VITE_CONSOLE_URL,
+                  organizationId: billingOrganizationId,
+                  returnUrl: typeof window !== "undefined" ? window.location.href : null,
+                })}
                 target="_blank"
                 rel="noreferrer"
               >

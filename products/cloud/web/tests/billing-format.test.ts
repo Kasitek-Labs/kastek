@@ -4,6 +4,7 @@ import type { CloudBillingOverview } from "@kasitek-labs/contracts";
 import {
   accessLabel,
   accessTone,
+  canBuyCreditTopups,
   formatCredits,
   formatPercent,
   formatSignedCredits,
@@ -62,6 +63,57 @@ test("billing labels map access, invoice status, ledger types and meter names", 
   assert.equal(ledgerTypeLabel("adjustment"), "Adjustment");
   assert.equal(ledgerTypeLabel("custom"), "custom");
   assert.equal(usageMetricLabel("agent_ai_cost"), "Agent Ai Cost");
+});
+
+test("credit top-ups require strict true feature and active, trialing or grace access", () => {
+  const snapshot = (
+    access: CloudBillingOverview["access"],
+    features: unknown,
+  ): CloudBillingOverview =>
+    partialOverview({
+      access,
+      features: features as Record<string, boolean>,
+    });
+
+  assert.equal(
+    canBuyCreditTopups(
+      snapshot("active", { "platform.feature.credit_topups": true }),
+    ),
+    true,
+  );
+  assert.equal(
+    canBuyCreditTopups(
+      snapshot("trialing", { "platform.feature.credit_topups": true }),
+    ),
+    true,
+  );
+  assert.equal(
+    canBuyCreditTopups(
+      snapshot("grace", { "platform.feature.credit_topups": true }),
+    ),
+    true,
+  );
+
+  for (const access of [null, "none", "read_only"] as const) {
+    assert.equal(
+      canBuyCreditTopups(
+        snapshot(access, { "platform.feature.credit_topups": true }),
+      ),
+      false,
+    );
+  }
+
+  for (const value of [false, undefined, null, 0, 1, "true"]) {
+    assert.equal(
+      canBuyCreditTopups(snapshot("active", { "platform.feature.credit_topups": value })),
+      false,
+    );
+  }
+  assert.equal(canBuyCreditTopups(snapshot("active", {})), false);
+  assert.equal(canBuyCreditTopups(snapshot("active", null)), false);
+  assert.equal(canBuyCreditTopups(snapshot("active", [])), false);
+  assert.equal(canBuyCreditTopups(partialOverview({})), false);
+  assert.equal(canBuyCreditTopups(null), false);
 });
 
 test("billing usage breakdown separates models, web search and other meters", () => {

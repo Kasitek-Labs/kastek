@@ -49,6 +49,280 @@ export async function loadPublishJob(
   return { ...job, media: resolveDeliveryMedia({ platform: job.platform, status: job.status, deliverySnapshot: delivery_snapshot }, common) };
 
 }
+interface PublishAmbiguity {
+  state: "provider_confirmed" | "provider_accepted";
+  provider: string;
+  externalPostId: string;
+  publishedText: string | null;
+  channelConnectionId: string | null;
+  recordedAt: string;
+}
+function readPublishAmbiguity(
+  metadata: Record<string, unknown> | null,
+): PublishAmbiguity | undefined {
+  const raw = metadata?._kasitek_publish_ambiguity;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const value = raw as Record<string, unknown>;
+  if (
+    !["provider_confirmed", "provider_accepted"].includes(String(value.state)) ||
+    typeof value.externalPostId !== "string" ||
+    !value.externalPostId.trim()
+  )
+    return undefined;
+  return value as unknown as PublishAmbiguity;
+}
+const socialPublishUsageKey = (jobId: string) => `social-publish:${jobId}`;
+function socialCountAttempt(metadata: Record<string, unknown> | null): number {
+  const raw = metadata?._kasitek_count_attempt;
+  const value = typeof raw === "number" ? raw : Number(raw ?? 0);
+  return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+}
+function socialCountReservationKey(jobId: string, attempt: number): string {
+  const usageKey = socialPublishUsageKey(jobId);
+  return attempt <= 1 ? usageKey : `${usageKey}:attempt:${attempt}`;
+}
+function socialCountReservationKeyFromMetadata(
+  metadata: Record<string, unknown> | null,
+): string | null {
+  const raw = metadata?._kasitek_count_reservation_key;
+  return typeof raw === "string" && raw.trim() ? raw : null;
+}
+function socialPublishUsageMetadata(
+  orgId: string,
+  jobId: string,
+  platform: string,
+  provider: string | null,
+  externalPostId: string | null,
+  reservationKey: string | null = null,
+): Record<string, unknown> {
+  return countAdmissionMetadata(
+    {
+      product: "growth",
+      orgId,
+      workspaceId: orgId,
+      source: "social_publish_job",
+      jobId,
+      platform,
+      provider,
+      externalPostId,
+      fundingSource: "managed",
+      chargeOwner: "growth",
+    },
+    reservationKey,
+  );
+}
+async function finalizeSocialPublish(
+  pool: Pool,
+  job: PublishJobLoad,
+  org: string,
+  provider: string,
+  external: string,
+  published: string,
+  channelId: string | null,
+  options: SocialExecutionOptions = {},
+): Promise<void> {
+  const now = new Date().toISOString();
+  const usageKey = socialPublishUsageKey(job.id);
+  await transaction(pool, async (tx) => {
+    await tx.query(SQL.execute_social_publish_job[4], [
+      now,
+      external,
+      channelId,
+      canonicalJson({ provider, publishedText: published }),
+      job.id,
+    ]);
+    await tx.query(SQL.execute_social_publish_job[5], [
+      now,
+      channelId,
+      canonicalJson({
+        latestPublishedPostId: external,
+        latestPublishedPlatform: job.platform,
+      }),
+      job.post_id,
+    ]);
+    await refreshSocialPostPublishState(tx, job.post_id);
+    await recordMeterUsageTx(
+      tx,
+      org,
+      "social_publishes",
+      1,
+      "social_publish_job",
+      job.id,
+      usageKey,
+      socialPublishUsageMetadata(
+        org,
+        job.id,
+        job.platform,
+        provider,
+        external,
+        socialCountReservationKeyFromMetadata(job.job_metadata),
+      ),
+    );
+  });
+  await forwardRecordedMeterUsage(pool, usageKey, options.log);
+}
+async function markPublishAmbiguity(
+  pool: Pool,
+  job: PublishJobLoad,
+  state: PublishAmbiguity["state"],
+  provider: string,
+  external: string,
+  published: string | null,
+  channelId: string | null,
+  message: string,
+): Promise<void> {
+  const ambiguity: PublishAmbiguity = {
+    state,
+    provider,
+    externalPostId: external,
+    publishedText: published,
+    channelConnectionId: channelId,
+    recordedAt: new Date().toISOString(),
+  };
+  await transaction(pool, async (tx) => {
+    const changed = await tx.query(
+      `UPDATE "SocialPublishJob"
+          SET status='FAILED'::"SocialPublishJobStatus",
+              "errorMessage"=$2,
+              "externalPostId"=COALESCE("externalPostId",$4),
+              metadata=COALESCE(metadata,'{}'::jsonb)||$3::jsonb||'{"_kasitek_outcome":"UNKNOWN"}'::jsonb,
+              "updatedAt"=NOW()
+        WHERE id=$1 AND status IN ('PENDING','QUEUED','PROCESSING')`,
+      [
+        job.id,
+        message,
+        canonicalJson({ _kasitek_publish_ambiguity: ambiguity }),
+        external,
+      ],
+    );
+    if (!changed.rowCount) return;
+    await tx.query(
+      `UPDATE "SocialPost" SET status='PROCESSING'::"SocialPostStatus",
+         metadata=COALESCE(metadata,'{}'::jsonb)||'{"publishOutcome":"UNKNOWN"}'::jsonb,
+         "updatedAt"=NOW() WHERE id=$1`,
+      [job.post_id],
+    );
+    await refreshSocialPostPublishState(tx, job.post_id);
+  });
+}
+async function ensurePublishedUsage(
+  pool: Pool,
+  org: string,
+  job: PublishJobLoad,
+  options: SocialExecutionOptions = {},
+): Promise<void> {
+  try {
+    const provider =
+      typeof job.job_metadata?.provider === "string"
+        ? job.job_metadata.provider
+        : job.platform.toLowerCase();
+    await recordMeterUsage(
+      pool,
+      org,
+      "social_publishes",
+      1,
+      "social_publish_job",
+      job.id,
+      socialPublishUsageKey(job.id),
+      socialPublishUsageMetadata(
+        org,
+        job.id,
+        job.platform,
+        provider,
+        job.external_post_id,
+        socialCountReservationKeyFromMetadata(job.job_metadata),
+      ),
+    );
+  } catch (error) {
+    options.log?.error(
+      {
+        event: "operation.failed",
+        operation: "social_publish.billing_record",
+        org_id: org,
+        job_id: job.id,
+        error_type: error instanceof Error ? error.name : "unknown",
+      },
+      "published usage intent could not be recorded",
+    );
+  }
+}
+export async function reconcileProviderConfirmedSocialPublishJob(
+  pool: Pool,
+  id: string,
+  options: SocialExecutionOptions = {},
+): Promise<PublishExecutionResult | undefined> {
+  const job = await loadPublishJob(pool, id);
+  if (!job) throw missing("Publish job not found");
+  if (job.org_id === null)
+    throw internal("Social publish job does not have an organisation assignment");
+  const ambiguity = readPublishAmbiguity(job.job_metadata);
+  if (
+    !ambiguity ||
+    ambiguity.state !== "provider_confirmed" ||
+    !ambiguity.externalPostId
+  )
+    return undefined;
+  if (job.status === "PUBLISHED" && job.external_post_id !== null) {
+    await ensurePublishedUsage(pool, job.org_id, job, options);
+    return {
+      jobId: job.id,
+      postId: job.post_id,
+      platform: job.platform,
+      status: "PUBLISHED",
+      externalPostId: job.external_post_id,
+    };
+  }
+  await finalizeSocialPublish(
+    pool,
+    job,
+    job.org_id,
+    ambiguity.provider,
+    ambiguity.externalPostId,
+    ambiguity.publishedText ?? job.post_content,
+    ambiguity.channelConnectionId ?? job.channel_connection_id,
+    options,
+  );
+  return {
+    jobId: job.id,
+    postId: job.post_id,
+    platform: job.platform,
+    status: "PUBLISHED",
+    externalPostId: ambiguity.externalPostId,
+  };
+}
+export async function reconcileAmbiguousSocialPublishJobs(
+  pool: Pool,
+  limit: number,
+  options: SocialExecutionOptions = {},
+): Promise<number> {
+  const rows = (
+    await pool.query<{ id: string }>(
+      `SELECT id FROM "SocialPublishJob"
+        WHERE metadata->'_kasitek_publish_ambiguity'->>'state'='provider_confirmed'
+          AND metadata->>'_kasitek_outcome'='UNKNOWN'
+        ORDER BY "updatedAt" ASC LIMIT $1`,
+      [Math.max(1, Math.min(100, limit))],
+    )
+  ).rows;
+  let count = 0;
+  for (const row of rows) {
+    try {
+      if (await reconcileProviderConfirmedSocialPublishJob(pool, row.id, options))
+        count++;
+    } catch (error) {
+      options.log?.error(
+        {
+          event: "operation.failed",
+          operation: "social_publish.reconcile_ambiguous",
+          job_id: row.id,
+          error_type: error instanceof Error ? error.name : "unknown",
+        },
+        "ambiguous publish reconciliation failed",
+      );
+    }
+  }
+  return count;
+}
 export async function claimPublishJob(
   pool: Pool,
   id: string,
@@ -151,8 +425,13 @@ import * as bluesky from "../../integrations/bluesky-oauth.js";
 import { syncOrgConnections } from "../connections.js";
 import {
   billingEnforcementEnabled,
+  countAdmissionMetadata,
+  forwardRecordedMeterUsage,
   recordMeterUsage,
-  requireMeterAvailable,
+  recordMeterUsageTx,
+  releaseMeterCount,
+  requireCapability,
+  reserveMeterCount,
 } from "../billing.js";
 import { publicMediaUrl, readContentMediaBytes } from "./media.js";
 import * as providers from "./provider-publishing.js";
@@ -355,9 +634,6 @@ export async function executeSocialPublishJob(
   const org = job.org_id,
     config = options.config ?? readConfig();
   if (job.status === "CANCELED") throw bad("Publish job is canceled");
-  if (job.status === "PUBLISHED" && job.external_post_id === null || job.job_metadata?._kasitek_outcome === "UNKNOWN")
-    throw new ApiError(409, "conflict", "This publish result is unknown; reconcile the provider before retrying");
-  if (!isValidPlatform(job.platform)) throw bad("Unsupported social platform");
   const result = (
     status: string,
     external: string | null,
@@ -368,20 +644,91 @@ export async function executeSocialPublishJob(
     status,
     externalPostId: external,
   });
-  if (job.status === "PUBLISHED" && job.external_post_id !== null)
+  const ambiguity = readPublishAmbiguity(job.job_metadata);
+  if (ambiguity?.state === "provider_confirmed") {
+    const reconciled = await reconcileProviderConfirmedSocialPublishJob(
+      pool,
+      job.id,
+      options,
+    );
+    if (reconciled) return reconciled;
+  }
+  if (job.status === "PUBLISHED" && job.external_post_id === null || job.job_metadata?._kasitek_outcome === "UNKNOWN")
+    throw new ApiError(409, "conflict", "This publish result is unknown; reconcile the provider before retrying");
+  if (!isValidPlatform(job.platform)) throw bad("Unsupported social platform");
+  if (job.status === "PUBLISHED" && job.external_post_id !== null) {
+    await ensurePublishedUsage(pool, org, job, options);
     return result("PUBLISHED", job.external_post_id);
+  }
   const text = trimmed(job.variant_content) ?? job.post_content.trim();
   let external: string | null = null;
   let channel: PrivateChannel,
     provider: string,
     published: string;
   let admittedAccount: Awaited<ReturnType<typeof assertSocialPublicationAccount>>;
+  let countReservationKey: string | null = null;
+  let countReservationAttempted = false;
   try {
-    if (billingEnforcementEnabled())
-      await requireMeterAvailable(pool, org, "social_publishes", 1);
     await assertDelegatedSocialAuthority({ pool, config }, org, job.user_id, job.job_metadata);
     admittedAccount = await assertSocialPublicationAccount(pool, org, job.channel_connection_id, job.platform, job.job_metadata);
+    if (billingEnforcementEnabled()) {
+      const attempt = socialCountAttempt(job.job_metadata) + 1;
+      countReservationKey = socialCountReservationKey(job.id, attempt);
+      const previousKey =
+        attempt > 1 ? socialCountReservationKey(job.id, attempt - 1) : null;
+      await pool.query(
+        `UPDATE "SocialPublishJob"
+            SET metadata=COALESCE(metadata,'{}'::jsonb)||$2::jsonb, "updatedAt"=NOW()
+          WHERE id=$1`,
+        [
+          job.id,
+          canonicalJson({
+            _kasitek_count_attempt: attempt,
+            _kasitek_count_reservation_key: countReservationKey,
+          }),
+        ],
+      );
+      job.job_metadata = {
+        ...(job.job_metadata ?? {}),
+        _kasitek_count_attempt: attempt,
+        _kasitek_count_reservation_key: countReservationKey,
+      };
+      if (previousKey)
+        await releaseMeterCount(
+          pool,
+          org,
+          "social_publishes",
+          previousKey,
+          "retry_previous_attempt",
+          options.log,
+        );
+      countReservationAttempted = true;
+      await reserveMeterCount(pool, org, "social_publishes", 1, {
+        reservationKey: countReservationKey,
+        usageKey: socialPublishUsageKey(job.id),
+        metadata: socialPublishUsageMetadata(
+          org,
+          job.id,
+          job.platform,
+          null,
+          null,
+        ),
+      });
+    }
   } catch (error) {
+    if (
+      countReservationAttempted &&
+      countReservationKey &&
+      !(error instanceof ApiError && error.status === 403)
+    )
+      await releaseMeterCount(
+        pool,
+        org,
+        "social_publishes",
+        countReservationKey,
+        "pre_provider_failure",
+        options.log,
+      );
     await markJobFailed(pool, job.id, job.post_id, error instanceof Error ? error.message : String(error), null);
     throw error;
   }
@@ -705,70 +1052,87 @@ export async function executeSocialPublishJob(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error),
       detail = message.split(": ").at(-1)!;
-    await markJobFailed(
-      pool,
-      job.id,
-      job.post_id,
-      detail,
-      external !== null || isIndeterminatePublishError(error) ? "UNKNOWN" : null,
-    );
+    const ambiguous =
+      external !== null || isIndeterminatePublishError(error);
+    try {
+      await markJobFailed(
+        pool,
+        job.id,
+        job.post_id,
+        detail,
+        ambiguous ? "UNKNOWN" : null,
+      );
+    } finally {
+      if (!ambiguous && countReservationAttempted && countReservationKey)
+        await releaseMeterCount(
+          pool,
+          org,
+          "social_publishes",
+          countReservationKey,
+          "provider_failure",
+          options.log,
+        );
+    }
     throw error;
   }
   if (provider === "tiktok") {
-    await pool.query(SQL.execute_social_publish_job[2], [
-      external,
-      channel.id,
-      canonicalJson({
-        provider: "tiktok",
-        publishId: external,
-        submittedText: published,
-      }),
-      job.id,
-    ]);
-    await pool.query(SQL.execute_social_publish_job[3], [job.post_id]);
+    try {
+      await transaction(pool, async (tx) => {
+        await tx.query(SQL.execute_social_publish_job[2], [
+          external,
+          channel.id,
+          canonicalJson({
+            provider: "tiktok",
+            publishId: external,
+            submittedText: published,
+          }),
+          job.id,
+        ]);
+        await tx.query(SQL.execute_social_publish_job[3], [job.post_id]);
+        await refreshSocialPostPublishState(tx, job.post_id);
+      });
+    } catch (error) {
+      try {
+        await markPublishAmbiguity(
+          pool,
+          job,
+          "provider_accepted",
+          "tiktok",
+          external ?? "",
+          published,
+          channel.id,
+          "TikTok accepted the publication but local confirmation was not saved. Reconcile before retrying.",
+        );
+      } catch {}
+      throw error;
+    }
     return result("PROCESSING", external);
   }
-  const now = new Date().toISOString();
-  await transaction(pool, async (tx) => {
-    await tx.query(SQL.execute_social_publish_job[4], [
-      now,
-      external,
-      channel.id,
-      canonicalJson({ provider, publishedText: published }),
-      job.id,
-    ]);
-    await tx.query(SQL.execute_social_publish_job[5], [
-      now,
-      channel.id,
-      canonicalJson({
-        latestPublishedPostId: external,
-        latestPublishedPlatform: job.platform,
-      }),
-      job.post_id,
-    ]);
-    await refreshSocialPostPublishState(tx, job.post_id);
-  });
   try {
-    await recordMeterUsage(
+    await finalizeSocialPublish(
       pool,
+      job,
       org,
-      "social_publishes",
-      1,
-      "social_publish_job",
-      job.id,
-      `social-publish:${job.id}`,
+      provider,
+      external ?? "",
+      published,
+      channel.id,
+      options,
     );
   } catch (error) {
-    options.log?.error(
-      {
-        event: "operation.failed",
-        operation: "social_publish.billing_record",
-        org_id: org,
-        job_id: job.id,
-        error_type: error instanceof Error ? error.name : "unknown",
-      },
-      "publish saved but usage recording failed",
-    );
+    try {
+      await markPublishAmbiguity(
+        pool,
+        job,
+        "provider_confirmed",
+        provider,
+        external ?? "",
+        published,
+        channel.id,
+        "Publishing succeeded at the provider but local confirmation was not saved. Reconcile before retrying.",
+      );
+    } catch {}
+    throw error;
   }
   return result("PUBLISHED", external);
 }
@@ -1160,6 +1524,7 @@ interface TiktokJob {
   id: string;
   org_id: string;
   external_post_id: string | null;
+  metadata: Record<string, unknown> | null;
 }
 const nowRfc3339 = () =>
   new Date()
@@ -1203,7 +1568,7 @@ async function processTiktokWebhookEvent(
         typeof content?.reason === "string"
           ? content.reason
           : "TikTok rejected the post";
-      return transaction(pool, async (tx) => {
+      const failed = await transaction(pool, async (tx) => {
         const updated = (
           await tx.query(SQL.fail_tiktok_job_from_webhook[0], [
             job.id,
@@ -1222,6 +1587,16 @@ async function processTiktokWebhookEvent(
         await refreshSocialPostPublishState(tx, updated.postId);
         return true;
       });
+      const reservationKey = socialCountReservationKeyFromMetadata(job.metadata);
+      if (failed && reservationKey)
+        await releaseMeterCount(
+          pool,
+          job.org_id,
+          "social_publishes",
+          reservationKey,
+          "provider_failed",
+        );
+      return failed;
     }
     const publicId =
       typeof content?.post_id === "string" ? content.post_id : null;
@@ -1246,18 +1621,27 @@ async function processTiktokWebhookEvent(
         row.postId,
       ]);
       await refreshSocialPostPublishState(tx, row.postId);
-      return true;
-    });
-    if (updated)
-      await recordMeterUsage(
-        pool,
+      await recordMeterUsageTx(
+        tx,
         job.org_id,
         "social_publishes",
         1,
         "social_publish_job",
         job.id,
-        `social-publish:${job.id}`,
+        socialPublishUsageKey(job.id),
+        socialPublishUsageMetadata(
+          job.org_id,
+          job.id,
+          "TIKTOK",
+          "tiktok",
+          publicId ?? job.external_post_id,
+          socialCountReservationKeyFromMetadata(job.metadata),
+        ),
       );
+      return true;
+    });
+    if (updated)
+      await forwardRecordedMeterUsage(pool, socialPublishUsageKey(job.id));
     return updated;
   }
   if (event.event_type === "authorization.removed") {
@@ -1309,6 +1693,7 @@ interface PendingTiktok {
   org_id: string;
   channel_connection_id: string;
   publish_id: string;
+  metadata: Record<string, unknown> | null;
 }
 export async function reconcileTiktokPublishJobs(
   pool: Pool,
@@ -1323,6 +1708,21 @@ export async function reconcileTiktokPublishJobs(
   ).rows;
   let count = 0;
   for (const job of jobs) {
+    try {
+      await requireCapability(pool, job.org_id, "feature.content.publish", true);
+    } catch (error) {
+      options.log?.error(
+        {
+          event: "operation.failed",
+          operation: "social_publish.tiktok_reconcile_admission",
+          org_id: job.org_id,
+          job_id: job.id,
+          error_type: error instanceof Error ? error.name : "unknown",
+        },
+        "TikTok reconciliation skipped because publishing access is unavailable",
+      );
+      continue;
+    }
     const channel = await resolveConnectedChannelForPlatform(
       pool,
       job.org_id,
@@ -1382,18 +1782,27 @@ export async function reconcileTiktokPublishJobs(
           job.post_id,
         ]);
         await refreshSocialPostPublishState(tx, job.post_id);
+        await recordMeterUsageTx(
+          tx,
+          job.org_id,
+          "social_publishes",
+          1,
+          "social_publish_job",
+          job.id,
+          socialPublishUsageKey(job.id),
+          socialPublishUsageMetadata(
+            job.org_id,
+            job.id,
+            "TIKTOK",
+            "tiktok",
+            external,
+            socialCountReservationKeyFromMetadata(job.metadata),
+          ),
+        );
         return true;
       });
       if (!updated) continue;
-      await recordMeterUsage(
-        pool,
-        job.org_id,
-        "social_publishes",
-        1,
-        "social_publish_job",
-        job.id,
-        `social-publish:${job.id}`,
-      );
+      await forwardRecordedMeterUsage(pool, socialPublishUsageKey(job.id));
       count++;
     } else if (data?.status === "FAILED") {
       await markJobFailed(
@@ -1405,6 +1814,15 @@ export async function reconcileTiktokPublishJobs(
           : "TikTok rejected the post",
         null,
       );
+      const reservationKey = socialCountReservationKeyFromMetadata(job.metadata);
+      if (reservationKey)
+        await releaseMeterCount(
+          pool,
+          job.org_id,
+          "social_publishes",
+          reservationKey,
+          "provider_failed",
+        );
       count++;
     }
   }
@@ -1416,7 +1834,8 @@ export async function processDueSocialPublishJobs(
   options: SocialExecutionOptions = {},
 ): Promise<number> {
   await recoverStalledSocialPublishJobs(pool, limit);
-  const webhooks = await processTiktokWebhookEvents(pool, limit),
+  const ambiguous = await reconcileAmbiguousSocialPublishJobs(pool, limit, options),
+    webhooks = await processTiktokWebhookEvents(pool, limit),
     reconciled = await reconcileTiktokPublishJobs(pool, limit, options);
   const due = (
     await pool.query(SQL.process_due_social_publish_jobs[0], [
@@ -1432,7 +1851,7 @@ export async function processDueSocialPublishJobs(
     count++;
   }
   await refreshActiveBatches(pool, limit);
-  return count + webhooks + reconciled;
+  return count + ambiguous + webhooks + reconciled;
 }
 
 export async function recoverStalledSocialPublishJobs(pool: Pool, limit: number): Promise<number> {

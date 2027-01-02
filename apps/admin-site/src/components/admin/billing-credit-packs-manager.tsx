@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { buttonClassName } from "@/components/ui/button";
+import ConfirmModal from "@/components/admin/confirm-modal";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -64,6 +65,7 @@ export function BillingCreditPacksManager({
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<AdminCreditPack | null>(null);
+  const [retirePack, setRetirePack] = useState<AdminCreditPack | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -104,6 +106,7 @@ export function BillingCreditPacksManager({
   }
 
   async function deactivate(packKey: string) {
+    setRetirePack(null);
     setSaving(true);
     setError("");
     try {
@@ -155,7 +158,7 @@ export function BillingCreditPacksManager({
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={() => void deactivate(pack.key)}
+                      onClick={() => setRetirePack(pack)}
                       className={buttonClassName({ variant: "ghost", size: "sm" })}
                     >
                       Retire
@@ -281,6 +284,17 @@ export function BillingCreditPacksManager({
           </button>
         </form>
       </div>
+      <ConfirmModal
+        open={Boolean(retirePack)}
+        title="Retire this credit pack?"
+        message="New checkouts will no longer use this pack. Existing credits and history stay intact."
+        confirmLabel="Retire"
+        loadingLabel="Retiring..."
+        loading={saving}
+        confirmVariant="destructive"
+        onConfirm={() => { if (retirePack) void deactivate(retirePack.key); }}
+        onCancel={() => { if (!saving) setRetirePack(null); }}
+      />
     </section>
   );
 }

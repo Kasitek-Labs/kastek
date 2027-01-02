@@ -109,14 +109,16 @@ export function ManageAccessDialog({
 interface InviteDialogProps {
   org: string
   state: DemoState
+  live?: boolean
   onClose: () => void
-  onCreate: (email: string, role: Exclude<Role, 'Owner'>) => void
+  onCreate: (email: string, role: Exclude<Role, 'Owner'>) => void | Promise<void>
 }
 
-export function InviteDialog({ org, state, onClose, onCreate }: InviteDialogProps) {
+export function InviteDialog({ org, state, live = false, onClose, onCreate }: InviteDialogProps) {
   const [email, setEmail] = React.useState('')
   const [role, setRole] = React.useState<Exclude<Role, 'Owner'>>('Member')
   const [attempted, setAttempted] = React.useState(false)
+  const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
   const validation = React.useMemo(() => validateInvitation(state, email), [state, email])
@@ -132,7 +134,7 @@ export function InviteDialog({ org, state, onClose, onCreate }: InviteDialogProp
     }
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setAttempted(true)
     const result = validateInvitation(state, email)
@@ -140,7 +142,15 @@ export function InviteDialog({ org, state, onClose, onCreate }: InviteDialogProp
       setError(result.error)
       return
     }
-    onCreate(result.email, role)
+    setBusy(true)
+    setError(null)
+    try {
+      await onCreate(result.email, role)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Invitation failed')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -162,7 +172,7 @@ export function InviteDialog({ org, state, onClose, onCreate }: InviteDialogProp
             </button>
           </DialogClose>
         </div>
-        <p>Preview an invitation to {org}. No email is sent.</p>
+        <p>{live ? `Send an invitation to join ${org}.` : `Preview an invitation to ${org}. No email is sent.`}</p>
         <form onSubmit={handleSubmit} noValidate>
           <label htmlFor="invite-email">Email address</label>
           <input
@@ -189,8 +199,8 @@ export function InviteDialog({ org, state, onClose, onCreate }: InviteDialogProp
             <option value="Member">Member</option>
             <option value="Admin">Admin</option>
           </select>
-          <button type="submit" className="btn primary">
-            Create invitation
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? 'Creating…' : 'Create invitation'}
           </button>
         </form>
       </DialogContent>
@@ -255,6 +265,62 @@ export function SearchDialog({ pages, onClose, onSelect }: SearchDialogProps) {
         {matches.length === 0 ? <p>No pages found</p> : null}
       </DialogContent>
     </Dialog>
+  )
+}
+
+interface ConfirmRemoveMemberDialogProps {
+  name: string
+  onClose: () => void
+  onConfirm: () => void | Promise<void>
+}
+
+export function ConfirmRemoveMemberDialog({
+  name,
+  onClose,
+  onConfirm,
+}: ConfirmRemoveMemberDialogProps) {
+  const [busy, setBusy] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  async function handleConfirm() {
+    setBusy(true)
+    setError(null)
+    try {
+      await onConfirm()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not remove member')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <AlertDialogContent className="console-dialog" aria-describedby={undefined}>
+        <AlertDialogHeader>
+          <AlertDialogTitle asChild>
+            <h2>Remove {name}?</h2>
+          </AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <p>They lose access to this organisation.</p>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error ? (
+          <div className="field-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+        <AlertDialogFooter>
+          <AlertDialogCancel className="btn">Cancel</AlertDialogCancel>
+          <AlertDialogAction className="btn danger" disabled={busy} onClick={() => void handleConfirm()}>
+            {busy ? 'Removing…' : 'Remove'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 

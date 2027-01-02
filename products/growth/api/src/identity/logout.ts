@@ -47,8 +47,15 @@ export async function verifyLogoutToken(
   token: string,
   key: webcrypto.CryptoKey | JWTVerifyGetKey,
   issuer: string,
-  audience: string,
+  audience: string | readonly string[],
 ): Promise<JWTPayload> {
+  const allowedAudiences =
+    typeof audience === 'string' ? [audience] : audience;
+  if (
+    allowedAudiences.length === 0 ||
+    allowedAudiences.some((item) => typeof item !== 'string' || !item)
+  )
+    throw unauthorized();
   try {
     const verified = await compactVerify(token, key, { algorithms: ['RS256'] });
     const value = parseSerdeValueJson(
@@ -65,12 +72,17 @@ export async function verifyLogoutToken(
     // jsonwebtoken 9 validates a parsed audience, optional expiry with 60s leeway,
     // and does not validate nbf. Keep its defaults rather than adding JWT requirements.
     const aud = claims.aud;
-    if (
+    const tokenAudiences =
       typeof aud === 'string'
-        ? aud !== audience
+        ? [aud]
         : Array.isArray(aud) &&
-          aud.every((item) => typeof item === 'string') &&
-          !aud.includes(audience)
+            aud.length > 0 &&
+            aud.every((item) => typeof item === 'string')
+          ? aud
+          : null;
+    if (
+      !tokenAudiences ||
+      !tokenAudiences.some((item) => allowedAudiences.includes(item))
     )
       throw unauthorized();
     const exp = claims.exp as unknown;
@@ -140,12 +152,12 @@ export async function backchannelLogout(
   } catch {
     throw unauthorized();
   }
-  const claims = await verifyLogoutToken(
-    token,
-    key,
-    issuer,
-    setting(context, 'OIDC_CLIENT_ID'),
-  );
+  const claims = await verifyLogoutToken(token, key, issuer, [
+    ...new Set([
+      setting(context, 'OIDC_CLIENT_ID'),
+      context.config.consoleOidcClientId,
+    ]),
+  ]);
   const db = await context.pool.connect();
   try {
     await db.query('BEGIN');

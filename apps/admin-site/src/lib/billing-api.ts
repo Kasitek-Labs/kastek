@@ -1,3 +1,4 @@
+import { adminCapabilities, requiredAdminCapability } from "@kasitek-labs/server-support/admin-authority";
 import { getAdminSession, type AdminUser } from "./admin-auth";
 import { adminServiceHeaders } from "./admin-service-auth";
 
@@ -11,13 +12,16 @@ export async function billingRequest(
   path: string,
   body?: unknown,
 ): Promise<Response> {
+  const signedPath = path.split("?")[0]!;
+  if (!adminCapabilities(actor.role).has(requiredAdminCapability(method, signedPath)))
+    return Response.json({ error: "Forbidden" }, { status: 403 });
   const raw = body === undefined ? "" : JSON.stringify(body);
   const target = `${billingBackendUrl()}${path}`;
   return fetch(target, {
     method,
     headers: {
       ...(body === undefined ? {} : { "content-type": "application/json" }),
-      ...adminServiceHeaders(actor, "billing", method, path.split("?")[0]!, raw),
+      ...adminServiceHeaders(actor, "billing", method, signedPath, raw),
     },
     body: body === undefined ? undefined : raw,
     cache: "no-store",

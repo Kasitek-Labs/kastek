@@ -109,6 +109,7 @@ export async function resolveEntitlementSnapshot(
     if (capability.kind === "limit" && !(capability.key in limits))
       limits[capability.key] = null;
   }
+  const effectiveFeatures = effectiveFeatureMap(features, access);
 
   const [monthlyUsage, dailyUsage] = await Promise.all([
     pool.query<{ meter_key: string; used: string }>(
@@ -136,7 +137,7 @@ export async function resolveEntitlementSnapshot(
   const meters: Record<string, { used: string; limit: string | null }> = {};
   for (const capability of capabilities.rows) {
     if (capability.kind !== "meter") continue;
-    const limit = limits[`limit.${capability.key}`];
+    const limit = limits[capability.key === "web_search" ? "limit.web_search_monthly" : `limit.${capability.key}`];
     const usedMap = capability.reset_policy === "daily" ? dailyMap : monthlyMap;
     meters[capability.key] = {
       used: usedMap.get(capability.key) ?? "0",
@@ -158,11 +159,88 @@ export async function resolveEntitlementSnapshot(
       : null,
     subscription: subscription ? subscriptionSummary(subscription, plan, scheduledPlan) : null,
     features,
+    effectiveFeatures,
     limits,
     meters,
     credits,
     issuedAt: issuedAt.toISOString(),
     expiresAt: expiresAt.toISOString(),
+  };
+}
+
+export interface CurrentFeatureEntitlement {
+  allowed: boolean;
+  access: BillingAccessState;
+  value: boolean;
+}
+
+export function featureAccessAllowed(access: BillingAccessState): boolean {
+  return access === "active" || access === "trialing" || access === "grace";
+}
+
+export function effectiveFeatureMap(
+  features: Record<string, boolean>,
+  access: BillingAccessState,
+): Record<string, boolean> {
+  const allowed = featureAccessAllowed(access);
+  const effective: Record<string, boolean> = {};
+  for (const [key, value] of Object.entries(features)) {
+    effective[key] = allowed && value === true;
+  }
+  return effective;
+}
+
+/**
+ * Resolve one current feature entitlement using the same catalog plan,
+ * scoped grants, and access state as the signed snapshot. Values must be
+ * strictly boolean true; false, missing, 0, null and other values deny.
+ */
+export async function currentFeatureEntitlement(
+  pool: Pool | PoolClient,
+  accountId: string,
+  product: BillingProduct,
+  featureKey: string,
+): Promise<CurrentFeatureEntitlement> {
+  const account = await getAccountById(pool, accountId);
+  const subscription = await currentSubscription(pool, accountId, "kasitek");
+  const plan = subscription
+    ? await getPlanVersionById(pool, subscription.plan_version_id)
+    : null;
+  const capability = await pool.query<{ key: string }>(
+    product === "kasitek"
+      ? `SELECT key FROM billing.capabilities
+          WHERE key=$1 AND active=true AND kind='feature'`
+      : `SELECT key FROM billing.capabilities
+          WHERE key=$1 AND active=true AND kind='feature'
+            AND product IN ($2, 'platform')`,
+    product === "kasitek" ? [featureKey] : [featureKey, product],
+  );
+  const values = new Map<string, unknown>();
+  if (capability.rows[0] && plan) {
+    for (const item of await getPlanEntitlements(pool, plan.id)) {
+      if (item.key === featureKey)
+        values.set(item.key, mergeValue(values.get(item.key), item.value));
+    }
+  }
+  if (capability.rows[0]) {
+    const grants = await pool.query<{ key: string; value: unknown; source: string }>(
+      `SELECT key, value, source FROM billing.account_grants
+        WHERE billing_account_id=$1 AND key=$2 AND starts_at<=now()
+          AND (ends_at IS NULL OR ends_at>now())
+        ORDER BY CASE WHEN source='MANUAL' THEN 2 ELSE 1 END, created_at`,
+      [accountId, featureKey],
+    );
+    for (const item of grants.rows) {
+      if (item.source === "MANUAL") values.set(item.key, item.value);
+      else values.set(item.key, mergeValue(values.get(item.key), item.value));
+    }
+  }
+  const access = accessState(subscription, account.status);
+  const value = values.get(featureKey) === true;
+  return {
+    allowed: value && featureAccessAllowed(access),
+    access,
+    value,
   };
 }
 
@@ -535,10 +613,13 @@ export async function accountSummary(
   const subscriptions = await pool.query(
     `SELECT s.id, s.product_key, p.key AS plan_key, p.name AS plan_name,
             v.version, s.status, s.current_period_start, s.current_period_end,
-            s.trial_ends_at, s.grace_ends_at, s.cancel_at_period_end, s.provider
+            s.trial_ends_at, s.grace_ends_at, s.cancel_at_period_end, s.provider,
+            sp.key AS scheduled_plan_key, sp.name AS scheduled_plan_name
        FROM billing.subscriptions s
        JOIN billing.plan_versions v ON v.id=s.plan_version_id
        JOIN billing.plans p ON p.id=v.plan_id
+       LEFT JOIN billing.plan_versions sv ON sv.id=s.scheduled_plan_version_id
+       LEFT JOIN billing.plans sp ON sp.id=sv.plan_id
       WHERE s.billing_account_id=$1 ORDER BY s.created_at DESC`,
     [accountId],
   );
@@ -574,6 +655,8 @@ export async function accountSummary(
       graceEndsAt: row.grace_ends_at,
       cancelAtPeriodEnd: row.cancel_at_period_end,
       provider: row.provider,
+      scheduledPlanKey: row.scheduled_plan_key ?? null,
+      scheduledPlanName: row.scheduled_plan_name ?? null,
     })),
     invoices: await listInvoices(pool, accountId),
     issues: issues.rows.map((row) => ({

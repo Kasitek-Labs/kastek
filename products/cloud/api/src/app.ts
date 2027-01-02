@@ -9,6 +9,7 @@ import { registerHostRoutes } from "./hosts/routes.js";
 import { registerHostProxyRoutes } from "./hosts/proxy.js";
 import { registerDeploymentRoutes } from "./deployments/routes.js";
 import { registerEntitlementRoutes } from "./entitlements/routes.js";
+import { registerPairedEntitlementRoutes } from "./entitlements/server.js";
 import { registerUsageRoutes } from "./usage/routes.js";
 import { registerInferenceRoutes } from "./inference/routes.js";
 import { registerNexusPairingRoutes } from "./pairing/routes.js";
@@ -18,11 +19,12 @@ import {
   registerNexusEnrollmentRoutes,
 } from "./pairing/enrollment.js";
 import { registerBillingRoutes } from "./billing/routes.js";
+import { registerOrganizationRoutes } from "./organizations/routes.js";
 import { createCloudBillingClient, type CloudBillingClient } from "./billing/client.js";
 import { registerSearchRoutes } from "./search/routes.js";
 import { PairingHttpError, createCloudTokenAuthority } from "./pairing/tokens.js";
 import { CloudHttpError } from "./http/errors.js";
-import { DuplicateResourceError, NotFoundError } from "./store/errors.js";
+import { ConflictError, DuplicateResourceError, NotFoundError } from "./store/errors.js";
 import type { FetchLike } from "./hosts/verify.js";
 import {
   ProductTelemetryClient,
@@ -101,21 +103,23 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
 
   registerAccountRoutes(app, { store, principalFor });
   registerWorkspaceRoutes(app, { store, principalFor });
+  registerOrganizationRoutes(app, { config, store, principalFor, fetchImpl });
   app.addContentTypeParser(["application/octet-stream"], { parseAs: "buffer" }, (_request, body, done) => {
     done(null, body);
   });
 
-  registerHostRoutes(app, { config, store, principalFor, fetchImpl, tokens });
-  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl, tokens });
-  registerNexusPairingRoutes(app, { config, store, principalFor, fetchImpl, tokens });
-  registerNexusEnrollmentRoutes(app, { config, store, principalFor, fetchImpl, tokens });
-  registerDeploymentRoutes(app, { store, principalFor });
-  registerEntitlementRoutes(app, { config, store, principalFor });
-  registerUsageRoutes(app, { store, principalFor });
   const billing =
     options.billingClient === undefined
       ? createCloudBillingClient(config)
       : options.billingClient;
+  registerHostRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
+  registerHostProxyRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
+  registerNexusPairingRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
+  registerNexusEnrollmentRoutes(app, { config, store, principalFor, fetchImpl, tokens, billing });
+  registerDeploymentRoutes(app, { store, principalFor });
+  registerEntitlementRoutes(app, { config, store, principalFor, billing });
+  registerPairedEntitlementRoutes(app, { config, store, tokens, billing });
+  registerUsageRoutes(app, { store, principalFor });
   registerBillingRoutes(app, { config, store, principalFor, billing });
   registerInferenceRoutes(app, { config, store, principalFor, fetchImpl, billing });
   registerSearchRoutes(app, { config, store, fetchImpl, billing });
@@ -149,6 +153,9 @@ export async function buildCloudApp(options: BuildCloudAppOptions): Promise<Fast
     }
     if (error instanceof DuplicateResourceError) {
       return reply.code(409).send({ error: { code: "DUPLICATE_RESOURCE", message: error.message } });
+    }
+    if (error instanceof ConflictError) {
+      return reply.code(409).send({ error: { code: error.code, message: error.message } });
     }
     if (error instanceof NotFoundError) {
       return reply.code(404).send({ error: { code: "NOT_FOUND", message: error.message } });

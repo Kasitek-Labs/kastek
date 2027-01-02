@@ -8,6 +8,10 @@ import { createId } from '@paralleldrive/cuid2';
 import bcrypt from 'bcryptjs';
 import { bad, unauthorized, TenantError } from '../error.js';
 import * as middleware from '../middleware.js';
+import {
+  agencySeatSyncEnabled,
+  agencyStaffSeatAccessSql,
+} from '../capabilities/seat-sync.js';
 export interface TenantUserPayload {
   id: string;
   workspaceId: string;
@@ -16,6 +20,7 @@ export interface TenantUserPayload {
   name: string | null;
   roles: string[];
   agencyPartner: boolean;
+  partnerId: string | null;
 }
 export const newToken = () => randomBytes(48).toString('base64url');
 export function cookieOptions(
@@ -140,9 +145,14 @@ export async function authenticateTenantUser(
     request,
     context,
   );
+  const seatAccess = agencyStaffSeatAccessSql(
+    agencySeatSyncEnabled(context),
+    'u.workspace_id',
+    'u.id',
+  );
   const user = (
     await context.pool.query(
-      'SELECT id,workspace_id,email,password_hash,name,status FROM tenant_users WHERE workspace_id=$1 AND lower(email)=lower($2) LIMIT 1',
+      `SELECT u.id,u.workspace_id,u.email,u.password_hash,u.name,u.status FROM tenant_users u WHERE u.workspace_id=$1 AND lower(u.email)=lower($2) AND ${seatAccess} LIMIT 1`,
       [workspace.workspace_id, email],
     )
   ).rows[0];
@@ -175,6 +185,7 @@ export async function authenticateTenantUser(
       name: user.name,
       roles: await tenantRoles(context.pool, user.id),
       agencyPartner: false,
+      partnerId: null,
     },
     token,
   ];
@@ -190,6 +201,7 @@ export function sessionPayload(
     name: session.name,
     roles: session.roles,
     agencyPartner: session.agency_partner,
+    partnerId: session.partner_id ?? null,
   };
 }
 export function loginInput(body: unknown): { email: string; password: string } {

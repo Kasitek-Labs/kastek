@@ -1,11 +1,20 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type {
   BillingCheckoutResult,
   BillingCheckoutVerification,
+  BillingCountAdmissionResult,
+  BillingCountCommitResult,
+  BillingCountReleaseResult,
   BillingEntitlementSnapshot,
+  BillingInvoicePdf,
+  BillingInvoiceResendResult,
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingProduct,
+  BillingSeatAdmissionInput,
+  BillingSeatAdmissionResult,
+  BillingSeatReleaseInput,
+  BillingSeatReleaseResult,
 } from "@kasitek-labs/contracts";
 import {
   BILLING_AUTHORITY_HEADER,
@@ -34,7 +43,11 @@ export function billingServiceConfig(
   const url = env.BILLING_SERVICE_URL?.trim().replace(/\/+$/, "");
   const secret = env.BILLING_SERVICE_SECRET?.trim();
   const snapshotSecret = env.BILLING_SNAPSHOT_SECRET?.trim();
-  if (!url || !secret || !snapshotSecret) return null;
+  if (!url && !secret && !snapshotSecret) return null;
+  if (!url || !secret || !snapshotSecret)
+    throw new Error(
+      "BILLING_SERVICE_URL, BILLING_SERVICE_SECRET and BILLING_SNAPSHOT_SECRET must be set together",
+    );
   if (Buffer.byteLength(secret) < 32 || Buffer.byteLength(snapshotSecret) < 32)
     throw new Error("Billing service secrets require at least 32 bytes");
   return {
@@ -91,7 +104,7 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 export async function ensureBillingAccount(
-  pool: Pool,
+  pool: Pool | PoolClient,
   config: BillingServiceConfig,
   orgId: string,
   product: BillingProduct = "growth",
@@ -129,6 +142,7 @@ export async function ensureBillingAccount(
       billingEmail: email,
       ownerIssuer: org.rows[0].issuer,
       ownerSubject: org.rows[0].subject,
+      payerOrganizationId: orgId,
     },
   );
   const result = await json<{
@@ -144,7 +158,7 @@ function snapshotCacheKey(product: BillingProduct, orgId: string): string {
 }
 
 export async function getBillingSnapshot(
-  pool: Pool,
+  pool: Pool | PoolClient,
   config: BillingServiceConfig,
   orgId: string,
   force = false,
@@ -356,6 +370,55 @@ export async function serviceInvoices(
   ).invoices;
 }
 
+export async function serviceInvoice(
+  config: BillingServiceConfig,
+  orgId: string,
+  invoiceId: string,
+): Promise<BillingInvoiceSummary> {
+  return (
+    await json<{ invoice: BillingInvoiceSummary }>(
+      await request(
+        config,
+        "growth",
+        "GET",
+        `/internal/invoices/${encodeURIComponent(invoiceId)}?product=growth&tenantId=${encodeURIComponent(orgId)}`,
+      ),
+    )
+  ).invoice;
+}
+
+export async function serviceInvoicePdf(
+  config: BillingServiceConfig,
+  orgId: string,
+  invoiceId: string,
+): Promise<BillingInvoicePdf> {
+  return json<BillingInvoicePdf>(
+    await request(
+      config,
+      "growth",
+      "GET",
+      `/internal/invoices/${encodeURIComponent(invoiceId)}/pdf?product=growth&tenantId=${encodeURIComponent(orgId)}`,
+    ),
+  );
+}
+
+export async function resendServiceInvoice(
+  config: BillingServiceConfig,
+  orgId: string,
+  invoiceId: string,
+  idempotencyKey: string,
+): Promise<BillingInvoiceResendResult> {
+  return json<BillingInvoiceResendResult>(
+    await request(
+      config,
+      "growth",
+      "POST",
+      `/internal/invoices/${encodeURIComponent(invoiceId)}/resend`,
+      { product: "growth", tenantId: orgId, idempotencyKey },
+    ),
+  );
+}
+
 export async function serviceCredits(
   config: BillingServiceConfig,
   orgId: string,
@@ -410,6 +473,80 @@ export async function recordServiceUsage(
   );
 }
 
+export async function reserveServiceCount(
+  config: BillingServiceConfig,
+  input: {
+    orgId: string;
+    meterKey: string;
+    quantity: string;
+    workspaceId?: string | null;
+    reference?: string | null;
+    idempotencyKey: string;
+    usageIdempotencyKey?: string;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<BillingCountAdmissionResult> {
+  return json<BillingCountAdmissionResult>(
+    await request(config, "growth", "POST", "/internal/counts/reserve", {
+      product: "growth",
+      tenantId: input.orgId,
+      meterKey: input.meterKey,
+      quantity: input.quantity,
+      workspaceId: input.workspaceId ?? input.orgId,
+      reference: input.reference ?? null,
+      idempotencyKey: input.idempotencyKey,
+      usageIdempotencyKey: input.usageIdempotencyKey,
+      metadata: input.metadata,
+    }),
+  );
+}
+
+export async function commitServiceCount(
+  config: BillingServiceConfig,
+  input: {
+    orgId: string;
+    meterKey: string;
+    quantity: string;
+    idempotencyKey: string;
+    workspaceId?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<BillingCountCommitResult> {
+  return json<BillingCountCommitResult>(
+    await request(config, "growth", "POST", "/internal/counts/commit", {
+      product: "growth",
+      tenantId: input.orgId,
+      meterKey: input.meterKey,
+      quantity: input.quantity,
+      workspaceId: input.workspaceId ?? input.orgId,
+      idempotencyKey: input.idempotencyKey,
+      metadata: input.metadata,
+    }),
+  );
+}
+
+export async function releaseServiceCount(
+  config: BillingServiceConfig,
+  input: {
+    orgId: string;
+    meterKey: string;
+    idempotencyKey: string;
+    workspaceId?: string | null;
+    reason?: string | null;
+  },
+): Promise<BillingCountReleaseResult> {
+  return json<BillingCountReleaseResult>(
+    await request(config, "growth", "POST", "/internal/counts/release", {
+      product: "growth",
+      tenantId: input.orgId,
+      meterKey: input.meterKey,
+      workspaceId: input.workspaceId ?? input.orgId,
+      idempotencyKey: input.idempotencyKey,
+      reason: input.reason ?? null,
+    }),
+  );
+}
+
 export async function serviceCreditPacks(
   config: BillingServiceConfig,
   currency?: string,
@@ -444,6 +581,43 @@ export async function createServiceCreditPackCheckout(
       returnUrl: input.returnUrl,
     }),
   );
+}
+
+export async function admitServiceSeat(
+  pool: Pool | PoolClient,
+  config: BillingServiceConfig,
+  orgId: string,
+  input: Omit<BillingSeatAdmissionInput, "tenantId">,
+): Promise<BillingSeatAdmissionResult> {
+  const body = {
+    ...input,
+    product: "growth",
+    tenantId: orgId,
+  };
+  let response = await request(config, "growth", "POST", "/internal/seats/admit", body);
+  if (response.status === 404) {
+    await ensureBillingAccount(pool, config, orgId, "growth");
+    response = await request(config, "growth", "POST", "/internal/seats/admit", body);
+  }
+  const result = await json<BillingSeatAdmissionResult>(response);
+  snapshots.delete(snapshotCacheKey("growth", orgId));
+  return result;
+}
+
+export async function releaseServiceSeat(
+  config: BillingServiceConfig,
+  orgId: string,
+  input: Omit<BillingSeatReleaseInput, "tenantId">,
+): Promise<BillingSeatReleaseResult | null> {
+  const response = await request(config, "growth", "POST", "/internal/seats/release", {
+    ...input,
+    product: "growth",
+    tenantId: orgId,
+  });
+  if (response.status === 404) return null;
+  const result = await json<BillingSeatReleaseResult>(response);
+  snapshots.delete(snapshotCacheKey("growth", orgId));
+  return result;
 }
 
 export async function serviceActivations(

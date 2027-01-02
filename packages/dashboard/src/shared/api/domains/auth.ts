@@ -44,6 +44,7 @@ export type TenantUserDto = {
   name?: string | null;
   roles: string[];
   agencyPartner: boolean;
+  partnerId?: string | null;
 };
 
 export type ClientUserDto = {

@@ -26,6 +26,11 @@ import {
   isPaidPlanSnapshot,
   loadWorkspaceBilling,
 } from "../billing/service.js";
+import {
+  releaseStoredSettlementIntent,
+  settleStoredSettlementIntent,
+  type SettlementIntentRecord,
+} from "../billing/settlement.js";
 import type {
   InferenceAdmissionResult,
   InferenceFinalizationInput,
@@ -34,6 +39,10 @@ import type {
   InferencePolicyRecord,
 } from "./types.js";
 import { authenticateInferenceGrant } from "./grant-auth.js";
+import {
+  createWorkspaceInferenceGrant,
+  publicInferenceGrant,
+} from "./grants.js";
 import { managedInferenceConstraints } from "./constraints.js";
 import {
   catalogPricingConfig,
@@ -52,7 +61,6 @@ import {
   estimateResponseOutputChars,
   estimateTokens,
   extractActualModel,
-  generateInferenceGrantToken,
   mapUpstreamStatus,
   parseUpstreamCostUsd,
   parseUpstreamUsage,
@@ -98,27 +106,6 @@ export function effectivePolicyView(
       requestsPerMinute: effective.requestsPerMinute,
       maxConcurrent: effective.maxConcurrent,
     },
-  };
-}
-
-function grantStatus(grant: InferenceGrantRecord, now = Date.now()): CloudInferenceGrant["status"] {
-  if (grant.revokedAt) return "revoked";
-  if (Date.parse(grant.expiresAt) <= now) return "expired";
-  return "active";
-}
-
-export function publicInferenceGrant(grant: InferenceGrantRecord, now = Date.now()): CloudInferenceGrant {
-  return {
-    id: grant.id,
-    workspaceId: grant.workspaceId,
-    label: grant.label,
-    tokenPrefix: grant.tokenPrefix,
-    scope: grant.scope,
-    status: grantStatus(grant, now),
-    createdAt: grant.createdAt,
-    expiresAt: grant.expiresAt,
-    lastUsedAt: grant.lastUsedAt,
-    revokedAt: grant.revokedAt,
   };
 }
 
@@ -224,6 +211,10 @@ async function buildStatus(
     grants: grants.map((grant) => publicInferenceGrant(grant, now.getTime())),
     lastRequest: recent[0] ?? null,
     error,
+    search: {
+      configured: Boolean(config.search.enabled && config.search.provider && config.search.apiKey),
+      endpoint: `${config.inference.publicUrl}/v1/search`,
+    },
     ...(billing ? { billing } : {}),
   };
 }
@@ -274,7 +265,7 @@ export function registerInferenceRoutes(
     let snapshot = null;
     if (billing) {
       try {
-        snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId);
+        snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId, { config });
       } catch {
         snapshot = null;
       }
@@ -329,7 +320,9 @@ export function registerInferenceRoutes(
     let billingStatus: CloudInferenceBillingStatus | undefined;
     if (billing) {
       try {
-        const snapshot = await billing.snapshot(workspaceId);
+        const snapshot = config.core
+          ? await loadWorkspaceBilling(store, billing, workspaceId, { config })
+          : await billing.snapshot(workspaceId);
         billingStatus = {
           configured: true,
           linked: true,
@@ -366,39 +359,18 @@ export function registerInferenceRoutes(
       const workspace = await requireWorkspace(store, account.id, workspaceId);
       requireWorkspaceManager(workspace.role);
       const input = createGrantSchema.parse(request.body ?? {});
-      const now = new Date();
-      const existing = await store.listInferenceGrants(workspaceId);
-      const activeCount = existing.filter((grant) => grantStatus(grant, now.getTime()) === "active").length;
-      if (activeCount >= inferenceConfig.maxGrantsPerWorkspace) {
-        throw new CloudHttpError(
-          409,
-          "GRANT_LIMIT_REACHED",
-          `at most ${inferenceConfig.maxGrantsPerWorkspace} active inference grants are allowed per workspace`,
-        );
-      }
-      const ttlDays = Math.min(input.expiresInDays ?? inferenceConfig.grantTtlDays, inferenceConfig.grantTtlDays);
-      const expiresAt = new Date(now.getTime() + ttlDays * 86_400_000).toISOString();
       const label = input.label ?? "Nexus inference";
-      const generated = generateInferenceGrantToken();
-      const grant = await store.createInferenceGrant({
-        workspaceId,
-        label,
-        tokenHash: generated.tokenHash,
-        tokenPrefix: generated.tokenPrefix,
-        createdByAccountId: account.id,
-        expiresAt,
-      });
-      await store.recordAudit({
+      const created = await createWorkspaceInferenceGrant({
+        store,
+        config,
         workspaceId,
         accountId: account.id,
-        action: "inference.grant.create",
-        targetType: "inference_grant",
-        targetId: grant.id,
-        metadata: { label, tokenPrefix: grant.tokenPrefix, expiresAt },
+        label,
+        ...(input.expiresInDays !== undefined ? { expiresInDays: input.expiresInDays } : {}),
       });
       reply.header("cache-control", "no-store");
       reply.code(201);
-      return { grant: publicInferenceGrant(grant, now.getTime()), token: generated.token };
+      return { grant: publicInferenceGrant(created.grant), token: created.token };
     },
   );
 
@@ -554,52 +526,88 @@ export function registerInferenceRoutes(
         reservedMicroUsd: string;
         model: CatalogModel;
       } | null = null;
+      let settlementRecord: SettlementIntentRecord | null = null;
       let billingFinalized = false;
+      const settlementLog = {
+        error: (fields: Record<string, unknown>, message?: string) =>
+          request.log.error({ requestId, ...fields }, message),
+      };
       const settleBilling = async (
         actualMicroUsd: number,
         detail: Record<string, unknown>,
       ): Promise<void> => {
-        if (!billing || !billingReservation || billingFinalized) return;
+        if (!billing || !billingReservation || !settlementRecord || billingFinalized) return;
         billingFinalized = true;
+        const metadata = {
+          model: billingReservation.model.id,
+          tier: billingReservation.model.tier,
+          ...detail,
+        };
+        let pendingRecord: SettlementIntentRecord | null = null;
         try {
-          await billing.settleCreditReservation(billingReservation.reservationId, {
-            tenantId: billingReservation.tenantId,
+          pendingRecord = await store.markSettlementPending({
+            workspaceId: grant.workspaceId,
+            reference: requestId,
             actualMicroUsd: actualMicroUsd.toString(),
             meterKey: "agent_ai_cost",
-            reference: requestId,
-            metadata: {
-              model: billingReservation.model.id,
-              tier: billingReservation.model.tier,
-              ...detail,
-            },
+            usage: { ...detail },
+            metadata,
           });
         } catch (error) {
           request.log.error(
             {
               requestId,
-              message: error instanceof Error ? error.message.slice(0, 200) : "settlement failed",
+              message: error instanceof Error ? error.message.slice(0, 200) : "intent persist failed",
             },
-            "inference credit settlement failed",
+            "inference settlement intent could not be persisted",
           );
         }
+        const record: SettlementIntentRecord =
+          pendingRecord ?? {
+            ...settlementRecord,
+            actualMicroUsd: actualMicroUsd.toString(),
+            meterKey: "agent_ai_cost",
+            usage: { ...detail },
+            metadata: { ...settlementRecord.metadata, ...metadata },
+          };
+        await settleStoredSettlementIntent({
+          store,
+          billing,
+          record,
+          log: settlementLog,
+        });
       };
       const releaseBilling = async (reason: string): Promise<void> => {
-        if (!billing || !billingReservation || billingFinalized) return;
+        if (!billing || !billingReservation || !settlementRecord || billingFinalized) return;
         billingFinalized = true;
+        let pendingRecord: SettlementIntentRecord | null = null;
         try {
-          await billing.releaseCreditReservation(billingReservation.reservationId, {
-            tenantId: billingReservation.tenantId,
+          pendingRecord = await store.markSettlementReleasePending({
+            workspaceId: grant.workspaceId,
+            reference: requestId,
             reason,
           });
         } catch (error) {
           request.log.error(
             {
               requestId,
-              message: error instanceof Error ? error.message.slice(0, 200) : "release failed",
+              message: error instanceof Error ? error.message.slice(0, 200) : "intent persist failed",
             },
-            "inference credit release failed",
+            "inference release intent could not be persisted",
           );
         }
+        const record: SettlementIntentRecord =
+          pendingRecord ?? {
+            ...settlementRecord,
+            status: "release_pending",
+            releaseReason: reason,
+          };
+        await releaseStoredSettlementIntent({
+          store,
+          billing,
+          record,
+          log: settlementLog,
+        });
       };
 
       if (model.tier === "free") {
@@ -627,7 +635,7 @@ export function registerInferenceRoutes(
             "Managed paid inference is not configured: CLOUD_INFERENCE_PAID_OPENROUTER_API_KEY is missing",
           );
         }
-        const snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId);
+        const snapshot = await loadWorkspaceBilling(store, billing, grant.workspaceId, { config });
         if (model.tier === "paid" && !isPaidPlanSnapshot(snapshot)) {
           throw new CloudHttpError(402, "PLAN_REQUIRED", "Upgrade to a paid plan to use this model", {
             details: { model: model.id, tier: "paid", requiredPlan: "kasitek-starter" },
@@ -650,6 +658,7 @@ export function registerInferenceRoutes(
         try {
           reservation = await billing.reserveCredits({
             tenantId: grant.workspaceId,
+            workspaceId: grant.workspaceId,
             amountMicroUsd: reservationMicroUsd.toString(),
             reference: requestId,
             idempotencyKey: `inference:${requestId}`,
@@ -681,6 +690,46 @@ export function registerInferenceRoutes(
           reservedMicroUsd: reservation.reservedMicroUsd,
           model,
         };
+        try {
+          settlementRecord = await store.createSettlementIntent({
+            workspaceId: grant.workspaceId,
+            kind: "inference",
+            reference: requestId,
+            reservationId: reservation.reservationId,
+            reservedMicroUsd: reservation.reservedMicroUsd,
+            pricingBasis: {
+              version: "nexus-inference-v1",
+              meterKey: "agent_ai_cost",
+              markupBps: inferenceConfig.markupBps,
+              model: model.id,
+              tier: model.tier,
+              inputMicroUsdPerMillion: model.inputMicroUsdPerMillion,
+              outputMicroUsdPerMillion: model.outputMicroUsdPerMillion,
+            },
+            metadata: {
+              model: model.id,
+              tier: model.tier,
+              requestId,
+              estimatedInputTokens: prepared.estimatedInputTokens,
+              maxOutputTokens: effectiveMaxOutputTokens,
+            },
+          });
+        } catch (error) {
+          await billing
+            .releaseCreditReservation(reservation.reservationId, {
+              tenantId: grant.workspaceId,
+              reason: "settlement_intent_unavailable",
+            })
+            .catch(() => undefined);
+          request.log.error(
+            {
+              requestId,
+              message: error instanceof Error ? error.message.slice(0, 200) : "intent create failed",
+            },
+            "inference settlement intent could not be created",
+          );
+          throw new CloudHttpError(503, "ACCOUNTING_UNAVAILABLE", "Inference usage could not be recorded");
+        }
         upstreamApiKey = paidApiKey;
       }
 

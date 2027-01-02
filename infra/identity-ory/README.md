@@ -49,6 +49,13 @@ bridge and UI are HTTPS, and the Kratos cookies are host-scoped to `localhost`,
 so the browser sends them across ports. Production puts TLS at Railway and sets
 the issuer to `https://auth.kasitek.co.za`.
 
+Local Hydra enables CORS for the Console origins (`http://127.0.0.1:5180` and
+`http://localhost:5180`) in `hydra/hydra.yml`, so the Console browser can fetch
+OIDC discovery and exchange authorization codes at the token endpoint. The
+production Hydra template similarly allows the Console production origin
+(`https://console.kasitek.co.za`); keep the Caddyfile forwarding Hydra's
+discovery and OAuth endpoints unchanged so those headers reach the browser.
+
 The local configuration uses development secrets and self-signed HTTPS on
 `localhost`. Production sets `DSN`, `SECRETS_COOKIE`, `SECRETS_CIPHER`,
 `SERVE_PUBLIC_BASE_URL`, `SERVE_ADMIN_BASE_URL` and TLS through environment
@@ -101,7 +108,17 @@ Local Hydra in this image ignores `serve.tls`, so `dev/tls-proxy.mjs` terminates
 `token_endpoint_auth_method: none` with PKCE S256, redirect URI
 `https://console.kasitek.co.za/callback` and post-logout redirect URI
 `https://console.kasitek.co.za`. Its production definition is in
-`hydra/clients.production.json`; never set a client secret for it.
+`hydra/clients.production.json`; never set a client secret for it. Local
+development uses `http://127.0.0.1:5180/callback` and `http://localhost:5180/callback`
+with post-logout `http://127.0.0.1:5180` and `http://localhost:5180`.
+
+Both Console client definitions register Core's backchannel logout endpoint with
+`backchannel_logout_session_required: true`: local uses
+`http://host.docker.internal:4000/api/auth/backchannel-logout` so Hydra in Docker can reach
+Growth Core on the host port 4000, and production uses
+`https://api.kasitek.co.za/api/auth/backchannel-logout`. Run `node register-clients.mjs`
+again after changing client definitions so existing Hydra clients receive the new fields.
+Local backchannel logout delivery requires Growth Core to be running on host port 4000.
 
 `spectra` uses `SPECTRA_ORY_CLIENT_ID=spectra` and a dedicated
 `SPECTRA_ORY_CLIENT_SECRET` (`HYDRA_CLIENT_SECRET_SPECTRA` when registering).

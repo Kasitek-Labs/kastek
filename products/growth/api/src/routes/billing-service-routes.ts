@@ -3,7 +3,10 @@ import type { CoreContext } from "../context.js";
 import { extractUser, resolveActiveOrgId } from "../identity/session.js";
 import { requireAdmin, requireMember } from "../services/orgs.js";
 import * as billing from "../services/billing.js";
+import { getConsoleBillingSummary } from "../services/billing.js";
+import { serviceSubscriptionManageLink } from "../services/console-billing.js";
 import { ApiError } from "../error.js";
+import { proxyAgencyPartnerBilling } from "../services/agency-console-bridge.js";
 import {
   billingAccountCurrency,
   billingPlan,
@@ -15,10 +18,14 @@ import {
   deleteServiceSpendCap,
   getBillingSnapshot,
   reactivateServiceSubscription,
+  resendServiceInvoice,
   scheduleServiceDowngrade,
   serviceActivations,
   serviceCreditPacks,
   serviceCredits,
+  serviceInvoice,
+  serviceInvoicePdf,
+  serviceInvoices,
   serviceSpendCaps,
   serviceTrialEligibility,
   serviceUsage,
@@ -71,6 +78,7 @@ function publicPlan(plan: Awaited<ReturnType<typeof billingPlans>>[number]) {
         unit: item.unit,
         displayGroup: item.displayGroup,
         displayOrder: item.displayOrder,
+        available: item.implementationStatus === "implemented",
       })),
   };
 }
@@ -80,6 +88,15 @@ export function registerBillingServiceRoutes(
   context: CoreContext,
   service: BillingServiceConfig,
 ): void {
+  app.addHook("preHandler", async (request, reply) => {
+    const path = request.url.split("?")[0] ?? "";
+    if (!path.startsWith("/api/billing/")) return;
+    const raw = request.headers["x-kasitek-org-id"];
+    const orgId = (Array.isArray(raw) ? raw[0] : raw)?.trim();
+    if (!orgId?.startsWith("agency_partner:")) return;
+    await proxyAgencyPartnerBilling(request, reply, context, orgId);
+  });
+
   async function access(request: FastifyRequest) {
     const user = await extractUser(request, context);
     const org = await resolveActiveOrgId(request, context, user.id);
@@ -87,9 +104,53 @@ export function registerBillingServiceRoutes(
     return { user, org };
   }
 
+  async function accessAdmin(request: FastifyRequest) {
+    const user = await extractUser(request, context);
+    const org = await resolveActiveOrgId(request, context, user.id);
+    await requireAdmin(context.pool, org, user.id);
+    return { user, org };
+  }
+
+  function returnUrl(value: unknown, fallback: string): string {
+    if (value === undefined || value === null) return fallback;
+    if (typeof value !== "string" || !value.trim() || value.length > 2048)
+      throw new ApiError(400, "bad_request", "Return URL is invalid");
+    let parsed: URL;
+    try {
+      parsed = new URL(value.trim());
+    } catch {
+      throw new ApiError(400, "bad_request", "Return URL is invalid");
+    }
+    if (
+      !["http:", "https:"].includes(parsed.protocol) ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password
+    )
+      throw new ApiError(400, "bad_request", "Return URL is invalid");
+    const allowedOrigins = new Set<string>([new URL(context.config.frontendUrl).origin]);
+    if (context.config.consoleFrontendUrl)
+      allowedOrigins.add(new URL(context.config.consoleFrontendUrl).origin);
+    const local = ["development", "dev", "local", "test"].includes(
+      context.config.environment.toLowerCase(),
+    );
+    const loopback =
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "::1" ||
+      parsed.hostname.startsWith("127.");
+    if (!allowedOrigins.has(parsed.origin) && !(local && loopback))
+      throw new ApiError(400, "bad_request", "Return URL origin is not allowed");
+    return parsed.toString();
+  }
+
   app.get("/api/billing/summary", async (request) => {
     const { org } = await access(request);
     return billing.getBillingSummary(context.pool, org);
+  });
+
+  app.get("/api/billing/console-summary", async (request) => {
+    const { org } = await access(request);
+    return getConsoleBillingSummary(context.pool, org);
   });
 
   app.get("/api/billing/usage", async (request) => {
@@ -216,10 +277,12 @@ export function registerBillingServiceRoutes(
         }))
       : [];
     return {
+      credits: credits.credits ?? null,
       account: {
         orgId: org,
         balance: numberValue(snapshot.credits.balance),
         reservedBalance: numberValue(snapshot.credits.reserved),
+        frozenBalance: numberValue(snapshot.credits.frozen),
         availableBalance: numberValue(snapshot.credits.available),
         grants,
         ledger,
@@ -271,9 +334,9 @@ export function registerBillingServiceRoutes(
   });
 
   app.post("/api/billing/checkout", async (request) => {
-    const { user, org } = await access(request);
+    const { user, org } = await accessAdmin(request);
     const body = request.body as
-      | { planKey?: unknown; idempotencyKey?: unknown }
+      | { planKey?: unknown; idempotencyKey?: unknown; returnUrl?: unknown }
       | null;
     if (
       typeof body?.planKey !== "string" ||
@@ -295,7 +358,10 @@ export function registerBillingServiceRoutes(
       planKey: body.planKey,
       email: user.email,
       idempotencyKey: body.idempotencyKey,
-      returnUrl: `${context.config.frontendUrl.replace(/\/+$/, "")}/billing?payment=complete`,
+      returnUrl: returnUrl(
+        body.returnUrl,
+        `${context.config.frontendUrl.replace(/\/+$/, "")}/billing?payment=complete`,
+      ),
     });
     return {
       authorizationUrl: result.authorizationUrl,
@@ -306,7 +372,7 @@ export function registerBillingServiceRoutes(
   });
 
   app.post("/api/billing/checkout/:reference/verify", async (request) => {
-    const { org } = await access(request);
+    const { org } = await accessAdmin(request);
     const result = await verifyServiceCheckout(
       service,
       org,
@@ -353,7 +419,7 @@ export function registerBillingServiceRoutes(
       packKey: body.packKey,
       email: user.email,
       idempotencyKey: body.idempotencyKey,
-      returnUrl: typeof body.returnUrl === "string" && body.returnUrl.trim() ? body.returnUrl : defaultReturn,
+      returnUrl: returnUrl(body.returnUrl, defaultReturn),
     });
     return {
       authorizationUrl: result.authorizationUrl,
@@ -420,8 +486,14 @@ export function registerBillingServiceRoutes(
     return cancelServiceScheduledDowngrade(service, org, id);
   });
 
+  app.post("/api/billing/subscriptions/:id/manage-link", async (request) => {
+    const { org } = await accessAdmin(request);
+    const { id } = request.params as { id: string };
+    return serviceSubscriptionManageLink(service, org, id);
+  });
+
   app.post("/api/billing/subscriptions/:id/:action", async (request) => {
-    const { org } = await access(request);
+    const { org } = await accessAdmin(request);
     const { id, action } = request.params as { id: string; action: string };
     if (action === "cancel") {
       const result = await cancelServiceSubscription(service, org, id);
@@ -435,5 +507,52 @@ export function registerBillingServiceRoutes(
       return { updated: true, cancelAtPeriodEnd: false };
     }
     throw new ApiError(400, "bad_request", "Unsupported subscription action");
+  });
+
+  app.get("/api/billing/invoices/:id", async (request) => {
+    const { org } = await access(request);
+    const invoiceId = (request.params as { id: string }).id?.trim();
+    if (!invoiceId || invoiceId.length > 120)
+      throw new ApiError(400, "bad_request", "Invoice id is invalid");
+    return { invoice: await serviceInvoice(service, org, invoiceId) };
+  });
+
+  app.get("/api/billing/invoices/:id/pdf", async (request, reply) => {
+    const { org } = await access(request);
+    const invoiceId = (request.params as { id: string }).id?.trim();
+    if (!invoiceId || invoiceId.length > 120)
+      throw new ApiError(400, "bad_request", "Invoice id is invalid");
+    const file = await serviceInvoicePdf(service, org, invoiceId);
+    const filename = file.filename.replace(/[^A-Za-z0-9._-]+/g, "_");
+    return reply
+      .header("content-type", "application/pdf")
+      .header("content-disposition", `attachment; filename="${filename}"`)
+      .header("cache-control", "no-store")
+      .send(Buffer.from(file.base64, "base64"));
+  });
+
+  app.post("/api/billing/invoices/:id/resend", async (request) => {
+    const { user, org } = await access(request);
+    await requireAdmin(context.pool, org, user.id);
+    const invoiceId = (request.params as { id: string }).id?.trim();
+    if (!invoiceId || invoiceId.length > 120)
+      throw new ApiError(400, "bad_request", "Invoice id is invalid");
+    const body = request.body as { idempotencyKey?: unknown } | null;
+    if (
+      typeof body?.idempotencyKey !== "string" ||
+      !body.idempotencyKey.trim() ||
+      body.idempotencyKey.length > 200
+    )
+      throw new ApiError(
+        400,
+        "bad_request",
+        "Resend idempotency key is required",
+      );
+    return resendServiceInvoice(
+      service,
+      org,
+      invoiceId,
+      body.idempotencyKey.trim(),
+    );
   });
 }

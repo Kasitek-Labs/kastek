@@ -1,5 +1,5 @@
 import { createId } from "@paralleldrive/cuid2";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { ApiError } from "../../error.js";
 import {
   decryptSocialSecret,
@@ -228,6 +228,58 @@ export async function connectManualConnection(
     options,
   );
 }
+async function whatsappCapacityBinding(
+  tx: PoolClient,
+  orgId: string,
+  phoneId: string,
+): Promise<{ excludeIds: string[]; reconnectConnectionId: string | null }> {
+  const existing = (
+    await tx.query<{
+      orgId: string | null;
+      id: string;
+      ext_id: string | null;
+      ext_status: string | null;
+    }>(
+      `SELECT connection."orgId", connection.id, external.id AS ext_id,
+              external.status::text AS ext_status
+         FROM "WhatsappConnection" connection
+         LEFT JOIN "ExternalConnection" external
+           ON external."orgId"=connection."orgId"
+          AND external."sourceType"='WHATSAPP'
+          AND external."sourceId"=connection.id
+        WHERE connection."phoneNumberId"=$1
+        LIMIT 1`,
+      [phoneId],
+    )
+  ).rows[0];
+  if (existing?.orgId != null && existing.orgId !== orgId)
+    throw new ApiError(
+      409,
+      "conflict",
+      "This WhatsApp number is already connected to another account",
+    );
+  const existingHere = existing?.orgId === orgId;
+  const extId = existingHere ? (existing?.ext_id ?? null) : null;
+  return {
+    excludeIds: extId ? [extId] : [],
+    reconnectConnectionId:
+      extId && existing?.ext_status === "CONNECTED" ? extId : null,
+  };
+}
+async function reserveWhatsappConnectionCapacity(
+  pool: Pool,
+  orgId: string,
+  phoneId: string,
+): Promise<projection.ConnectionCapacityAdmission> {
+  return projection.beginConnectionCapacityAdmission(
+    pool,
+    orgId,
+    async (tx) => ({
+      additional: 1,
+      ...(await whatsappCapacityBinding(tx, orgId, phoneId)),
+    }),
+  );
+}
 async function connectConnection(
   pool: Pool,
   userId: string,
@@ -238,82 +290,107 @@ async function connectConnection(
   displayNumber: string | null,
   authMethod: string,
   options: ProviderOptions,
+  requestedAdmission?: projection.ConnectionCapacityAdmission,
 ) {
   if (!wabaId.trim() || !phoneId.trim() || !token.trim())
     throw bad("WABA ID, phone number ID, and access token are required");
-  const phone = await fetchPhone(token, phoneId, options);
-  const permissions = await inspectedPermissions(token, authMethod, options);
-  const owner = (await pool.query(SQL.connect_connection[0], [phoneId])).rows[0]
-    ?.orgId;
-  if (owner != null && owner !== orgId)
-    throw new ApiError(
-      409,
-      "conflict",
-      "This WhatsApp number is already connected to another account",
-    );
-  await pool.query(SQL.connect_connection[1], [
-    createId(),
-    userId,
-    orgId,
-    phoneId,
-    label(phone, displayNumber),
-    encryptSocialSecret(options.config, token),
-    wabaId.trim(),
-    authMethod,
-    mapQualityRating(phone.quality_rating),
-    estimateDailyLimit(phone.messaging_limit_tier) ?? defaultLimit(options),
-    verified(phone),
-    permissions,
-  ]);
-  const connection = (
-    await pool.query<WhatsappConnectionRow>(
-      `${selectConnectionSql} WHERE "orgId"=$1 AND "phoneNumberId"=$2 LIMIT 1`,
-      [orgId, phoneId],
-    )
-  ).rows[0];
-  if (!connection) throw internal("Database operation failed");
-  let webhookError: string | null = null;
+  const admission =
+    requestedAdmission === undefined
+      ? await reserveWhatsappConnectionCapacity(pool, orgId, phoneId)
+      : requestedAdmission;
+  let completed = false;
   try {
-    await subscribe(token, wabaId, options);
-  } catch (error) {
-    webhookError = errorMessage(error);
-  }
-  await projection.recordSourceHealth(
-    pool,
-    orgId,
-    "WHATSAPP",
-    connection.id,
-    webhookError === null,
-    webhookError === null ? "HEALTHY" : "FAILED",
-    webhookError,
-  );
-  let templateSync: unknown = { attempted: true, success: false };
-  try {
-    templateSync = await syncConnectionTemplates(
+    const owner = (await pool.query(SQL.connect_connection[0], [phoneId]))
+      .rows[0]?.orgId;
+    if (owner != null && owner !== orgId)
+      throw new ApiError(
+        409,
+        "conflict",
+        "This WhatsApp number is already connected to another account",
+      );
+    const phone = await fetchPhone(token, phoneId, options);
+    const permissions = await inspectedPermissions(token, authMethod, options);
+    const connection = await projection.withAdmittedConnectionMutation(
       pool,
-      userId,
       orgId,
-      connection.id,
-      options,
+      admission,
+      async (tx) => {
+        await tx.query(SQL.connect_connection[1], [
+          createId(),
+          userId,
+          orgId,
+          phoneId,
+          label(phone, displayNumber),
+          encryptSocialSecret(options.config, token),
+          wabaId.trim(),
+          authMethod,
+          mapQualityRating(phone.quality_rating),
+          estimateDailyLimit(phone.messaging_limit_tier) ??
+            defaultLimit(options),
+          verified(phone),
+          permissions,
+        ]);
+        const row = (
+          await tx.query<WhatsappConnectionRow>(
+            `${selectConnectionSql} WHERE "orgId"=$1 AND "phoneNumberId"=$2 LIMIT 1`,
+            [orgId, phoneId],
+          )
+        ).rows[0];
+        if (!row) throw internal("Database operation failed");
+        return row;
+      },
     );
-  } catch {
-    /* source best effort */
-  }
-  await pool.query(SQL.connect_connection[2], [
-    addWhatsappCapabilityChecks(
-      permissions ?? connection.provider_permissions,
+    completed = true;
+    let webhookError: string | null = null;
+    try {
+      await subscribe(token, wabaId, options);
+    } catch (error) {
+      webhookError = errorMessage(error);
+    }
+    await projection.recordSourceHealth(
+      pool,
+      orgId,
+      "WHATSAPP",
+      connection.id,
       webhookError === null,
-      true,
-    ),
-    connection.id,
-  ]);
-  return {
-    connection: publicConnection(connection),
-    externalConnectionId: `ext_${connection.id}`,
-    webhookSubscribed: webhookError === null,
-    webhookError,
-    templateSync,
-  };
+      webhookError === null ? "HEALTHY" : "FAILED",
+      webhookError,
+    );
+    let templateSync: unknown = { attempted: true, success: false };
+    try {
+      templateSync = await syncConnectionTemplates(
+        pool,
+        userId,
+        orgId,
+        connection.id,
+        options,
+      );
+    } catch {
+      /* source best effort */
+    }
+    await pool.query(SQL.connect_connection[2], [
+      addWhatsappCapabilityChecks(
+        permissions ?? connection.provider_permissions,
+        webhookError === null,
+        true,
+      ),
+      connection.id,
+    ]);
+    return {
+      connection: publicConnection(connection),
+      externalConnectionId: `ext_${connection.id}`,
+      webhookSubscribed: webhookError === null,
+      webhookError,
+      templateSync,
+    };
+  } finally {
+    if (!completed)
+      await projection.releaseConnectionCapacityAdmission(
+        pool,
+        orgId,
+        admission,
+      );
+  }
 }
 async function exchangeCode(
   code: string,
@@ -383,10 +460,15 @@ async function resolvePhone(
     throw bad(
       "No phone numbers found under the selected WhatsApp Business Account",
     );
-  return decodePhone(
-    phones.find((phone) => phone?.id === preferred) ?? phones[0],
-    "Failed to decode phone number",
-  );
+  if (preferred?.trim()) {
+    const selected = phones.find((phone) => phone?.id === preferred.trim());
+    if (!selected)
+      throw bad(
+        "Selected WhatsApp phone number was not found under the selected WhatsApp Business Account",
+      );
+    return decodePhone(selected, "Failed to decode phone number");
+  }
+  return decodePhone(phones[0], "Failed to decode phone number");
 }
 export async function completeEmbeddedSignup(
   pool: Pool,
@@ -397,36 +479,60 @@ export async function completeEmbeddedSignup(
   phoneId: string | null,
   options: ProviderOptions,
 ) {
-  const token = await exchangeCode(code, options);
-  const waba = await resolveWaba(token, wabaId, options);
-  const phone = await resolvePhone(token, waba, phoneId, options);
-  const result = await connectConnection(
+  const admission = await projection.beginConnectionCapacityAdmission(
     pool,
-    userId,
     orgId,
-    waba,
-    phone.id,
-    token,
-    phone.display_phone_number ?? null,
-    "whatsapp_embedded_signup",
-    options,
+    async (tx) => {
+      const selectedPhone = phoneId?.trim();
+      if (!selectedPhone) return { additional: 1 };
+      return {
+        additional: 1,
+        ...(await whatsappCapacityBinding(tx, orgId, selectedPhone)),
+      };
+    },
   );
-  return {
-    ...result,
-    diagnostics: [
-      {
-        step: "exchange_code",
-        ok: true,
-        detail: "Authorization code exchanged for access token.",
-      },
-      { step: "resolve_waba", ok: true, detail: `Selected WABA: ${waba}` },
-      {
-        step: "resolve_phone",
-        ok: true,
-        detail: `Selected phone number id: ${phone.id}`,
-      },
-    ],
-  };
+  let completed = false;
+  try {
+    const token = await exchangeCode(code, options);
+    const waba = await resolveWaba(token, wabaId, options);
+    const phone = await resolvePhone(token, waba, phoneId, options);
+    const result = await connectConnection(
+      pool,
+      userId,
+      orgId,
+      waba,
+      phone.id,
+      token,
+      phone.display_phone_number ?? null,
+      "whatsapp_embedded_signup",
+      options,
+      admission,
+    );
+    completed = true;
+    return {
+      ...result,
+      diagnostics: [
+        {
+          step: "exchange_code",
+          ok: true,
+          detail: "Authorization code exchanged for access token.",
+        },
+        { step: "resolve_waba", ok: true, detail: `Selected WABA: ${waba}` },
+        {
+          step: "resolve_phone",
+          ok: true,
+          detail: `Selected phone number id: ${phone.id}`,
+        },
+      ],
+    };
+  } finally {
+    if (!completed)
+      await projection.releaseConnectionCapacityAdmission(
+        pool,
+        orgId,
+        admission,
+      );
+  }
 }
 async function refreshInner(
   pool: Pool,

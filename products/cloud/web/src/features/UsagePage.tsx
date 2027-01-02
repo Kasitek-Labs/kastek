@@ -6,6 +6,7 @@ import type {
   CloudBillingOverview,
   CloudEntitlementSummary,
   CloudUsageSummary,
+  CloudWorkspaceOrganizationResponse,
 } from "@kasitek-labs/contracts";
 import { Badge } from "@kasitek-labs/ui/badge";
 import { Button } from "@kasitek-labs/ui/button";
@@ -35,12 +36,20 @@ import {
   Notice,
   StatusPill,
 } from "@kasitek-labs/ui/feedback";
+import { Field } from "@kasitek-labs/ui/fields";
 import { Icon } from "@kasitek-labs/ui/icons";
 import {
   PageHeader,
   PageHeaderContent,
   PageHeaderTitle,
 } from "@kasitek-labs/ui/page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@kasitek-labs/ui/select";
 import { cloudApi, errorMessage } from "@/app/api";
 import { useCloud } from "@/app/session";
 import { formatDate, formatShortDate } from "./common";
@@ -48,6 +57,7 @@ import { SettingsTabs } from "./SettingsTabs";
 import {
   accessLabel,
   accessTone,
+  canBuyCreditTopups,
   formatCredits,
   formatPercent,
   formatSignedCredits,
@@ -59,7 +69,17 @@ import {
   usageMetricLabel,
 } from "./billingFormat";
 
-const CONSOLE_BILLING_URL = `${(import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "")}/#subscriptions`;
+function consoleBillingUrl(
+  organizationId: string | null | undefined,
+  returnUrl: string,
+): string {
+  const base = (import.meta.env.VITE_CONSOLE_URL ?? "https://console.kasitek.co.za").replace(/\/+$/, "");
+  const params = new URLSearchParams();
+  if (organizationId) params.set("org", organizationId);
+  if (returnUrl) params.set("return", returnUrl);
+  const query = params.toString();
+  return `${base}/${query ? `?${query}` : ""}#subscriptions`;
+}
 
 type PageNotice = { tone: "success" | "warning" | "danger" | "info"; message: string };
 
@@ -78,6 +98,11 @@ export function UsagePage({ serverId }: { serverId?: string }) {
   const returnReference =
     searchParams.get("reference") ?? searchParams.get("trxref") ?? null;
   const [overview, setOverview] = useState<CloudBillingOverview | null>(null);
+  const [organization, setOrganization] =
+    useState<CloudWorkspaceOrganizationResponse | null>(null);
+  const [organizationError, setOrganizationError] = useState<string | null>(null);
+  const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
   const [legacyUsage, setLegacyUsage] = useState<CloudUsageSummary | null>(null);
   const [legacyEntitlements, setLegacyEntitlements] =
     useState<CloudEntitlementSummary | null>(null);
@@ -94,12 +119,19 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     if (!activeWorkspace) return;
     setError(null);
     try {
-      const [billing, usage, entitlements] = await Promise.all([
+      let organizationFailure: string | null = null;
+      const [billing, usage, entitlements, org] = await Promise.all([
         cloudApi.billingOverview(activeWorkspace.id),
         cloudApi.usage(activeWorkspace.id).catch(() => null),
         cloudApi.entitlements(activeWorkspace.id).catch(() => null),
+        cloudApi.workspaceOrganization(activeWorkspace.id).catch((cause) => {
+          organizationFailure = errorMessage(cause);
+          return null;
+        }),
       ]);
       setOverview(billing.billing);
+      setOrganization(org);
+      setOrganizationError(org ? null : organizationFailure);
       setLegacyUsage(usage?.usage ?? null);
       setLegacyEntitlements(entitlements?.entitlements ?? null);
     } catch (cause) {
@@ -159,6 +191,12 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     };
   }, [activeWorkspace, canManage, load, navigate, refresh, returnReference]);
 
+  const creditTopupsIncluded = canBuyCreditTopups(overview);
+
+  useEffect(() => {
+    if (!creditTopupsIncluded) setBuyOpen(false);
+  }, [creditTopupsIncluded]);
+
   if (error && !overview) {
     return (
       <div className="cloud-stack">
@@ -181,7 +219,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
   }
 
   const buyCredits = async (pack: BillingCreditPackSummary) => {
-    if (!activeWorkspace) return;
+    if (!activeWorkspace || !canBuyCreditTopups(overview)) return;
     setPackBusy(pack.key);
     setNotice(null);
     try {
@@ -196,8 +234,33 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     }
   };
 
+  const linkOrganization = async () => {
+    if (!activeWorkspace || !selectedOrganizationId) return;
+    setLinkBusy(true);
+    setNotice(null);
+    try {
+      await cloudApi.linkWorkspaceOrganization(
+        activeWorkspace.id,
+        selectedOrganizationId,
+      );
+      setSelectedOrganizationId("");
+      setNotice({ tone: "success", message: "Organization linked." });
+      await load();
+      await refresh();
+    } catch (cause) {
+      setNotice({ tone: "danger", message: errorMessage(cause) });
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
   const billing = overview;
   const configured = billing?.configured === true;
+  const linkRequired =
+    billing?.organizationLinkRequired === true ||
+    (organization?.mode === "core" && organization.link === null);
+  const selectableOrganizations =
+    organization?.organizations.filter((entry) => entry.billingOwner) ?? [];
   const credits = billing?.credits ?? null;
   const isFreePlan =
     !billing?.plan ||
@@ -207,7 +270,18 @@ export function UsagePage({ serverId }: { serverId?: string }) {
     (pack) => pack.active !== false,
   );
   const webSearchMeter = billing?.meters.web_search ?? null;
-  const webSearchIncluded = billing?.features["agents.feature.web_search"] === true;
+  const webSearchIncluded = billing?.features?.["agents.feature.web_search"] === true;
+  const webSearchMonthlyLimitRaw = billing?.limits["limit.web_search_monthly"];
+  const webSearchMonthlyLimit =
+    webSearchMonthlyLimitRaw === null || webSearchMonthlyLimitRaw === undefined
+      ? null
+      : Number(webSearchMonthlyLimitRaw);
+  const webSearchLimitLabel =
+    webSearchMonthlyLimit !== null &&
+    Number.isFinite(webSearchMonthlyLimit) &&
+    webSearchMonthlyLimit >= 0
+      ? `${webSearchMeter?.used ?? "0"} / ${webSearchMonthlyLimit} this month`
+      : "Included";
   const breakdown = billing ? readBreakdown(billing) : null;
   const ledger = billing ? readLedger(billing) : [];
   const legacyMetrics = legacyUsage?.metrics ?? [];
@@ -231,6 +305,68 @@ export function UsagePage({ serverId }: { serverId?: string }) {
         <div className="cloud-loading">
           <Loading label="Loading billing…" />
         </div>
+      ) : null}
+
+      {linkRequired ? (
+        <Card role="region" aria-label="Organization">
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>
+              Organization
+            </CardTitle>
+            <CardDescription>Select the paying organization.</CardDescription>
+          </CardHeader>
+          <CardContent className="cloud-form">
+            {organizationError ? (
+              <Notice tone="error" role="alert">
+                <div className="cloud-inline-actions">
+                  <span>{organizationError}</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void load()}>
+                    <Icon name="RefreshCw" size={13} /> Retry
+                  </Button>
+                </div>
+              </Notice>
+            ) : null}
+            {organization && !organization.canSelect ? (
+              <Notice tone="info">Ask a workspace owner to link an organization.</Notice>
+            ) : null}
+            {organization?.canSelect ? (
+              <>
+                {selectableOrganizations.length === 0 ? (
+                  <Notice tone="info">No organizations available.</Notice>
+                ) : (
+                  <Field label="Organization" htmlFor="organization-select">
+                    <Select
+                      value={selectedOrganizationId}
+                      onValueChange={setSelectedOrganizationId}
+                    >
+                      <SelectTrigger id="organization-select" className="w-full">
+                        <SelectValue placeholder="Select organization" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {selectableOrganizations.map((entry) => (
+                          <SelectItem key={entry.id} value={entry.id}>
+                            {entry.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+                <div>
+                  <Button
+                    type="button"
+                    loading={linkBusy}
+                    loadingLabel="Linking…"
+                    disabled={!selectedOrganizationId || linkBusy}
+                    onClick={() => void linkOrganization()}
+                  >
+                    Link organization
+                  </Button>
+                </div>
+              </>
+            ) : null}
+          </CardContent>
+        </Card>
       ) : null}
 
       {billing && !configured ? (
@@ -290,7 +426,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
         </div>
       ) : null}
 
-      {billing && configured ? (
+      {billing && configured && !linkRequired ? (
         <>
           <div className="cloud-detail-grid">
             <div className="cloud-stack">
@@ -331,21 +467,29 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                 </CardHeader>
                 <CardContent className="cloud-form">
                   <DescriptionList>
+                    {billing.organization ? (
+                      <DescriptionListItem term="Organization">
+                        {billing.organization.name}
+                      </DescriptionListItem>
+                    ) : null}
                     <DescriptionListItem term="AI models">
                       {isFreePlan ? "Free + starter credits" : "Paid catalog"}
                     </DescriptionListItem>
                     <DescriptionListItem term="Web search">
-                      {webSearchIncluded
-                        ? webSearchMeter?.limit && Number(webSearchMeter.limit) > 0
-                          ? `${webSearchMeter.used} / ${webSearchMeter.limit} this month`
-                          : "Included"
-                        : "Not included"}
+                      {webSearchIncluded ? webSearchLimitLabel : "Not included"}
                     </DescriptionListItem>
                   </DescriptionList>
 
                   <div className="billing-plan-actions">
                     <Button variant="outline" size="sm" asChild>
-                      <a href={CONSOLE_BILLING_URL} target="_blank" rel="noreferrer">
+                      <a
+                        href={consoleBillingUrl(
+                          billing.organization?.id,
+                          `${window.location.origin}${window.location.pathname}`,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
                         Manage plan →
                       </a>
                     </Button>
@@ -404,7 +548,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                   <CardDescription>
                     {credits ? `${formatCredits(credits.totalAvailable)} available` : "Unavailable"}
                   </CardDescription>
-                  {canManage && activePurchasePacks.length > 0 ? (
+                  {canManage && creditTopupsIncluded && activePurchasePacks.length > 0 ? (
                     <CardAction>
                       <Button
                         type="button"
@@ -412,6 +556,21 @@ export function UsagePage({ serverId }: { serverId?: string }) {
                         onClick={() => setBuyOpen(true)}
                       >
                         Buy credits
+                      </Button>
+                    </CardAction>
+                  ) : canManage && !creditTopupsIncluded ? (
+                    <CardAction>
+                      <Button variant="outline" size="sm" asChild>
+                        <a
+                          href={consoleBillingUrl(
+                            billing.organization?.id,
+                            `${window.location.origin}${window.location.pathname}`,
+                          )}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Upgrade plan →
+                        </a>
                       </Button>
                     </CardAction>
                   ) : null}
@@ -522,7 +681,7 @@ export function UsagePage({ serverId }: { serverId?: string }) {
       ) : null}
 
       <Dialog
-        open={buyOpen}
+        open={buyOpen && creditTopupsIncluded}
         onOpenChange={(next) => {
           if (!next && packBusy) return;
           setBuyOpen(next);

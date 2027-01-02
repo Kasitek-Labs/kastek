@@ -9,6 +9,16 @@ import { apiJson } from "../json.js";
 import { bad, missing, forbidden } from "../error.js";
 import { createWorkspaceBase } from "../workspace-provisioning.js";
 import { issueAdminInvite } from "./admin-invites.js";
+import { agencyStaffMembershipRef } from "../capabilities/billing.js";
+import {
+  admitAgencyStaffSeatTx,
+  assertAgencySeatOutcome,
+  cancelAgencySeatAdmission,
+  compensateAgencySeatAdmission,
+  enqueueAgencySeatRelease,
+  processAgencySeatOutbox,
+  settleAgencyStaffSeat,
+} from "../capabilities/seat-sync.js";
 import {
   asciiLower,
   normalizeDomain,
@@ -189,7 +199,37 @@ export function registerAdminRoutes(
           `INSERT INTO tenant_user_roles(tenant_user_id,role,created_at) VALUES($1,$2,NOW())`,
           [userId, role],
         );
+        await admitAgencyStaffSeatTx(context, tx, {
+          workspaceId: id,
+          tenantUserId: userId,
+          status: "active",
+          role,
+        });
       });
+      const outcome = await settleAgencyStaffSeat(context, id, userId);
+      if (outcome.state !== "admitted" && outcome.state !== "noop") {
+        await context.pool
+          .query(
+            `DELETE FROM tenant_users WHERE id=$1 AND workspace_id=$2`,
+            [userId, id],
+          )
+          .catch(() => undefined);
+        if (outcome.state === "limit_exceeded")
+          await cancelAgencySeatAdmission(
+            context,
+            id,
+            agencyStaffMembershipRef(id, userId),
+            "admission_rejected",
+          ).catch(() => undefined);
+        else
+          await compensateAgencySeatAdmission(
+            context,
+            id,
+            agencyStaffMembershipRef(id, userId),
+            "admission_failed",
+          ).catch(() => undefined);
+        assertAgencySeatOutcome(outcome);
+      }
       return reply
         .code(201)
         .send({ user: { id: userId, email, role, status: "active" } });
@@ -199,15 +239,26 @@ export function registerAdminRoutes(
     "/api/admin/workspaces/:id/staff/:user_id",
     async (r) => {
       const id = await workspace(r);
-      if (
-        !(
-          await context.pool.query(
-            `DELETE FROM tenant_users WHERE id=$1 AND workspace_id=$2 RETURNING id`,
-            [r.params.user_id, id],
-          )
-        ).rows[0]
-      )
-        throw missing("staff user not found");
+      await transaction(context.pool, async (tx) => {
+        if (
+          !(
+            await tx.query(
+              `DELETE FROM tenant_users WHERE id=$1 AND workspace_id=$2 RETURNING id`,
+              [r.params.user_id, id],
+            )
+          ).rows[0]
+        )
+          throw missing("staff user not found");
+        await enqueueAgencySeatRelease(context, tx, {
+          tenantId: id,
+          membershipRef: agencyStaffMembershipRef(id, r.params.user_id),
+          reason: "staff_removed",
+          sourceId: r.params.user_id,
+        });
+      });
+      await processAgencySeatOutbox(context, {
+        membershipRef: agencyStaffMembershipRef(id, r.params.user_id),
+      }).catch(() => undefined);
       return { deleted: true };
     },
   );

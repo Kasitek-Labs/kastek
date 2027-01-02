@@ -2,6 +2,7 @@ import type { FastifyRequest } from "fastify";
 import type { SpectraStore } from "../store/types.js";
 import type { SpectraAccount, SpectraWorkspace, WorkspaceRole } from "../types.js";
 import { forbidden, notFound } from "../errors.js";
+import { spectraMemberSeatAdmitted } from "./membership-seats.js";
 
 export type PrincipalResolver = (request: FastifyRequest) => Promise<SpectraAccount>;
 
@@ -38,6 +39,9 @@ export async function requireWorkspace(
   const membership = await store.getMembership(workspaceId, account.id);
   const workspace = await store.getWorkspace(workspaceId);
   if (!membership || !workspace) throw notFound("Workspace");
+  if (!(await spectraMemberSeatAdmitted(store, workspaceId, account.id))) {
+    throw forbidden("Workspace seat admission is pending");
+  }
   if (!roleAtLeast(membership, required)) {
     throw forbidden(`This action requires the ${required} role or higher`);
   }

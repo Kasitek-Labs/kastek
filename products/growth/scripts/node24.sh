@@ -11,6 +11,16 @@ kasitek_use_node24() {
     source "${NVM_DIR:-$HOME/.nvm}/nvm.sh"
     nvm use --silent 24 >/dev/null 2>&1 || true
   fi
+  if [[ "$(command -v node >/dev/null 2>&1 && node -p 'process.versions.node.split(".")[0]' || true)" != 24 ]]; then
+    local candidate
+    for candidate in "${NVM_DIR:-$HOME/.nvm}"/versions/node/v24*/bin; do
+      if [[ -x "$candidate/node" ]]; then
+        PATH="$candidate:$PATH"
+        export PATH
+        break
+      fi
+    done
+  fi
   if ! command -v node >/dev/null 2>&1 || [[ "$(node -p 'process.versions.node.split(".")[0]')" != 24 ]]; then
     echo "Node.js 24 is required. Install/select the version in .nvmrc, then retry." >&2
     return 1

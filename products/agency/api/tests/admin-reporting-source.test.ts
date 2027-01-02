@@ -18,7 +18,7 @@ test("Agency reporting uses its own migrated workspace scope and signed actor",{
  try{
   await runMigrations(pool);
   await pool.query(`INSERT INTO workspaces(id,slug,display_name)VALUES('same-id','first','First'),('other','second','Second');
-   INSERT INTO workspace_usage_events(id,workspace_id,event_type,quantity,created_at)VALUES('one','same-id','message',4,'2026-10-01'),('two','other','message',8,'2026-10-01')`);
+   INSERT INTO workspace_usage_events(id,workspace_id,event_type,quantity,created_at)VALUES('one','same-id','message',4,'2026-10-01T12:00:00Z'),('two','other','message',8,'2026-10-01T12:00:00Z')`);
   await pool.query(`INSERT INTO tenant_clients(id,workspace_id,name,slug,status)VALUES('client-active','same-id','Private customer','active','active'),('client-closed','same-id','Private closed','closed','inactive');
    INSERT INTO tenant_users(id,workspace_id,email,password_hash,status)VALUES('member-active','same-id','private@example.test','secret-hash','active'),('member-closed','same-id','closed@example.test','secret-hash','inactive')`);
   const path="/api/admin/reporting?start=2026-10-01T00%3A00%3A00Z&end=2026-10-02T00%3A00%3A00Z&organizationId=same-id";

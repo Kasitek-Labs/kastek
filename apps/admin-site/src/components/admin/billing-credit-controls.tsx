@@ -12,6 +12,7 @@ type Organization = {
   ownerEmail: string | null;
   balance: number;
   reservedBalance: number;
+  product: string;
 };
 
 type CreditAccount = {
@@ -64,6 +65,7 @@ export function BillingCreditControls() {
   const [query, setQuery] = useState("");
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [selectedOrganization, setSelectedOrganization] = useState<Organization | null>(null);
+  const [frozenBalance, setFrozenBalance] = useState(0);
   const [account, setAccount] = useState<CreditAccount | null>(null);
   const [amount, setAmount] = useState("");
   const [source, setSource] = useState("MANUAL");
@@ -89,7 +91,11 @@ export function BillingCreditControls() {
 
   async function selectOrganization(organization: Organization) {
     setSelectedOrganization(organization); setBusy(true); setError(""); setMessage("");
-    try { setAccount(await readJson<CreditAccount>(`/api/billing/orgs/${encodeURIComponent(organization.id)}/credits`)); }
+    try {
+      const result = await readJson<CreditAccount & { frozenBalance?: number }>(`/api/billing/accounts/${encodeURIComponent(organization.id)}/credits`);
+      setAccount(result);
+      setFrozenBalance(result.frozenBalance ?? 0);
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load AI usage account"); }
     finally { setBusy(false); }
   }
@@ -99,9 +105,9 @@ export function BillingCreditControls() {
     if (!selectedOrganization) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      await readJson(`/api/billing/orgs/${encodeURIComponent(selectedOrganization.id)}/credits/grants`, {
+      await readJson(`/api/billing/accounts/${encodeURIComponent(selectedOrganization.id)}/credits/grant`, {
         method: "POST",
-        body: JSON.stringify({ amount: Math.round(Number(amount) * 1_000_000), source, endsAt: expiry ? new Date(`${expiry}T23:59:59.999Z`).toISOString() : null, reason, reference: reference || null, idempotencyKey: idempotencyKey("grant") }),
+        body: JSON.stringify({ product: selectedOrganization.product, amount: Math.round(Number(amount) * 1_000_000), source, endsAt: expiry ? new Date(`${expiry}T23:59:59.999Z`).toISOString() : null, reason, reference: reference || null, idempotencyKey: idempotencyKey("grant") }),
       });
       setMessage("AI usage granted."); setAmount(""); setReason(""); setReference(""); setExpiry("");
       await selectOrganization(selectedOrganization);
@@ -114,9 +120,9 @@ export function BillingCreditControls() {
     if (!selectedOrganization || resetConfirmation !== "RESET") return;
     setBusy(true); setError(""); setMessage("");
     try {
-      await readJson(`/api/billing/orgs/${encodeURIComponent(selectedOrganization.id)}/credits/balance`, {
+      await readJson(`/api/billing/accounts/${encodeURIComponent(selectedOrganization.id)}/credits/balance`, {
         method: "POST",
-        body: JSON.stringify({ targetBalance: Math.round(Number(targetBalance) * 1_000_000), reason, reference: reference || null, idempotencyKey: idempotencyKey("set-balance") }),
+        body: JSON.stringify({ product: selectedOrganization.product, targetBalance: Math.round(Number(targetBalance) * 1_000_000), reason, reference: reference || null, idempotencyKey: idempotencyKey("set-balance") }),
       });
       setMessage("AI usage balance updated."); setTargetBalance(""); setResetConfirmation(""); setReason(""); setReference("");
       await selectOrganization(selectedOrganization);
@@ -134,7 +140,7 @@ export function BillingCreditControls() {
     </form>
     {organizations.length ? <div className="divide-y divide-line rounded-md border border-line">{organizations.map((organization) => <button type="button" key={organization.id} onClick={() => selectOrganization(organization)} className="flex w-full flex-wrap items-center justify-between gap-3 px-3 py-3 text-left text-sm transition-colors hover:bg-accent"><span><span className="block font-medium text-foreground">{organization.name}</span><span className="block text-xs text-muted-foreground">{organization.ownerEmail || organization.slug} · {organization.id}</span></span><span className="text-muted-foreground">{formatUsd(organization.balance)} AI usage</span></button>)}</div> : null}
     {selectedOrganization && account ? <div className="space-y-5 rounded-md border border-line bg-background p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-medium text-foreground">{selectedOrganization.name}</p><p className="text-xs text-muted-foreground">{selectedOrganization.id}</p></div><div className="text-right"><p className="text-lg font-semibold text-foreground">{formatUsd(account.availableBalance)} available</p><p className="text-xs text-muted-foreground">{formatUsd(account.balance)} total · {formatUsd(account.reservedBalance)} reserved</p></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-medium text-foreground">{selectedOrganization.name}</p><p className="text-xs text-muted-foreground">{selectedOrganization.id}</p></div><div className="text-right"><p className="text-lg font-semibold text-foreground">{formatUsd(account.availableBalance)} available</p><p className="text-xs text-muted-foreground">{formatUsd(account.balance)} total · {formatUsd(account.reservedBalance)} reserved{ frozenBalance > 0 ? ` · ${formatUsd(frozenBalance)} frozen` : ""}</p></div></div>
       <div className="grid gap-5 lg:grid-cols-2">
         <form className="space-y-3 rounded-md border border-line p-4" onSubmit={grant}><h3 className="text-sm font-semibold text-foreground">Grant AI usage</h3><Input type="number" min="1" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount (USD)" step="0.01" required aria-label="AI usage amount" /><Select value={source} onChange={(event) => setSource(event.target.value)} aria-label="Credit source"><option value="MANUAL">Manual</option><option value="PROMOTIONAL">Promotional</option><option value="COMPENSATION">Compensation</option></Select><Input type="date" value={expiry} onChange={(event) => setExpiry(event.target.value)} aria-label="Credit expiry" /><Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Reason" required aria-label="Grant reason" /><Input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Support reference (optional)" aria-label="Support reference" /><button type="submit" disabled={busy} className={buttonClassName({ size: "sm" })}>Grant</button></form>
         <form className="space-y-3 rounded-md border border-status-danger/25 p-4" onSubmit={setBalance}><h3 className="text-sm font-semibold text-foreground">Set balance</h3><Input type="number" min="0" value={targetBalance} onChange={(event) => setTargetBalance(event.target.value)} placeholder="Target balance (USD)" step="0.01" required aria-label="Target AI usage balance" /><Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Reason" required aria-label="Balance update reason" /><Input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Support reference (optional)" aria-label="Support reference" /><Input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} placeholder="Type RESET to confirm" required aria-label="Reset confirmation" /><button type="submit" disabled={busy || resetConfirmation !== "RESET"} className={buttonClassName({ variant: "destructive", size: "sm" })}>Apply balance</button></form>

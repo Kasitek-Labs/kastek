@@ -1,6 +1,6 @@
 ---
 title: Workspace access and billing
-last_reviewed: 2026-12-21
+last_reviewed: 2027-01-01
 owner: engineering
 ---
 
@@ -41,11 +41,22 @@ A backend operation calls `requireCapability`. The signed snapshot answers wheth
 plan includes the key. Frontend navigation reads the same snapshot through the billing summary;
 it is guidance, not authorization.
 
+During the seven-day payment-failure `grace` state, paid features remain usable while credits,
+caps and usage/resource limits are still enforced. `read_only` denies write capabilities and
+mutation methods on read-access keys: inbox and contacts keep GET/HEAD reads while POST, PATCH,
+PUT and DELETE are denied by the route capability guard. `none` denies access entirely.
+Scheduled social publication and campaign workers force a fresh capability check before
+provider I/O even when a job has no delegated agent authority.
+
 ## Meters
 
 Growth meters are `agent_deployments`, `campaign_recipients`, `social_publishes`, and
 `public_api_requests`. Plan limits use `limit.<meter>`. Growth writes usage to
 `BillingUsageOutbox`; the `billing-usage-forwarder` worker sends it to central billing.
+Successful social publication state and its `social_publishes` usage intent commit in one
+database transaction; the same applies to accepted campaign recipient sends and
+`campaign_recipients`. A confirmed provider publish whose local commit fails becomes an explicit
+ambiguous `UNKNOWN` job with the provider ID stored for reconciliation instead of a blind retry.
 
 ## Marketing workspace roles and billing gates
 

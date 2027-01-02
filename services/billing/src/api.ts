@@ -9,6 +9,7 @@ import type {
 } from "@kasitek-labs/contracts";
 import type { BillingConfig } from "./config.js";
 import {
+  detectPayerLinkConflicts,
   ensureAccount,
   getAccountById,
   getAccountForTenant,
@@ -78,11 +79,19 @@ import {
   signedEntitlementSnapshot,
   usageSummary,
 } from "./entitlements.js";
+import {
+  listPaymentDisputes,
+  resolvePaymentDisputeOperator,
+} from "./financial-adjustments.js";
 import { listInvoices } from "./invoices.js";
+import { registerInvoiceApi } from "./invoice-api.js";
+import { registerCountApi } from "./count-api.js";
+import { registerSeatApi } from "./seat-api.js";
 import {
   assignPlan,
   cancelScheduledDowngrade,
   cancelSubscription,
+  createSubscriptionManageLink,
   endTrialSubscription,
   extendTrialSubscription,
   reactivateSubscription,
@@ -205,6 +214,10 @@ export async function buildApi(
     };
   }
 
+  registerInvoiceApi(app, { pool, config, productRequest, adminRequest });
+  registerCountApi(app, { pool, productRequest });
+  registerSeatApi(app, { pool, productRequest });
+
   app.get("/health/live", async () => ({ status: "alive" }));
   app.get("/health/ready", async (_request, reply) => {
     try {
@@ -230,6 +243,7 @@ export async function buildApi(
         billingEmail: text(body.billingEmail, "Billing email", 320),
         ownerIssuer: optionalText(body.ownerIssuer, 255),
         ownerSubject: optionalText(body.ownerSubject, 255),
+        payerOrganizationId: optionalText(body.payerOrganizationId, 256),
         currency: optionalText(body.currency, 3) ?? undefined,
         metadata: jsonObject(body.metadata),
       },
@@ -584,6 +598,18 @@ export async function buildApi(
     const tenant = tenantInput(body, product);
     const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
     return reactivateSubscription(
+      pool,
+      config.paystack ? productProvider() : null,
+      account.id,
+      text((request.params as { id: string }).id, "Subscription id", 120),
+    );
+  });
+
+  app.post("/internal/subscriptions/:id/manage-link", async (request) => {
+    const { product, body } = await productRequest(request as RawBodyRequest);
+    const tenant = tenantInput(body, product);
+    const { account } = await getAccountForTenant(pool, product, tenant.tenantId);
+    return createSubscriptionManageLink(
       pool,
       config.paystack ? productProvider() : null,
       account.id,
@@ -988,6 +1014,7 @@ export async function buildApi(
         billingEmail: text(body.billingEmail, "Billing email", 320),
         ownerIssuer: optionalText(body.ownerIssuer, 255),
         ownerSubject: optionalText(body.ownerSubject, 255),
+        payerOrganizationId: optionalText(body.payerOrganizationId, 256),
         currency: optionalText(body.currency, 3) ?? undefined,
         metadata: jsonObject(body.metadata),
       },
@@ -1166,6 +1193,7 @@ export async function buildApi(
     const limit = Math.min(500, Math.max(1, Number(query.limit ?? 50) || 50));
     const result = await pool.query(
       `SELECT a.id, a.name, a.status, a.currency, a.billing_email,
+              a.payer_organization_id,
               a.entitlements_revision::text,
               COALESCE(c.balance,0)::text AS balance,
               COALESCE(c.reserved_balance,0)::text AS reserved_balance,
@@ -1175,7 +1203,9 @@ export async function buildApi(
          FROM billing.accounts a
          LEFT JOIN billing.credit_accounts c ON c.billing_account_id=a.id
          LEFT JOIN billing.account_links l ON l.billing_account_id=a.id
-        WHERE ($1::text IS NULL OR a.name ILIKE '%' || $1 || '%' OR a.billing_email ILIKE '%' || $1 || '%'
+        WHERE ($1::text IS NULL OR a.id ILIKE '%' || $1 || '%'
+               OR a.name ILIKE '%' || $1 || '%' OR a.billing_email ILIKE '%' || $1 || '%'
+               OR a.payer_organization_id ILIKE '%' || $1 || '%'
                OR EXISTS (SELECT 1 FROM billing.account_links q
                            WHERE q.billing_account_id=a.id AND q.tenant_id ILIKE '%' || $1 || '%'))
           AND ($2::text IS NULL OR EXISTS (
@@ -1193,11 +1223,25 @@ export async function buildApi(
         status: row.status,
         currency: row.currency,
         billingEmail: row.billing_email,
+        payerOrganizationId: row.payer_organization_id,
         entitlementsRevision: row.entitlements_revision,
         balance: row.balance,
         reservedBalance: row.reserved_balance,
         links: row.links,
       })),
+    };
+  });
+
+  app.get("/admin/accounts/conflicts", async (request) => {
+    await adminRequest(request as RawBodyRequest, "admin:read");
+    const conflicts = await detectPayerLinkConflicts(pool);
+    return {
+      ok:
+        conflicts.legacyUnmappedSharedAccounts.length === 0 &&
+        conflicts.singleModeDuplicateLinks.length === 0 &&
+        conflicts.duplicatePayerOrganizations.length === 0 &&
+        conflicts.ambiguousLegacyTenants.length === 0,
+      conflicts,
     };
   });
 
@@ -1395,11 +1439,101 @@ export async function buildApi(
   app.get("/admin/accounts/:id/credits", async (request) => {
     await adminRequest(request as RawBodyRequest, "admin:read");
     const accountId = text((request.params as { id: string }).id, "Account id", 120);
-    const account = await getAccountById(pool, accountId);
+    await getAccountById(pool, accountId);
+    const grants = await pool.query(
+      `SELECT g.id, g.source, g.amount::text, g.remaining::text,
+              g.starts_at, g.ends_at, g.reference, g.metadata->>'reason' AS reason
+         FROM billing.credit_grants g
+         JOIN billing.credit_accounts c ON c.id=g.account_id
+        WHERE c.billing_account_id=$1
+        ORDER BY g.created_at DESC LIMIT 100`,
+      [accountId],
+    );
     return {
       credits: await getCreditSummary(pool, accountId),
+      grants: grants.rows.map((row) => ({
+        id: row.id,
+        source: row.source,
+        amount: Number(row.amount),
+        remainingAmount: Number(row.remaining),
+        startsAt: row.starts_at,
+        endsAt: row.ends_at,
+        reason: row.reason,
+        reference: row.reference,
+      })),
       ledger: await listCreditLedger(pool, accountId, 500),
     };
+  });
+
+  app.post("/admin/accounts/:id/credits/balance", async (request) => {
+    const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const accountId = text((request.params as { id: string }).id, "Account id", 120);
+    const account = await getAccountById(pool, accountId);
+    const result = await setCreditBalance(pool, {
+      billingAccountId: accountId,
+      product: parseProduct(body.product ?? "kasitek"),
+      targetBalance: bigValue(body.targetBalance, "Target balance", 0n),
+      reason: text(body.reason, "Adjustment reason", 500),
+      reference: optionalText(body.reference, 240),
+      actorId: actor.id,
+      idempotencyKey: text(body.idempotencyKey, "Adjustment idempotency key", 240),
+    });
+    await audit(pool, actor.id, "account.credits.balance", "billing_account", accountId, body);
+    return {
+      balance: result.balance.toString(),
+      adjustment: result.adjustment.toString(),
+      replayed: result.replayed,
+      currency: account.currency,
+    };
+  });
+
+  app.get("/admin/disputes", async (request) => {
+    await adminRequest(request as RawBodyRequest, "admin:read");
+    const query = request.query as {
+      accountId?: unknown;
+      status?: unknown;
+      limit?: unknown;
+    };
+    const status =
+      query.status === "open" ||
+      query.status === "released" ||
+      query.status === "finalized"
+        ? query.status
+        : null;
+    const disputes = await listPaymentDisputes(pool, {
+      accountId: optionalText(query.accountId, 120),
+      status,
+      limit: Number(query.limit ?? 100) || 100,
+    });
+    return { disputes };
+  });
+
+  app.post("/admin/disputes/:id/resolve", async (request) => {
+    const { actor, body } = await adminRequest(request as RawBodyRequest);
+    const id = text((request.params as { id: string }).id, "Dispute id", 160);
+    const outcome = body.outcome;
+    if (outcome !== "release" && outcome !== "finalize")
+      bad("Dispute outcome must be release or finalize");
+    const reason = text(body.reason, "Resolution reason", 500);
+    const lossAmountMinor =
+      body.lossAmountMinor === undefined || body.lossAmountMinor === null
+        ? null
+        : bigValue(body.lossAmountMinor, "Dispute loss amount", 0n);
+    const result = await resolvePaymentDisputeOperator(pool, {
+      disputeId: id,
+      outcome,
+      reason,
+      actorId: actor.id,
+      lossAmountMinor,
+    });
+    await audit(pool, actor.id, "dispute.resolve", "payment_dispute", result.dispute.id, {
+      outcome,
+      reason,
+      lossAmountMinor: lossAmountMinor?.toString() ?? null,
+      replayed: result.replayed,
+      creditNoteId: result.creditNote?.id ?? null,
+    });
+    return result;
   });
 
   app.get("/admin/reconciliation-issues", async (request) => {
@@ -1457,7 +1591,7 @@ export async function buildApi(
 
   app.get("/admin/metrics", async (request) => {
     await adminRequest(request as RawBodyRequest, "admin:read");
-    const [subscriptions, issues, credits] = await Promise.all([
+    const [subscriptions, issues, credits, notifications] = await Promise.all([
       pool.query<{
         product_key: string;
         active: string;
@@ -1480,11 +1614,18 @@ export async function buildApi(
       pool.query<{ balance: string }>(
         `SELECT COALESCE(SUM(balance),0)::text AS balance FROM billing.credit_accounts`,
       ),
+      pool.query<{ failed: string; pending: string }>(
+        `SELECT COUNT(*) FILTER (WHERE status='failed')::text AS failed,
+                COUNT(*) FILTER (WHERE status='pending')::text AS pending
+           FROM billing.notifications`,
+      ),
     ]);
     return {
       subscriptions: subscriptions.rows,
       openIssues: Number(issues.rows[0]?.count ?? "0"),
       creditBalance: credits.rows[0]?.balance ?? "0",
+      failedNotifications: Number(notifications.rows[0]?.failed ?? "0"),
+      pendingNotifications: Number(notifications.rows[0]?.pending ?? "0"),
     };
   });
 

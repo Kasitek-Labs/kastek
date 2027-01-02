@@ -10,6 +10,7 @@ import { registerBillingRoutes } from "./controllers/billing.js";
 import { registerClientAuthRoutes } from "./controllers/client-auth.js";
 import { registerClientPortalRoutes } from "./controllers/client-portal.js";
 import { registerClientsRoutes } from "./controllers/clients.js";
+import { registerConsoleBillingRoutes } from "./controllers/console-billing.js";
 import { registerConversationsRoutes } from "./controllers/conversations.js";
 import { registerDashboardRoutes } from "./controllers/dashboard.js";
 import { registerEmailSettingsRoutes } from "./controllers/email-settings.js";
@@ -57,10 +58,15 @@ export const ADMIN_ROUTES: RouteRegistrar[] = [
   registerAdminInvitesRoutes,
 ];
 
+export const INTERNAL_ROUTES: RouteRegistrar[] = [
+  registerConsoleBillingRoutes,
+];
+
 export const routes: RouteRegistrar[] = [
   ...AUTH_ROUTES,
   ...CLIENT_ROUTES,
   ...PORTAL_ROUTES,
   ...OPERATIONS_ROUTES,
   ...ADMIN_ROUTES,
+  ...INTERNAL_ROUTES,
 ];

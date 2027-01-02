@@ -16,7 +16,8 @@ PAYSTACK_TEST_SECRET_KEY=sk_test_...
 BILLING_INTERNAL_SECRET=<32+ bytes>
 BILLING_SNAPSHOT_SECRET=<32+ bytes>
 KASITEK_ADMIN_SERVICE_SECRET=<32+ bytes>
-BILLING_FREE_PLANS_JSON={"growth":"growth-free","agents":"agents-free","agency":"agency-free"}
+BILLING_FREE_PLAN_KEY=kasitek-free
+BILLING_TRIAL_PLAN_KEY=kasitek-pro
 ```
 
 Point Paystack's test webhook at `POST /webhooks/paystack` on the billing service. The browser
@@ -26,7 +27,7 @@ Growth web server and `http://localhost:3002` for its dev server.
 Validate one Growth checkout from a Growth workspace. Confirm:
 
 1. One `billing.checkouts` row completes.
-2. One `billing.invoices` row has the expected subtotal, VAT, and total.
+2. One `billing.invoices` row has the expected subtotal, configured tax (currently 0%), and total.
 3. Plan credits appear in `billing.credit_ledger`.
 4. A renewal creates a second invoice visible through Growth billing.
 5. A full refund cancels the subscription and revokes unspent plan credits.

@@ -33,6 +33,7 @@ export interface WebSearchProviderInfo {
   id: string;
   name: string;
   hasApiKey?: boolean;
+  managed?: boolean;
 }
 
 export interface WebSearchState {
@@ -122,8 +123,9 @@ export function WebSearchModalBody({
 }: WebSearchModalBodyProps) {
   const selectedProvider = webSearch?.providers.find((provider) => provider.id === draft.provider);
   const selectedHasSavedKey = Boolean(selectedProvider?.hasApiKey);
+  const isManagedProvider = selectedProvider?.managed === true;
   const isBusy = busy !== null;
-  const needsKey = !selectedHasSavedKey || draft.replacingKey;
+  const needsKey = !isManagedProvider && (!selectedHasSavedKey || draft.replacingKey);
   const canSave = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
   const canTest = Boolean(webSearch) && !loading && !loadError && !isBusy && (!needsKey || draft.apiKey.trim().length > 0);
 
@@ -188,7 +190,19 @@ export function WebSearchModalBody({
             </div>
           </div>
 
-          {selectedHasSavedKey && !draft.replacingKey ? (
+          {isManagedProvider ? (
+            <div className="muted-box row-between wrap" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <Icon name="KeyRound" size={15} />
+                <div>
+                  <div className="cell-title">Managed by KasiTek</div>
+                  <div className="cell-sub">
+                    Uses a scoped workspace grant. No provider key required.
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : selectedHasSavedKey && !draft.replacingKey ? (
             <div className="muted-box row-between wrap" style={{ gap: 10 }}>
               <div className="row" style={{ gap: 8, minWidth: 0 }}>
                 <Icon name="KeyRound" size={15} />
@@ -406,7 +420,8 @@ export function WebSearchConfigModal({
   const handleSave = async () => {
     if (!webSearch || busy !== null) return;
     const selectedProvider = webSearch.providers.find((provider) => provider.id === draft.provider);
-    const needsKey = !selectedProvider?.hasApiKey || draft.replacingKey;
+    const isManagedProvider = selectedProvider?.managed === true;
+    const needsKey = !isManagedProvider && (!selectedProvider?.hasApiKey || draft.replacingKey);
     if (needsKey && !draft.apiKey.trim()) return;
 
     setBusy("save");
@@ -420,7 +435,7 @@ export function WebSearchConfigModal({
       }>("PUT", "/v1/web-search", {
         provider: draft.provider,
         enabled: draft.enabled,
-        ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+        ...(!isManagedProvider && draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
       });
       const next: WebSearchState = {
         provider: payload.provider ?? draft.provider,
@@ -442,7 +457,8 @@ export function WebSearchConfigModal({
   const handleTest = async () => {
     if (!webSearch || busy !== null) return;
     const selectedProvider = webSearch.providers.find((provider) => provider.id === draft.provider);
-    const needsKey = !selectedProvider?.hasApiKey || draft.replacingKey;
+    const isManagedProvider = selectedProvider?.managed === true;
+    const needsKey = !isManagedProvider && (!selectedProvider?.hasApiKey || draft.replacingKey);
     if (needsKey && !draft.apiKey.trim()) return;
 
     setBusy("test");
@@ -451,7 +467,7 @@ export function WebSearchConfigModal({
     try {
       const result = await apiV1<{ resultCount?: number }>("POST", "/v1/web-search/test", {
         provider: draft.provider,
-        ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+        ...(!isManagedProvider && draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
       });
       const count = Number(result.resultCount ?? 0);
       setStatus(`Connected · ${count} result${count === 1 ? "" : "s"}`);
@@ -543,6 +559,7 @@ export function WebSearchView({
 }: WebSearchViewProps) {
   const savedProvider = webSearch?.providers.find((provider) => provider.id === webSearch.provider);
   const hasSavedCredential = Boolean(savedProvider?.hasApiKey);
+  const savedProviderManaged = savedProvider?.managed === true;
   const isBusy = cardBusy !== null || modalBusy !== null;
   const hasVisibleStatus = Boolean(cardStatus && cardStatus !== "Testing…");
   const hasBody = !webSearch || Boolean(cardError) || hasVisibleStatus || hasSavedCredential;
@@ -619,15 +636,20 @@ export function WebSearchView({
                       tone="success"
                       label={
                         <span className="inline-flex items-center gap-1">
-                          <Icon name="CheckCircle2" size={11} /> API key saved
+                          <Icon name="CheckCircle2" size={11} />{" "}
+                          {savedProviderManaged ? "Managed by KasiTek" : "API key saved"}
                         </span>
                       }
                     />
                   </div>
                 </div>
                 <DescriptionList className="provider-connection-meta">
-                  <DescriptionListItem term="API key">
-                    <span className="mono" aria-label="Saved API key">••••••••••••••••</span>
+                  <DescriptionListItem term={savedProviderManaged ? "Credential" : "API key"}>
+                    {savedProviderManaged ? (
+                      "Workspace grant"
+                    ) : (
+                      <span className="mono" aria-label="Saved API key">••••••••••••••••</span>
+                    )}
                   </DescriptionListItem>
                   <DescriptionListItem term="Available to agents">
                     {webSearch.enabled ? "Yes" : "No"}
@@ -650,14 +672,16 @@ export function WebSearchView({
                   >
                     <Icon name="Pencil" size={13} /> Edit
                   </Button>
-                  <Button type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onOpenModal("replace")}
-                    disabled={isBusy}
-                  >
-                    <Icon name="KeyRound" size={13} /> Replace key
-                  </Button>
+                  {!savedProviderManaged ? (
+                    <Button type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onOpenModal("replace")}
+                      disabled={isBusy}
+                    >
+                      <Icon name="KeyRound" size={13} /> Replace key
+                    </Button>
+                  ) : null}
                   <Button type="button"
                     size="sm"
                     variant="ghost"

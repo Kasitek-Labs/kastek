@@ -3,6 +3,7 @@ import type { CoreContext } from '../context.js';
 import { ApiError } from '../error.js';
 import { resolveProductContext } from '../identity/request-context.js';
 import * as bookings from '../services/bookings.js';
+import { requireCapability } from '../services/billing.js';
 function input(request:FastifyRequest):Record<string,unknown>{if(!request.body||typeof request.body!=='object'||Array.isArray(request.body))throw new ApiError(400,'bad_request','Invalid request');return request.body as Record<string,unknown>;}
 function optionalText(value:unknown):string|undefined {if(value==null)return undefined;if(typeof value!=='string')throw new ApiError(400,'bad_request','Invalid request');return value;}
 function normalized(value:unknown):string|null{return optionalText(value)?.trim()||null;}
@@ -17,11 +18,12 @@ function validTimestamp(value:string):boolean {
 }
 export function parseCreateBooking(value:Record<string,unknown>):bookings.CreateBookingInput {const serviceId=bookings.requiredText(optionalText(value.serviceId)??'','Service');const contactName=bookings.requiredText(optionalText(value.contactName)??'','Contact name');const scheduledStart=bookings.requiredText(optionalText(value.scheduledStart)??'','Start time');if(!validTimestamp(scheduledStart))throw new ApiError(400,'bad_request','Start time must be a valid ISO-8601 timestamp');bookings.validateFutureStart(scheduledStart);return {serviceId,contactName,scheduledStart,customerId:normalized(value.customerId),contactPhone:normalized(value.contactPhone),timezone:normalized(value.timezone)??'Africa/Johannesburg',notes:normalized(value.notes)};}
 export function parseUpdateBooking(value:Record<string,unknown>):bookings.UpdateBookingInput {const status=normalized(value.status);const notes=optionalText(value.notes);return {...(status?{status:bookings.normalizeStatus(status)}:{}),...(notes!==undefined?{notes:notes.trim()||null}:{})};}
+async function scoped(context:CoreContext,request:FastifyRequest){const scope=await resolveProductContext(request,context);await requireCapability(context.pool,scope.organizationId,'feature.bookings.access');return scope;}
 export function registerBookingRoutes(app:FastifyInstance,context:CoreContext):void {
- app.get('/api/bookings',async request=>{const scope=await resolveProductContext(request,context);return {bookings:await bookings.listBookings(context.pool,scope.organizationId)};});
- app.post('/api/bookings',async(request,reply)=>{const scope=await resolveProductContext(request,context);return reply.code(201).send({booking:await bookings.createBooking(context.pool,scope,parseCreateBooking(input(request)))});});
- app.patch('/api/bookings/:id',async request=>{const scope=await resolveProductContext(request,context);return {booking:await bookings.updateBooking(context.pool,scope,(request.params as {id:string}).id,parseUpdateBooking(input(request)))};});
- app.get('/api/bookings/services',async request=>{const scope=await resolveProductContext(request,context);return {services:await bookings.listServices(context.pool,scope.organizationId)};});
- app.post('/api/bookings/services',async(request,reply)=>{const scope=await resolveProductContext(request,context);return reply.code(201).send({service:await bookings.createService(context.pool,scope,parseCreateService(input(request)))});});
- app.patch('/api/bookings/services/:id',async request=>{const scope=await resolveProductContext(request,context);return {service:await bookings.updateService(context.pool,scope,(request.params as {id:string}).id,parseUpdateService(input(request)))};});
+ app.get('/api/bookings',async request=>{const scope=await scoped(context,request);return {bookings:await bookings.listBookings(context.pool,scope.organizationId)};});
+ app.post('/api/bookings',async(request,reply)=>{const scope=await scoped(context,request);return reply.code(201).send({booking:await bookings.createBooking(context.pool,scope,parseCreateBooking(input(request)))});});
+ app.patch('/api/bookings/:id',async request=>{const scope=await scoped(context,request);return {booking:await bookings.updateBooking(context.pool,scope,(request.params as {id:string}).id,parseUpdateBooking(input(request)))};});
+ app.get('/api/bookings/services',async request=>{const scope=await scoped(context,request);return {services:await bookings.listServices(context.pool,scope.organizationId)};});
+ app.post('/api/bookings/services',async(request,reply)=>{const scope=await scoped(context,request);return reply.code(201).send({service:await bookings.createService(context.pool,scope,parseCreateService(input(request)))});});
+ app.patch('/api/bookings/services/:id',async request=>{const scope=await scoped(context,request);return {service:await bookings.updateService(context.pool,scope,(request.params as {id:string}).id,parseUpdateService(input(request)))};});
 }

@@ -240,7 +240,7 @@ test(
   },
 );
 
-test('signed logout claims retain jsonwebtoken9 audience and numeric expiry parsing defaults', async () => {
+test('signed logout claims reject malformed audiences and retain numeric expiry parsing defaults', async () => {
   const keys = await generateKeyPair('RS256'),
     now = Math.floor(Date.now() / 1000),
     base = {
@@ -254,15 +254,7 @@ test('signed logout claims retain jsonwebtoken9 audience and numeric expiry pars
     new SignJWT({ ...base, ...extra })
       .setProtectedHeader({ alg: 'RS256' })
       .sign(keys.privateKey);
-  // Source _aud is Value, while failed audience decoding falls through jsonwebtoken validation.
-  for (const aud of [null, {}, 1, ['fixture', 1], true])
-    await verifyLogoutToken(
-      await token({ aud }),
-      keys.publicKey,
-      'issuer',
-      'fixture',
-    );
-  for (const aud of ['other', [], ['other']])
+  for (const aud of [null, {}, 1, ['fixture', 1], true, [], undefined])
     await assert.rejects(
       verifyLogoutToken(
         await token({ aud }),
@@ -271,6 +263,43 @@ test('signed logout claims retain jsonwebtoken9 audience and numeric expiry pars
         'fixture',
       ),
     );
+  for (const aud of ['other', ['other']])
+    await assert.rejects(
+      verifyLogoutToken(
+        await token({ aud }),
+        keys.publicKey,
+        'issuer',
+        'fixture',
+      ),
+    );
+  await verifyLogoutToken(
+    await token({ aud: ['other', 'fixture'] }),
+    keys.publicKey,
+    'issuer',
+    'fixture',
+  );
+  await verifyLogoutToken(
+    await token({ aud: 'console' }),
+    keys.publicKey,
+    'issuer',
+    ['fixture', 'console'],
+  );
+  await assert.rejects(
+    verifyLogoutToken(
+      await token({ aud: 'other' }),
+      keys.publicKey,
+      'issuer',
+      ['fixture', 'console'],
+    ),
+  );
+  await assert.rejects(
+    verifyLogoutToken(
+      await token({ aud: 'fixture' }),
+      keys.publicKey,
+      'issuer',
+      [],
+    ),
+  );
   await assert.rejects(
     verifyLogoutToken(await token({}), keys.publicKey, 'issuer', 'fixture'),
   );

@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { CoreContext } from "../context.js";
 import { extractUser, resolveActiveOrgId } from "../identity/session.js";
 import { requireAdmin } from "../services/orgs.js";
-import { requireCapability } from "../services/billing.js";
+import { isWriteMethod, requireCapability } from "../services/billing.js";
 import { publishWhatsappEvent } from "../services/realtime.js";
 import * as contacts from "../services/whatsapp/contacts.js";
 import * as templates from "../services/whatsapp/templates.js";
@@ -157,10 +157,18 @@ export function registerWhatsappMarketingRoutes(
     publishEvent: (org, event) => publishWhatsappEvent(core, org, event),
     logger: app.log,
   };
-  const scope = async (request: FastifyRequest, capability?: string) => {
+  const scope = async (
+    request: FastifyRequest,
+    capability?: string | string[],
+  ) => {
     const user = await extractUser(request, core),
       org = await resolveActiveOrgId(request, core, user.id);
-    if (capability) await requireCapability(core.pool, org, capability);
+    for (const key of capability === undefined
+      ? []
+      : Array.isArray(capability)
+        ? capability
+        : [capability])
+      await requireCapability(core.pool, org, key, false, isWriteMethod(request.method));
     return { userId: user.id, orgId: org };
   };
   const id = (request: FastifyRequest) =>
@@ -177,7 +185,7 @@ export function registerWhatsappMarketingRoutes(
     ).label;
   app.get("/api/whatsapp/contacts", async (request) => {
     const query = contactListQuery(request.query);
-    const ctx = await scope(request);
+    const ctx = await scope(request, "feature.contacts.access");
     return contacts.listContacts(
       core.pool,
       ctx.orgId,
@@ -185,7 +193,7 @@ export function registerWhatsappMarketingRoutes(
     );
   });
   app.patch("/api/whatsapp/contacts/:id", async (request) => {
-    const ctx = await scope(request);
+    const ctx = await scope(request, "feature.contacts.access");
     return contacts.updateContact(
       core.pool,
       ctx.orgId,
@@ -201,7 +209,10 @@ export function registerWhatsappMarketingRoutes(
       bodyLimit: Number.MAX_SAFE_INTEGER,
     },
     async (request) => {
-      const ctx = await scope(request, "feature.campaigns.manage");
+      const ctx = await scope(request, [
+        "feature.contacts.access",
+        "feature.campaigns.manage",
+      ]);
       let bytes: Buffer = Buffer.alloc(0),
         defaultOptIn = false,
         consentConfirmed = false,
@@ -230,7 +241,7 @@ export function registerWhatsappMarketingRoutes(
   app.get(
     "/api/whatsapp/contacts/lists/:label/export",
     async (request, reply) => {
-      const ctx = await scope(request),
+      const ctx = await scope(request, "feature.contacts.access"),
         result = await contacts.exportContactList(
           core.pool,
           ctx.orgId,
@@ -247,7 +258,10 @@ export function registerWhatsappMarketingRoutes(
     },
   );
   app.patch("/api/whatsapp/contacts/lists/:label", async (request) => {
-    const ctx = await scope(request, "feature.campaigns.manage");
+    const ctx = await scope(request, [
+      "feature.contacts.access",
+      "feature.campaigns.manage",
+    ]);
     return contacts.renameContactList(
       core.pool,
       ctx.orgId,
@@ -256,7 +270,10 @@ export function registerWhatsappMarketingRoutes(
     );
   });
   app.delete("/api/whatsapp/contacts/lists/:label", async (request) => {
-    const ctx = await scope(request, "feature.campaigns.manage");
+    const ctx = await scope(request, [
+      "feature.contacts.access",
+      "feature.campaigns.manage",
+    ]);
     return contacts.deleteContactList(core.pool, ctx.orgId, label(request));
   });
   app.get("/api/whatsapp/templates", async (request) => {
@@ -292,7 +309,7 @@ export function registerWhatsappMarketingRoutes(
       );
   });
   app.post("/api/whatsapp/connections/:id/templates/sync", async (request) => {
-    const ctx = await scope(request);
+    const ctx = await scope(request, "feature.templates.manage");
     await requireAdmin(core.pool, ctx.orgId, ctx.userId);
     return templates.syncConnectionTemplates(
       core.pool,

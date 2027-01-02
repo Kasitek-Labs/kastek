@@ -13,6 +13,7 @@ Nexus (formerly KasiTek Cloud) is the commercial control plane for Agent Servers
 | Managed deployments | Cloud API | Deployment records now; provisioning worker later |
 | Usage and audit | Cloud API | `cloud_control.usage_events` and `audit_events` |
 | Managed platform inference & search | Cloud API | Module in `products/cloud/api/src/inference` and `src/search`; free OpenRouter models (default `openrouter/free`) plus billing-managed free-credit/paid tiers, scoped workspace grants, durable bounded accounting and managed web search. See [Managed inference](../managed-inference.md). |
+| Managed Nexus entitlements | Cloud API | Workspace entitlement response returns the verified signed Billing snapshot and token; paired Agent Servers fetch it via server assertion from `/v1/entitlements/snapshot`. Delegated token issuance admits workspace seats through canonical Billing seats. See [Managed entitlements](../managed-entitlements.md). |
 | Billing and plans | `services/billing` | Owns Paystack subscriptions/top-ups, VAT invoices, AI credit ledger, reservations and signed entitlement snapshots. Cloud API calls it for billing overview/checkout and settles managed usage. See [Billing](../../services/billing/README.md). |
 | Agent runtime and configuration | Agent Server (`Kasitek-Labs/agents`) | Reached over HTTP; never copied into this backend |
 | Commercial client | `products/cloud/web` | React/Vite app seeded from the Agents console UI |
@@ -51,6 +52,7 @@ Fresh schema: `cloud_control`. Migrations start at `schema/001_init.sql`.
 - `deployments`
 - `usage_events`
 - `audit_events`
+- `inference_*` and `billing_settlement_intents` (durable managed inference/search accounting and recovery, migrations `008_settlement_intents.sql` and `009_search_count_recovery.sql`)
 - `schema_migrations`
 
 Cloud signing keys are configured by `CLOUD_TOKEN_SIGNING_KEY` (ES256 private JWK, required

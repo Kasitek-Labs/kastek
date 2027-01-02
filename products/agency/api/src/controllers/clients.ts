@@ -9,6 +9,7 @@ import * as analytics from "../analytics.js";
 import { issueClientInvite } from "./client-auth.js";
 import { asciiLower } from "./workspace.js";
 import { normalizeReportingTimezone } from "./admin.js";
+import { assertAgencyFeature } from "../capabilities/billing.js";
 export function normalizeSlug(input: string) {
   return input
     .toLowerCase()
@@ -410,6 +411,12 @@ export function registerClientsRoutes(
       if (!name || !slug) throw bad("name and slug are required");
       if (!email || !email.includes("@") || email.includes(" "))
         throw bad("adminEmail must be a valid email address");
+      await assertAgencyFeature(
+        context,
+        s.workspace_id,
+        "agency.feature.client_portal",
+        "The client portal",
+      );
       const timezone = normalizeReportingTimezone(b.reportingTimezone ?? null),
         id = createId();
       await transaction(context.pool, async (tx) => {
@@ -505,6 +512,12 @@ export function registerClientsRoutes(
       manage(s.roles);
       const email = asciiLower(r.body.email.trim()),
         role = asciiLower((r.body.role ?? "member").trim());
+      await assertAgencyFeature(
+        context,
+        s.workspace_id,
+        "agency.feature.client_portal",
+        "The client portal",
+      );
       const { userId, invite } = await provisionClientUserInvite(
         context,
         s.workspace_id,

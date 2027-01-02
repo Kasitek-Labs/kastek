@@ -650,6 +650,7 @@ export async function complete(
   code: string,
   issuer: string,
   transport: BlueskyTransport = native,
+  beforeExchange?: (context: { userId: string; orgId: string }) => Promise<void>,
 ): Promise<CompletedAuthorization> {
   const row = (
     await pool.query<AuthorizationRow>(
@@ -660,6 +661,7 @@ export async function complete(
   if (!row) bad('Invalid or expired Bluesky OAuth state');
   if (issuer.replace(/\/+$/, '') !== row!.authorizationUrl.replace(/\/+$/, ''))
     bad('Bluesky OAuth issuer mismatch');
+  await beforeExchange?.({ userId: row!.userId, orgId: row!.orgId });
   const metadata = await authorizationMetadata(row!.pdsUrl, transport);
   if (
     metadata.issuer.replace(/\/+$/, '') !==

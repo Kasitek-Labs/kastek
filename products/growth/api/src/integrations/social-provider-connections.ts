@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { createId } from '@paralleldrive/cuid2';
 import type { CoreConfig } from '../config.js';
 import { ApiError } from '../error.js';
@@ -7,6 +7,22 @@ import { mergeChannelMetadataWithCapabilities } from '../services/social/channel
 import * as sql from './social-provider-sql.js';
 export type { SocialChannel } from '../services/social/types.js';
 import type { SocialChannel } from '../services/social/types.js';
+type Db = Pool | PoolClient;
+async function withDbTransaction<T>(db: Db, work: (tx: PoolClient) => Promise<T>): Promise<T> {
+  if (typeof (db as PoolClient).release === 'function') return work(db as PoolClient);
+  const tx = await (db as Pool).connect();
+  try {
+    await tx.query('BEGIN');
+    const value = await work(tx);
+    await tx.query('COMMIT');
+    return value;
+  } catch (error) {
+    await tx.query('ROLLBACK');
+    throw error;
+  } finally {
+    tx.release();
+  }
+}
 export interface Tokens {
   access_token?: string | null;
   refresh_token?: string | null;
@@ -101,7 +117,7 @@ export function valueAsIdentifier(value: unknown): string | null {
       : null;
 }
 export async function getSocialChannelByExternalAccount(
-  pool: Pool,
+  pool: Db,
   orgId: string,
   platform: string,
   externalId: string,
@@ -115,7 +131,7 @@ export async function getSocialChannelByExternalAccount(
   return row ? (row as SocialChannel) : null;
 }
 async function saved(
-  pool: Pool,
+  pool: Db,
   orgId: string,
   platform: string,
   id: string,
@@ -131,7 +147,7 @@ async function saved(
   return row;
 }
 export async function upsertProviderConnection(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   userId: string,
   orgId: string,
@@ -190,7 +206,7 @@ export function xScopeWouldDowngrade(
   return existing.some((v) => !next.includes(v));
 }
 export async function upsertThreadsConnectionForOrg(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   userId: string,
   orgId: string,
@@ -220,7 +236,7 @@ export async function upsertThreadsConnectionForOrg(
   );
 }
 export async function upsertXConnectionForOrg(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   userId: string,
   orgId: string,
@@ -282,7 +298,7 @@ export async function upsertXConnectionForOrg(
   );
 }
 export async function upsertLinkedinConnectionForOrg(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   userId: string,
   orgId: string,
@@ -325,7 +341,7 @@ export async function upsertLinkedinConnectionForOrg(
   );
 }
 export async function upsertLinkedinPageConnectionsForOrg(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   userId: string,
   orgId: string,
@@ -367,7 +383,7 @@ export async function upsertLinkedinPageConnectionsForOrg(
   return saved;
 }
 export async function upsertTiktokConnectionForOrg(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   userId: string,
   orgId: string,
@@ -400,7 +416,7 @@ export async function upsertTiktokConnectionForOrg(
   );
 }
 export async function upsertBlueskyOAuthConnectionForOrg(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   value: CompletedBlueskyAuthorization,
 ): Promise<SocialChannel> {
@@ -428,7 +444,7 @@ export async function upsertBlueskyOAuthConnectionForOrg(
   );
 }
 export async function upsertInstagramConnectionForOrg(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   userId: string,
   orgId: string,
@@ -463,9 +479,7 @@ export async function upsertInstagramConnectionForOrg(
       tokenType: tokens.token_type ?? 'bearer',
       tokenExpiresAt: expiry(tokens.expires_in),
     });
-  const tx = await pool.connect();
-  try {
-    await tx.query('BEGIN');
+  return withDbTransaction(pool, async (tx) => {
     if (profile.id != null && profile.id !== id) {
       const exists = (
         await tx.query<{
@@ -489,23 +503,35 @@ export async function upsertInstagramConnectionForOrg(
       access,
       JSON.stringify(metadata),
     ]);
-    await tx.query('COMMIT');
-  } catch (error) {
-    await tx.query('ROLLBACK');
-    throw error;
-  } finally {
-    tx.release();
+    return saved(
+      tx,
+      orgId,
+      'INSTAGRAM',
+      id,
+      'Failed to save Instagram connection',
+    );
+  });
+}
+export async function resolveMetaInstagramProfiles(
+  pages: MetaPageAccount[],
+  includeInstagram: boolean,
+  fetchInstagram: (token: string, pageId: string) => Promise<Profile | null>,
+): Promise<Map<string, Profile | null>> {
+  const profiles = new Map<string, Profile | null>();
+  if (!includeInstagram) return profiles;
+  for (const page of pages) {
+    if (!page.access_token?.trim()) continue;
+    if (page.connected_instagram_account ?? page.instagram_business_account)
+      continue;
+    profiles.set(
+      page.id,
+      await fetchInstagram(page.access_token, page.id),
+    );
   }
-  return saved(
-    pool,
-    orgId,
-    'INSTAGRAM',
-    id,
-    'Failed to save Instagram connection',
-  );
+  return profiles;
 }
 export async function upsertMetaConnectionsForOrg(
-  pool: Pool,
+  pool: Db,
   config: CoreConfig,
   userId: string,
   orgId: string,
@@ -515,7 +541,9 @@ export async function upsertMetaConnectionsForOrg(
   includeFacebook: boolean,
   includeInstagram: boolean,
   fetchInstagram: (token: string, pageId: string) => Promise<Profile | null>,
+  prefetchedInstagram?: Map<string, Profile | null>,
 ): Promise<SocialChannel[]> {
+  return withDbTransaction(pool, async (tx) => {
   const userAccess = encryptSocialSecret(
       config,
       tokens.access_token ?? missing('Missing Meta access token'),
@@ -526,7 +554,7 @@ export async function upsertMetaConnectionsForOrg(
     if (!page.access_token?.trim()) continue;
     const pageAccess = encryptSocialSecret(config, page.access_token);
     if (includeFacebook) {
-      await pool.query(sql.UPSERT_META_CONNECTIONS_FOR_ORG_0, [
+      await tx.query(sql.UPSERT_META_CONNECTIONS_FOR_ORG_0, [
         createId(),
         userId,
         orgId,
@@ -552,7 +580,7 @@ export async function upsertMetaConnectionsForOrg(
         ),
       ]);
       const savedChannel = await getSocialChannelByExternalAccount(
-        pool,
+        tx,
         orgId,
         'FACEBOOK',
         page.id,
@@ -563,10 +591,12 @@ export async function upsertMetaConnectionsForOrg(
     const instagram =
       page.connected_instagram_account ??
       page.instagram_business_account ??
-      (await fetchInstagram(page.access_token, page.id));
+      (prefetchedInstagram?.has(page.id)
+        ? (prefetchedInstagram.get(page.id) ?? null)
+        : await fetchInstagram(page.access_token, page.id));
     if (instagram) {
       const id = instagram.id!;
-      await pool.query(sql.UPSERT_META_CONNECTIONS_FOR_ORG_1, [
+      await tx.query(sql.UPSERT_META_CONNECTIONS_FOR_ORG_1, [
         createId(),
         userId,
         orgId,
@@ -592,7 +622,7 @@ export async function upsertMetaConnectionsForOrg(
         ),
       ]);
       const savedChannel = await getSocialChannelByExternalAccount(
-        pool,
+        tx,
         orgId,
         'INSTAGRAM',
         id,
@@ -601,4 +631,5 @@ export async function upsertMetaConnectionsForOrg(
     }
   }
   return result;
+  });
 }

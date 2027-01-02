@@ -38,7 +38,7 @@ export const SQL = {
     'UPDATE "WhatsappCampaign" SET status = \'FAILED\'::"WhatsappCampaignStatus", "completedAt" = NOW(), "updatedAt" = NOW() WHERE id = $1',
   ],
   retry_failed_campaign: [
-    '\n        UPDATE "WhatsappCampaignRecipient"\n        SET status = \'QUEUED\'::"WhatsappRecipientStatus",\n            "errorCode" = NULL,\n            "errorMessage" = NULL,\n            "updatedAt" = NOW()\n        WHERE "campaignId" = $1\n          AND status = \'FAILED\'::"WhatsappRecipientStatus"\n        RETURNING id, "attemptCount" + 1 AS attempt_number\n        ',
+    '\n        UPDATE "WhatsappCampaignRecipient"\n        SET status = \'QUEUED\'::"WhatsappRecipientStatus",\n            "errorCode" = NULL,\n            "errorMessage" = NULL,\n            "updatedAt" = NOW()\n        WHERE "campaignId" = $1\n          AND status = \'FAILED\'::"WhatsappRecipientStatus"\n          AND COALESCE("errorCode", \'\') <> \'provider_outcome_unknown\'\n        RETURNING id, "attemptCount" + 1 AS attempt_number\n        ',
     'UPDATE "WhatsappCampaign"\n           SET status = \'SENDING\'::"WhatsappCampaignStatus",\n               "completedAt" = NULL,\n               "updatedAt" = NOW()\n           WHERE id = $1',
   ],
   delete_campaign: [

@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { BillingConfig } from "./config.js";
 import {
   activateCheckout,
+  applyDueCancellations,
   applyDueScheduledDowngrades,
   expireTrialsAndGrace,
   reconcileSubscription,
@@ -10,6 +11,10 @@ import {
 import { expireCreditGrants, expireCreditReservations } from "./credits.js";
 import { retryFailedWebhooks } from "./webhooks.js";
 import { activateDueScheduledPlanVersions } from "./catalog.js";
+import {
+  enqueueBalanceNotifications,
+  processNotificationOutbox,
+} from "./notifications.js";
 import type { BillingProvider } from "./paystack.js";
 import { CHECKOUT_COLUMNS, type CheckoutRow } from "./types.js";
 import { jsonObject } from "./util.js";
@@ -51,6 +56,10 @@ export async function runWorker(
         );
         const lifecycle = await expireTrialsAndGrace(pool, config);
         const downgradesApplied = await applyDueScheduledDowngrades(pool, config);
+        const cancellationsApplied = await applyDueCancellations(
+          pool,
+          config.reconciliationBatchSize,
+        );
         const scheduledPlans = await activateDueScheduledPlanVersions(pool);
         const checkouts = await reconcilePendingCheckouts(
           pool,
@@ -60,9 +69,14 @@ export async function runWorker(
         );
         const subscriptions = await reconcileSubscriptions(
           pool,
+          config,
           provider,
           config.reconciliationBatchSize,
         );
+        const balanceNotifications = await enqueueBalanceNotifications(pool, config);
+        const notifications = await processNotificationOutbox(pool, config, {
+          limit: config.reconciliationBatchSize,
+        });
         const result = {
           webhooks,
           expiredCredits,
@@ -70,9 +84,13 @@ export async function runWorker(
           trialsExpired: lifecycle.trialsExpired,
           graceExpired: lifecycle.graceExpired,
           downgradesApplied,
+          cancellationsApplied,
           scheduledPlans,
           checkouts,
           subscriptions,
+          balanceNotifications,
+          notificationsSent: notifications.sent,
+          notificationsFailed: notifications.failed,
           durationMs: Date.now() - started,
         };
         if (Object.values(result).some((value) => typeof value === "number" && value > 0))
@@ -138,6 +156,7 @@ async function reconcilePendingCheckouts(
 
 async function reconcileSubscriptions(
   pool: Pool,
+  config: BillingConfig,
   provider: BillingProvider,
   limit: number,
 ): Promise<number> {
@@ -151,7 +170,7 @@ async function reconcileSubscriptions(
   let updated = 0;
   for (const row of rows.rows) {
     try {
-      const result = await reconcileSubscription(pool, provider, row.id);
+      const result = await reconcileSubscription(pool, provider, row.id, config);
       if (result.updated) updated++;
     } catch {
       // The subscription remains in its local state; a later pass retries.

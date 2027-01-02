@@ -17,6 +17,12 @@ import { transaction } from '../db.js';
 import { bad, missing, internal } from '../error.js';
 import { tokenHash } from '../middleware.js';
 import { workspacePortalUrl, sendTenantAdminInviteEmail } from '../mail.js';
+import {
+  admitAgencyStaffSeatTx,
+  assertAgencySeatOutcome,
+  rollbackAgencySeatAcceptance,
+  settleAgencyStaffSeat,
+} from '../capabilities/seat-sync.js';
 import { createId } from '@paralleldrive/cuid2';
 import {
   newToken,
@@ -118,7 +124,28 @@ export function registerAdminInvitesRoutes(
         throw internal(`password hash failed: ${(e as Error).message}`);
       }
       const session = newToken();
-      const roles = await transaction(context.pool, async (tx) => {
+      const accepted = await transaction(context.pool, async (tx) => {
+        const invite = (
+          await tx.query(
+            `SELECT accepted_at, revoked_at, expires_at
+               FROM tenant_user_invites WHERE id=$1 FOR UPDATE`,
+            [i.invite_id],
+          )
+        ).rows[0];
+        if (
+          !invite ||
+          invite.accepted_at ||
+          invite.revoked_at ||
+          invite.expires_at <= new Date()
+        )
+          throw bad('This invite is no longer valid');
+        const previous = (
+          await tx.query(
+            `SELECT status, password_hash, name
+               FROM tenant_users WHERE id=$1 FOR UPDATE`,
+            [i.tenant_user_id],
+          )
+        ).rows[0];
         await tx.query(SQL[3], [hash, name, i.tenant_user_id]);
         await tx.query(SQL[4], [i.invite_id]);
         await insertTenantSession(
@@ -130,8 +157,40 @@ export function registerAdminInvitesRoutes(
           session,
         );
         await tx.query(SQL[6], [i.tenant_user_id]);
-        return tenantRoles(tx, i.tenant_user_id);
+        const roles = await tenantRoles(tx, i.tenant_user_id);
+        await admitAgencyStaffSeatTx(context, tx, {
+          workspaceId: i.workspace_id,
+          tenantUserId: i.tenant_user_id,
+          status: 'active',
+          role: typeof roles[0] === 'string' ? roles[0] : null,
+          metadata: { acceptedInviteId: i.invite_id },
+        });
+        return { roles, previous };
       });
+      const outcome = await settleAgencyStaffSeat(
+        context,
+        i.workspace_id,
+        i.tenant_user_id,
+      );
+      if (outcome.state !== 'admitted' && outcome.state !== 'noop') {
+        await rollbackAgencySeatAcceptance(context, {
+          workspaceId: i.workspace_id,
+          userId: i.tenant_user_id,
+          inviteId: i.invite_id,
+          previous: accepted.previous,
+          sessionTokenHash: tokenHash(session),
+          role:
+            Array.isArray(accepted.roles) && typeof accepted.roles[0] === 'string'
+              ? accepted.roles[0]
+              : null,
+          reason:
+            outcome.state === 'limit_exceeded'
+              ? 'admission_rejected'
+              : 'admission_failed',
+        }).catch(() => undefined);
+        assertAgencySeatOutcome(outcome);
+      }
+      const roles = accepted.roles;
       buildSessionCookie(reply, context.config, session);
       return {
         user: {

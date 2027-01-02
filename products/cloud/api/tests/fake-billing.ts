@@ -4,6 +4,12 @@ import type {
   BillingCheckoutInput,
   BillingCheckoutResult,
   BillingCheckoutVerification,
+  BillingCountAdmissionInput,
+  BillingCountAdmissionResult,
+  BillingCountCommitInput,
+  BillingCountCommitResult,
+  BillingCountReleaseInput,
+  BillingCountReleaseResult,
   BillingCreditPackCheckoutInput,
   BillingCreditPackCheckoutResult,
   BillingCreditPackSummary,
@@ -17,9 +23,14 @@ import type {
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingProduct,
+  BillingSeatAdmissionInput,
+  BillingSeatAdmissionResult,
+  BillingSeatReleaseInput,
+  BillingSeatReleaseResult,
   BillingUsageEventInput,
   BillingUsageEventResult,
 } from "@kasitek-labs/contracts";
+import { billingSnapshotToken } from "@kasitek-labs/server-support/billing-authority";
 import type { CloudBillingClient } from "../src/billing/client.js";
 import { BillingRequestError } from "../src/billing/client.js";
 
@@ -42,6 +53,21 @@ interface FakeReservation {
   status: "reserved" | "settled" | "released";
   actual?: bigint;
   idempotencyKey: string;
+}
+
+interface FakeCountReservation {
+  id: string;
+  tenantId: string;
+  meterKey: string;
+  quantity: bigint;
+  workspaceId: string | null;
+  idempotencyKey: string;
+  usageIdempotencyKey: string;
+  status: "pending" | "committed" | "released";
+  usageEventId: string | null;
+  periodStart: string;
+  periodEnd: string | null;
+  metadata: Record<string, unknown>;
 }
 
 interface FakeTenant {
@@ -144,6 +170,31 @@ export class FakeBillingClient implements CloudBillingClient {
   readonly tenants = new Map<string, FakeTenant>();
   readonly reservations = new Map<string, FakeReservation>();
   readonly idempotency = new Map<string, string>();
+  readonly countReservations = new Map<string, FakeCountReservation>();
+  private readonly snapshotSecret: string;
+  private readonly seatHolders = new Map<
+    string,
+    { id: string; tenantId: string; identityKey: string; email: string | null; status: "active" | "released" }
+  >();
+  private readonly seatMemberships = new Map<
+    string,
+    {
+      id: string;
+      tenantId: string;
+      membershipRef: string;
+      seatHolderId: string;
+      status: "active" | "pending" | "released";
+      role: string | null;
+    }
+  >();
+  readonly countUsageEvents: Array<{
+    id: string;
+    tenantId: string;
+    meterKey: string;
+    quantity: string;
+    idempotencyKey: string;
+    metadata: Record<string, unknown>;
+  }> = [];
   readonly calls: Array<{ method: string; args: unknown }> = [];
   readonly usageCalls: Array<Omit<BillingUsageEventInput, "product">> = [];
   readonly usageSummaryValue: Record<string, unknown> = {
@@ -157,6 +208,10 @@ export class FakeBillingClient implements CloudBillingClient {
   packsList: BillingCreditPackSummary[] = [...SAMPLE_PACKS];
   failNext: Error | null = null;
   private counter = 0;
+
+  constructor(snapshotSecret = "c".repeat(64)) {
+    this.snapshotSecret = snapshotSecret;
+  }
 
   seed(tenantId: string, config: FakeTenantConfig = FREE_PLAN): void {
     const merged: FakeTenantConfig = { ...this.defaults, ...config };
@@ -276,15 +331,178 @@ export class FakeBillingClient implements CloudBillingClient {
   }
 
   async snapshot(tenantId: string): Promise<BillingEntitlementSnapshot> {
+    return (await this.signedSnapshot(tenantId)).snapshot;
+  }
+
+  async signedSnapshot(
+    tenantId: string,
+  ): Promise<{ snapshot: BillingEntitlementSnapshot; token: string }> {
     this.calls.push({ method: "snapshot", args: { tenantId } });
     this.maybeFail();
     const tenant = this.tenants.get(tenantId);
     if (!tenant)
       throw new BillingRequestError(404, "Billing account is not linked for this tenant");
-    return this.snapshotFor(tenantId, tenant);
+    const snapshot = this.snapshotFor(tenantId, tenant);
+    return {
+      snapshot,
+      token: billingSnapshotToken(snapshot, this.snapshotSecret),
+    };
   }
 
   invalidate(): void {}
+
+  async admitSeat(
+    input: Omit<BillingSeatAdmissionInput, "product">,
+  ): Promise<BillingSeatAdmissionResult> {
+    this.calls.push({ method: "admitSeat", args: input });
+    this.maybeFail();
+    const tenant = this.tenants.get(input.tenantId);
+    if (!tenant)
+      throw new BillingRequestError(404, "Billing account is not linked for this tenant");
+    const identityKey = input.identity.issuer && input.identity.subject
+      ? `ory:${input.identity.issuer}:${input.identity.subject}`
+      : `email:${String(input.identity.email ?? "").trim().toLowerCase()}`;
+    const membershipKey = `${input.tenantId}:${input.membershipRef}`;
+    const existingMembership = this.seatMemberships.get(membershipKey);
+    let holder = [...this.seatHolders.values()].find(
+      (entry) => entry.tenantId === input.tenantId && entry.identityKey === identityKey,
+    );
+    const used = () =>
+      [...this.seatHolders.values()].filter(
+        (entry) => entry.tenantId === input.tenantId && entry.status === "active",
+      ).length;
+    const rawLimit = tenant.limits["platform.limit.seats"];
+    const limit =
+      rawLimit == null
+        ? null
+        : (() => {
+            const parsed = Number(rawLimit);
+            return Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : 0;
+          })();
+    if (!holder) {
+      if (limit !== null && used() >= limit) {
+        return {
+          admitted: false,
+          replayed: false,
+          seatId: null,
+          identityKey,
+          membershipId: null,
+          status: null,
+          limit: String(limit),
+          used: String(used()),
+          remaining: "0",
+          rejectionReason: "limit_exceeded",
+        };
+      }
+      holder = {
+        id: `seat_fake_${++this.counter}`,
+        tenantId: input.tenantId,
+        identityKey,
+        email: input.identity.email ?? null,
+        status: "active",
+      };
+      this.seatHolders.set(holder.id, holder);
+    } else if (holder.status === "released") {
+      if (limit !== null && used() >= limit) {
+        return {
+          admitted: false,
+          replayed: false,
+          seatId: null,
+          identityKey,
+          membershipId: null,
+          status: null,
+          limit: String(limit),
+          used: String(used()),
+          remaining: "0",
+          rejectionReason: "limit_exceeded",
+        };
+      }
+      holder.status = "active";
+    }
+    const membership = existingMembership ?? {
+      id: `smem_fake_${++this.counter}`,
+      tenantId: input.tenantId,
+      membershipRef: input.membershipRef,
+      seatHolderId: holder.id,
+      status: input.status,
+      role: input.role ?? null,
+    };
+    membership.status = input.status;
+    membership.role = input.role ?? null;
+    this.seatMemberships.set(membershipKey, membership);
+    return {
+      admitted: true,
+      replayed: Boolean(existingMembership && existingMembership.status === input.status),
+      seatId: holder.id,
+      identityKey,
+      membershipId: membership.id,
+      status: membership.status,
+      limit: limit === null ? null : String(limit),
+      used: String(used()),
+      remaining: limit === null ? null : String(Math.max(0, limit - used())),
+      rejectionReason: null,
+    };
+  }
+
+  async releaseSeat(
+    input: Omit<BillingSeatReleaseInput, "product">,
+  ): Promise<BillingSeatReleaseResult> {
+    this.calls.push({ method: "releaseSeat", args: input });
+    this.maybeFail();
+    const tenant = this.tenants.get(input.tenantId);
+    if (!tenant)
+      throw new BillingRequestError(404, "Billing account is not linked for this tenant");
+    const membershipKey = `${input.tenantId}:${input.membershipRef}`;
+    const membership = this.seatMemberships.get(membershipKey);
+    const rawLimit = tenant.limits["platform.limit.seats"];
+    const limit =
+      rawLimit == null
+        ? null
+        : (() => {
+            const parsed = Number(rawLimit);
+            return Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : 0;
+          })();
+    const used = () =>
+      [...this.seatHolders.values()].filter(
+        (entry) => entry.tenantId === input.tenantId && entry.status === "active",
+      ).length;
+    if (!membership || membership.status === "released") {
+      return {
+        released: false,
+        replayed: true,
+        seatId: membership?.seatHolderId ?? null,
+        membershipId: membership?.id ?? null,
+        membershipStatus: "released",
+        seatReleased: false,
+        limit: limit === null ? null : String(limit),
+        used: String(used()),
+        remaining: limit === null ? null : String(Math.max(0, limit - used())),
+      };
+    }
+    membership.status = "released";
+    const holder = this.seatHolders.get(membership.seatHolderId);
+    const stillActive = [...this.seatMemberships.values()].some(
+      (entry) =>
+        entry.seatHolderId === membership.seatHolderId &&
+        entry.status !== "released",
+    );
+    let seatReleased = false;
+    if (holder && !stillActive) {
+      holder.status = "released";
+      seatReleased = true;
+    }
+    return {
+      released: true,
+      replayed: false,
+      seatId: membership.seatHolderId,
+      membershipId: membership.id,
+      membershipStatus: "released",
+      seatReleased,
+      limit: limit === null ? null : String(limit),
+      used: String(used()),
+      remaining: limit === null ? null : String(Math.max(0, limit - used())),
+    };
+  }
 
   async ensureAccount(
     input: Omit<BillingAccountEnsureInput, "product">,
@@ -551,6 +769,228 @@ export class FakeBillingClient implements CloudBillingClient {
     tenant.reserved -= reservation.amount;
     tenant.revision += 1;
     return { released: true, replayed: false, reservationId, status: "released" };
+  }
+
+  private countLimit(tenant: FakeTenant, meterKey: string): bigint | null {
+    const limitKey =
+      meterKey === "web_search" ? "limit.web_search_monthly" : `limit.${meterKey}`;
+    const raw = tenant.limits[limitKey];
+    if (raw === null || raw === undefined) return null;
+    const parsed = typeof raw === "number" ? raw : Number(String(raw).trim());
+    if (!Number.isFinite(parsed) || parsed < 0) return 0n;
+    return BigInt(Math.trunc(parsed));
+  }
+
+  private countTotals(
+    tenantId: string,
+    tenant: FakeTenant,
+    meterKey: string,
+  ): { used: bigint; pending: bigint; limit: bigint | null } {
+    const used = BigInt(tenant.meters[meterKey]?.used ?? "0");
+    let pending = 0n;
+    for (const reservation of this.countReservations.values()) {
+      if (
+        reservation.tenantId === tenantId &&
+        reservation.meterKey === meterKey &&
+        reservation.status === "pending"
+      ) {
+        pending += reservation.quantity;
+      }
+    }
+    return { used, pending, limit: this.countLimit(tenant, meterKey) };
+  }
+
+  private countAdmissionResult(
+    reservation: FakeCountReservation,
+    tenant: FakeTenant,
+    replayed: boolean,
+  ): BillingCountAdmissionResult {
+    const totals = this.countTotals(reservation.tenantId, tenant, reservation.meterKey);
+    const remaining =
+      totals.limit === null
+        ? null
+        : totals.limit > totals.used + totals.pending
+          ? (totals.limit - totals.used - totals.pending).toString()
+          : "0";
+    return {
+      admitted: reservation.status !== "released",
+      replayed,
+      reservationId: reservation.id,
+      status: reservation.status,
+      meterKey: reservation.meterKey,
+      quantity: reservation.quantity.toString(),
+      limit: totals.limit === null ? null : totals.limit.toString(),
+      used: totals.used.toString(),
+      pending: totals.pending.toString(),
+      remaining,
+      periodStart: reservation.periodStart,
+      periodEnd: reservation.periodEnd,
+      rejectionReason: null,
+    };
+  }
+
+  async reserveCount(
+    input: Omit<BillingCountAdmissionInput, "product">,
+  ): Promise<BillingCountAdmissionResult> {
+    this.calls.push({ method: "reserveCount", args: input });
+    this.maybeFail();
+    const tenant = this.ensureTenant(input.tenantId);
+    const existing = this.countReservations.get(input.idempotencyKey);
+    if (existing) {
+      const usageIdempotencyKey = input.usageIdempotencyKey ?? input.idempotencyKey;
+      if (
+        existing.tenantId !== input.tenantId ||
+        existing.meterKey !== input.meterKey ||
+        existing.quantity !== BigInt(input.quantity) ||
+        existing.workspaceId !== (input.workspaceId ?? null) ||
+        existing.usageIdempotencyKey !== usageIdempotencyKey
+      ) {
+        throw new BillingRequestError(
+          409,
+          "Count reservation idempotency key is already used with different details",
+        );
+      }
+      return this.countAdmissionResult(existing, tenant, true);
+    }
+    const quantity = BigInt(input.quantity);
+    const totals = this.countTotals(input.tenantId, tenant, input.meterKey);
+    if (totals.limit !== null && totals.used + totals.pending + quantity > totals.limit) {
+      return {
+        admitted: false,
+        replayed: false,
+        reservationId: null,
+        status: null,
+        meterKey: input.meterKey,
+        quantity: quantity.toString(),
+        limit: totals.limit.toString(),
+        used: totals.used.toString(),
+        pending: totals.pending.toString(),
+        remaining:
+          totals.limit > totals.used + totals.pending
+            ? (totals.limit - totals.used - totals.pending).toString()
+            : "0",
+        periodStart: new Date().toISOString(),
+        periodEnd: null,
+        rejectionReason: "limit_exceeded",
+      };
+    }
+    const periodStart = new Date().toISOString();
+    const reservation: FakeCountReservation = {
+      id: `cnt_fake_${++this.counter}`,
+      tenantId: input.tenantId,
+      meterKey: input.meterKey,
+      quantity,
+      workspaceId: input.workspaceId ?? null,
+      idempotencyKey: input.idempotencyKey,
+      usageIdempotencyKey: input.usageIdempotencyKey ?? input.idempotencyKey,
+      status: "pending",
+      usageEventId: null,
+      periodStart,
+      periodEnd: null,
+      metadata: structuredClone(input.metadata ?? {}),
+    };
+    this.countReservations.set(input.idempotencyKey, reservation);
+    return this.countAdmissionResult(reservation, tenant, false);
+  }
+
+  async commitCount(
+    input: Omit<BillingCountCommitInput, "product">,
+  ): Promise<BillingCountCommitResult> {
+    this.calls.push({ method: "commitCount", args: input });
+    this.maybeFail();
+    const reservation = this.countReservations.get(input.idempotencyKey);
+    if (!reservation) throw new BillingRequestError(404, "Count reservation not found");
+    if (reservation.tenantId !== input.tenantId) {
+      throw new BillingRequestError(409, "Count reservation belongs to another tenant");
+    }
+    if (input.meterKey && reservation.meterKey !== input.meterKey) {
+      throw new BillingRequestError(409, "Count reservation belongs to another meter");
+    }
+    if (input.workspaceId != null && reservation.workspaceId !== input.workspaceId) {
+      throw new BillingRequestError(409, "Count reservation belongs to another workspace");
+    }
+    if (input.quantity != null && reservation.quantity !== BigInt(input.quantity)) {
+      throw new BillingRequestError(409, "Count reservation was admitted for another quantity");
+    }
+    const tenant = this.ensureTenant(input.tenantId);
+    if (reservation.status === "released") {
+      throw new BillingRequestError(409, "Count reservation was released and cannot be committed");
+    }
+    const replayed = reservation.status === "committed";
+    if (!replayed) {
+      const usageEventId = `use_fake_${++this.counter}`;
+      reservation.status = "committed";
+      reservation.usageEventId = usageEventId;
+      this.countUsageEvents.push({
+        id: usageEventId,
+        tenantId: reservation.tenantId,
+        meterKey: reservation.meterKey,
+        quantity: reservation.quantity.toString(),
+        idempotencyKey: reservation.usageIdempotencyKey,
+        metadata: {
+          ...reservation.metadata,
+          ...(input.metadata ?? {}),
+        },
+      });
+      const current = tenant.meters[reservation.meterKey];
+      tenant.meters[reservation.meterKey] = {
+        used: (BigInt(current?.used ?? "0") + reservation.quantity).toString(),
+        limit: current?.limit ?? null,
+      };
+      tenant.revision += 1;
+    }
+    const totals = this.countTotals(reservation.tenantId, tenant, reservation.meterKey);
+    return {
+      committed: true,
+      replayed,
+      reservationId: reservation.id,
+      status: "committed",
+      meterKey: reservation.meterKey,
+      quantity: reservation.quantity.toString(),
+      usageEventId: reservation.usageEventId,
+      usageIdempotencyKey: reservation.usageIdempotencyKey,
+      limit: totals.limit === null ? null : totals.limit.toString(),
+      used: totals.used.toString(),
+      pending: totals.pending.toString(),
+      remaining:
+        totals.limit === null
+          ? null
+          : totals.limit > totals.used + totals.pending
+            ? (totals.limit - totals.used - totals.pending).toString()
+            : "0",
+      periodStart: reservation.periodStart,
+      periodEnd: reservation.periodEnd,
+    };
+  }
+
+  async releaseCount(
+    input: Omit<BillingCountReleaseInput, "product">,
+  ): Promise<BillingCountReleaseResult> {
+    this.calls.push({ method: "releaseCount", args: input });
+    this.maybeFail();
+    const reservation = this.countReservations.get(input.idempotencyKey);
+    if (!reservation) throw new BillingRequestError(404, "Count reservation not found");
+    if (reservation.tenantId !== input.tenantId) {
+      throw new BillingRequestError(409, "Count reservation belongs to another tenant");
+    }
+    if (reservation.status === "released") {
+      return {
+        released: true,
+        replayed: true,
+        reservationId: reservation.id,
+        status: "released",
+      };
+    }
+    if (reservation.status === "committed") {
+      throw new BillingRequestError(409, "Count reservation is committed and cannot be released");
+    }
+    reservation.status = "released";
+    return {
+      released: true,
+      replayed: false,
+      reservationId: reservation.id,
+      status: "released",
+    };
   }
 
   /** Returns all reservations for a tenant in creation order. */

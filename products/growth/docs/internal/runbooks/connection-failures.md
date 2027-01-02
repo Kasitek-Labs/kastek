@@ -161,6 +161,21 @@ implemented end to end.
 - `REVOKED` records an explicit administrative revocation. Revoke the token at the provider as well when supported.
 - Do not delete provider records to handle a temporary outage. Deletion removes the source record and the shared inventory will mark it missing.
 
+## Connected channel capacity after downgrade
+
+`limit.connected_channels` is enforced only when a mutation increases the connected channel
+count. A plan downgrade does not delete or disconnect existing connections: list and read routes
+continue to work, and disconnecting or revoking connections is allowed even while the workspace
+is above its new limit. Adding another connected channel remains blocked until the count is below
+the limit.
+
+Reconnecting an existing connected channel does not consume another slot. OAuth reconnect at or
+above the limit requires the start request to bind the selected existing connection
+(`connectionId` for social and email starts); the callback then verifies that bound row before
+provider I/O. WhatsApp manual reconnect binds the phone number, and embedded signup only reuses a
+selected phone number that already belongs to the workspace and is connected. An unbound callback
+or a different provider account cannot bypass capacity using an unrelated existing connection.
+
 ## Recovery confirmation
 
 1. Re-run the provider health check or OAuth flow.

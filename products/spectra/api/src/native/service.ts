@@ -260,6 +260,8 @@ export async function evaluateTargetReadiness(input: {
   observedAt?: string;
   resolveConnection?: ConnectionResolver;
   fetchImpl?: typeof fetch;
+  /** Advertise the managed async rubric judge capability only when configured server-side. */
+  managedGrader?: boolean;
 }): Promise<{ readiness: ReadinessResult; inspection: AgentDeploymentInspection }> {
   const inspection = await inspectTarget({
     store: input.store,
@@ -277,7 +279,10 @@ export async function evaluateTargetReadiness(input: {
     targetId: input.target.id,
     inspection,
     ...(input.selection ? { selection: input.selection } : {}),
-    capabilities: { ...NATIVE_AGENT_SERVER_CAPABILITIES },
+    capabilities: {
+      ...NATIVE_AGENT_SERVER_CAPABILITIES,
+      ...(input.managedGrader ? { judge: true } : {}),
+    },
     ...(input.observedAt ? { observedAt: input.observedAt } : {}),
   });
   return { readiness, inspection };
@@ -331,6 +336,7 @@ export async function recheckRunReadiness(input: {
   checkedAt?: string;
   resolveConnection?: ConnectionResolver;
   fetchImpl?: typeof fetch;
+  managedGrader?: boolean;
 }): Promise<{ recheck: WorkerRecheckResult; inspection?: AgentDeploymentInspection; readiness?: ReadinessResult }> {
   const checkedAt = input.checkedAt ?? new Date().toISOString();
   const suite = input.run.suiteSnapshot;
@@ -347,6 +353,7 @@ export async function recheckRunReadiness(input: {
     observedAt: checkedAt,
     ...(input.resolveConnection ? { resolveConnection: input.resolveConnection } : {}),
     ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+    ...(input.managedGrader ? { managedGrader: true } : {}),
   });
   const reasons: Array<{ code: string; message: string }> = [];
   const pinned = input.run.pinnedResources;

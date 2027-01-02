@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { BillingEntitlementSnapshot } from "@kasitek-labs/contracts";
 import type { Pool } from "pg";
+import { growthMemberAccessSql } from "./seat-admission.js";
 
 /**
  * Internal identity-to-organisation contract consumed by KasiTek products
@@ -21,6 +22,8 @@ const SPECTRA_ROLES = new Set(["owner", "editor", "runner", "viewer"]);
 
 type SpectraRole = "owner" | "editor" | "runner" | "viewer";
 
+export type CoreMembershipRole = "OWNER" | "ADMIN" | "MEMBER";
+
 const ROLE_MAP: Record<string, SpectraRole> = {
   OWNER: "owner",
   ADMIN: "editor",
@@ -37,7 +40,12 @@ const SPECTRA_LIMIT_KEYS: ReadonlyArray<[string, string]> = [
 export interface CoreIdentityOrganisation {
   id: string;
   name: string;
+  /** Product-facing role derived from the product entitlement or Core membership. */
   role: SpectraRole;
+  /** Authoritative Core organization membership role used for billing ownership. */
+  membershipRole: CoreMembershipRole;
+  /** True only when the verified identity is the Core organization owner. */
+  billingOwner: boolean;
   entitlements: { spectra?: boolean | Record<string, unknown> };
 }
 
@@ -59,7 +67,7 @@ export function bearerToken(header: string | string[] | undefined): string | und
 
 /**
  * Derive the Spectra entitlement from a verified central billing snapshot.
- * Only active/trialing accounts with the explicit feature flag receive access.
+ * Active, trialing and grace accounts with the explicit feature flag receive access.
  * Numeric limits are mapped to the Spectra contract and bounds are enforced
  * again by the calling product.
  */
@@ -67,7 +75,7 @@ export function spectraEntitlementFromSnapshot(
   snapshot: Pick<BillingEntitlementSnapshot, "access" | "features" | "limits"> | null | undefined,
 ): Record<string, unknown> | undefined {
   if (!snapshot) return undefined;
-  if (snapshot.access !== "active" && snapshot.access !== "trialing") return undefined;
+  if (snapshot.access !== "active" && snapshot.access !== "trialing" && snapshot.access !== "grace") return undefined;
   if (snapshot.features?.[SPECTRA_FEATURE_KEY] !== true) return undefined;
   const limits: Record<string, number> = {};
   for (const [key, field] of SPECTRA_LIMIT_KEYS) {
@@ -106,11 +114,12 @@ export async function listIdentitiesOrganisations(
   );
   const userId = identity.rows[0]?.userId;
   if (!userId) return [];
+  const access = await growthMemberAccessSql(pool, 'm."orgId"', 'm."userId"');
   const rows = await pool.query<{ id: string; name: string; role: string }>(
     `SELECT o.id, o.name, m.role::text AS role
        FROM "Organization" o
        JOIN "OrganizationMember" m ON m."orgId" = o.id
-      WHERE m."userId" = $1
+      WHERE m."userId" = $1 AND ${access}
       ORDER BY o.id`,
     [userId],
   );
@@ -120,10 +129,16 @@ export async function listIdentitiesOrganisations(
     const grant = sanitizeSpectraGrant(entitlement);
     const entitlementRole = grant && typeof grant === "object" && typeof grant.role === "string" ? grant.role : undefined;
     const role = (entitlementRole as SpectraRole | undefined) ?? ROLE_MAP[row.role] ?? "viewer";
+    const membershipRole: CoreMembershipRole =
+      row.role === "OWNER" || row.role === "ADMIN" || row.role === "MEMBER"
+        ? row.role
+        : "MEMBER";
     organisations.push({
       id: row.id,
       name: row.name,
       role,
+      membershipRole,
+      billingOwner: membershipRole === "OWNER",
       entitlements: grant === undefined ? {} : { spectra: grant },
     });
   }

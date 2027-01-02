@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { readConfig } from "./config.js";
+import { billingServiceConfig } from "./services/billing-service.js";
 import { createPool } from "./db.js";
 import { buildApp } from "./app.js";
 import { CORE_REGISTRARS } from "./routes/index.js";
@@ -24,6 +25,16 @@ export async function start(runtime?: {
   loadServiceEnvironment(fileURLToPath(new URL("../.env", import.meta.url)), path => loadEnvironment(path === undefined ? {} : {path}));
   process.env.TZ = "UTC";
   const config = readConfig();
+  const billing = billingServiceConfig(config.env);
+  if (
+    config.environment.toLowerCase() === "production" &&
+    !billing &&
+    config.env.BILLING_ALLOW_UNBILLED !== "true"
+  ) {
+    throw new Error(
+      "Production Growth requires central billing configuration or explicit BILLING_ALLOW_UNBILLED=true",
+    );
+  }
   const dedicatedWorkers = processWorkers(config.rawEnv.KASITEK_PROCESS);
   const pool = createPool(config);
   const core = { config, pool };

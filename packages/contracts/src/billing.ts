@@ -103,7 +103,9 @@ export interface BillingCreditSummary {
   expiringAvailable: string;
   /** Remaining purchased top-up credits. */
   purchasedAvailable: string;
-  /** Same as `available`: balance minus active reservations. */
+  /** Credits currently frozen by an open payment dispute. */
+  frozen?: string;
+  /** Same as `available`: balance minus active reservations and frozen credits. */
   totalAvailable: string;
 }
 
@@ -226,6 +228,12 @@ export interface BillingEntitlementSnapshot {
   } | null;
   subscription: BillingSubscriptionSummary | null;
   features: Record<string, boolean>;
+  /**
+   * Features whose resolved value is strictly boolean true and whose account
+   * access is active, trialing or grace. Billing always populates this field;
+   * missing values fail closed in consumers.
+   */
+  effectiveFeatures?: Record<string, boolean>;
   limits: Record<string, string | number | null>;
   meters: Record<string, { used: string; limit: string | null }>;
   credits: BillingCreditSummary;
@@ -241,6 +249,12 @@ export interface BillingAccountEnsureInput {
   /** Shared OIDC issuer and subject for the workspace owner. */
   ownerIssuer?: string | null;
   ownerSubject?: string | null;
+  /**
+   * Canonical verified paying organization resolved server-side by the product
+   * from its organization membership or tenant mapping. Shared logins and
+   * billing emails never link accounts on their own.
+   */
+  payerOrganizationId?: string | null;
   currency?: string;
   metadata?: Record<string, unknown>;
 }
@@ -310,6 +324,39 @@ export interface BillingInvoiceLine {
   planKey: string | null;
 }
 
+export interface BillingInvoiceParty {
+  name: string;
+  email: string | null;
+  taxId: string | null;
+  address: string | null;
+}
+
+export interface BillingInvoiceIssuer extends BillingInvoiceParty {
+  addressLines: string[];
+  website: string | null;
+}
+
+export interface BillingInvoicePayer extends BillingInvoiceParty {
+  billingAccountId: string;
+  payerOrganizationId: string | null;
+}
+
+export interface BillingCreditNoteSummary {
+  id: string;
+  creditNoteNumber: string;
+  invoiceId: string;
+  kind: "refund" | "dispute";
+  status: "issued";
+  currency: string;
+  subtotalMinor: string;
+  taxMinor: string;
+  totalMinor: string;
+  reason: string;
+  provider: string | null;
+  providerReference: string | null;
+  issuedAt: string;
+}
+
 export interface BillingInvoiceSummary {
   id: string;
   invoiceNumber: string;
@@ -325,6 +372,187 @@ export interface BillingInvoiceSummary {
   issuedAt: string;
   paidAt: string | null;
   lines: BillingInvoiceLine[];
+  /** Immutable issuer snapshot captured when the invoice was issued. */
+  issuer?: BillingInvoiceIssuer;
+  /** Immutable payer snapshot captured when the invoice was issued. */
+  payer?: BillingInvoicePayer;
+  billingAddress?: Record<string, unknown>;
+  taxIdentifiers?: { issuer: string | null; customer: string | null };
+  provider?: string | null;
+  paymentReference?: string | null;
+  subscriptionId?: string | null;
+  checkoutId?: string | null;
+  /** Immutable credit notes linked to this invoice, oldest first. */
+  creditNotes?: BillingCreditNoteSummary[];
+}
+
+export interface BillingInvoicePdf {
+  filename: string;
+  contentType: "application/pdf";
+  base64: string;
+}
+
+export interface BillingInvoiceResendResult {
+  queued: boolean;
+  notificationId: string | null;
+  replayed: boolean;
+}
+
+export interface BillingCountAdmissionInput {
+  tenantId: string;
+  meterKey: string;
+  /** Whole units to reserve. Use "1" for a single metered operation. */
+  quantity: string;
+  workspaceId?: string | null;
+  reference?: string | null;
+  /** Stable operation id for this admission attempt. Replays return the same reservation. */
+  idempotencyKey: string;
+  /**
+   * Stable business usage key recorded once when the reservation commits.
+   * Defaults to idempotencyKey. Retries of a failed attempt may use a new
+   * idempotencyKey while preserving the same usageIdempotencyKey.
+   */
+  usageIdempotencyKey?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BillingCountAdmissionResult {
+  admitted: boolean;
+  replayed: boolean;
+  reservationId: string | null;
+  status: "pending" | "committed" | "released" | null;
+  meterKey: string;
+  quantity: string;
+  /** null means unlimited; "0" denies every positive quantity. */
+  limit: string | null;
+  used: string;
+  pending: string;
+  remaining: string | null;
+  periodStart: string;
+  periodEnd: string | null;
+  rejectionReason?: "limit_exceeded" | null;
+}
+
+export interface BillingCountCommitInput {
+  tenantId: string;
+  idempotencyKey: string;
+  meterKey?: string;
+  quantity?: string;
+  workspaceId?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BillingCountCommitResult {
+  committed: boolean;
+  replayed: boolean;
+  reservationId: string;
+  status: "committed";
+  meterKey: string;
+  quantity: string;
+  usageEventId: string | null;
+  usageIdempotencyKey: string;
+  limit: string | null;
+  used: string;
+  pending: string;
+  remaining: string | null;
+  periodStart: string;
+  periodEnd: string | null;
+}
+
+export interface BillingCountReleaseInput {
+  tenantId: string;
+  idempotencyKey: string;
+  meterKey?: string;
+  workspaceId?: string | null;
+  reason?: string | null;
+}
+
+export interface BillingCountReleaseResult {
+  released: boolean;
+  replayed: boolean;
+  reservationId: string;
+  status: "released" | "committed";
+}
+
+export interface BillingSeatIdentity {
+  /** Verified Ory issuer/subject resolved server-side by the product. */
+  issuer?: string | null;
+  subject?: string | null;
+  /** Normalized email for pending invitations, staff records, or fallback. */
+  email?: string | null;
+}
+
+export interface BillingSeatAdmissionInput {
+  tenantId: string;
+  /** Stable product membership/invitation reference. */
+  membershipRef: string;
+  identity: BillingSeatIdentity;
+  status: "active" | "pending";
+  role?: string | null;
+  metadata?: Record<string, unknown>;
+  /**
+   * Monotonic desired-state revision from the product's durable outbox.
+   * Billing ignores operations older than the stored revision for this
+   * membership reference so delayed requests cannot override newer intent.
+   */
+  revision?: number | null;
+}
+
+export interface BillingSeatAdmissionResult {
+  admitted: boolean;
+  replayed: boolean;
+  seatId: string | null;
+  identityKey: string | null;
+  membershipId: string | null;
+  status: "active" | "pending" | "released" | null;
+  limit: string | null;
+  used: string;
+  remaining: string | null;
+  rejectionReason?: "limit_exceeded" | null;
+  /** The request revision is older than Billing's stored desired state. */
+  stale?: boolean;
+}
+
+export interface BillingSeatReleaseInput {
+  tenantId: string;
+  membershipRef: string;
+  reason?: string | null;
+  /** Monotonic product outbox revision; see BillingSeatAdmissionInput.revision. */
+  revision?: number | null;
+}
+
+export interface BillingSeatReleaseResult {
+  released: boolean;
+  replayed: boolean;
+  seatId: string | null;
+  membershipId: string | null;
+  membershipStatus: "active" | "pending" | "released";
+  seatReleased: boolean;
+  limit: string | null;
+  used: string;
+  remaining: string | null;
+  /** The request revision is older than Billing's stored desired state. */
+  stale?: boolean;
+}
+
+export interface BillingSeatMembershipSummary {
+  membershipId: string;
+  membershipRef: string;
+  product: BillingProduct;
+  tenantId: string;
+  status: "active" | "pending";
+  role: string | null;
+  seatId: string;
+  identityKey: string;
+  identityKind: "ory" | "email";
+  email: string | null;
+}
+
+export interface BillingSeatSummary {
+  limit: string | null;
+  used: string;
+  remaining: string | null;
+  memberships: BillingSeatMembershipSummary[];
 }
 
 // The payload is signed by the billing service. Products verify it with the

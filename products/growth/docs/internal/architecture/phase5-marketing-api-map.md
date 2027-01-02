@@ -1,7 +1,7 @@
 ---
 title: Phase 5 Marketing API Map (LI01)
 owner: engineering
-last_reviewed: 2026-12-21
+last_reviewed: 2027-01-01
 ---
 
 # Phase 5 Marketing API Map (LI01)
@@ -41,6 +41,51 @@ OpenRouter-compatible model configured by `CAPTION_ASSIST_API_KEY` /
 non-production runs fall back to deterministic copy when no model is configured.
 The browser never receives provider credentials.
 
+Managed caption generation is wallet-funded when central billing is configured.
+Before any provider I/O, the route requires an exact entry for the configured
+model in `CAPTION_ASSIST_MODEL_PRICING_JSON`:
+
+```json
+{
+  "openai/gpt-4o-mini": {
+    "inputMicroUsdPerMillion": 150000,
+    "outputMicroUsdPerMillion": 600000,
+    "imageInputTokens": 2000,
+    "maxInputTokens": 12000,
+    "maxOutputTokens": 1800
+  }
+}
+```
+
+Each entry carries its own input/output rates, input and output bounds, and an
+optional conservative per-image input-token allowance. Requests that exceed the
+configured input bound are rejected before provider I/O. Billed image requests
+are rejected before provider I/O when the model entry has no image pricing.
+Preflight reserves the conservative upper cost from the bounded text bytes,
+configured image tokens and request output budget (capped by the model's
+`maxOutputTokens`); it does not use an arbitrary fixed hold. Settlement uses the
+provider-reported cost or recorded input/output tokens at the configured model
+rates. If measured usage is unavailable, the operation is retained as
+`unresolved_cost` for reconciliation and no charge is fabricated. Wallet-funded
+managed AI uses the approved 15% markup (`1500` basis points by default;
+`CAPTION_ASSIST_MARKUP_BPS` is an isolated override). Unmanaged/local operation
+without central billing and customer BYOK paths are exempt from wallet charging.
+
+Caption operations are persisted in `CaptionGenerationOperation`. The row binds
+the idempotency key and normalized request hash to the reservation, pricing
+basis, provider result, cost basis and settlement/recovery state. Replaying the
+same key and payload returns the completed result when available without
+repeating provider work; reusing a key with a different payload is rejected.
+Settlement failure remains durably `SETTLEMENT_PENDING` and is retried by the
+`billing-usage-forwarder` worker (and on same-key retry). Billing settles
+delivered usage natively once under the original reservation identity even if
+the hold already expired, preserving the expired hold history and recording any
+shortfall without consuming other active holds; explicitly released holds are
+rejected. Provider timeouts/network ambiguity are marked `PROVIDER_AMBIGUOUS`
+with reconciliation required and do not repeat provider work or release the
+hold automatically. A provider rejection releases the hold and marks the
+operation `RELEASED`.
+
 `✦ Tailor per platform` appears only with two or more editable targets. It writes
 approved variants to each target's existing `overrides.caption`; accounts with a
 manual custom caption are flagged and unchecked by default. Per-account
@@ -49,8 +94,12 @@ character counts expose platform limits, and applying requires an explicit actio
 with Undo. Read-only, scheduled and published content hides generation controls.
 No generation call publishes, schedules, sends or mutates a provider.
 
-Recorded direction is posted to `POST /api/caption-assist/transcribe`. Configure a
-remote OpenAI-compatible transcription endpoint with
+Recorded direction is posted to `POST /api/caption-assist/transcribe`. Remote and
+local voice-direction transcription are included in the subscription: neither
+path debits or reserves wallet credit, and no separate speech price or quota is
+invented. The route retains member/capability checks, multipart/audio validation
+and the recording size limit, and logs `orgId` with the operational transcription
+event. Configure a remote OpenAI-compatible transcription endpoint with
 `CAPTION_ASSIST_TRANSCRIBE_URL` / `CAPTION_ASSIST_TRANSCRIBE_API_KEY` /
 `CAPTION_ASSIST_TRANSCRIBE_MODEL`, or use the local optional
 `CAPTION_ASSIST_WHISPER_MODEL` path with `faster-whisper`; recordings are bounded
@@ -76,8 +125,8 @@ and temporary files are removed after transcription.
 | BYOA provider apps | Not exposed on Growth REST | Gap: no BYOA provider-app endpoints | `GET /internal/provider-apps`, `PUT /internal/provider-apps`, `DELETE /internal/provider-apps/:provider` |
 | Social channel records | `GET /api/social/channels`, `POST /api/social/channels`, `PATCH /api/social/channels/:id`, `DELETE /api/social/channels/:id`, `POST /api/social/channels/:id/identity`, `GET /api/social/channels/:id/tiktok-creator-info` | Gap: no social channel endpoints | Backed by `/internal/connections*` above |
 | Social OAuth flows | `GET /api/social/oauth/{instagram,linkedin,meta,threads,tiktok,x}/{start,callback,complete}`, `GET /api/social/oauth/bluesky/{start,callback,client-metadata,readiness}`, `POST /api/social/oauth/threads/{uninstall,data-deletion}`, `GET /api/social/oauth/threads/data-deletion/status/:confirmation_code` | Gap: no social OAuth endpoints | `POST /internal/oauth/start`, `POST /internal/oauth/callback` |
-| Email OAuth & connections | `GET /api/email/providers`, `GET /api/email/connections`, `POST /api/email/connections/:id/sync`, `GET /api/email/oauth/:provider/{start,callback}` | `GET /api/workspace/email-sending` (read-only settings only) | Not applicable (email is outside `services/channels`) |
-| WhatsApp connections | `GET /api/whatsapp/connections`, `POST /api/whatsapp/connections`, `GET /api/whatsapp/connections/:id/health`, `POST /api/whatsapp/connections/:id/refresh`, `POST /api/whatsapp/connections/:id/token`, `POST /api/whatsapp/onboarding/complete` | Gap: no WhatsApp connection endpoints | Not applicable (WhatsApp Cloud API is owned directly by Growth) |
+| Email OAuth & connections | `GET /api/email/providers`, `GET /api/email/connections`, `POST /api/email/connections/:id/sync`, `GET /api/email/oauth/:provider/{start,callback}` (`start` accepts optional `connectionId` to bind reconnect capacity to an existing connection) | `GET /api/workspace/email-sending` (read-only settings only) | Not applicable (email is outside `services/channels`) |
+| WhatsApp connections | `GET /api/whatsapp/connections`, `POST /api/whatsapp/connections`, `GET /api/whatsapp/connections/:id/health`, `POST /api/whatsapp/connections/:id/refresh`, `POST /api/whatsapp/connections/:id/token`, `POST /api/whatsapp/onboarding/complete` (embedded signup binds capacity to the selected existing `phoneNumberId` when reconnecting) | Gap: no WhatsApp connection endpoints | Not applicable (WhatsApp Cloud API is owned directly by Growth) |
 | Platform OAuth / MCP | `GET /.well-known/oauth-authorization-server`, `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp`, `GET /oauth/authorize`, `POST /oauth/{register,revoke,token}`, `GET /api/oauth/connections`, `DELETE /api/oauth/connections/:id`, `GET /api/oauth/requests/:id`, `POST /api/oauth/requests/:id/decision` | Gap: no MCP/OAuth server endpoints | Not applicable |
 
 ### Media and content assets

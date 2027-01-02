@@ -7,7 +7,7 @@ import type {
   CloudWorkspace,
   CloudWorkspaceRole,
 } from "@kasitek-labs/contracts";
-import { DuplicateResourceError, NotFoundError } from "./errors.js";
+import { ConflictError, DuplicateResourceError, NotFoundError } from "./errors.js";
 import type {
   AuditEventInput,
   ClaimHostEnrollmentInput,
@@ -22,9 +22,11 @@ import type {
   HostEnrollmentStatus,
   HostPatch,
   HostRecord,
+  LinkWorkspaceOrganizationInput,
   PendingPairingInput,
   PendingPairingRecord,
   WorkspaceBillingContact,
+  WorkspaceOrganizationLink,
 } from "./types.js";
 import type {
   CreateInferenceGrantInput,
@@ -38,6 +40,15 @@ import type {
   InferenceUsageCounters,
   InferenceUsageSnapshot,
 } from "../inference/types.js";
+import type {
+  ClaimSettlementIntentsInput,
+  CreateSettlementIntentInput,
+  MarkSettlementPendingInput,
+  MarkSettlementReleasePendingInput,
+  RecordSettlementCountReservationInput,
+  SettlementIntentRecord,
+  StaleSettlementIntentsInput,
+} from "../billing/settlement.js";
 
 interface AccountRow extends CloudAccount {
   issuer: string;
@@ -62,6 +73,7 @@ function slugify(name: string): string {
 export class MemoryCloudStore implements CloudStore {
   private readonly accounts = new Map<string, AccountRow>();
   private readonly workspaceRows = new Map<string, WorkspaceRow>();
+  private readonly workspaceOrganizations = new Map<string, WorkspaceOrganizationLink>();
   private readonly memberships = new Map<string, CloudWorkspaceRole>();
   private readonly hosts = new Map<string, HostRecord>();
   private readonly pendingPairings = new Map<string, PendingPairingRecord>();
@@ -95,6 +107,7 @@ export class MemoryCloudStore implements CloudStore {
       totalTokens: number;
     }
   >();
+  private readonly settlementIntents = new Map<string, SettlementIntentRecord>();
 
   async ensureAccount(input: EnsureAccountInput): Promise<CloudAccount> {
     const key = `${input.issuer}\u0000${input.subject}`;
@@ -114,6 +127,11 @@ export class MemoryCloudStore implements CloudStore {
     };
     this.accounts.set(key, account);
     return this.publicAccount(account);
+  }
+
+  async getAccountIdentity(accountId: string): Promise<{ issuer: string; subject: string } | null> {
+    const account = [...this.accounts.values()].find((entry) => entry.id === accountId);
+    return account ? { issuer: account.issuer, subject: account.subject } : null;
   }
 
   private publicAccount(account: AccountRow): CloudAccount {
@@ -200,6 +218,50 @@ export class MemoryCloudStore implements CloudStore {
       billingEmail: account.email,
       billingName: workspace.name || account.displayName,
     };
+  }
+
+  async getWorkspaceOrganization(workspaceId: string): Promise<WorkspaceOrganizationLink | null> {
+    const link = this.workspaceOrganizations.get(workspaceId);
+    return link ? { ...link } : null;
+  }
+
+  async linkWorkspaceOrganization(
+    input: LinkWorkspaceOrganizationInput,
+  ): Promise<{ link: WorkspaceOrganizationLink; created: boolean }> {
+    const existing = this.workspaceOrganizations.get(input.workspaceId);
+    if (existing) {
+      if (existing.organizationId !== input.organizationId) {
+        throw new ConflictError(
+          "Workspace is already linked to another organization",
+          "ORGANIZATION_LINK_CONFLICT",
+        );
+      }
+      existing.organizationName = input.organizationName;
+      existing.updatedAt = now();
+      return { link: { ...existing }, created: false };
+    }
+    for (const other of this.workspaceOrganizations.values()) {
+      if (
+        other.workspaceId !== input.workspaceId &&
+        other.organizationId === input.organizationId
+      ) {
+        throw new ConflictError(
+          "Organization is already linked to another Nexus workspace",
+          "ORGANIZATION_ALREADY_LINKED",
+        );
+      }
+    }
+    const timestamp = now();
+    const link: WorkspaceOrganizationLink = {
+      workspaceId: input.workspaceId,
+      organizationId: input.organizationId,
+      organizationName: input.organizationName,
+      linkedByAccountId: input.linkedByAccountId,
+      linkedAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.workspaceOrganizations.set(input.workspaceId, link);
+    return { link: { ...link }, created: true };
   }
 
   async createWorkspace(accountId: string, name: string, role: CloudWorkspaceRole = "owner"): Promise<CloudWorkspace> {
@@ -401,6 +463,30 @@ export class MemoryCloudStore implements CloudStore {
           host.endpointUrl === endpointUrl,
       ) ?? null
     );
+  }
+
+  private readonly hostLocks = new Map<string, Promise<void>>();
+
+  async withWorkspaceHostLock<T>(
+    workspaceId: string,
+    hostId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const key = `${workspaceId}\u0000${hostId}`;
+    const previous = this.hostLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.hostLocks.set(key, tail);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.hostLocks.get(key) === tail) this.hostLocks.delete(key);
+    }
   }
 
   async createHost(input: CreateHostInput): Promise<HostRecord> {
@@ -855,6 +941,436 @@ export class MemoryCloudStore implements CloudStore {
       global: this.inferenceCounters("global", "global", nowValue),
       recent,
     };
+  }
+
+  private settlementIntentKey(workspaceId: string, reference: string): string {
+    return `${workspaceId}\u0000${reference}`;
+  }
+
+  private cloneSettlementIntent(record: SettlementIntentRecord): SettlementIntentRecord {
+    return {
+      ...record,
+      pricingBasis: record.pricingBasis ? structuredClone(record.pricingBasis) : null,
+      usage: record.usage ? structuredClone(record.usage) : null,
+      metadata: structuredClone(record.metadata),
+      receipt: record.receipt ? structuredClone(record.receipt) : null,
+    };
+  }
+
+  async createSettlementIntent(input: CreateSettlementIntentInput): Promise<SettlementIntentRecord> {
+    const key = this.settlementIntentKey(input.workspaceId, input.reference);
+    const existing = this.settlementIntents.get(key);
+    if (existing) return this.cloneSettlementIntent(existing);
+    const timestamp = now();
+    const record: SettlementIntentRecord = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      kind: input.kind,
+      reference: input.reference,
+      status: "in_flight",
+      reservationId: input.reservationId,
+      reservedMicroUsd: input.reservedMicroUsd,
+      actualMicroUsd: null,
+      meterKey: null,
+      pricingBasis: input.pricingBasis ? structuredClone(input.pricingBasis) : null,
+      usage: null,
+      metadata: structuredClone(input.metadata ?? {}),
+      receipt: null,
+      releaseReason: null,
+      attempts: 0,
+      nextAttemptAt: timestamp,
+      lastError: null,
+      countStatus: input.countIdempotencyKey ? "reserve_pending" : "none",
+      countIdempotencyKey: input.countIdempotencyKey ?? null,
+      countUsageIdempotencyKey: input.countUsageIdempotencyKey ?? null,
+      countReservationId: null,
+      countReleaseReason: null,
+      countAttempts: 0,
+      countNextAttemptAt: timestamp,
+      countLastError: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      settledAt: null,
+      releasedAt: null,
+    };
+    this.settlementIntents.set(key, record);
+    return this.cloneSettlementIntent(record);
+  }
+
+  async getSettlementIntent(workspaceId: string, reference: string): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    return record ? this.cloneSettlementIntent(record) : null;
+  }
+
+  async markSettlementPending(input: MarkSettlementPendingInput): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(input.workspaceId, input.reference));
+    if (!record) return null;
+    if (record.status === "settled" || record.status === "released") {
+      return this.cloneSettlementIntent(record);
+    }
+    const timestamp = (input.now ?? new Date()).toISOString();
+    record.status = "settlement_pending";
+    record.actualMicroUsd = input.actualMicroUsd;
+    record.meterKey = input.meterKey;
+    if (input.pricingBasis !== undefined) {
+      record.pricingBasis = input.pricingBasis ? structuredClone(input.pricingBasis) : null;
+    }
+    if (input.usage !== undefined) {
+      record.usage = input.usage ? structuredClone(input.usage) : null;
+    }
+    if (input.metadata) {
+      record.metadata = { ...record.metadata, ...structuredClone(input.metadata) };
+    }
+    if (
+      input.commitCount &&
+      record.countReservationId &&
+      (record.countStatus === "held" ||
+        record.countStatus === "provider_active" ||
+        record.countStatus === "reconciliation_required")
+    ) {
+      record.countStatus = "commit_pending";
+      record.countNextAttemptAt = timestamp;
+    }
+    record.nextAttemptAt = timestamp;
+    record.lastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementReleasePending(
+    input: MarkSettlementReleasePendingInput,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(input.workspaceId, input.reference));
+    if (!record) return null;
+    if (record.status === "settled" || record.status === "released") {
+      return this.cloneSettlementIntent(record);
+    }
+    const timestamp = (input.now ?? new Date()).toISOString();
+    record.status = "release_pending";
+    record.releaseReason = input.reason;
+    if (
+      input.releaseCount &&
+      record.countIdempotencyKey &&
+      (record.countStatus === "none" ||
+        record.countStatus === "reserve_pending" ||
+        record.countStatus === "held" ||
+        record.countStatus === "provider_active" ||
+        record.countStatus === "commit_pending")
+    ) {
+      record.countStatus = "release_pending";
+      record.countReleaseReason = input.reason;
+      record.countNextAttemptAt = timestamp;
+      record.countLastError = null;
+    }
+    record.nextAttemptAt = timestamp;
+    record.lastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementSettled(
+    workspaceId: string,
+    reference: string,
+    receipt: Record<string, unknown>,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    if (record.status === "released") return this.cloneSettlementIntent(record);
+    const timestamp = now();
+    record.status = "settled";
+    record.receipt = structuredClone(receipt);
+    record.settledAt = timestamp;
+    record.nextAttemptAt = timestamp;
+    record.lastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementReleased(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    if (record.status === "settled") return this.cloneSettlementIntent(record);
+    const timestamp = now();
+    record.status = "released";
+    record.releasedAt = timestamp;
+    record.nextAttemptAt = timestamp;
+    record.lastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementAttemptFailed(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    if (record.status !== "settlement_pending" && record.status !== "release_pending") {
+      return this.cloneSettlementIntent(record);
+    }
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    record.attempts += 1;
+    const delaySeconds = Math.min(300, 2 ** Math.min(record.attempts + 1, 8));
+    record.nextAttemptAt = new Date((nowValue ?? new Date()).getTime() + delaySeconds * 1000).toISOString();
+    record.lastError = errorMessage.slice(0, 500);
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementReconciliationRequired(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    const timestamp = now();
+    record.status = "reconciliation_required";
+    record.lastError = errorMessage.slice(0, 500);
+    record.nextAttemptAt = timestamp;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async claimPendingSettlementIntents(
+    input: ClaimSettlementIntentsInput,
+  ): Promise<SettlementIntentRecord[]> {
+    const nowMs = input.now.getTime();
+    const limit = Math.min(500, Math.max(1, Math.trunc(input.limit) || 1));
+    const leaseUntil = new Date(nowMs + Math.max(1, input.leaseMs)).toISOString();
+    const timestamp = input.now.toISOString();
+    const candidates = [...this.settlementIntents.values()]
+      .filter(
+        (record) =>
+          (record.status === "settlement_pending" || record.status === "release_pending") &&
+          Date.parse(record.nextAttemptAt) <= nowMs,
+      )
+      .sort((a, b) => a.nextAttemptAt.localeCompare(b.nextAttemptAt))
+      .slice(0, limit);
+    for (const record of candidates) {
+      record.nextAttemptAt = leaseUntil;
+      record.updatedAt = timestamp;
+    }
+    return candidates.map((record) => this.cloneSettlementIntent(record));
+  }
+
+  async markStaleSettlementIntentsReconciliation(
+    input: StaleSettlementIntentsInput,
+  ): Promise<number> {
+    const staleBeforeMs = input.staleBefore.getTime();
+    const limit = Math.min(500, Math.max(1, Math.trunc(input.limit) || 1));
+    const timestamp = input.now.toISOString();
+    let marked = 0;
+    let processed = 0;
+    for (const record of this.settlementIntents.values()) {
+      if (processed >= limit) break;
+      if (record.status !== "in_flight") continue;
+      if (Date.parse(record.updatedAt) > staleBeforeMs) continue;
+      processed += 1;
+      const preProvider =
+        Boolean(record.countIdempotencyKey) &&
+        (record.countStatus === "none" ||
+          record.countStatus === "reserve_pending" ||
+          record.countStatus === "held");
+      if (preProvider) {
+        record.status = "release_pending";
+        record.releaseReason = "provider_not_started";
+        record.lastError = null;
+        record.countStatus = "release_pending";
+        record.countReleaseReason = "provider_not_started";
+        record.countLastError = null;
+        record.countNextAttemptAt = timestamp;
+        record.updatedAt = timestamp;
+        record.nextAttemptAt = timestamp;
+        continue;
+      }
+      record.status = "reconciliation_required";
+      record.lastError = "provider_outcome_ambiguous";
+      if (
+        record.countStatus === "held" ||
+        record.countStatus === "provider_active" ||
+        record.countStatus === "commit_pending"
+      ) {
+        record.countStatus = "reconciliation_required";
+        record.countLastError = "provider_outcome_ambiguous";
+      }
+      record.updatedAt = timestamp;
+      record.nextAttemptAt = timestamp;
+      marked += 1;
+    }
+    return marked;
+  }
+
+  async recordSettlementCountReservation(
+    input: RecordSettlementCountReservationInput,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(input.workspaceId, input.reference));
+    if (!record) return null;
+    if (
+      record.countStatus !== "none" &&
+      record.countStatus !== "reserve_pending" &&
+      record.countStatus !== "held"
+    ) {
+      return this.cloneSettlementIntent(record);
+    }
+    const timestamp = (input.now ?? new Date()).toISOString();
+    record.countStatus = "held";
+    record.countReservationId = input.countReservationId;
+    record.countIdempotencyKey = input.countIdempotencyKey;
+    record.countUsageIdempotencyKey = input.countUsageIdempotencyKey;
+    record.countNextAttemptAt = timestamp;
+    record.countLastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementCountProviderStarted(
+    workspaceId: string,
+    reference: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    if (record.countStatus !== "held") return this.cloneSettlementIntent(record);
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    record.countStatus = "provider_active";
+    record.countNextAttemptAt = timestamp;
+    record.countLastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementCountCommitPending(
+    workspaceId: string,
+    reference: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    if (
+      record.countStatus !== "held" &&
+      record.countStatus !== "none" &&
+      record.countStatus !== "reserve_pending" &&
+      record.countStatus !== "provider_active"
+    ) {
+      return this.cloneSettlementIntent(record);
+    }
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    record.countStatus = "commit_pending";
+    record.countNextAttemptAt = timestamp;
+    record.countLastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementCountReleasePending(
+    workspaceId: string,
+    reference: string,
+    reason: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    if (record.countStatus === "committed" || record.countStatus === "released") {
+      return this.cloneSettlementIntent(record);
+    }
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    record.countStatus = "release_pending";
+    record.countReleaseReason = reason;
+    record.countNextAttemptAt = timestamp;
+    record.countLastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementCountCommitted(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    const timestamp = now();
+    record.countStatus = "committed";
+    record.countNextAttemptAt = timestamp;
+    record.countLastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementCountReleased(
+    workspaceId: string,
+    reference: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    const timestamp = now();
+    record.countStatus = "released";
+    record.countNextAttemptAt = timestamp;
+    record.countLastError = null;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementCountAttemptFailed(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+    nowValue?: Date,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    if (record.countStatus !== "commit_pending" && record.countStatus !== "release_pending") {
+      return this.cloneSettlementIntent(record);
+    }
+    const timestamp = (nowValue ?? new Date()).toISOString();
+    record.countAttempts += 1;
+    const delaySeconds = Math.min(300, 2 ** Math.min(record.countAttempts + 1, 8));
+    record.countNextAttemptAt = new Date((nowValue ?? new Date()).getTime() + delaySeconds * 1000).toISOString();
+    record.countLastError = errorMessage.slice(0, 500);
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async markSettlementCountReconciliationRequired(
+    workspaceId: string,
+    reference: string,
+    errorMessage: string,
+  ): Promise<SettlementIntentRecord | null> {
+    const record = this.settlementIntents.get(this.settlementIntentKey(workspaceId, reference));
+    if (!record) return null;
+    const timestamp = now();
+    record.countStatus = "reconciliation_required";
+    record.countLastError = errorMessage.slice(0, 500);
+    record.countNextAttemptAt = timestamp;
+    record.updatedAt = timestamp;
+    return this.cloneSettlementIntent(record);
+  }
+
+  async claimPendingCountIntents(
+    input: ClaimSettlementIntentsInput,
+  ): Promise<SettlementIntentRecord[]> {
+    const nowMs = input.now.getTime();
+    const limit = Math.min(500, Math.max(1, Math.trunc(input.limit) || 1));
+    const leaseUntil = new Date(nowMs + Math.max(1, input.leaseMs)).toISOString();
+    const timestamp = input.now.toISOString();
+    const candidates = [...this.settlementIntents.values()]
+      .filter(
+        (record) =>
+          (record.countStatus === "commit_pending" || record.countStatus === "release_pending") &&
+          Date.parse(record.countNextAttemptAt) <= nowMs,
+      )
+      .sort((a, b) => a.countNextAttemptAt.localeCompare(b.countNextAttemptAt))
+      .slice(0, limit);
+    for (const record of candidates) {
+      record.countNextAttemptAt = leaseUntil;
+      record.updatedAt = timestamp;
+    }
+    return candidates.map((record) => this.cloneSettlementIntent(record));
   }
 
   async close(): Promise<void> {

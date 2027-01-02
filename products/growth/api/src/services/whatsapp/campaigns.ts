@@ -2,11 +2,16 @@ import { parseSerdeValueJson } from "../../json.js";
 import type { Pool } from "pg";
 import { createId } from "@paralleldrive/cuid2";
 import { transaction } from "../../db.js";
+import { ApiError } from "../../error.js";
 import * as analytics from "../../analytics/campaigns.js";
 import {
+  billingEnforcementEnabled,
+  countAdmissionMetadata,
+  forwardRecordedMeterUsage,
+  recordMeterUsageTx,
+  releaseMeterCount,
   requireCapability,
-  requireMeterAvailable,
-  recordMeterUsage,
+  reserveMeterCount,
 } from "../billing.js";
 import { decryptSocialSecret } from "../../integrations/crypto.js";
 import { wireInteger } from "@kasitek-labs/server-support/json";
@@ -368,12 +373,6 @@ export async function launchCampaign(
       await tx.query(SQL.launch_campaign[0], [id, max])
     ).rows.map((row) => row.id);
     if (!recipients.length) throw bad("Campaign has no recipients to launch");
-    await requireMeterAvailable(
-      pool,
-      orgId,
-      "campaign_recipients",
-      recipients.length,
-    );
     if (recipients.length > limit)
       throw conflict(
         `Launch batch size (${recipients.length}) exceeds estimated daily portfolio limit (${limit})`,
@@ -832,9 +831,45 @@ export async function processClaimedCampaignRecipient(
     await recomputeCampaignStats(pool, recipient.campaign_id);
     return changed;
   }
+  const usageKey = `reach-campaign-recipient:${id}`;
+  const attempt = Math.max(1, Number(recipient.attempt_count ?? 1));
+  const countReservationKey = `reach-campaign-recipient:${id}:attempt:${attempt}`;
+  const usageMetadata = {
+    product: "growth",
+    orgId,
+    workspaceId: orgId,
+    source: "campaign_recipient",
+    campaignId: campaign.id,
+    recipientId: id,
+    fundingSource: "managed",
+    chargeOwner: "growth",
+  };
+  let countReservationAttempted = false;
+  let countReservationActive = false;
   try {
-    await requireCapability(pool, orgId, "feature.campaigns.send");
+    await requireCapability(pool, orgId, "feature.campaigns.send", true);
+    if (billingEnforcementEnabled()) {
+      countReservationAttempted = true;
+      await reserveMeterCount(pool, orgId, "campaign_recipients", 1, {
+        reservationKey: countReservationKey,
+        usageKey,
+        metadata: usageMetadata,
+      });
+      countReservationActive = true;
+    }
   } catch (error) {
+    if (
+      countReservationAttempted &&
+      !(error instanceof ApiError && error.status === 403)
+    )
+      await releaseMeterCount(
+        pool,
+        orgId,
+        "campaign_recipients",
+        countReservationKey,
+        "admission_or_capability_failed",
+        options.logger ?? console,
+      );
     await transaction(pool, async (tx) => {
       await tx.query(SQL.process_claimed_campaign_recipient[5], [
         errorDisplay(error),
@@ -887,16 +922,96 @@ export async function processClaimedCampaignRecipient(
       options,
     );
   } catch (error) {
-    const [code, message, blocked] = parseFailureDetails(error),
-      status = blocked ? "BLOCKED" : "FAILED";
+    const statusCode =
+      error instanceof Error && "status" in error
+        ? Number((error as { status?: unknown }).status)
+        : null;
+    const ambiguous =
+      statusCode !== null && [500, 502, 503, 504].includes(statusCode);
+    const [parsedCode, parsedMessage, blocked] = parseFailureDetails(error);
+    const code = ambiguous ? "provider_outcome_unknown" : parsedCode;
+    const message = ambiguous
+      ? "Message outcome is unknown after a provider error. Reconcile before retrying."
+      : parsedMessage;
+    const status = ambiguous ? "FAILED" : blocked ? "BLOCKED" : "FAILED";
+    try {
+      await transaction(pool, async (tx) => {
+        await tx.query(SQL.process_claimed_campaign_recipient[9], [
+          status,
+          code,
+          message,
+          id,
+        ]);
+        await tx.query(SQL.process_claimed_campaign_recipient[10], [
+          createId(),
+          campaign.user_id,
+          orgId,
+          campaign.connection_id,
+          campaign.id,
+          id,
+          contact.id,
+          contact.phone,
+          campaign.template_name,
+          status,
+          json(request),
+          json({ error: errorDisplay(error) }),
+          code,
+          message,
+        ]);
+        if (ambiguous)
+          await analytics.enqueueRecipientFailed(
+            tx,
+            orgId,
+            campaign.id,
+            id,
+            "whatsapp",
+            "meta",
+            "provider_outcome_unknown",
+            new Date(),
+          );
+        else if (blocked)
+          await analytics.enqueueRecipientBlocked(
+            tx,
+            orgId,
+            campaign.id,
+            id,
+            "whatsapp",
+            "meta",
+            "provider_blocked",
+            new Date(),
+          );
+        else
+          await analytics.enqueueRecipientFailed(
+            tx,
+            orgId,
+            campaign.id,
+            id,
+            "whatsapp",
+            "meta",
+            "provider_rejected",
+            new Date(),
+          );
+      });
+    } finally {
+      if (!ambiguous && countReservationAttempted)
+        await releaseMeterCount(
+          pool,
+          orgId,
+          "campaign_recipients",
+          countReservationKey,
+          "provider_failure",
+          options.logger ?? console,
+        );
+    }
+    await recomputeCampaignStats(pool, recipient.campaign_id);
+    return changed;
+  }
+  const [messageId, raw] = result;
+  try {
     await transaction(pool, async (tx) => {
-      await tx.query(SQL.process_claimed_campaign_recipient[9], [
-        status,
-        code,
-        message,
-        id,
-      ]);
-      await tx.query(SQL.process_claimed_campaign_recipient[10], [
+      await tx.query(SQL.process_claimed_campaign_recipient[6], [messageId, id]);
+      await tx.query(SQL.process_claimed_campaign_recipient[7], [contact.id]);
+      await tx.query(SQL.process_claimed_campaign_recipient[8], [
         createId(),
         campaign.user_id,
         orgId,
@@ -906,75 +1021,63 @@ export async function processClaimedCampaignRecipient(
         contact.id,
         contact.phone,
         campaign.template_name,
-        status,
+        messageId,
         json(request),
-        json({ error: errorDisplay(error) }),
-        code,
-        message,
+        json(raw),
       ]);
-      if (blocked)
-        await analytics.enqueueRecipientBlocked(
-          tx,
-          orgId,
-          campaign.id,
-          id,
-          "whatsapp",
-          "meta",
-          "provider_blocked",
-          new Date(),
-        );
-      else
-        await analytics.enqueueRecipientFailed(
-          tx,
-          orgId,
-          campaign.id,
-          id,
-          "whatsapp",
-          "meta",
-          "provider_rejected",
-          new Date(),
-        );
+      await analytics.enqueueRecipientSent(
+        tx,
+        orgId,
+        campaign.id,
+        id,
+        "whatsapp",
+        "meta",
+        new Date(),
+      );
+      await recordMeterUsageTx(
+        tx,
+        orgId,
+        "campaign_recipients",
+        1,
+        "campaign_recipient",
+        id,
+        usageKey,
+        countReservationActive
+          ? countAdmissionMetadata(usageMetadata, countReservationKey)
+          : usageMetadata,
+      );
     });
-    await recomputeCampaignStats(pool, recipient.campaign_id);
-    return changed;
+  } catch (error) {
+    try {
+      await transaction(pool, async (tx) => {
+        await tx.query(SQL.process_claimed_campaign_recipient[9], [
+          "FAILED",
+          "provider_outcome_unknown",
+          "Message was accepted by the provider but local confirmation was not saved. Reconcile before retrying.",
+          id,
+        ]);
+        await tx.query(SQL.process_claimed_campaign_recipient[10], [
+          createId(),
+          campaign.user_id,
+          orgId,
+          campaign.connection_id,
+          campaign.id,
+          id,
+          contact.id,
+          contact.phone,
+          campaign.template_name,
+          "FAILED",
+          messageId,
+          json(request),
+          json(raw),
+          "provider_outcome_unknown",
+          "Message was accepted by the provider but local confirmation was not saved. Reconcile before retrying.",
+        ]);
+      });
+    } catch {}
+    throw error;
   }
-  const [messageId, raw] = result;
-  await transaction(pool, async (tx) => {
-    await tx.query(SQL.process_claimed_campaign_recipient[6], [messageId, id]);
-    await tx.query(SQL.process_claimed_campaign_recipient[7], [contact.id]);
-    await tx.query(SQL.process_claimed_campaign_recipient[8], [
-      createId(),
-      campaign.user_id,
-      orgId,
-      campaign.connection_id,
-      campaign.id,
-      id,
-      contact.id,
-      contact.phone,
-      campaign.template_name,
-      messageId,
-      json(request),
-      json(raw),
-    ]);
-    await analytics.enqueueRecipientSent(
-      tx,
-      orgId,
-      campaign.id,
-      id,
-      "whatsapp",
-      "meta",
-      new Date(),
-    );
-  });
-  await recordMeterUsage(
-    pool,
-    orgId,
-    "campaign_recipients",
-    1,
-    "campaign_recipient",
-    id,
-    `reach-campaign-recipient:${id}`,
-  );
+  await forwardRecordedMeterUsage(pool, usageKey, options.logger ?? console);
   await recomputeCampaignStats(pool, recipient.campaign_id);
   return changed;
 }

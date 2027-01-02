@@ -1,5 +1,26 @@
+import { bad } from "./util.js";
+
+export interface BillingIssuerConfig {
+  name: string;
+  addressLines: string[];
+  taxId: string | null;
+  email: string | null;
+  website: string | null;
+}
+
+export interface BillingMailConfig {
+  endpoint: string;
+  apiKey: string;
+  from: string;
+  appUrl: string;
+  maxAttempts: number;
+  /** How long a worker holds a claimed notification before another worker may reclaim it. */
+  leaseSeconds: number;
+}
+
 export interface BillingConfig {
   environment: string;
+  sandbox: boolean;
   databaseUrl: string;
   host: string;
   port: number;
@@ -8,6 +29,9 @@ export interface BillingConfig {
   snapshotSecret: string;
   adminSecret: string | null;
   adminAudience: string;
+  issuer: BillingIssuerConfig;
+  mail: BillingMailConfig | null;
+  lowBalanceThresholdMicroUsd: number;
   paystack: {
     mode: "test" | "live";
     secret: string;
@@ -97,6 +121,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
     mode === "live" ? env.PAYSTACK_LIVE_SECRET_KEY?.trim() : env.PAYSTACK_TEST_SECRET_KEY?.trim();
   if (mode === "live" && !paystackKey)
     throw new Error("PAYSTACK_LIVE_SECRET_KEY is required in live mode");
+  const sandbox =
+    environment === "sandbox" || env.BILLING_SANDBOX?.trim().toLowerCase() === "true";
+  if (sandbox) {
+    if (mode !== "test")
+      throw new Error("PAYSTACK_MODE=live is not allowed in sandbox");
+    if (env.PAYSTACK_LIVE_SECRET_KEY?.trim())
+      throw new Error("PAYSTACK_LIVE_SECRET_KEY must not be set in sandbox");
+    if (paystackKey && !/^sk_test_/i.test(paystackKey))
+      throw new Error("Sandbox requires a Paystack test secret key (sk_test_...)");
+  }
+  if (mode === "test" && paystackKey && /^(sk|pk)_live_/i.test(paystackKey))
+    throw new Error("PAYSTACK_TEST_SECRET_KEY must not contain a live key");
 
   const port = integer(env.BILLING_PORT ?? env.PORT, 4500, 1, 65_535, "BILLING_PORT");
   const publicUrl = origin(env.BILLING_PUBLIC_URL ?? `http://localhost:${port}`);
@@ -107,9 +143,64 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
     .map(origin);
   if (!returnOrigins.length)
     throw new Error("BILLING_RETURN_ORIGINS must contain at least one origin");
+  const appUrl = origin(env.BILLING_APP_URL?.trim() || returnOrigins[0]!);
+  const issuerName = env.BILLING_ISSUER_NAME?.trim() || "KasiTek";
+  if (issuerName.length > 200) throw new Error("BILLING_ISSUER_NAME is too long");
+  const issuerAddressLines = (env.BILLING_ISSUER_ADDRESS ?? "")
+    .split(/\r?\n|\|/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (issuerAddressLines.length > 10 || issuerAddressLines.some((line) => line.length > 200))
+    throw new Error("BILLING_ISSUER_ADDRESS is invalid");
+  const mailApiKey =
+    env.AUTH_RESEND_KEY?.trim() || env.BILLING_MAIL_API_KEY?.trim() || "";
+  const mailEndpoint = (
+    env.BILLING_MAIL_URL?.trim() ||
+    env.RESEND_API_URL?.trim() ||
+    "https://api.resend.com/emails"
+  );
+  let mail: BillingMailConfig | null = null;
+  if (mailApiKey) {
+    let parsedMailUrl: URL;
+    try {
+      parsedMailUrl = new URL(mailEndpoint);
+    } catch {
+      throw new Error("Billing mail endpoint must be an absolute HTTP(S) URL");
+    }
+    if (!["http:", "https:"].includes(parsedMailUrl.protocol))
+      throw new Error("Billing mail endpoint must be an absolute HTTP(S) URL");
+    if (
+      sandbox &&
+      !["localhost", "127.0.0.1", "[::1]", "::1"].includes(parsedMailUrl.hostname)
+    )
+      throw new Error(
+        "Sandbox mail delivery must use the local mail capture endpoint",
+      );
+    mail = {
+      endpoint: parsedMailUrl.toString(),
+      apiKey: mailApiKey,
+      from: env.RESEND_FROM_EMAIL?.trim() || "KasiTek <noreply@kasitek.co.za>",
+      appUrl,
+      maxAttempts: integer(
+        env.BILLING_NOTIFICATION_MAX_ATTEMPTS,
+        8,
+        1,
+        50,
+        "BILLING_NOTIFICATION_MAX_ATTEMPTS",
+      ),
+      leaseSeconds: integer(
+        env.BILLING_NOTIFICATION_LEASE_SECONDS,
+        60,
+        10,
+        3600,
+        "BILLING_NOTIFICATION_LEASE_SECONDS",
+      ),
+    };
+  }
 
   return {
     environment,
+    sandbox,
     databaseUrl,
     host: env.BILLING_HOST ?? "127.0.0.1",
     port,
@@ -118,6 +209,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
     snapshotSecret: secret(env, "BILLING_SNAPSHOT_SECRET"),
     adminSecret: env.KASITEK_ADMIN_SERVICE_SECRET?.trim() || null,
     adminAudience: env.BILLING_ADMIN_AUDIENCE ?? "billing",
+    issuer: {
+      name: issuerName,
+      addressLines: issuerAddressLines,
+      taxId: env.BILLING_ISSUER_TAX_ID?.trim() || null,
+      email: env.BILLING_ISSUER_EMAIL?.trim() || null,
+      website: env.BILLING_ISSUER_WEBSITE?.trim() || null,
+    },
+    mail,
+    lowBalanceThresholdMicroUsd: integer(
+      env.BILLING_LOW_BALANCE_MICRO_USD,
+      1_000_000,
+      0,
+      9_000_000_000_000,
+      "BILLING_LOW_BALANCE_MICRO_USD",
+    ),
     paystack: paystackKey
       ? {
           mode,
@@ -172,10 +278,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BillingConfig 
 }
 
 export function assertReturnUrl(url: string, origins: string[]): string {
-  const parsed = new URL(url);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    bad("Checkout return URL is invalid");
+  }
   if (!["http:", "https:"].includes(parsed.protocol))
-    throw new Error("Checkout return URL must be HTTP(S)");
+    bad("Checkout return URL must be HTTP(S)");
   if (!origins.includes(parsed.origin))
-    throw new Error("Checkout return URL origin is not allowed");
+    bad("Checkout return URL origin is not allowed");
   return parsed.toString();
 }

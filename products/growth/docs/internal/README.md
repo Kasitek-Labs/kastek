@@ -31,6 +31,7 @@ This is the canonical home for private Kasitek documentation.
 - [Documentation Maintenance](./operations/documentation-maintenance.md)
 - [Shared workspace email connections](./architecture/shared-workspace-email-connections.md)
 - [Spectra standalone server pairing](./architecture/spectra-server-pairing.md)
+- [Spectra billing and managed-operation scope](./architecture/spectra-billing.md)
 - [Nexus server pairing](./architecture/nexus-server-pairing.md)
 
 ## Structure

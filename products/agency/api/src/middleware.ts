@@ -11,6 +11,10 @@ import type {
   TenantClientUserSessionContext,
 } from './types.js';
 import { unauthorized, forbidden, missing } from './error.js';
+import {
+  agencySeatSyncEnabled,
+  agencyStaffSeatAccessSql,
+} from './capabilities/seat-sync.js';
 export const dbPool = (_request: FastifyRequest, context: TenantContext) =>
   context.pool;
 export const appConfig = (_request: FastifyRequest, context: TenantContext) =>
@@ -204,18 +208,24 @@ export async function extractTenantUserSession(
 ): Promise<TenantUserSessionContext> {
   const tenantToken = request.cookies[context.config.session_cookie_name]?.trim();
   const partnerToken = request.cookies[context.config.partner_session_cookie_name]?.trim();
+  if (!tenantToken && !partnerToken) throw unauthorized();
   const workspace = await resolveWorkspaceFromRequest(request, context);
+  const seatAccess = agencyStaffSeatAccessSql(
+    agencySeatSyncEnabled(context),
+    'u.workspace_id',
+    'u.id',
+  );
   if (!tenantToken && partnerToken) {
     const partner = (
       await context.pool.query(
-        `SELECT s.expires_at,s.last_used_at,p.status AS partner_status,p.email_verified,
+        `SELECT s.expires_at,s.last_used_at,p.id AS partner_id,p.status AS partner_status,p.email_verified,
                 u.id AS tenant_user_id,u.email,u.name,u.status AS user_status,w.id AS workspace_id,w.slug AS workspace_slug
          FROM agency_partner_sessions s
          JOIN agency_partners p ON p.id=s.partner_id
          JOIN agency_partner_memberships m ON m.partner_id=p.id AND m.workspace_id=$2
          JOIN tenant_users u ON u.id=m.tenant_user_id AND u.workspace_id=m.workspace_id
          JOIN workspaces w ON w.id=m.workspace_id
-         WHERE s.token_hash=$1 AND s.revoked_at IS NULL LIMIT 1`,
+         WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND ${seatAccess} LIMIT 1`,
         [tokenHash(partnerToken), workspace.workspace_id],
       )
     ).rows[0];
@@ -235,12 +245,13 @@ export async function extractTenantUserSession(
         [partner.tenant_user_id],
       )).rows.map((row) => row.role),
       agency_partner: true,
+      partner_id: partner.partner_id ?? null,
     };
   }
   const token = extractTenantSessionToken(request, context);
   const row = (
     await context.pool.query(
-      'SELECT s.workspace_id,w.slug AS workspace_slug,s.tenant_user_id,u.email,u.name,u.status AS user_status,s.id AS session_id,s.expires_at FROM tenant_sessions s JOIN tenant_users u ON u.id=s.tenant_user_id JOIN workspaces w ON w.id=s.workspace_id WHERE s.token_hash=$1 AND s.workspace_id=$2 LIMIT 1',
+      `SELECT s.workspace_id,w.slug AS workspace_slug,s.tenant_user_id,u.email,u.name,u.status AS user_status,s.id AS session_id,s.expires_at FROM tenant_sessions s JOIN tenant_users u ON u.id=s.tenant_user_id JOIN workspaces w ON w.id=s.workspace_id WHERE s.token_hash=$1 AND s.workspace_id=$2 AND ${seatAccess} LIMIT 1`,
       [tokenHash(token), workspace.workspace_id],
     )
   ).rows[0];
@@ -263,6 +274,7 @@ export async function extractTenantUserSession(
       )
     ).rows.map((row) => row.role),
     agency_partner: false,
+    partner_id: null,
   };
 }
 export async function extractTenantClientUserSession(

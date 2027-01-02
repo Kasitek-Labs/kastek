@@ -1,6 +1,6 @@
 export { buildSpectraApp } from "./app.js";
 export { loadSpectraConfig, decodeSecretKey } from "./config.js";
-export type { SpectraConfig, SpectraOryConfig, SpectraCoreConfig, SpectraObjectStorageConfig, SpectraMaintenanceMode } from "./config.js";
+export type { SpectraConfig, SpectraOryConfig, SpectraCoreConfig, SpectraObjectStorageConfig, SpectraMaintenanceMode, SpectraManagedGraderConfig } from "./config.js";
 export { createSpectraStore, MemorySpectraStore, PostgresSpectraStore, schemaDirectory } from "./store/index.js";
 export type { SpectraStore, CreateInvitationInput, CreateArtifactInput } from "./store/types.js";
 export { createPairingService, registerPairingRoutes, PAIRING_DISCOVERY_PATH, PAIRING_JWKS_PATH } from "./pairing.js";
@@ -14,6 +14,12 @@ export {
   startWorkerLoop,
   compareRunToBaseline,
 } from "./worker.js";
+export { spectraBillingClient, spectraMarkupBps } from "./billing.js";
+export {
+  createManagedGraderProvider,
+  managedGraderKeysForTask,
+  taskHasManagedRubricGraders,
+} from "./managed-grader.js";
 export type { WorkerOptions, WorkerLoopOptions, WorkerLoop } from "./worker.js";
 export {
   executeTarget,

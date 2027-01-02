@@ -6,6 +6,7 @@ import type {
   BillingCreditPackCheckoutResult,
   BillingCreditPackSummary,
   BillingCreditSummary,
+  BillingEntitlementSnapshot,
   BillingInvoiceSummary,
   BillingPlanSummary,
   BillingSubscriptionSummary,
@@ -128,8 +129,22 @@ export interface CloudEntitlementSummary {
   configured: boolean;
   planKey: string | null;
   planName: string | null;
+  /** Enabled feature capability keys (kept as a list for the existing Cloud UI). */
   features: string[];
   limits: Record<string, number | null>;
+  linked?: boolean;
+  organizationLinkRequired?: boolean;
+  access?: BillingAccessState | null;
+  revision?: string | null;
+  plan?: { key: string; name: string; version: number } | null;
+  featureFlags?: Record<string, boolean>;
+  meters?: Record<string, { used: string; limit: string | null }>;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  /** Verified Billing entitlement snapshot, when billing is configured and linked. */
+  snapshot?: BillingEntitlementSnapshot | null;
+  /** Signed product snapshot token issued by Billing. */
+  token?: string | null;
 }
 
 export interface CloudInferenceGrant {
@@ -208,6 +223,11 @@ export interface CloudInferenceModelSummary {
   };
 }
 
+export interface CloudSearchStatus {
+  configured: boolean;
+  endpoint: string;
+}
+
 export interface CloudInferenceBillingStatus {
   configured: boolean;
   linked: boolean;
@@ -233,11 +253,21 @@ export interface CloudInferenceStatus {
   lastRequest: CloudInferenceRequestSummary | null;
   error: { code: string; message: string } | null;
   billing?: CloudInferenceBillingStatus;
+  search?: CloudSearchStatus;
+}
+
+export interface CloudBillingOrganization {
+  id: string;
+  name: string;
 }
 
 export interface CloudBillingOverview {
   configured: boolean;
   linked: boolean;
+  /** Verified Core organization linked as the paying organization, when applicable. */
+  organization?: CloudBillingOrganization | null;
+  /** True when Core organization linking is enabled and this workspace is not linked yet. */
+  organizationLinkRequired?: boolean;
   accountId: string | null;
   tenantId: string;
   access: BillingAccessState | null;
@@ -282,6 +312,26 @@ export interface CloudBillingSubscriptionActionResponse {
   canceled?: boolean;
   cancelAtPeriodEnd?: boolean;
   reactivated?: boolean;
+}
+
+export interface CloudWorkspaceOrganizationLink {
+  organizationId: string;
+  organizationName: string;
+  linkedAt: string;
+}
+
+export interface CloudOrganizationSummary {
+  id: string;
+  name: string;
+  membershipRole: "OWNER" | "ADMIN" | "MEMBER";
+  billingOwner: boolean;
+}
+
+export interface CloudWorkspaceOrganizationResponse {
+  mode: "core" | "standalone";
+  link: CloudWorkspaceOrganizationLink | null;
+  organizations: CloudOrganizationSummary[];
+  canSelect: boolean;
 }
 
 export interface CloudSessionResponse {

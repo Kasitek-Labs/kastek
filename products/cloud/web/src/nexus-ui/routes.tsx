@@ -5,6 +5,7 @@ import { useAgentsUi } from "./context";
 import { AgentsDirectory } from "./features/AgentsDirectory";
 import { AgentDetail } from "./features/AgentDetail";
 import { OverviewScreen } from "./features/OverviewScreen";
+import { ConversationsScreen } from "./features/conversations/ConversationsScreen";
 import type { MemoryTab } from "./features/MemoryScreen";
 import type { DeveloperTab } from "./features/DevelopersScreen";
 import type { SettingsTab } from "./features/SettingsScreen";
@@ -25,8 +26,8 @@ const EvaluationsScreen = lazy(() => import("./features/ResourceScreens").then((
 const UsageScreen = lazy(() => import("./features/ResourceScreens").then((module) => ({ default: module.UsageScreen })));
 const MemoryScreen = lazy(() => import("./features/MemoryScreen").then((module) => ({ default: module.MemoryScreen })));
 
-type AgentTab = "chat" | "configure" | "channels" | "activity" | "versions";
-const agentTabs: AgentTab[] = ["chat", "configure", "channels", "activity", "versions"];
+type AgentTab = "chat" | "configure" | "channels" | "conversations" | "activity" | "versions";
+const agentTabs: AgentTab[] = ["chat", "configure", "channels", "conversations", "activity", "versions"];
 const developerTabs: DeveloperTab[] = ["quickstart", "api-keys", "webhooks", "documentation"];
 const settingsTabs: SettingsTab[] = ["account", "team", "governance", "system"];
 
@@ -83,6 +84,8 @@ export function AgentsRouteView({ route }: { route: string }) {
         const tab: AgentTab = rawTab && agentTabs.includes(rawTab as AgentTab) ? (rawTab as AgentTab) : "chat";
         return <AgentDetail agentId={decodeURIComponent(agentId)} tab={tab} />;
       }
+      case "conversations":
+        return <ConversationsScreen />;
       case "approvals":
         return <ApprovalsScreen />;
       case "tools":

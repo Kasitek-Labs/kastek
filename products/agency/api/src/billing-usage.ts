@@ -6,6 +6,7 @@ import {
   forwardAgencyUsageRow,
   type AgencyUsageOutboxRow,
 } from "./capabilities/billing.js";
+import { reconcileAgencySeatsWithClient } from "./capabilities/seat-sync.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -32,6 +33,9 @@ export async function runBillingUsageForwarder(
     );
     return;
   }
+  const seatEnforcement = ["1", "true", "yes", "on"].includes(
+    (env.AGENCY_BILLING_ENFORCEMENT ?? "").toLowerCase(),
+  );
   log.info(
     { event: "worker.started", worker: "agency_billing_usage" },
     "agency billing usage forwarder started",
@@ -59,6 +63,19 @@ export async function runBillingUsageForwarder(
               attempts: row.attempts + 1,
             },
             "agency billing usage forward failed",
+          );
+      }
+      if (seatEnforcement) {
+        const seats = await reconcileAgencySeatsWithClient(pool, client);
+        if (seats.processed > 0 || seats.expiredInvitations > 0)
+          log.info(
+            {
+              event: "billing.seat.reconciled",
+              worker: "agency_billing_usage",
+              processed: seats.processed,
+              expiredInvitations: seats.expiredInvitations,
+            },
+            "agency billing seat outbox reconciled",
           );
       }
     } catch (error) {

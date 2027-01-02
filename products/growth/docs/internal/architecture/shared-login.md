@@ -41,7 +41,9 @@ under its browser origin. Identity tokens never enter browser storage.
 - `POST /api/auth/logout-all`: invokes the private Kratos and Hydra APIs to revoke
   all provider sessions for this user, removes all Growth sessions and returns the logout redirect.
 - `POST /api/auth/backchannel-logout`: accepts provider form `logout_token`. RS256 signature,
-  issuer, audience, event, sid/sub, issued-at age and one-time jti are checked. Replay is rejected.
+  issuer, configured audience (`OIDC_CLIENT_ID` or `CONSOLE_OIDC_CLIENT_ID`), event, sid/sub,
+  issued-at age and one-time jti are checked. Missing, malformed or unknown audiences are
+  rejected. Replay is rejected.
 
 All cookie-authenticated unsafe product operations (POST/PUT/PATCH/DELETE), including
 activity, profile edits, organization changes and logout, require Origin matching
@@ -73,12 +75,40 @@ local profile password/email-change endpoints are not registered. Product name, 
 phone editing remain product-local; login email changes happen in Ory and synchronize
 at the next successful login.
 
+### Console session bridge
+
+`apps/console` uses the public `kasitek-console-public` Ory client with PKCE and no secret. After
+the browser completes Ory authorization it posts the verified ID token to Core
+`POST /api/auth/console/session`. Core loads the Ory discovery/JWKS document, verifies the ID token
+signature, issuer, audience (`CONSOLE_OIDC_CLIENT_ID`, default `kasitek-console-public`), expiry and
+verified email, maps the issuer/subject through `ExternalIdentity` to an existing or newly
+provisioned `User`, and creates a Core `Session` row. The response contains a random Core session
+token used as a Bearer credential; Console does not rely on or send the Ripple `kasitek_session`
+cookie.
+
+Console-originated sessions store a `console:` marker in the session refresh-token column so Core
+does not try to refresh them through the Growth confidential client. They follow the same local
+expiry and seven-day idle rules, are deleted by `POST /api/auth/console/logout` using the Bearer
+token, and are revoked by provider backchannel logout. A logout token for the Console client
+audience with `sid` removes the matching `providerSid` session; a subject-wide token without `sid`
+removes the verified issuer/subject's sessions without affecting other subjects. The Console Ory
+client registers Core's backchannel logout URI with `backchannel_logout_session_required: true`
+so Hydra sends the session id. Console requests may select an organization with
+`X-Kasitek-Org-Id`; `resolveActiveOrgId` verifies the membership in `OrganizationMember` and
+rejects a forged or foreign organization before any billing or organization read.
+`CONSOLE_FRONTEND_URL` allows the Console origin through Core CORS; local loopback origins remain
+allowed only in local development/test environments.
+
 ## Configuration and schema
 
 Required: `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`.
+Optional Console bridge: `CONSOLE_OIDC_CLIENT_ID` (defaults to `kasitek-console-public`) and
+`CONSOLE_FRONTEND_URL` (Console origin for CORS and checkout return URL validation). The
+backchannel logout route accepts tokens for `OIDC_CLIENT_ID` and `CONSOLE_OIDC_CLIENT_ID`.
 All-device logout requires private `KRATOS_ADMIN_URL` and `HYDRA_ADMIN_URL` values. Set `ORY_UI_URL` when the UI runs on a separate origin.
 `FRONTEND_URL` must identify the frontend origin. The provider requires exact callback and
-post-logout URLs and a reachable direct Core backchannel logout URL.
+post-logout URLs; clients that need provider logout must register a reachable direct Core
+backchannel logout URL (`/api/auth/backchannel-logout`).
 
 Development product invitations can use `LOCAL_MAILPIT_URL=http://localhost:8025`
 for a native loopback Mailpit sink; production uses Resend. Missing delivery configuration

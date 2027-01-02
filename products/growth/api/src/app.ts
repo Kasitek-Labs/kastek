@@ -134,7 +134,8 @@ export async function buildApp(
   await app.register(cors, {
     delegator: (request, callback) => {
       const value = request.headers.origin;
-      let allowed = value === context.config.frontendUrl;
+      let allowed = value === context.config.frontendUrl ||
+        (value !== undefined && context.config.consoleFrontendUrl !== null && value === context.config.consoleFrontendUrl);
       const machinePath = request.url.split("?")[0] ?? "";
       const machineOrigin = machinePath === "/mcp" || machinePath.startsWith("/oauth/") || machinePath.startsWith("/.well-known/") || machinePath.startsWith("/v1/");
       if (value && machineOrigin && (context.config.env.GROWTH_MCP_ALLOWED_ORIGINS ?? "").split(",").includes(value)) allowed = true;
@@ -182,6 +183,7 @@ export async function buildApp(
           "X-Audio-File-Name",
           "X-Audio-Caption",
           "X-Audio-Display-Name",
+          "X-Kasitek-Org-Id",
         ],
         exposedHeaders: ["WWW-Authenticate", "MCP-Protocol-Version", "Mcp-Session-Id", "X-Request-Id", "X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After"],
       });

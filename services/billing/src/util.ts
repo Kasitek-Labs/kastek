@@ -24,6 +24,10 @@ export function unauthorized(message = "Unauthorized"): never {
   throw new HttpError(401, message, "unauthorized");
 }
 
+export function forbidden(message = "Forbidden"): never {
+  throw new HttpError(403, message, "forbidden");
+}
+
 export function text(value: unknown, name: string, max = 2000): string {
   if (typeof value !== "string") return bad(`${name} is required`);
   const normalized = value.trim();

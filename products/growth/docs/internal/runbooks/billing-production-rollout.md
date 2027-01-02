@@ -14,17 +14,15 @@ gate and requires explicit owner approval and live Paystack keys.
 
 ## Live plan matrix
 
-| Product | Plan | Price | AI usage | Current test version | Live Paystack code |
-| --- | --- | --- | --- | --- | --- |
-| Growth | Starter | R350 | $10 | 2 | To record at publication |
-| Growth | Growth | R999 | $25 | 2 | To record at publication |
-| Growth | Scale | R1,999 | $60 | 2 | To record at publication |
-| Nexus (`agents`) | Starter | R350 | $10 | 4 | To record at publication |
-| Nexus (`agents`) | Growth | R999 | $25 | 3 | To record at publication |
-| Nexus (`agents`) | Scale | R1,999 | $60 | 3 | To record at publication |
-| Nexus (`agents`) | Reseller | R4,999 | $150 | 3 | To record at publication |
+The current catalog is one unified monthly KasiTek subscription across Ripple, Nexus, Vessel and
+Spectra, with 0% configured tax. Free has no Paystack code.
 
-Free plans do not have Paystack codes.
+| Plan | Price | AI usage | Live Paystack code |
+| --- | --- | --- | --- |
+| Free (`kasitek-free`) | R0 | $1 starter once | No Paystack code |
+| Starter (`kasitek-starter`) | R499 | $10 | To record at publication |
+| Pro (`kasitek-pro`) | R1,299 | $25 | To record at publication |
+| Scale (`kasitek-scale`) | R3,999 | $75 | To record at publication |
 
 ## 1. Provision
 
@@ -39,8 +37,8 @@ Free plans do not have Paystack codes.
   - `PAYSTACK_LIVE_SECRET_KEY`
   - `BILLING_PUBLIC_URL=https://billing.kasitek.co.za`
   - `BILLING_RETURN_ORIGINS=https://app.kasitek.co.za,https://nexus.kasitek.co.za`
-  - `BILLING_FREE_PLANS_JSON={"growth":"growth-free","agents":"agents-free","agency":"agency-free"}`
-  - `BILLING_TRIAL_PLANS_JSON={"growth":"growth-mid"}`
+  - `BILLING_FREE_PLAN_KEY=kasitek-free`
+  - `BILLING_TRIAL_PLAN_KEY=kasitek-pro` (or leave unset to disable self-serve trials)
   - `BILLING_TRIAL_DAYS=14`
 - [ ] Do not use test keys or test plan codes in this deployment.
 
@@ -57,8 +55,7 @@ Free plans do not have Paystack codes.
 
 ## 3. Paystack live catalog
 
-- [ ] Create or confirm live ZAR monthly plans for Growth Starter, Growth and Scale.
-- [ ] Create or confirm live ZAR monthly plans for Nexus (`agents`) Starter, Growth, Scale and Reseller.
+- [ ] Create or confirm live ZAR monthly plans for Starter, Pro and Scale.
 - [ ] Verify each live plan amount matches the local plan version in the matrix above.
 - [ ] Record each live plan code in this runbook before applying it.
 - [ ] In Admin → Billing, set the live plan code on each draft version.
@@ -86,16 +83,14 @@ Free plans do not have Paystack codes.
 
 ## 6. Live verification
 
-- [ ] Buy Growth Starter with a real card.
+- [ ] Buy Starter with a real card.
 - [ ] Confirm one billing account, one Paystack customer, one paid invoice, an active subscription
       and USD 10.00 AI usage.
-- [ ] Buy Nexus Starter (`agents` product key) with the same owner identity and billing email.
-- [ ] Confirm the Nexus workspace links to the same billing account, with a second subscription and
-      a second invoice.
 - [ ] Confirm the product entitlement snapshots update.
 - [ ] Process a live renewal.
 - [ ] Process a live refund and confirm only that subscription's unspent plan usage is revoked.
-- [ ] Fail a payment and confirm grace, read-only access and recovery.
+- [ ] Fail a payment and confirm grace retains paid features while wallet funds, spend caps, seats
+      and usage limits still apply, then confirm recovery.
 - [ ] Confirm the public pricing pages show the live prices and canonical URLs.
 - [ ] Resolve any reconciliation issue from the admin screen.
 

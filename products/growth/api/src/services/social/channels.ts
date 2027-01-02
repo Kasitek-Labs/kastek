@@ -1,5 +1,5 @@
 import { SerdeFloat } from "@kasitek-labs/server-support/json";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { createId } from "@paralleldrive/cuid2";
 import { SQL } from "./channels-sql.js";
 import type { SocialChannel } from "./types.js";
@@ -85,7 +85,7 @@ export function sanitizePublicChannelMetadata(metadata: unknown): unknown {
   return metadata;
 }
 export async function listSocialChannels(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
 ): Promise<SocialChannel[]> {
   const rows = (await pool.query<SocialChannel>(SQL[0], [orgId])).rows;
@@ -95,14 +95,14 @@ export async function listSocialChannels(
   }));
 }
 export async function getSocialChannel(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   id: string,
 ): Promise<SocialChannel | undefined> {
   return (await pool.query<SocialChannel>(SQL[1], [id, orgId])).rows[0];
 }
 export async function createSocialChannel(
-  pool: Pool,
+  pool: Pool | PoolClient,
   userId: string,
   orgId: string,
   platform: string,
@@ -112,8 +112,9 @@ export async function createSocialChannel(
   status: string,
   metadata: unknown,
 ): Promise<SocialChannel> {
+  const id = createId();
   await pool.query(SQL[2], [
-    createId(),
+    id,
     userId,
     orgId,
     platform,
@@ -123,10 +124,12 @@ export async function createSocialChannel(
     externalAccountId,
     canonicalJson(mergeChannelMetadataWithCapabilities(platform, metadata)),
   ]);
-  return (await pool.query<SocialChannel>(SQL[3], [orgId])).rows[0]!;
+  const row = (await pool.query<SocialChannel>(SQL[1], [id, orgId])).rows[0];
+  if (!row) throw missing("Channel not found");
+  return row;
 }
 export async function updateSocialChannel(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   id: string,
   platform: string,
@@ -149,7 +152,7 @@ export async function updateSocialChannel(
   return row;
 }
 export async function deleteSocialChannel(
-  pool: Pool,
+  pool: Pool | PoolClient,
   orgId: string,
   id: string,
 ): Promise<boolean> {

@@ -6,6 +6,41 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { CoreContext } from "../context.js";
 import { ApiError } from "../error.js";
+import type { BillingClient } from "@kasitek-labs/server-support/billing-client";
+import {
+  captionBillingClient,
+  captionBillingConfig,
+  captionReference,
+  newCaptionOperationKey,
+  normalizeCaptionOperationKey,
+  parseCaptionProviderUsage,
+  pendingCaptionReceipt,
+  preflightCaptionGeneration,
+  releaseCaptionGeneration,
+  reserveCaptionGeneration,
+  resolveCaptionCharge,
+  resolveCaptionModelPricing,
+  settleCaptionGeneration,
+  unresolvedCaptionReceipt,
+  type CaptionBillingLog,
+  type CaptionBillingReceipt,
+  type CaptionProviderUsage,
+} from "./caption-billing.js";
+import {
+  captionOperationCaptions,
+  captionRequestHash,
+  claimCaptionProvider,
+  claimCaptionReservation,
+  ensureCaptionOperation,
+  loadCaptionOperation,
+  markCaptionProviderAmbiguous,
+  markCaptionProviderFailed,
+  markCaptionSettled,
+  markCaptionSettlementFailed,
+  recordCaptionProviderCompleted,
+  storedCaptionSettlementInput,
+  type CaptionOperationRow,
+} from "./caption-operations.js";
 import { readContentMediaBytes } from "./social/media.js";
 
 const run = promisify(execFile);
@@ -338,12 +373,33 @@ function systemPrompt(request: CaptionAssistRequest): string {
   ].join("\n");
 }
 
-async function generateWithModel(
+type PreparedCaptionModelRequest = {
+  systemPrompt: string;
+  userText: string;
+  images: Array<{ type: "image_url"; image_url: { url: string } }>;
+  textBytes: number;
+};
+
+class CaptionProviderAmbiguousError extends ApiError {
+  constructor() {
+    super(
+      503,
+      "caption_provider_ambiguous",
+      "Caption assistant provider outcome is ambiguous",
+    );
+    this.name = "CaptionProviderAmbiguousError";
+  }
+}
+
+function modeMaxOutputTokens(mode: string): number {
+  return mode === "tailor" ? 1800 : 700;
+}
+
+async function prepareCaptionModelRequest(
   context: CoreContext,
   orgId: string,
   request: CaptionAssistRequest,
-  config: CaptionAssistConfig,
-): Promise<CaptionAssistDraft[]> {
+): Promise<PreparedCaptionModelRequest> {
   const images = await imageParts(context, orgId, request);
   const user = [
     `Mode: ${request.mode ?? "base"}`,
@@ -367,6 +423,31 @@ async function generateWithModel(
   ]
     .filter(Boolean)
     .join("\n");
+  const prompt = systemPrompt(request);
+  return {
+    systemPrompt: prompt,
+    userText: user,
+    images,
+    textBytes:
+      Buffer.byteLength(prompt, "utf8") + Buffer.byteLength(user, "utf8"),
+  };
+}
+
+async function callCaptionModel(
+  context: CoreContext,
+  prepared: PreparedCaptionModelRequest,
+  config: CaptionAssistConfig,
+  request: CaptionAssistRequest,
+  model: string,
+  maxOutputTokens: number,
+): Promise<{ drafts: CaptionAssistDraft[]; usage: CaptionProviderUsage }> {
+  const openRouter = (() => {
+    try {
+      return new URL(config.url).hostname.endsWith("openrouter.ai");
+    } catch {
+      return false;
+    }
+  })();
   let response: Response;
   try {
     response = await fetch(`${config.url}/chat/completions`, {
@@ -378,16 +459,17 @@ async function generateWithModel(
         "x-title": "Ripple caption assistant",
       },
       body: JSON.stringify({
-        model: config.model,
+        model,
         temperature: 0.7,
-        max_tokens: request.mode === "tailor" ? 1800 : 700,
+        max_tokens: maxOutputTokens,
+        ...(openRouter ? { usage: { include: true } } : {}),
         messages: [
-          { role: "system", content: systemPrompt(request) },
+          { role: "system", content: prepared.systemPrompt },
           {
             role: "user",
             content: [
-              { type: "text", text: user },
-              ...images,
+              { type: "text", text: prepared.userText },
+              ...prepared.images,
             ],
           },
         ],
@@ -395,7 +477,7 @@ async function generateWithModel(
       signal: AbortSignal.timeout(25_000),
     });
   } catch {
-    throw new ApiError(503, "caption_assist_unavailable", "Caption assistant is unavailable");
+    throw new CaptionProviderAmbiguousError();
   }
   if (!response.ok) {
     throw new ApiError(
@@ -405,13 +487,21 @@ async function generateWithModel(
     );
   }
   const payload = (await response.json().catch(() => null)) as
-    | { choices?: Array<{ message?: { content?: unknown } }> }
+    | {
+        choices?: Array<{ message?: { content?: unknown } }>;
+        usage?: unknown;
+        model?: unknown;
+      }
     | null;
   const content = payload?.choices?.[0]?.message?.content;
   if (typeof content !== "string" || !content.trim())
     throw new ApiError(502, "caption_assist_invalid", "Caption assistant returned no caption");
+  const usage = parseCaptionProviderUsage(payload);
   if (request.mode !== "tailor") {
-    return [{ caption: content.trim().slice(0, MAX_CAPTION) }];
+    return {
+      drafts: [{ caption: content.trim().slice(0, MAX_CAPTION) }],
+      usage,
+    };
   }
   try {
     const parsed = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, "")) as {
@@ -438,26 +528,482 @@ async function generateWithModel(
         limit: account?.captionLimit ?? limitFor(account?.platform ?? "", account?.format),
       }];
     });
-    if (drafts.length) return drafts;
+    if (drafts.length) return { drafts, usage };
   } catch {
     // Fall through to the deterministic form below.
   }
-  return localCaptionDrafts(request);
+  return { drafts: localCaptionDrafts(request), usage };
+}
+
+interface ManagedCaptionContext {
+  context: CoreContext;
+  orgId: string;
+  request: CaptionAssistRequest;
+  requestHash: string;
+  billingClient: BillingClient;
+  providerConfig: CaptionAssistConfig | null;
+  log?: CaptionBillingLog;
+  prepared?: PreparedCaptionModelRequest;
+}
+
+type CaptionGenerationResult = {
+  captions: CaptionAssistDraft[];
+  provider: "model" | "local";
+  billing?: CaptionBillingReceipt;
+};
+
+function captionsFromOperation(row: CaptionOperationRow): CaptionAssistDraft[] {
+  const captions = captionOperationCaptions(row);
+  if (!captions) {
+    throw new ApiError(
+      500,
+      "internal_error",
+      "Caption generation result is unavailable",
+    );
+  }
+  return captions as CaptionAssistDraft[];
+}
+
+function resultFromOperation(
+  row: CaptionOperationRow,
+  billing?: CaptionBillingReceipt,
+): CaptionGenerationResult {
+  const receipt = billing ?? row.receipt ?? undefined;
+  return {
+    captions: captionsFromOperation(row),
+    provider: "model",
+    ...(receipt ? { billing: receipt } : {}),
+  };
+}
+
+function pendingReceiptForRow(
+  row: CaptionOperationRow,
+): CaptionBillingReceipt {
+  if (
+    !row.reservationId ||
+    !row.reservedMicroUsd ||
+    !row.providerUsage ||
+    row.providerCostMicroUsd === null ||
+    row.billedMicroUsd === null ||
+    (row.costSource !== "provider_reported_cost" &&
+      row.costSource !== "configured_token_rates")
+  ) {
+    throw new ApiError(
+      500,
+      "internal_error",
+      "Caption settlement state is incomplete",
+    );
+  }
+  return pendingCaptionReceipt({
+    reference: row.reference,
+    reservationId: row.reservationId,
+    reservedMicroUsd: row.reservedMicroUsd,
+    pricingBasis: row.pricingBasis,
+    usage: row.providerUsage,
+    baseMicroUsd: BigInt(row.providerCostMicroUsd),
+    billedMicroUsd: BigInt(row.billedMicroUsd),
+    costSource: row.costSource,
+  });
+}
+
+async function attemptCaptionSettlement(
+  row: CaptionOperationRow,
+  ctx: ManagedCaptionContext,
+  throwOnFailure: boolean,
+): Promise<CaptionGenerationResult> {
+  try {
+    const settled = await settleCaptionGeneration({
+      ...storedCaptionSettlementInput(row, ctx.billingClient),
+      log: ctx.log,
+    });
+    await markCaptionSettled(
+      ctx.context.pool,
+      row.id,
+      settled.receipt,
+      settled.settlementMethod,
+    );
+    return resultFromOperation(row, settled.receipt);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "settlement failed";
+    await markCaptionSettlementFailed(ctx.context.pool, row.id, message);
+    if (throwOnFailure) throw error;
+    return resultFromOperation(row, pendingReceiptForRow(row));
+  }
+}
+
+async function releaseBestEffort(
+  row: CaptionOperationRow,
+  ctx: ManagedCaptionContext,
+  reason: string,
+): Promise<void> {
+  if (!row.reservationId) return;
+  try {
+    await releaseCaptionGeneration(
+      {
+        client: ctx.billingClient,
+        orgId: row.orgId,
+        operationKey: row.operationKey,
+        reference: row.reference,
+        reservationId: row.reservationId,
+      },
+      reason,
+      ctx.log,
+    );
+  } catch {
+    // The durable operation records the provider outcome; an unreleased hold
+    // still expires under Billing's reservation TTL.
+  }
+}
+
+async function preparedForContext(
+  ctx: ManagedCaptionContext,
+): Promise<PreparedCaptionModelRequest> {
+  if (!ctx.prepared) {
+    ctx.prepared = await prepareCaptionModelRequest(
+      ctx.context,
+      ctx.orgId,
+      ctx.request,
+    );
+  }
+  return ctx.prepared;
+}
+
+async function runCaptionProvider(
+  row: CaptionOperationRow,
+  ctx: ManagedCaptionContext,
+): Promise<CaptionGenerationResult> {
+  const providerConfig = ctx.providerConfig;
+  if (!providerConfig) {
+    throw new ApiError(
+      503,
+      "caption_assist_unavailable",
+      "Caption assistant is unavailable",
+    );
+  }
+  const prepared = await preparedForContext(ctx);
+  const configuredMaxOutput = Number(row.pricingBasis.requestMaxOutputTokens);
+  const maxOutputTokens =
+    Number.isSafeInteger(configuredMaxOutput) && configuredMaxOutput > 0
+      ? configuredMaxOutput
+      : modeMaxOutputTokens(row.mode);
+  let outcome: { drafts: CaptionAssistDraft[]; usage: CaptionProviderUsage };
+  try {
+    outcome = await callCaptionModel(
+      ctx.context,
+      prepared,
+      providerConfig,
+      ctx.request,
+      row.model,
+      maxOutputTokens,
+    );
+  } catch (error) {
+    if (error instanceof CaptionProviderAmbiguousError) {
+      await markCaptionProviderAmbiguous(
+        ctx.context.pool,
+        row.id,
+        error.message,
+      );
+      ctx.log?.error?.(
+        {
+          event: "caption_assist.provider_ambiguous",
+          orgId: row.orgId,
+          reference: row.reference,
+          reservationId: row.reservationId,
+        },
+        "Caption provider outcome is ambiguous",
+      );
+      throw new ApiError(
+        503,
+        "caption_provider_ambiguous",
+        "Caption assistant provider outcome is ambiguous and requires reconciliation. Start a new request with a new Idempotency-Key.",
+      );
+    }
+    const failureCode =
+      error instanceof ApiError ? error.code : "provider_failed";
+    await markCaptionProviderFailed(ctx.context.pool, row.id, failureCode);
+    await releaseBestEffort(row, ctx, failureCode);
+    if (ctx.context.config.environment === "production") throw error;
+    return { captions: localCaptionDrafts(ctx.request), provider: "local" };
+  }
+  const providerResult = { captions: outcome.drafts };
+  const charge = resolveCaptionCharge(outcome.usage, row.pricingBasis);
+  if (!charge.resolved) {
+    const receipt = unresolvedCaptionReceipt({
+      reference: row.reference,
+      reservationId: row.reservationId,
+      reservedMicroUsd: row.reservedMicroUsd ?? row.reserveMicroUsd,
+      pricingBasis: row.pricingBasis,
+      usage: outcome.usage,
+    });
+    const updated = await recordCaptionProviderCompleted(
+      ctx.context.pool,
+      row.id,
+      {
+        providerResult,
+        providerUsage: outcome.usage,
+        providerCostMicroUsd: null,
+        billedMicroUsd: null,
+        costSource: "unresolved_usage",
+        resolved: false,
+        receipt,
+      },
+    );
+    if (!updated) {
+      throw new ApiError(
+        500,
+        "internal_error",
+        "Caption operation state changed while recording provider usage",
+      );
+    }
+    await releaseBestEffort(updated, ctx, "unresolved_usage");
+    ctx.log?.error?.(
+      {
+        event: "caption_assist.billing_cost_unresolved",
+        orgId: row.orgId,
+        reference: row.reference,
+        reservationId: row.reservationId,
+        reconciliationRequired: true,
+        costSource: "unresolved_usage",
+      },
+      "Caption generation completed without measurable provider usage; reconciliation required",
+    );
+    return resultFromOperation(updated, receipt);
+  }
+  const updated = await recordCaptionProviderCompleted(
+    ctx.context.pool,
+    row.id,
+    {
+      providerResult,
+      providerUsage: outcome.usage,
+      providerCostMicroUsd: charge.baseMicroUsd.toString(),
+      billedMicroUsd: charge.billedMicroUsd.toString(),
+      costSource: charge.costSource,
+      resolved: true,
+      receipt: null,
+    },
+  );
+  if (!updated) {
+    throw new ApiError(
+      500,
+      "internal_error",
+      "Caption operation state changed while recording provider usage",
+    );
+  }
+  return attemptCaptionSettlement(updated, ctx, true);
+}
+
+async function handleCaptionOperation(
+  row: CaptionOperationRow,
+  ctx: ManagedCaptionContext,
+): Promise<CaptionGenerationResult> {
+  if (row.requestHash !== ctx.requestHash) {
+    throw new ApiError(
+      409,
+      "caption_request_conflict",
+      "This Idempotency-Key was already used with a different caption request",
+    );
+  }
+  switch (row.status) {
+    case "SETTLED":
+    case "UNRESOLVED_COST":
+      return resultFromOperation(row, row.receipt ?? undefined);
+    case "SETTLEMENT_PENDING":
+      return attemptCaptionSettlement(row, ctx, false);
+    case "PROVIDER_AMBIGUOUS":
+      throw new ApiError(
+        409,
+        "caption_provider_ambiguous",
+        "This caption request has an ambiguous provider outcome and requires reconciliation. Start a new request with a new Idempotency-Key.",
+      );
+    case "RELEASED":
+      throw new ApiError(
+        409,
+        "caption_request_replayed",
+        "This caption request has already been processed. Start a new request with a new Idempotency-Key.",
+      );
+    case "PROVIDER_IN_FLIGHT": {
+      const started =
+        row.providerStartedAt?.getTime() ?? row.updatedAt.getTime();
+      if (Date.now() - started > 60_000) {
+        await markCaptionProviderAmbiguous(
+          ctx.context.pool,
+          row.id,
+          "provider_outcome_ambiguous",
+        );
+        throw new ApiError(
+          409,
+          "caption_provider_ambiguous",
+          "This caption request has an ambiguous provider outcome and requires reconciliation. Start a new request with a new Idempotency-Key.",
+        );
+      }
+      throw new ApiError(
+        409,
+        "caption_request_in_progress",
+        "This caption request is already in progress.",
+      );
+    }
+    case "RESERVED": {
+      if (!ctx.providerConfig) {
+        throw new ApiError(
+          503,
+          "caption_assist_unavailable",
+          "Caption assistant is unavailable",
+        );
+      }
+      const claimed = await claimCaptionProvider(ctx.context.pool, row.id);
+      if (!claimed) {
+        const latest = await loadCaptionOperation(
+          ctx.context.pool,
+          row.orgId,
+          row.operationKey,
+        );
+        if (!latest) {
+          throw new ApiError(
+            500,
+            "internal_error",
+            "Caption operation disappeared",
+          );
+        }
+        return handleCaptionOperation(latest, ctx);
+      }
+      return runCaptionProvider(claimed, ctx);
+    }
+    case "CREATED": {
+      if (!ctx.providerConfig) {
+        throw new ApiError(
+          503,
+          "caption_assist_unavailable",
+          "Caption assistant is unavailable",
+        );
+      }
+      const reservation = await reserveCaptionGeneration({
+        client: ctx.billingClient,
+        orgId: row.orgId,
+        operationKey: row.operationKey,
+        reference: row.reference,
+        amountMicroUsd: BigInt(row.reserveMicroUsd),
+        pricingBasis: row.pricingBasis,
+        mode: row.mode,
+        model: row.model,
+        log: ctx.log,
+      });
+      const claimed = await claimCaptionReservation(
+        ctx.context.pool,
+        row.id,
+        reservation.reservationId,
+        reservation.reservedMicroUsd,
+      );
+      if (!claimed) {
+        const latest = await loadCaptionOperation(
+          ctx.context.pool,
+          row.orgId,
+          row.operationKey,
+        );
+        if (!latest) {
+          throw new ApiError(
+            500,
+            "internal_error",
+            "Caption operation disappeared",
+          );
+        }
+        return handleCaptionOperation(latest, ctx);
+      }
+      return handleCaptionOperation(claimed, ctx);
+    }
+    default:
+      throw new ApiError(
+        500,
+        "internal_error",
+        "Caption operation state is invalid",
+      );
+  }
 }
 
 export async function generateCaptionDrafts(
   context: CoreContext,
   orgId: string,
   input: unknown,
-): Promise<{ captions: CaptionAssistDraft[]; provider: "model" | "local" }> {
+  options: { operationKey?: string; log?: CaptionBillingLog } = {},
+): Promise<CaptionGenerationResult> {
   const request = parseRequest(input);
+  const operationKey =
+    options.operationKey === undefined
+      ? undefined
+      : normalizeCaptionOperationKey(options.operationKey);
+  const billingClient = captionBillingClient(context.config.env);
+  if (billingClient) {
+    const requestHash = captionRequestHash(request);
+    if (operationKey) {
+      const existing = await loadCaptionOperation(
+        context.pool,
+        orgId,
+        operationKey,
+      );
+      if (existing) {
+        return handleCaptionOperation(existing, {
+          context,
+          orgId,
+          request,
+          requestHash,
+          billingClient,
+          providerConfig: captionAssistConfig(context.config.env),
+          log: options.log,
+        });
+      }
+    }
+    const providerConfig = captionAssistConfig(context.config.env);
+    if (!providerConfig) {
+      return { captions: localCaptionDrafts(request), provider: "local" };
+    }
+    const billingConfig = captionBillingConfig(context.config.env);
+    const pricing = resolveCaptionModelPricing(
+      billingConfig,
+      providerConfig.model,
+    );
+    const prepared = await prepareCaptionModelRequest(context, orgId, request);
+    const preflight = preflightCaptionGeneration({
+      pricing,
+      markupBps: billingConfig.markupBps,
+      mode: request.mode ?? "base",
+      textBytes: prepared.textBytes,
+      imageCount: prepared.images.length,
+    });
+    const finalOperationKey = operationKey ?? newCaptionOperationKey();
+    const reference = captionReference(orgId, finalOperationKey);
+    const ensured = await ensureCaptionOperation(context.pool, {
+      orgId,
+      operationKey: finalOperationKey,
+      reference,
+      requestHash,
+      mode: request.mode ?? "base",
+      model: providerConfig.model,
+      pricingBasis: preflight.pricingBasis,
+      reserveMicroUsd: preflight.reservedMicroUsd.toString(),
+    });
+    return handleCaptionOperation(ensured.operation, {
+      context,
+      orgId,
+      request,
+      requestHash,
+      billingClient,
+      providerConfig,
+      log: options.log,
+      prepared,
+    });
+  }
   const config = captionAssistConfig(context.config.env);
   if (!config) return { captions: localCaptionDrafts(request), provider: "local" };
   try {
-    return {
-      captions: await generateWithModel(context, orgId, request, config),
-      provider: "model",
-    };
+    const prepared = await prepareCaptionModelRequest(context, orgId, request);
+    const outcome = await callCaptionModel(
+      context,
+      prepared,
+      config,
+      request,
+      config.model,
+      modeMaxOutputTokens(request.mode ?? "base"),
+    );
+    return { captions: outcome.drafts, provider: "model" };
   } catch (error) {
     if (context.config.environment === "production") throw error;
     return { captions: localCaptionDrafts(request), provider: "local" };
@@ -469,6 +1015,9 @@ export async function transcribeCaptionDirection(
   bytes: Buffer,
   mimeType: string,
 ): Promise<string> {
+  // Transcription funding is unresolved: existing policy documents the old
+  // audio path as retired and leaves credit treatment open. Keep remote and
+  // local transcription separate and unmetered until the owner decides.
   if (!bytes.length) throw new ApiError(400, "bad_request", "Record a direction first");
   const remoteUrl = context.config.env.CAPTION_ASSIST_TRANSCRIBE_URL?.trim();
   const apiKey = context.config.env.CAPTION_ASSIST_TRANSCRIBE_API_KEY?.trim();

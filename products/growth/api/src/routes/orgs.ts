@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { CoreContext } from '../context.js';
 import { ApiError } from '../error.js';
-import { ACTIVE_ORG_COOKIE, USER_SESSION_COOKIE, activeOrgCookie, extractUser, requireOrigin } from '../identity/session.js';
+import { ACTIVE_ORG_COOKIE, USER_SESSION_COOKIE, activeOrgCookie, extractUser, requestedOrgId, requireOrigin } from '../identity/session.js';
 import * as orgs from '../services/orgs.js';
+import { listAgencyPartnerContexts } from '../services/agency-console-bridge.js';
 import { loadLogo, storeLogo, MAX_LOGO_BYTES } from '../services/org-support.js';
 type Params={id: string;userId: string;invId: string;token: string};
 function params(request: FastifyRequest): Params{return request.params as Params;}
@@ -11,10 +12,13 @@ function string(value: unknown,required=false): string|undefined {if(value===und
 export function registerOrganizationRoutes(app: FastifyInstance,context: CoreContext): void {
  app.get('/api/orgs',async(request,reply)=>{
   const user=await extractUser(request,context);
-  const memberships=await orgs.listOrgsForUser(context.pool,user.id);
-  const preferred=activeOrgCookie(request);
+  const coreMemberships=(await orgs.listOrgsForUser(context.pool,user.id)).map(org=>({...org,kind:'core' as const}));
+  const partnerMemberships=await listAgencyPartnerContexts(request,context,user.id);
+  const memberships=[...coreMemberships,...partnerMemberships];
+  const cookie=activeOrgCookie(request);
+  const preferred=requestedOrgId(request)??cookie;
   const selected=memberships.find(org=>org.id===preferred)??memberships[0];
-  if(preferred&&!memberships.some(org=>org.id===preferred))reply.clearCookie(ACTIVE_ORG_COOKIE,{path:'/',httpOnly:true,secure:new URL(context.config.frontendUrl).protocol==='https:',sameSite:'lax'});
+  if(cookie&&!memberships.some(org=>org.id===cookie))reply.clearCookie(ACTIVE_ORG_COOKIE,{path:'/',httpOnly:true,secure:new URL(context.config.frontendUrl).protocol==='https:',sameSite:'lax'});
   return reply.header('cache-control','no-store').send({orgs:memberships,activeOrgId:selected?.id??null});
  });
  app.post('/api/orgs/set-active',async(request,reply)=>{

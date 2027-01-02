@@ -15,7 +15,7 @@ async function fixture(frontend = 'https://growth.test') {
       return {
         async query(sql: string) {
           if (sql.includes('SELECT "userId","refreshToken"'))
-            return { rows: sessionValid ? [{ userId: 'user', check: false, refresh: false }] : [] };
+            return { rows: sessionValid ? [{ userId: 'user', refreshToken: 'fixture-refresh', check: false, refresh: false }] : [] };
           return { rows: [] };
         },
         release() {},
@@ -69,7 +69,7 @@ test('organization bootstrap validates the preference and clears revoked members
     assert.equal((await read('second')).json().activeOrgId, 'second');
     setMemberships([{ id: 'first' }]);
     const revoked = await read('second');
-    assert.deepEqual(revoked.json(), { orgs: [{ id: 'first' }], activeOrgId: 'first' });
+    assert.deepEqual(revoked.json(), { orgs: [{ id: 'first', kind: 'core' }], activeOrgId: 'first' });
     assert.equal(revoked.headers['cache-control'], 'no-store');
     assert.match(String(revoked.headers['set-cookie']), /kasitek_active_org=;.*Path=\/;.*Expires=Thu, 01 Jan 1970/);
     setMemberships([]);

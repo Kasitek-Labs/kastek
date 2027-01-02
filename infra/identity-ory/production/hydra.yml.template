@@ -4,6 +4,23 @@ dsn: postgres://ory:ory@identity-db.railway.internal:5432/hydra?sslmode=disable
 serve:
   public:
     port: 4444
+    # Console browser origins need discovery and token CORS.
+    cors:
+      enabled: true
+      allowed_origins:
+        - https://console.kasitek.co.za
+      allowed_methods:
+        - GET
+        - POST
+        - OPTIONS
+      allowed_headers:
+        - Authorization
+        - Content-Type
+        - Accept
+      exposed_headers:
+        - Content-Type
+      allow_credentials: true
+      max_age: 3600
   admin:
     port: 4445
 

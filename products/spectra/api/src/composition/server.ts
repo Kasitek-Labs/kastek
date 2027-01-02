@@ -31,6 +31,7 @@ async function main(): Promise<void> {
       capacity: config.workerCapacity,
       billing: spectraBillingClient(),
       markupBps: spectraMarkupBps(),
+      managedGrader: config.managedGrader,
       isClaimingEnabled: () => config.maintenanceMode === "off",
       policy: {
         allowHttpTargets: config.allowHttpTargets,

@@ -49,6 +49,11 @@ import {
 } from "../src/services/whatsapp/campaigns.js";
 import { runWhatsappCampaigns } from "../src/workers/whatsapp-campaigns.js";
 import {
+  startBillingFixture,
+  TEST_BILLING_SECRET,
+  TEST_SNAPSHOT_SECRET,
+} from "./support/billing-test-server.js";
+import {
   WHATSAPP_MARKETING_ROUTES,
   registerWhatsappMarketingRoutes,
   contactUpdateInput,
@@ -187,6 +192,15 @@ test(
         }
       ).port
     }`;
+    const billingFixture = await startBillingFixture();
+    const savedBillingEnv = {
+      url: process.env.BILLING_SERVICE_URL,
+      secret: process.env.BILLING_SERVICE_SECRET,
+      snapshot: process.env.BILLING_SNAPSHOT_SECRET,
+    };
+    process.env.BILLING_SERVICE_URL = billingFixture.url;
+    process.env.BILLING_SERVICE_SECRET = TEST_BILLING_SECRET;
+    process.env.BILLING_SNAPSHOT_SECRET = TEST_SNAPSHOT_SECRET;
     const options: MarketingOptions = {
       config: readConfig({
         DATABASE_URL: url,
@@ -523,6 +537,47 @@ test(
         ).rows[0].count,
         1,
       );
+      const outboxRow = (
+        await pool.query(
+          'SELECT "idempotencyKey", metadata FROM "BillingUsageOutbox" LIMIT 1',
+        )
+      ).rows[0];
+      assert.equal(
+        outboxRow.idempotencyKey,
+        `reach-campaign-recipient:${recipient}`,
+      );
+      assert.equal(outboxRow.metadata.billingCountAdmission, true);
+      assert.equal(
+        outboxRow.metadata.countReservationKey,
+        `reach-campaign-recipient:${recipient}:attempt:1`,
+      );
+      assert.equal(
+        billingFixture.state.reservations.get(
+          `reach-campaign-recipient:${recipient}:attempt:1`,
+        )?.status,
+        "committed",
+      );
+      const blockedRecipient = (
+        await pool.query(
+          'SELECT id FROM "WhatsappCampaignRecipient" WHERE "campaignId"=$1 AND status=\'BLOCKED\' LIMIT 1',
+          [id],
+        )
+      ).rows[0].id as string;
+      assert.equal(
+        billingFixture.state.reservations.get(
+          `reach-campaign-recipient:${blockedRecipient}:attempt:1`,
+        )?.status,
+        "released",
+      );
+      assert.equal(
+        billingFixture.state.requests.filter(
+          (request) =>
+            request.path === "/internal/usage" &&
+            request.body.meterKey === "campaign_recipients",
+        ).length,
+        0,
+        "count admission commits once without a duplicate usage event",
+      );
       assert.ok(
         (
           await pool.query(
@@ -545,9 +600,18 @@ test(
       await deleteContactList(pool, "org", "new-label");
       assert.equal((await listContacts(pool, "org", {})).contacts.length, 0);
     } finally {
-      if (enforcement === undefined)
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await billingFixture.close();
+      if (savedBillingEnv.url === undefined)
+        delete process.env.BILLING_SERVICE_URL;
+      else process.env.BILLING_SERVICE_URL = savedBillingEnv.url;
+      if (savedBillingEnv.secret === undefined)
+        delete process.env.BILLING_SERVICE_SECRET;
+      else process.env.BILLING_SERVICE_SECRET = savedBillingEnv.secret;
+      if (savedBillingEnv.snapshot === undefined)
+        delete process.env.BILLING_SNAPSHOT_SECRET;
+      else process.env.BILLING_SNAPSHOT_SECRET = savedBillingEnv.snapshot;
       await pool.end();
       await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
       await admin.end();

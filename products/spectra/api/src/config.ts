@@ -31,6 +31,16 @@ const configurationSchema = z.object({
   SPECTRA_S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   SPECTRA_OTLP_PUBLIC_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   SPECTRA_WORKER_CAPACITY: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(64).default(4)),
+  SPECTRA_MANAGED_GRADER_API_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  SPECTRA_MANAGED_GRADER_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  SPECTRA_MANAGED_GRADER_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).max(200).optional()),
+  SPECTRA_MANAGED_GRADER_INPUT_MICRO_USD_PER_MILLION: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(1_000_000_000).optional()),
+  SPECTRA_MANAGED_GRADER_OUTPUT_MICRO_USD_PER_MILLION: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(1_000_000_000).optional()),
+  SPECTRA_MANAGED_GRADER_MAX_INPUT_TOKENS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(256).max(500_000).default(16_384)),
+  SPECTRA_MANAGED_GRADER_INPUT_TOKEN_OVERHEAD: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(8192).default(256)),
+  SPECTRA_MANAGED_GRADER_MAX_OUTPUT_TOKENS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(8192).default(512)),
+  SPECTRA_MANAGED_GRADER_MAX_PROMPT_CHARS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(256).max(100_000).default(12_000)),
+  SPECTRA_MANAGED_GRADER_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1_000).max(120_000).default(30_000)),
 });
 
 export interface SpectraOryConfig {
@@ -44,6 +54,21 @@ export interface SpectraOryConfig {
 export interface SpectraCoreConfig {
   apiUrl: string;
   serviceToken: string | null;
+}
+
+export interface SpectraManagedGraderConfig {
+  /** OpenAI-compatible chat-completions base URL (server-side only). */
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  inputMicroUsdPerMillion: number;
+  outputMicroUsdPerMillion: number;
+  maxInputTokens: number;
+  /** Conservative token allowance for chat message framing and model special tokens. */
+  inputTokenOverhead: number;
+  maxOutputTokens: number;
+  maxPromptChars: number;
+  timeoutMs: number;
 }
 
 export interface SpectraObjectStorageConfig {
@@ -80,6 +105,7 @@ export interface SpectraConfig {
   objectStorage: SpectraObjectStorageConfig | null;
   otlpPublicUrl: string | null;
   workerCapacity: number;
+  managedGrader: SpectraManagedGraderConfig | null;
 }
 
 export function decodeSecretKey(value: string): Buffer {
@@ -208,6 +234,70 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, 
     };
   }
   const isProduction = parsed.NODE_ENV === "production";
+  const managedGraderCore = [
+    parsed.SPECTRA_MANAGED_GRADER_API_URL,
+    parsed.SPECTRA_MANAGED_GRADER_API_KEY,
+    parsed.SPECTRA_MANAGED_GRADER_MODEL,
+    parsed.SPECTRA_MANAGED_GRADER_INPUT_MICRO_USD_PER_MILLION,
+    parsed.SPECTRA_MANAGED_GRADER_OUTPUT_MICRO_USD_PER_MILLION,
+  ];
+  const managedGraderProvided = managedGraderCore.some((value) => value !== undefined);
+  if (managedGraderProvided && managedGraderCore.some((value) => value === undefined)) {
+    throw new Error(
+      "SPECTRA_MANAGED_GRADER_API_URL, SPECTRA_MANAGED_GRADER_API_KEY, SPECTRA_MANAGED_GRADER_MODEL, SPECTRA_MANAGED_GRADER_INPUT_MICRO_USD_PER_MILLION and SPECTRA_MANAGED_GRADER_OUTPUT_MICRO_USD_PER_MILLION must be set together",
+    );
+  }
+  let managedGrader: SpectraManagedGraderConfig | null = null;
+  if (managedGraderProvided) {
+    let endpoint: URL;
+    try {
+      endpoint = new URL(parsed.SPECTRA_MANAGED_GRADER_API_URL!);
+    } catch {
+      throw new Error("SPECTRA_MANAGED_GRADER_API_URL must be a valid URL");
+    }
+    if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw new Error("SPECTRA_MANAGED_GRADER_API_URL must not contain credentials, query or fragment");
+    }
+    const loopback = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(endpoint.hostname);
+    if (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && loopback && !isProduction)) {
+      throw new Error("SPECTRA_MANAGED_GRADER_API_URL requires HTTPS (HTTP loopback is allowed only outside production)");
+    }
+    const managedGraderModel = parsed.SPECTRA_MANAGED_GRADER_MODEL!.trim();
+    const managedGraderApiKey = parsed.SPECTRA_MANAGED_GRADER_API_KEY!.trim();
+    if (!managedGraderModel) throw new Error("SPECTRA_MANAGED_GRADER_MODEL must not be blank");
+    if (!managedGraderApiKey) throw new Error("SPECTRA_MANAGED_GRADER_API_KEY must not be blank");
+    managedGrader = {
+      apiUrl: `${endpoint.origin}${endpoint.pathname.replace(/\/+$/, "")}`,
+      apiKey: managedGraderApiKey,
+      model: managedGraderModel,
+      inputMicroUsdPerMillion: parsed.SPECTRA_MANAGED_GRADER_INPUT_MICRO_USD_PER_MILLION!,
+      outputMicroUsdPerMillion: parsed.SPECTRA_MANAGED_GRADER_OUTPUT_MICRO_USD_PER_MILLION!,
+      maxInputTokens: parsed.SPECTRA_MANAGED_GRADER_MAX_INPUT_TOKENS,
+      inputTokenOverhead: parsed.SPECTRA_MANAGED_GRADER_INPUT_TOKEN_OVERHEAD,
+      maxOutputTokens: parsed.SPECTRA_MANAGED_GRADER_MAX_OUTPUT_TOKENS,
+      maxPromptChars: parsed.SPECTRA_MANAGED_GRADER_MAX_PROMPT_CHARS,
+      timeoutMs: parsed.SPECTRA_MANAGED_GRADER_TIMEOUT_MS,
+    };
+  }
+  const billingValues = [
+    environment.BILLING_SERVICE_URL?.trim(),
+    environment.BILLING_SERVICE_SECRET?.trim(),
+    environment.BILLING_SNAPSHOT_SECRET?.trim(),
+  ];
+  const billingConfigured = billingValues.every(Boolean);
+  if (billingValues.some(Boolean) && !billingConfigured) {
+    throw new Error("BILLING_SERVICE_URL, BILLING_SERVICE_SECRET and BILLING_SNAPSHOT_SECRET must be set together");
+  }
+  if (
+    isProduction &&
+    !billingConfigured &&
+    environment.SPECTRA_ALLOW_UNBILLED?.trim().toLowerCase() !== "true"
+  ) {
+    throw new Error("Production Spectra requires billing service configuration or explicit SPECTRA_ALLOW_UNBILLED=true");
+  }
+  if (isProduction && managedGrader && !billingConfigured) {
+    throw new Error("SPECTRA_MANAGED_GRADER_* requires Billing service configuration; refusing unmetered managed grading");
+  }
   return {
     nodeEnv: parsed.NODE_ENV,
     host: parsed.HOST,
@@ -229,5 +319,6 @@ export function loadSpectraConfig(environment: NodeJS.ProcessEnv = process.env, 
     objectStorage,
     otlpPublicUrl: parsed.SPECTRA_OTLP_PUBLIC_URL ? parsed.SPECTRA_OTLP_PUBLIC_URL.replace(/\/+$/, "") : null,
     workerCapacity: parsed.SPECTRA_WORKER_CAPACITY,
+    managedGrader,
   };
 }

@@ -69,6 +69,8 @@ services:
       URLS_LOGIN: https://localhost:4455/login
       URLS_CONSENT: https://localhost:4455/consent
       URLS_LOGOUT: https://localhost:4455/logout
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./hydra:/etc/config/hydra
     ports:

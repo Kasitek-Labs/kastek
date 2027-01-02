@@ -12,7 +12,7 @@ import {
   type HostRuntimeOptions,
 } from "@kasitek/evals-host";
 import { AgentServerTargetAdapter } from "@kasitek/evals-targets";
-import type { TargetAdapter } from "@kasitek/evals-contracts";
+import type { JudgeOptions, RubricJudgeProvider, TargetAdapter } from "@kasitek/evals-contracts";
 import {
   EnvironmentRunnerError,
   executeEnvironmentTrial,
@@ -25,7 +25,6 @@ import {
   TargetExecutionError,
   assertNetworkAllowed,
   compareRunToBaseline,
-  estimateTrialCostUsd,
   validateTargetConfig,
   validateTargetUrl,
   type FetchLike,
@@ -33,14 +32,29 @@ import {
   type TargetPolicy,
 } from "./engine.js";
 import type { BillingClient } from "@kasitek-labs/server-support/billing-client";
-import { chargeTrialWithWallet, spectraMarkupBps } from "./billing.js";
+import {
+  chargeTrialWithWallet,
+  graderOperationReference,
+  recoverSpectraBillingOperations,
+  resolveGraderCostProvenance,
+  resolveTargetCostProvenance,
+  spectraMarkupBps,
+  type SpectraCostProvenance,
+} from "./billing.js";
 import type { EvidenceStore } from "./evidence.js";
 import type { SpectraStore } from "./store/types.js";
-import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, SafeTargetSnapshot, TrialRecord } from "./types.js";
+import type { ArtifactRecord, HttpTargetConfig, NexusTargetConfig, RunRecord, RuntimeCliTargetConfig, SafeTargetSnapshot, TrialBillingProvenance, TrialRecord } from "./types.js";
 import { sanitizeTrialEvidence } from "./run-evidence.js";
 import { compileNativeTrialPlan, executeCanonicalTrial, nativeTrialOutcome } from "./native/execution.js";
 import { recheckRunReadiness } from "./native/service.js";
-import { DEFAULT_WORKER_CAPACITY, MAX_WORKER_CAPACITY } from "./config.js";
+import { DEFAULT_WORKER_CAPACITY, MAX_WORKER_CAPACITY, type SpectraManagedGraderConfig } from "./config.js";
+import { NATIVE_AGENT_SERVER_CAPABILITIES } from "./native/readiness.js";
+import {
+  compileCanonicalHostedPlan,
+  createManagedGraderProvider,
+  managedGraderKeysForTask,
+  taskHasManagedRubricGraders,
+} from "./managed-grader.js";
 import {
   ProductTelemetryClient,
   bucketCaseCount,
@@ -76,6 +90,8 @@ export interface WorkerOptions {
   productTelemetry?: ProductTelemetryClient;
   billing?: BillingClient | null;
   markupBps?: number;
+  /** Server-side bounded Spectra-managed rubric grader configuration. */
+  managedGrader?: SpectraManagedGraderConfig | null;
 }
 
 /** Resolve an authorized workspace agent-server connection at dispatch time. */
@@ -208,6 +224,99 @@ function hostedSuiteForRun(run: RunRecord) {
   };
 }
 
+function taskForTrial(run: RunRecord, trial: TrialRecord) {
+  return run.suiteSnapshot.tasks?.find((entry) => entry.id === trial.caseId);
+}
+
+function trialGraderTypes(run: RunRecord, trial: TrialRecord): string[] {
+  const task = taskForTrial(run, trial);
+  const fromTask = (task?.graders ?? [])
+    .map((grader) => (grader && typeof grader === "object" && typeof (grader as { type?: unknown }).type === "string"
+      ? String((grader as { type: string }).type)
+      : "unknown"));
+  if (fromTask.length > 0) return fromTask;
+  return [trial.grader?.type ?? "equals"];
+}
+
+function upsertTrialBilling(trialBilling: TrialBillingProvenance[], summary: TrialBillingProvenance): void {
+  const existing = trialBilling.findIndex(
+    (entry) => entry.operationKind === summary.operationKind && entry.reference === summary.reference,
+  );
+  if (existing >= 0) trialBilling[existing] = summary;
+  else trialBilling.push(summary);
+}
+
+function assertTrialGraderFunding(
+  run: RunRecord,
+  trial: TrialRecord,
+  trialBilling: TrialBillingProvenance[],
+  options: WorkerOptions,
+): void {
+  const task = taskForTrial(run, trial);
+  const types = trialGraderTypes(run, trial);
+  let hasManagedRubric = false;
+  for (const type of types) {
+    if (type === "llm_rubric") {
+      hasManagedRubric = true;
+      if (!options.managedGrader) {
+        throw new TargetExecutionError(
+          "grader_funding_unresolved",
+          `Grader "llm_rubric" requires a configured Spectra managed grader provider`,
+        );
+      }
+      if (!options.billing) {
+        throw new TargetExecutionError(
+          "billing_unavailable",
+          "Spectra managed grader requires the Billing service; refusing unmetered grading",
+        );
+      }
+      continue;
+    }
+    const provenance = resolveGraderCostProvenance({ graderType: type });
+    if (provenance.fundingSource === "unresolved") {
+      throw new TargetExecutionError(
+        "grader_funding_unresolved",
+        `Grader "${type}" requires a managed model provider that Spectra does not configure`,
+      );
+    }
+  }
+  if (hasManagedRubric) {
+    const keys = managedGraderKeysForTask(task);
+    for (const key of keys.length > 0 ? keys : ["primary"]) {
+      const provenance = resolveGraderCostProvenance({ graderType: "llm_rubric", managed: true });
+      upsertTrialBilling(trialBilling, {
+        operationKind: "grader",
+        fundingSource: provenance.fundingSource,
+        chargeOwner: provenance.chargeOwner,
+        credentialSource: provenance.credentialSource,
+        basis: provenance.basis,
+        reference: graderOperationReference(run.id, trial.id, key),
+        status: "pending",
+      });
+    }
+    return;
+  }
+  const provenance = resolveGraderCostProvenance({ graderType: types[0] });
+  const reference = graderOperationReference(run.id, trial.id);
+  upsertTrialBilling(trialBilling, {
+    operationKind: "grader",
+    fundingSource: provenance.fundingSource,
+    chargeOwner: provenance.chargeOwner,
+    credentialSource: provenance.credentialSource,
+    basis: provenance.basis,
+    reference,
+    status: "not_billable",
+  });
+}
+
+function externalExecutionReference(execution: unknown): string | undefined {
+  const external = (execution as { externalExecution?: { sessionId?: string; runIds?: string[] } } | null)?.externalExecution;
+  const runId = external?.runIds?.filter((value) => typeof value === "string" && value.length > 0).slice(-1)[0];
+  if (runId) return `nexus:run:${runId}`;
+  if (external?.sessionId) return `nexus:session:${external.sessionId}`;
+  return undefined;
+}
+
 function shouldRecheckNativeRun(run: RunRecord): boolean {
   return run.targetSnapshot.kind === "nexus";
 }
@@ -234,6 +343,9 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
   const { store, policy } = options;
   const workerId = options.workerId ?? `worker-${randomUUID().slice(0, 8)}`;
   const leaseMs = options.leaseMs ?? 30_000;
+  if (options.billing) {
+    await recoverSpectraBillingOperations({ store, billing: options.billing, limit: 20 }).catch(() => undefined);
+  }
   const trial = await store.claimNextTrial(workerId, leaseMs);
   if (!trial) return false;
   const run = await store.getRunById(trial.runId);
@@ -258,7 +370,49 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     void store.heartbeatTrial(trial.id, workerId, leaseMs).catch(() => undefined);
   }, heartbeatIntervalMs);
   heartbeat.unref?.();
+  const trialBilling: TrialBillingProvenance[] = [];
+  const onBilling = (summary: TrialBillingProvenance): void => {
+    const index = trialBilling.findIndex(
+      (entry) => entry.operationKind === summary.operationKind && entry.reference === summary.reference,
+    );
+    if (index >= 0) trialBilling[index] = summary;
+    else trialBilling.push(summary);
+  };
   try {
+    const workspace = await store.getWorkspace(run.workspaceId);
+    const runMaxCostUsd = workspace?.limits.maxCostUsd ?? 0;
+    const billingTenantId = options.billing
+      ? await store.getBillingTenantId(run.workspaceId)
+      : run.workspaceId;
+    const trialTask = taskForTrial(run, trial);
+    const needsManagedGrader = taskHasManagedRubricGraders(trialTask);
+    assertTrialGraderFunding(run, trial, trialBilling, options);
+    let managedProvider: RubricJudgeProvider | undefined;
+    let judgeOptions: JudgeOptions | undefined;
+    if (needsManagedGrader) {
+      if (!options.managedGrader || !options.billing) {
+        throw new TargetExecutionError(
+          !options.managedGrader ? "grader_funding_unresolved" : "billing_unavailable",
+          !options.managedGrader
+            ? "Grader \"llm_rubric\" requires a configured Spectra managed grader provider"
+            : "Spectra managed grader requires the Billing service; refusing unmetered grading",
+        );
+      }
+      managedProvider = createManagedGraderProvider({
+        config: options.managedGrader,
+        store,
+        billing: options.billing,
+        markupBps: options.markupBps ?? spectraMarkupBps(),
+        tenantId: billingTenantId,
+        workspaceId: run.workspaceId,
+        runId: run.id,
+        trialId: trial.id,
+        keys: managedGraderKeysForTask(trialTask),
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        onBilling,
+      });
+      judgeOptions = { retries: 0, timeoutMs: options.managedGrader.timeoutMs };
+    }
     if (run.targetSnapshot.kind === "http-json") {
       // Mark before dispatch: an expired lease from here on becomes a manual
       // retry rather than an automatic duplicate external write.
@@ -276,17 +430,28 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       if (environmentLifecycle && environmentLifecycle !== "connected") {
         await store.markDispatchAttempted(trial.id, workerId);
         let compiledForEnvironment: ReturnType<typeof compileHostedPlan> | undefined;
-        const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
+        const environmentProvenance: SpectraCostProvenance = {
+          operation: "target",
+          fundingSource: runEnvironment.providerConnectionId ? "customer_byok" : "external",
+          chargeOwner: "none",
+          credentialSource: runEnvironment.providerConnectionId
+            ? "workspace_provider_secret"
+            : "environment_runtime_credential",
+          basis: "environment_provider_resolved_outside_spectra_wallet",
+        };
         const { result: environmentResult } = await chargeTrialWithWallet({
+          store,
           billing: options.billing ?? null,
           markupBps: options.markupBps ?? spectraMarkupBps(),
+          tenantId: billingTenantId,
           workspaceId: run.workspaceId,
           runId: run.id,
           trialId: trial.id,
           targetKind: run.targetSnapshot.kind,
-          estimatedCostUsd: estimateTrialCostUsd(run.targetSnapshot.kind),
-          runMaxCostUsd: workspace?.limits.maxCostUsd ?? 0,
+          provenance: environmentProvenance,
+          runMaxCostUsd,
           currentRunCostUsd: run.costUsd,
+          onBilling,
           execute: async () => {
             const value = await executeEnvironmentTrial(
               {
@@ -301,16 +466,29 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
                 ...(options.resolveOtlpToken ? { issueOtlpToken: options.resolveOtlpToken } : {}),
                 ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
                 ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+                ...(managedProvider && trialTask
+                  ? { task: trialTask as unknown as Record<string, unknown>, rubricJudge: managedProvider }
+                  : {}),
+                ...(judgeOptions ? { judgeOptions } : {}),
                 timeoutMs: policy.timeoutMs,
               },
               async ({ targetSnapshot, executionAdapter, extraSecrets }) => {
                 const suite = hostedSuiteForRun(run);
-                const compiled = compileHostedPlan({
-                  suite,
-                  target: targetSnapshot as any,
-                  planId: `run:${run.id}:${trial.caseId}:1`,
-                  now: run.startedAt ?? run.createdAt,
-                });
+                const planId = `run:${run.id}:${trial.caseId}:1`;
+                const compiled = managedProvider
+                  ? compileCanonicalHostedPlan({
+                      run,
+                      targetSnapshot,
+                      planId,
+                      now: run.startedAt ?? run.createdAt,
+                      managedGrader: true,
+                    })
+                  : compileHostedPlan({
+                      suite,
+                      target: targetSnapshot as any,
+                      planId,
+                      now: run.startedAt ?? run.createdAt,
+                    });
                 compiledForEnvironment = compiled;
                 if (!compiled.ok || !compiled.plan) {
                   throw new TargetExecutionError(
@@ -327,6 +505,8 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
                   },
                   credentials: { async resolve() { return null; } },
                   execution: executionAdapter,
+                  ...(managedProvider ? { rubricJudge: managedProvider } : {}),
+                  ...(judgeOptions ? { judgeOptions } : {}),
                 };
                 return await executeHostedTrial(runtime, {
                   plan: compiled.plan,
@@ -340,7 +520,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
                 });
               },
             );
-            return { result: value, actualCostUsd: hostedTrialOutcome(value.trial).costUsd };
+            return { result: value, reportedCostUsd: hostedTrialOutcome(value.trial).costUsd };
           },
         });
         const outcome = hostedTrialOutcome(environmentResult.trial);
@@ -369,6 +549,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
             verdict: outcome.status,
             trial: canonical,
           },
+          billing: trialBilling,
         });
         await store.putWorkflow(run.workspaceId, "trial_environments", trial.id, {
           trialId: trial.id,
@@ -383,25 +564,36 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
     }
     if (run.targetSnapshot.kind === "codex" || run.targetSnapshot.kind === "opencode") {
       await store.markDispatchAttempted(trial.id, workerId);
-      const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
+      const cliConfig = run.targetSnapshot.config as RuntimeCliTargetConfig;
+      const cliProvenance = resolveTargetCostProvenance({
+        kind: run.targetSnapshot.kind,
+        credentialSource: cliConfig.options?.hostAuthSeed === true ? "host_auth_seed" : "host_runtime_env",
+      });
       const { result: cli } = await chargeTrialWithWallet({
+        store,
         billing: options.billing ?? null,
         markupBps: options.markupBps ?? spectraMarkupBps(),
+        tenantId: billingTenantId,
         workspaceId: run.workspaceId,
         runId: run.id,
         trialId: trial.id,
         targetKind: run.targetSnapshot.kind,
-        estimatedCostUsd: estimateTrialCostUsd(run.targetSnapshot.kind),
-        runMaxCostUsd: workspace?.limits.maxCostUsd ?? 0,
+        provenance: cliProvenance,
+        runMaxCostUsd,
         currentRunCostUsd: run.costUsd,
+        onBilling,
         execute: async () => {
           const value = await executeRuntimeCliTrial({
             run,
             trial,
             config: run.targetSnapshot.config as import("./types.js").RuntimeCliTargetConfig,
             policy,
+            ...(managedProvider && trialTask
+              ? { task: trialTask as unknown as Record<string, unknown>, rubricJudge: managedProvider }
+              : {}),
+            ...(judgeOptions ? { judgeOptions } : {}),
           });
-          return { result: value, actualCostUsd: hostedTrialOutcome(value.trial).costUsd };
+          return { result: value, reportedCostUsd: hostedTrialOutcome(value.trial).costUsd };
         },
       });
       const outcome = hostedTrialOutcome(cli.trial);
@@ -428,6 +620,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           verdict: outcome.status,
           trial: cli.trial,
         },
+        billing: trialBilling,
       });
       await store.putWorkflow(run.workspaceId, "trial_runtime_targets", trial.id, {
         trialId: trial.id,
@@ -453,6 +646,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           checkedAt: new Date().toISOString(),
           resolveConnection: options.resolveConnection,
           ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as typeof fetch } : {}),
+          managedGrader: Boolean(options.managedGrader),
         });
         await store.setRunExecutionRecheck(run.workspaceId, run.id, recheck);
         if (recheck.status !== "ready") {
@@ -480,6 +674,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
               checkedAt: recheck.checkedAt ?? new Date().toISOString(),
               ...(recheck.deployment ? { deployment: recheck.deployment } : {}),
             },
+            billing: trialBilling,
           });
           await persistEvidenceIfTerminal(completed.run, options);
           return true;
@@ -545,6 +740,10 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
         planId,
         now: run.startedAt ?? run.createdAt,
         taskId: trial.caseId,
+        capabilities: {
+          ...NATIVE_AGENT_SERVER_CAPABILITIES,
+          ...(options.managedGrader ? { judge: true } : {}),
+        },
       });
       if (!compiled.ok || !compiled.plan) {
         throw new TargetExecutionError(
@@ -555,17 +754,23 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
       // Creating a Nexus session/run can trigger real external side effects;
       // mark dispatch before any outbound evaluation request.
       await store.markDispatchAttempted(trial.id, workerId);
-      const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
+      const nexusProvenance = resolveTargetCostProvenance({
+        kind: "nexus",
+        credentialSource: "agent_server_connection",
+      });
       const { result: canonical } = await chargeTrialWithWallet({
+        store,
         billing: options.billing ?? null,
         markupBps: options.markupBps ?? spectraMarkupBps(),
+        tenantId: billingTenantId,
         workspaceId: run.workspaceId,
         runId: run.id,
         trialId: trial.id,
         targetKind: run.targetSnapshot.kind,
-        estimatedCostUsd: estimateTrialCostUsd(run.targetSnapshot.kind),
-        runMaxCostUsd: workspace?.limits.maxCostUsd ?? 0,
+        provenance: nexusProvenance,
+        runMaxCostUsd,
         currentRunCostUsd: run.costUsd,
+        onBilling,
         execute: async () => {
           const value = await executeCanonicalTrial({
             plan: compiled.plan!,
@@ -576,8 +781,14 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
             trial: 1,
             now: () => new Date().toISOString(),
             extraSecrets: [nexusSecret],
+            ...(managedProvider ? { rubricJudge: managedProvider } : {}),
+            ...(judgeOptions ? { judgeOptions } : {}),
           });
-          return { result: value, actualCostUsd: value.execution.metrics.costUsd ?? 0 };
+          return {
+            result: value,
+            reportedCostUsd: value.execution.metrics.costUsd ?? 0,
+            upstreamChargeReference: externalExecutionReference(value.execution),
+          };
         },
       });
       const outcome = nativeTrialOutcome(canonical, adapterFailure);
@@ -605,18 +816,28 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           trial: canonical,
         },
         ...(outcome.errorKind ? { errorKind: outcome.errorKind } : {}),
+        billing: trialBilling,
       });
       await persistEvidenceIfTerminal(completed.run, options);
       return true;
     }
     const secret = await resolveTargetSecret(run, options);
     const suite = hostedSuiteForRun(run);
-    const compiled = compileHostedPlan({
-      suite,
-      target: run.targetSnapshot as any,
-      planId: `run:${run.id}:${trial.caseId}:1`,
-      now: run.startedAt ?? run.createdAt,
-    });
+    const planId = `run:${run.id}:${trial.caseId}:1`;
+    const compiled = managedProvider
+      ? compileCanonicalHostedPlan({
+          run,
+          targetSnapshot: run.targetSnapshot,
+          planId,
+          now: run.startedAt ?? run.createdAt,
+          managedGrader: true,
+        })
+      : compileHostedPlan({
+          suite,
+          target: run.targetSnapshot as any,
+          planId,
+          now: run.startedAt ?? run.createdAt,
+        });
     if (!compiled.ok || !compiled.plan) {
       throw new TargetExecutionError(
         "worker_error",
@@ -639,19 +860,33 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           return null;
         },
       },
+      ...(managedProvider ? { rubricJudge: managedProvider } : {}),
+      ...(judgeOptions ? { judgeOptions } : {}),
     };
     const extraSecrets = [secret].filter((value): value is string => typeof value === "string" && value.length > 0);
-    const workspace = options.billing ? await store.getWorkspace(run.workspaceId) : null;
+    const httpCredentialSource = run.targetSnapshot.kind === "http-json" && (run.targetSnapshot.config as HttpTargetConfig).secretRef
+      ? "workspace_secret_ref"
+      : "target_headers";
+    const hostedProvenance = resolveTargetCostProvenance({
+      kind: run.targetSnapshot.kind,
+      credentialSource: httpCredentialSource,
+    });
+    if (managedProvider && run.targetSnapshot.kind !== "http-json") {
+      await store.markDispatchAttempted(trial.id, workerId);
+    }
     const { result: canonical } = await chargeTrialWithWallet({
+      store,
       billing: options.billing ?? null,
       markupBps: options.markupBps ?? spectraMarkupBps(),
+      tenantId: billingTenantId,
       workspaceId: run.workspaceId,
       runId: run.id,
       trialId: trial.id,
       targetKind: run.targetSnapshot.kind,
-      estimatedCostUsd: estimateTrialCostUsd(run.targetSnapshot.kind),
-      runMaxCostUsd: workspace?.limits.maxCostUsd ?? 0,
+      provenance: hostedProvenance,
+      runMaxCostUsd,
       currentRunCostUsd: run.costUsd,
+      onBilling,
       execute: async () => {
         const value = await executeHostedTrial(runtime, {
           plan: compiled.plan!,
@@ -663,7 +898,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
           now: () => new Date().toISOString(),
           ...(extraSecrets.length > 0 ? { redaction: { extraSecrets } } : {}),
         });
-        return { result: value, actualCostUsd: hostedTrialOutcome(value).costUsd };
+        return { result: value, reportedCostUsd: hostedTrialOutcome(value).costUsd };
       },
     });
     const outcome = hostedTrialOutcome(canonical);
@@ -690,6 +925,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
         verdict: outcome.status,
         trial: canonical,
       },
+      billing: trialBilling,
     });
     await persistEvidenceIfTerminal(completed.run, options);
   } catch (error) {
@@ -711,6 +947,7 @@ export async function runWorkerOnce(options: WorkerOptions): Promise<boolean> {
         completedAt: new Date().toISOString(),
         errorKind,
         ...(errorKind === "setup" ? { setupError: { code, message } } : {}),
+        ...(trialBilling.length > 0 ? { billing: trialBilling } : {}),
       });
       await persistEvidenceIfTerminal(completed.run, options);
     } catch {

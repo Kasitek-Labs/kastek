@@ -47,6 +47,7 @@ export type TenantUser = {
   name?: string | null;
   roles: string[];
   agencyPartner: boolean;
+  partnerId?: string | null;
 };
 
 export type ClientUser = {
@@ -144,6 +145,7 @@ export type RealUser = {
   createdAt: string | null;
   audience?: "tenant" | "client";
   agencyPartner?: boolean;
+  partnerId?: string | null;
   roles?: string[];
   tenantClientId?: string;
   tenantClientName?: string;
@@ -533,6 +535,7 @@ export function RealAuthProvider({
           audience: "tenant",
           roles: tenant.roles ?? [],
           agencyPartner: tenant.agencyPartner,
+          partnerId: tenant.partnerId ?? null,
         });
         setWorkspaces([
           {
@@ -728,6 +731,7 @@ export function RealAuthProvider({
               createdAt: null,
               audience: "tenant",
               agencyPartner: true,
+              partnerId: mePayload.partner.id,
               roles: ["owner"],
             });
             setWorkspaces(partnerWorkspaces);
@@ -744,6 +748,7 @@ export function RealAuthProvider({
             createdAt: null,
             audience: "tenant",
             agencyPartner: true,
+            partnerId: mePayload.partner.id,
             roles: ["owner"],
           });
           setWorkspaces([]);

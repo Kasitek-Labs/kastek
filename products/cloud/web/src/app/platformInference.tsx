@@ -9,6 +9,7 @@ import {
   fetchProviderCapabilities,
   fetchProviderConnections,
 } from "@/nexus-ui/providerConnections";
+import { ensureManagedWebSearch } from "./managedSearch";
 
 export const MANAGED_INFERENCE_PRESET = "kasitek-auto";
 export const MANAGED_INFERENCE_MODEL = "openrouter/free";
@@ -45,6 +46,7 @@ export function PlatformInferenceBridge({
   const [actionError, setActionError] = useState<string | null>(null);
   const [serverTick, setServerTick] = useState(0);
   const autoAttemptedKey = useRef<string | null>(null);
+  const autoSearchAttemptedKey = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!workspaceId) {
@@ -68,6 +70,7 @@ export function PlatformInferenceBridge({
     setLoading(true);
     setActionError(null);
     autoAttemptedKey.current = null;
+    autoSearchAttemptedKey.current = null;
     void refresh();
   }, [refresh]);
 
@@ -195,6 +198,32 @@ export function PlatformInferenceBridge({
       cancelled = true;
     };
   }, [canManageCloud, enableNexusDefault, host.id, host.kind, loading, status?.available, status?.endpoint, workspaceId]);
+
+  // Paired Agent Servers that advertise managed web search get a scoped
+  // workspace grant without asking the user for a search provider key.
+  // Explicit BYOK credentials and selections are preserved.
+  useEffect(() => {
+    if (!workspaceId || loading || !status || !canManageCloud) return;
+    const key = `${workspaceId}:${host.id}:${status.search?.configured === true}:${status.billing?.canUseManagedSearch === true}`;
+    if (autoSearchAttemptedKey.current === key) return;
+    autoSearchAttemptedKey.current = key;
+    let cancelled = false;
+    void ensureManagedWebSearch({
+      workspaceId,
+      hostId: host.id,
+      status,
+      canManageCloud,
+    })
+      .then((result) => {
+        if (!cancelled && result.provisioned) setServerTick((tick) => tick + 1);
+      })
+      .catch(() => {
+        // Best effort: inference and BYOK search configuration remain usable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canManageCloud, host.id, loading, status, workspaceId]);
 
   const value = useMemo(
     () => ({

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { BillingClient } from "@kasitek-labs/server-support/billing-client";
+import type { Pool, PoolClient } from "pg";
+import type { BillingSeatIdentity } from "@kasitek-labs/contracts";
+import { BillingClient, BillingRequestError } from "@kasitek-labs/server-support/billing-client";
 import type { TenantContext } from "../context.js";
 import { TenantError } from "../error.js";
 
@@ -13,13 +15,94 @@ export function agencyBillingClient(
   return new BillingClient({ url, secret, snapshotSecret, product: "agency" });
 }
 
+export interface AgencyWorkspacePartner {
+  id: string;
+  issuer: string;
+  subject: string;
+  email: string;
+  display_name: string | null;
+}
+
+export function agencyPartnerPayerOrganizationId(partnerId: string): string {
+  return `agency_partner:${partnerId}`;
+}
+
+/**
+ * Resolve the verified Agency partner that owns a client workspace. This is
+ * read from server-side membership rows, never from request input. Multiple
+ * partners on one workspace are reported instead of guessing the payer.
+ */
+export async function resolveAgencyWorkspacePartner(
+  pool: Pool | PoolClient,
+  workspaceId: string,
+): Promise<AgencyWorkspacePartner | null> {
+  const rows = await pool.query<AgencyWorkspacePartner>(
+    `SELECT p.id, p.issuer, p.subject, p.email, p.display_name
+       FROM agency_partner_memberships m
+       JOIN agency_partners p ON p.id=m.partner_id
+      WHERE m.workspace_id=$1
+      ORDER BY p.id
+      LIMIT 2`,
+    [workspaceId],
+  );
+  if (rows.rows.length > 1)
+    throw new TenantError(
+      409,
+      "Workspace is linked to multiple Agency partners; resolve the payer mapping",
+    );
+  return rows.rows[0] ?? null;
+}
+
+export async function ensureAgencyPartnerBillingAccount(
+  context: TenantContext,
+  partner: AgencyWorkspacePartner,
+  tenantId = partner.id,
+): Promise<void> {
+  const client = agencyBillingClient(context);
+  if (!client) throw new TenantError(503, "Customer billing is not configured");
+  const email = partner.email.trim();
+  if (!email)
+    throw new TenantError(409, "The Agency partner needs an email before billing can start");
+  await client.ensureAccount({
+    tenantId,
+    name: partner.display_name?.trim() || email,
+    billingEmail: email,
+    ownerIssuer: partner.issuer,
+    ownerSubject: partner.subject,
+    payerOrganizationId: agencyPartnerPayerOrganizationId(partner.id),
+  });
+}
+
 export async function ensureAgencyBillingAccount(
   context: TenantContext,
   workspaceId: string,
 ): Promise<void> {
   const client = agencyBillingClient(context);
   if (!client) throw new TenantError(503, "Customer billing is not configured");
-  const row = await context.pool.query<{
+  await ensureAgencyWorkspaceBillingAccount(context.pool, client, workspaceId);
+}
+
+export async function ensureAgencyWorkspaceBillingAccount(
+  pool: Pool | PoolClient,
+  client: BillingClient,
+  workspaceId: string,
+): Promise<void> {
+  const partner = await resolveAgencyWorkspacePartner(pool, workspaceId);
+  if (partner) {
+    const email = partner.email.trim();
+    if (!email)
+      throw new TenantError(409, "The Agency partner needs an email before billing can start");
+    await client.ensureAccount({
+      tenantId: workspaceId,
+      name: partner.display_name?.trim() || email,
+      billingEmail: email,
+      ownerIssuer: partner.issuer,
+      ownerSubject: partner.subject,
+      payerOrganizationId: agencyPartnerPayerOrganizationId(partner.id),
+    });
+    return;
+  }
+  const row = await pool.query<{
     display_name: string;
     email: string | null;
     issuer: string | null;
@@ -66,13 +149,7 @@ export async function assertAgencyWorkspaceLimit(
   if (!client) return;
   const tenantId = existingWorkspaceId?.trim() || partner.id;
   try {
-    await client.ensureAccount({
-      tenantId,
-      name: partner.display_name?.trim() || partner.email,
-      billingEmail: partner.email,
-      ownerIssuer: partner.issuer,
-      ownerSubject: partner.subject,
-    });
+    await ensureAgencyPartnerBillingAccount(context, partner, tenantId);
     const snapshot = await client.snapshot(tenantId);
     const raw = snapshot.limits["limit.agency_workspaces"];
     if (raw == null) return;
@@ -93,6 +170,45 @@ export async function assertAgencyWorkspaceLimit(
   }
 }
 
+export async function assertAgencyFeature(
+  context: TenantContext,
+  workspaceId: string,
+  key:
+    | "agency.feature.agents"
+    | "agency.feature.client_portal"
+    | "agency.feature.white_label"
+    | "agency.feature.bulk_templates",
+  label: string,
+): Promise<void> {
+  if (!context.config.billing_enforcement) return;
+  try {
+    await ensureAgencyBillingAccount(context, workspaceId);
+    const snapshot = await agencyBillingClient(context)!.snapshot(workspaceId);
+    if (snapshot.access === "none")
+      throw new TenantError(403, "An active Agency plan is required");
+    if (snapshot.access === "read_only")
+      throw new TenantError(403, "Agency is read-only while billing is past due");
+    if (snapshot.features[key] !== true)
+      throw new TenantError(
+        403,
+        `${label} is not included in the current plan`,
+      );
+  } catch (error) {
+    if (error instanceof TenantError) throw error;
+    throw new TenantError(
+      503,
+      error instanceof Error ? error.message : "Billing service is unavailable",
+    );
+  }
+}
+
+export function agencyStaffMembershipRef(
+  workspaceId: string,
+  tenantUserId: string,
+): string {
+  return `agency:staff:${workspaceId}:${tenantUserId}`;
+}
+
 export async function assertAgencyBillingAccess(
   context: TenantContext,
   workspaceId: string,
@@ -103,7 +219,7 @@ export async function assertAgencyBillingAccess(
     const snapshot = await agencyBillingClient(context)!.snapshot(workspaceId);
     if (snapshot.access === "none")
       throw new TenantError(403, "An active Agency plan is required");
-    if (snapshot.access === "grace" || snapshot.access === "read_only")
+    if (snapshot.access === "read_only")
       throw new TenantError(403, "Agency is read-only while billing is past due");
     if (snapshot.features["agency.feature.agents"] !== true)
       throw new TenantError(403, "Agency agents are not included in the current plan");

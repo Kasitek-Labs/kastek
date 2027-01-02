@@ -233,6 +233,131 @@
       "method": "GET",
       "path": "/internal/operations/signals",
       "reason": "Agency operations signal read."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/partner-contexts",
+      "reason": "Verified Core Console partner payer context lookup."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/console-summary",
+      "reason": "Verified partner Console billing summary."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/summary",
+      "reason": "Verified partner Console billing summary alias."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/usage",
+      "reason": "Verified partner Console usage summary."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/plans",
+      "reason": "Verified partner Console plan catalog."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/plans/:planKey",
+      "reason": "Verified partner Console plan detail."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/credits",
+      "reason": "Verified partner Console wallet."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/credit-packs",
+      "reason": "Verified partner Console credit packs."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/activations",
+      "reason": "Verified partner Console activations."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/spend-caps",
+      "reason": "Verified partner Console spend caps."
+    },
+    {
+      "method": "PUT",
+      "path": "/internal/console/api/billing/spend-caps",
+      "reason": "Verified partner Console spend-cap write."
+    },
+    {
+      "method": "DELETE",
+      "path": "/internal/console/api/billing/spend-caps/:id",
+      "reason": "Verified partner Console spend-cap delete."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/checkout",
+      "reason": "Verified partner Console plan checkout."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/checkout/credit-pack",
+      "reason": "Verified partner Console credit-pack checkout."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/checkout/:reference/verify",
+      "reason": "Verified partner Console checkout verify."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/subscriptions/:id/schedule-downgrade",
+      "reason": "Verified partner Console scheduled downgrade."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/subscriptions/:id/cancel-downgrade",
+      "reason": "Verified partner Console cancel scheduled downgrade."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/subscriptions/:id/cancel",
+      "reason": "Verified partner Console cancel renewal."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/subscriptions/:id/reactivate",
+      "reason": "Verified partner Console reactivate renewal."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/subscriptions/:id/manage-link",
+      "reason": "Verified partner Console hosted payment management link."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/invoices/:id",
+      "reason": "Verified partner Console invoice detail."
+    },
+    {
+      "method": "GET",
+      "path": "/internal/console/api/billing/invoices/:id/pdf",
+      "reason": "Verified partner Console invoice PDF."
+    },
+    {
+      "method": "POST",
+      "path": "/internal/console/api/billing/invoices/:id/resend",
+      "reason": "Verified partner Console invoice resend."
+    },
+    {
+      "method": "PUT",
+      "path": "/api/billing/spend-caps",
+      "reason": "Agency billing spend-cap write capability."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/billing/spend-caps/:id",
+      "reason": "Agency billing spend-cap delete capability."
     }
   ]
 }

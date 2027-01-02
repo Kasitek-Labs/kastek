@@ -9,7 +9,10 @@ OAuth material and exposes a safe ExternalConnection projection. EmailInboxBindi
 readiness and synchronization watermarks.
 
 The supported email endpoints remain under /api/email. Browser OAuth starts and callbacks belong
-to Growth. The email Inbox worker claims active bindings, normalizes provider messages into
+to Growth. `GET /api/email/oauth/:provider/start` accepts an optional `connectionId` for an
+existing workspace email connection; the OAuth state stores that binding so a reconnect at the
+connected-channel limit can be verified against the selected row before provider exchange. The
+email Inbox worker claims active bindings, normalizes provider messages into
 Conversation/Message records and deduplicates provider message IDs. Send/reply uses the same
 provider adapter, and failed messages remain retryable in the local timeline.
 

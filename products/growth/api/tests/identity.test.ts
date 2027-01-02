@@ -33,9 +33,22 @@ test('logout verifies real signatures, audience, issuer, freshness and event sha
   const payload = { iss: 'https://issuer.test', aud: 'growth', iat: now, jti: 'one', sid: 'browser', events: { 'http://schemas.openid.net/event/backchannel-logout': {} } };
   const token = await new SignJWT(payload).setProtectedHeader({ alg: 'RS256' }).sign(keys.privateKey);
   await verifyLogoutToken(token, keys.publicKey, payload.iss, 'growth');
+  await verifyLogoutToken(token, keys.publicKey, payload.iss, ['growth', 'console']);
   await assert.rejects(verifyLogoutToken(token, wrong.publicKey, payload.iss, 'growth'));
   await assert.rejects(verifyLogoutToken(token, keys.publicKey, 'https://other.test', 'growth'));
   await assert.rejects(verifyLogoutToken(token, keys.publicKey, payload.iss, 'other'));
+  await assert.rejects(verifyLogoutToken(token, keys.publicKey, payload.iss, []));
+  for (const aud of [null, {}, 1, ['growth', 1], true, []])
+    await assert.rejects(
+      verifyLogoutToken(
+        await new SignJWT({ ...payload, aud })
+          .setProtectedHeader({ alg: 'RS256' })
+          .sign(keys.privateKey),
+        keys.publicKey,
+        payload.iss,
+        'growth',
+      ),
+    );
   assert.throws(() => validateLogoutEvent({ ...payload, nonce: 'login' }, payload.iss, now));
   assert.throws(() => validateLogoutEvent({ ...payload, events: {} }, payload.iss, now));
   assert.throws(() => validateLogoutEvent({ ...payload, iat: now-301 }, payload.iss, now));
