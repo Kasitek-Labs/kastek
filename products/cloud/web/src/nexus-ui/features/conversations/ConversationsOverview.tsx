@@ -162,7 +162,7 @@ export function ConversationsOverview({
     );
   }
   if (!analytics) return null;
-  const { metrics, coverage } = analytics;
+  const { metrics } = analytics;
   const totalChannelConversations = Math.max(
     1,
     analytics.channels.reduce((sum, entry) => sum + entry.conversations, 0),
@@ -170,7 +170,6 @@ export function ConversationsOverview({
   const maxWeekday = Math.max(1, ...analytics.busyPeriods.byWeekday.map((entry) => entry.messages));
   const maxHour = Math.max(1, ...analytics.busyPeriods.byHour.map((entry) => entry.messages));
   const weekdayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const thresholdMinutes = Math.round(analytics.unansweredThresholdMs / 60_000);
   return (
     <div className="stack" style={{ gap: 14 }}>
       {error ? (
@@ -346,20 +345,6 @@ export function ConversationsOverview({
         </section>
       )}
 
-      <details className="conv-report">
-        <summary>Metric details</summary>
-        <div className="conv-coverage">
-        <div>
-          <strong>Coverage.</strong> {coverage.receipts}
-        </div>
-        <div>{coverage.cost.note}</div>
-        {coverage.firstResponse.unavailableReason ? <div>{coverage.firstResponse.unavailableReason}</div> : null}
-        <div>
-          Evaluated {new Date(analytics.evaluatedAt).toLocaleString()} · Unanswered threshold{" "}
-          {thresholdMinutes} minutes · Times shown in UTC for aggregation.
-        </div>
-        </div>
-      </details>
     </div>
   );
 }

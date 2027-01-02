@@ -902,8 +902,6 @@
   .kt-design .conv-attention-main { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
   .kt-design .conv-attention-title { font-size: 12.5px; font-weight: 550; }
   .kt-design .conv-attention-preview { font-size: 11.5px; color: var(--kt-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .kt-design .conv-coverage { display: flex; flex-direction: column; gap: 2px; padding: 0 2px; font-size: 11px; color: var(--kt-muted); line-height: 1.5; }
-  .kt-design .conv-coverage strong { color: var(--kt-ink); font-weight: 600; }
 
   .kt-design .conv-browser { display: grid; grid-template-columns: 300px minmax(0, 1fr) 280px; min-height: 520px; height: min(760px, calc(100dvh - 210px)); border: 1px solid var(--kt-line); border-radius: var(--kt-radius); background: var(--kt-surface); overflow: hidden; }
   .kt-design .conv-browser[data-details="closed"] { grid-template-columns: 300px minmax(0, 1fr); }
