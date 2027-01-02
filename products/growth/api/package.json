@@ -41,7 +41,7 @@
     "semver": "7.7.2",
     "undici": "8.12.2",
     "web-push": "^3.6.7",
-    "zod": "^3.25.76"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@opentelemetry/sdk-metrics": "2.10.0",
