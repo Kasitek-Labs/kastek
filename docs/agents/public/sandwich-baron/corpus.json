@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sandwich-baron",
+  "name": "Sandwich Baron Assistant",
+  "version": "1.0.0",
+  "status": "prepared",
+  "audience": "public",
+  "product": "sandwich-baron",
+  "description": "Client-maintained website assistant for menu, branch, ordering and catering help.",
+  "reviewed": "2026-12-31",
+  "paths": {
+    "knowledgeDir": "knowledge",
+    "systemPrompt": "system-prompt.md",
+    "retrievalChecks": "evals/retrieval-checks.jsonl",
+    "spectraSuite": "evals/spectra-suite.yaml"
+  }
+}
