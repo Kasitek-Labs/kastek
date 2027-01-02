@@ -82,6 +82,37 @@ export const imageGroups = {
       SERVICE_PATH: "services/product-telemetry",
     },
   },
+  billing: {
+    image: "kastek-billing",
+    composeServices: ["billing-api", "billing-worker"],
+    watchPaths: [
+      "/services/billing/src/**",
+      "/services/billing/migrations/**/*.sql",
+      "/services/billing/package.json",
+      "/services/billing/tsconfig.json",
+      "/packages/contracts/src/**",
+      "/packages/contracts/package.json",
+      "/packages/contracts/tsconfig.json",
+      "/packages/server-support/src/**",
+      "/packages/server-support/package.json",
+      "/packages/server-support/tsconfig.json",
+      "/package.json",
+      "/pnpm-lock.yaml",
+      "/pnpm-workspace.yaml",
+      "/tsconfig.shared.json",
+      "/infra/backend/Dockerfile",
+      "/infra/backend/Dockerfile.dockerignore",
+    ],
+    health: {
+      production: ["https://billing.kasitek.co.za/health/ready"],
+    },
+    context: ".",
+    dockerfile: "infra/backend/Dockerfile",
+    buildArgs: {
+      SERVICE_PACKAGE: "@kasitek/billing",
+      SERVICE_PATH: "services/billing",
+    },
+  },
   "cloud-api": {
     image: "kastek-cloud-api",
     composeServices: ["cloud-api"],
@@ -263,6 +294,14 @@ export const migrationJobs = {
   "growth-api": {
     service: "growth-migrate",
     imageGroup: "growth-migrate",
+  },
+  "billing-api": {
+    service: "billing-migrate",
+    command: [
+      "sh",
+      "-c",
+      "node dist/migrate-main.js && node dist/seed-main.js",
+    ],
   },
   "analytics-api": {
     service: "analytics-migrate",

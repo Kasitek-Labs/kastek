@@ -364,6 +364,143 @@ test("cloud and spectra image groups, migrations, and watch paths are configured
   assert.ok(watchConfig.imageOnlyServices.includes("spectra-db"));
 });
 
+test("applyMigration drops pull_policy from the migration service", () => {
+  const composeWithPullPolicy = `services:
+  growth-api:
+    image: ghcr.io/kasitek-labs/kastek-growth-api:old
+    restart: unless-stopped
+    pull_policy: never
+    env_file:
+    - path: /opt/kasi/growth-api.env
+      format: raw
+  growth-migrate:
+    image: ghcr.io/kasitek-labs/kastek-growth-migrate:old
+    restart: "no"
+    pull_policy: never
+    env_file:
+    - path: /opt/kasi/growth-api.env
+      format: raw
+networks:
+  kasi_mesh:
+    external: true
+`;
+  const { raw } = applyMigration(
+    composeWithPullPolicy,
+    ["growth-api"],
+    migrationJobs["growth-api"],
+    "ghcr.io/kasitek-labs/kastek-growth-migrate:new",
+  );
+  const lines = raw.split("\n");
+  const block = findServiceBlock(lines, "growth-migrate");
+  assert.ok(block);
+  const text = lines.slice(block.start, block.end).join("\n");
+  assert.match(text, /kastek-growth-migrate:new/);
+  assert.doesNotMatch(text, /pull_policy:/);
+});
+
+test("billing image group, watch paths, and migrate+seed job are configured", () => {
+  const group = imageGroups.billing;
+  assert.ok(group);
+  assert.equal(group.image, "kastek-billing");
+  assert.deepEqual(group.composeServices, ["billing-api", "billing-worker"]);
+  assert.deepEqual(group.health, {
+    production: ["https://billing.kasitek.co.za/health/ready"],
+  });
+  assert.equal(group.dockerfile, "infra/backend/Dockerfile");
+  assert.deepEqual(group.buildArgs, {
+    SERVICE_PACKAGE: "@kasitek/billing",
+    SERVICE_PATH: "services/billing",
+  });
+  for (const [file, expected] of [
+    ["services/billing/src/api.ts", true],
+    ["services/billing/migrations/010_unified_kasitek_platform.sql", true],
+    ["packages/server-support/src/billing-client.ts", true],
+    ["infra/backend/Dockerfile", true],
+    ["products/growth/api/src/main.ts", false],
+    ["VERSION", false],
+  ]) {
+    assert.equal(
+      group.watchPaths.some((pattern) => matchesGlob(file, pattern)),
+      expected,
+      file,
+    );
+  }
+  assert.deepEqual(migrationJobs["billing-api"], {
+    service: "billing-migrate",
+    command: [
+      "sh",
+      "-c",
+      "node dist/migrate-main.js && node dist/seed-main.js",
+    ],
+  });
+
+  const billingCompose = `services:
+  billing-db:
+    image: postgres:17@sha256:abc
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U billing -d kasitek_billing"]
+  billing-api:
+    image: ghcr.io/kasitek-labs/kastek-billing:old
+    restart: unless-stopped
+    command: ["node", "dist/api-main.js"]
+    env_file:
+    - path: /opt/kasi/billing-api.env
+      format: raw
+    depends_on:
+      billing-db:
+        condition: service_healthy
+    expose:
+    - '4500'
+    networks:
+      stack: null
+  billing-worker:
+    image: ghcr.io/kasitek-labs/kastek-billing:old
+    restart: unless-stopped
+    command: ["node", "dist/worker-main.js"]
+    env_file:
+    - path: /opt/kasi/billing-worker.env
+      format: raw
+    depends_on:
+      billing-db:
+        condition: service_healthy
+    networks:
+      stack: null
+networks:
+  stack:
+    external: true
+`;
+  const { raw, service } = applyMigration(
+    billingCompose,
+    group.composeServices,
+    migrationJobs["billing-api"],
+    "ghcr.io/kasitek-labs/kastek-billing:new",
+  );
+  assert.equal(service, "billing-migrate");
+  const lines = raw.split("\n");
+  const migrationBlock = findServiceBlock(lines, "billing-migrate");
+  assert.ok(migrationBlock);
+  const migrationText = lines.slice(migrationBlock.start, migrationBlock.end).join("\n");
+  assert.match(migrationText, /kastek-billing:new/);
+  assert.match(migrationText, /billing-api\.env/);
+  assert.match(
+    migrationText,
+    /depends_on:\n      billing-db:\n        condition: service_healthy/,
+  );
+  assert.doesNotMatch(migrationText, /\n      billing-migrate:/);
+  assert.match(
+    migrationText,
+    /command:\n    - sh\n    - -c\n    - "node dist\/migrate-main\.js && node dist\/seed-main\.js"/,
+  );
+  for (const name of ["billing-api", "billing-worker"]) {
+    const app = findServiceBlock(lines, name);
+    const text = lines.slice(app.start, app.end).join("\n");
+    assert.match(
+      text,
+      /depends_on:\n      billing-db:\n        condition: service_healthy\n      billing-migrate:\n        condition: service_completed_successfully/,
+    );
+  }
+});
+
 test("applyMigration preserves database dependencies for the app and migration", () => {
   const composeWithDatabase = `services:
   cloud-db:
