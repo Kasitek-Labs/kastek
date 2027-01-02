@@ -295,7 +295,7 @@ export const migrationJobs = {
     service: "growth-migrate",
     imageGroup: "growth-migrate",
   },
-  "billing-api": {
+  billing: {
     service: "billing-migrate",
     command: [
       "sh",

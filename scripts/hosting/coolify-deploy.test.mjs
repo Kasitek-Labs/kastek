@@ -425,7 +425,7 @@ test("billing image group, watch paths, and migrate+seed job are configured", ()
       file,
     );
   }
-  assert.deepEqual(migrationJobs["billing-api"], {
+  assert.deepEqual(migrationJobs.billing, {
     service: "billing-migrate",
     command: [
       "sh",
@@ -433,6 +433,9 @@ test("billing image group, watch paths, and migrate+seed job are configured", ()
       "node dist/migrate-main.js && node dist/seed-main.js",
     ],
   });
+  for (const key of Object.keys(migrationJobs)) {
+    assert.ok(imageGroups[key], `migrationJobs key "${key}" must exist in imageGroups`);
+  }
 
   const billingCompose = `services:
   billing-db:
@@ -472,7 +475,7 @@ networks:
   const { raw, service } = applyMigration(
     billingCompose,
     group.composeServices,
-    migrationJobs["billing-api"],
+    migrationJobs.billing,
     "ghcr.io/kasitek-labs/kastek-billing:new",
   );
   assert.equal(service, "billing-migrate");
