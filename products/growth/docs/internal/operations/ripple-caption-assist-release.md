@@ -10,8 +10,8 @@ Change: inline AI caption generation and per-platform tailoring in the Ripple
 Content Studio composer, plus managed wallet-funded caption billing, durable
 caption operation/settlement recovery, and the approved included voice-direction
 transcription policy. Implements GitHub issues
-[#132](https://github.com/Kasitek-Labs/kastek/issues/132) and
-[#134](https://github.com/Kasitek-Labs/kastek/issues/134) and the Ripple review
+[#132](https://github.com/Kasitek-Labs/kasitek/issues/132) and
+[#134](https://github.com/Kasitek-Labs/kasitek/issues/134) and the Ripple review
 follow-up.
 
 Owner: Ripple engineering. Risk: standard because the feature adds server-side

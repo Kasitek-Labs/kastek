@@ -2,7 +2,7 @@
 
 Ripple (growth), Nexus (cloud), Vessel (agency), shared platform services and the Labs websites live in one Git repository.
 Each product keeps its own database, authorization, environment and deployment lifecycle.
-The GitHub repository is [`Kasitek-Labs/kastek`](https://github.com/Kasitek-Labs/kastek).
+The GitHub repository is [`Kasitek-Labs/kasitek`](https://github.com/Kasitek-Labs/kasitek).
 The unified development branch is `main`.
 
 ## Layout
