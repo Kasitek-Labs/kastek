@@ -106,7 +106,7 @@ export function ConversationsScreen({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [searchInput, setSearchInput] = useState(filters.search);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -568,7 +568,7 @@ export function ConversationsScreen({
   };
 
   const backToList = () => {
-    setDetailsOpen(true);
+    setDetailsOpen(false);
     navigateWith(filtersRef.current, { view: "all", conversationId: null });
   };
 

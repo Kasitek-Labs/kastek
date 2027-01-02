@@ -1,4 +1,6 @@
 import type { ReactNode, RefObject } from "react";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@kasitek-labs/ui/select";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@kasitek-labs/ui/dropdown-menu";
 import { Button } from "@kasitek-labs/ui/button";
 import { Icon } from "@kasitek-labs/ui/icons";
 import { DescriptionList, DescriptionListItem } from "@kasitek-labs/ui/description-list";
@@ -19,7 +21,6 @@ import {
   type ConversationSummary,
 } from "../conversationsApi";
 import {
-  ConversationAttentionBadges,
   ConversationChannelIcon,
 } from "./ConversationsOverview";
 
@@ -30,32 +31,6 @@ export interface ConversationListUiState {
   loadingMore: boolean;
   error: string | null;
   updatedAt: number | null;
-}
-
-function FilterChip({
-  label,
-  active,
-  count,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  count?: number | undefined;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className={`conv-chip${active ? " active" : ""}`}
-      aria-pressed={active}
-      onClick={onClick}
-    >
-      {label}
-      {count !== undefined && count > 0 ? <span className="conv-chip-count">{count}</span> : null}
-    </Button>
-  );
 }
 
 function ConversationListItem({
@@ -79,15 +54,14 @@ function ConversationListItem({
           <ConversationChannelIcon kind={conversation.channelKind} size={14} />
         </span>
         <span className="conv-list-participant">{conversation.participantLabel}</span>
-        <span className="conv-list-time">{formatConversationTime(conversation.lastActivityAt)}</span>
+        <span className="conv-list-time" title={formatConversationDateTime(conversation.lastActivityAt)}>{conversation.lastActivityAt ? new Date(conversation.lastActivityAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}</span>
       </span>
       <span className="conv-list-preview">
         {conversation.lastMessagePreview ?? "No customer-visible messages yet."}
       </span>
-      <span className="conv-list-meta">
-        {conversation.agentName} · {conversation.channelName}
-      </span>
-      <ConversationAttentionBadges conversation={conversation} compact />
+      {(conversation.hasFailedDelivery || conversation.unanswered || conversation.flagged) && (
+        <span className="conv-list-alert">{conversation.hasFailedDelivery ? "Delivery failed" : conversation.unanswered ? "Unanswered" : "Flagged"}</span>
+      )}
     </button>
   );
 }
@@ -134,7 +108,7 @@ function DeliveryLine({
           ? "success"
           : "neutral";
   return (
-    <span className="conv-msg-foot">
+    <details className="conv-msg-foot"><summary>{status === "failed" ? "Delivery failed" : status === "partial" ? "Partial delivery" : "Message details"}</summary>
       <span className="conv-delivery" data-tone={tone}>
         <span className="conv-delivery-dot" aria-hidden="true" />
         {label}
@@ -154,7 +128,7 @@ function DeliveryLine({
           Inspect run <Icon name="ArrowUpRight" size={11} aria-hidden="true" />
         </button>
       ) : null}
-    </span>
+    </details>
   );
 }
 
@@ -222,8 +196,8 @@ function DetailsPanel({
     ["First customer message", formatConversationDateTime(detail.firstCustomerMessageAt)],
     ["Last activity", formatConversationDateTime(detail.lastActivityAt)],
     ["Review state", detail.needsReview ? "Needs review" : detail.reviewed ? "Reviewed" : "Not reviewed"],
-    ["Flagged", detail.flagged ? "Yes" : "No"],
-    ["Archived", detail.archived ? "Yes" : "No"],
+    ...(detail.flagged ? [["Flagged", "Yes"] as [string, ReactNode]] : []),
+    ...(detail.archived ? [["Archived", "Yes"] as [string, ReactNode]] : []),
     [
       "Failed deliveries",
       detail.hasFailedDelivery ? `${detail.failedDeliveryCount} in interval` : "None",
@@ -387,113 +361,24 @@ export function ConversationBrowser({
               onChange={(event) => onSearchChange(event.target.value)}
             />
           </div>
-          <div className="conv-chips" role="group" aria-label="Conversation quick filters">
-            <FilterChip
-              label="All"
-              active={allActive}
-              onClick={() =>
-                onFilterPatch({
-                  unanswered: false,
-                  awaitingResponse: false,
-                  deliveryFailed: false,
-                  flagged: false,
-                  review: "",
-                  archived: "active",
-                })
-              }
-            />
-            <FilterChip
-              label="Needs review"
-              count={metrics?.needsReview}
-              active={filters.review === "needs_review"}
-              onClick={() =>
-                onFilterPatch({
-                  review: "needs_review",
-                  unanswered: false,
-                  awaitingResponse: false,
-                  deliveryFailed: false,
-                  flagged: false,
-                  archived: "active",
-                })
-              }
-            />
-            <FilterChip
-              label="Awaiting"
-              count={metrics?.awaitingResponse}
-              active={filters.awaitingResponse}
-              onClick={() =>
-                onFilterPatch({
-                  awaitingResponse: true,
-                  unanswered: false,
-                  review: "",
-                  deliveryFailed: false,
-                  flagged: false,
-                  archived: "active",
-                })
-              }
-            />
-            <FilterChip
-              label="Unanswered"
-              count={metrics?.unanswered}
-              active={filters.unanswered}
-              onClick={() =>
-                onFilterPatch({
-                  unanswered: true,
-                  awaitingResponse: false,
-                  review: "",
-                  deliveryFailed: false,
-                  flagged: false,
-                  archived: "active",
-                })
-              }
-            />
-            <FilterChip
-              label="Delivery failed"
-              count={metrics?.failedDeliveries}
-              active={filters.deliveryFailed}
-              onClick={() =>
-                onFilterPatch({
-                  deliveryFailed: true,
-                  unanswered: false,
-                  awaitingResponse: false,
-                  review: "",
-                  flagged: false,
-                  archived: "active",
-                })
-              }
-            />
-            <FilterChip
-              label="Flagged"
-              count={metrics?.flagged}
-              active={filters.flagged}
-              onClick={() =>
-                onFilterPatch({
-                  flagged: true,
-                  unanswered: false,
-                  awaitingResponse: false,
-                  review: "",
-                  deliveryFailed: false,
-                  archived: "active",
-                })
-              }
-            />
-            <FilterChip
-              label="Archived"
-              active={filters.archived === "archived"}
-              onClick={() =>
-                onFilterPatch({
-                  archived: filters.archived === "archived" ? "active" : "archived",
-                })
-              }
-            />
-          </div>
-          <div className="conv-list-status">
-            <span>
-              {list.updatedAt
-                ? `Updated ${formatConversationTime(new Date(list.updatedAt).toISOString())}`
-                : "Updates automatically"}
-            </span>
-          </div>
+          <Select value={filters.archived === "archived" ? "archived" : filters.flagged ? "flagged" : filters.deliveryFailed ? "failed" : filters.unanswered ? "unanswered" : filters.awaitingResponse ? "awaiting" : filters.review || "all"}
+            onValueChange={(value) => onFilterPatch({
+              review: value === "needs_review" ? "needs_review" : "",
+              flagged: value === "flagged", deliveryFailed: value === "failed",
+              unanswered: value === "unanswered", awaitingResponse: value === "awaiting",
+              archived: value === "archived" ? "archived" : "active",
+            })}>
+            <SelectTrigger aria-label="Conversation status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All conversations</SelectItem>
+              <SelectItem value="needs_review">Needs review{metrics?.needsReview ? ` (${metrics.needsReview})` : ""}</SelectItem>
+              <SelectItem value="awaiting">Awaiting response</SelectItem>
+              <SelectItem value="unanswered">Unanswered</SelectItem>
+              <SelectItem value="failed">Delivery failed</SelectItem>
+              <SelectItem value="flagged">Flagged</SelectItem>
+              <SelectItem value="archived">Archived</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="conv-list-scroll">
           {list.loading && list.items.length === 0 ? (
@@ -560,7 +445,6 @@ export function ConversationBrowser({
           <div className="conv-pane-state conv-thread-empty">
             <Icon name="MessagesSquare" size={22} />
             <strong>Select a conversation</strong>
-            <span>Choose a conversation from the list.</span>
           </div>
         ) : (
           <>
@@ -590,53 +474,25 @@ export function ConversationBrowser({
                 </div>
                 {detail ? (
                   <div className="conv-thread-sub">
-                    {detail.agentName} · {detail.channelName} ·{" "}
-                    {detail.status === "paused_handoff" ? "Paused for handoff" : "Active"}
+                    {detail.agentName} · {detail.channelName}
                   </div>
                 ) : null}
               </div>
               <div className="conv-thread-actions">
                 {detail && canManage ? (
                   <>
-                    <Button
-                      type="button"
-                      variant={detail.flagged ? "default" : "outline"}
-                      size="sm"
-                      disabled={busyAction !== null}
-                      onClick={() => onFlag(!detail.flagged)}
-                    >
-                      {detail.flagged ? "Flagged" : "Flag"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
+                    <Button type="button" variant="ghost" size="sm"
                       disabled={busyAction !== null || (detail.reviewed && !detail.needsReview)}
-                      onClick={onMarkReviewed}
-                    >
-                      {detail.reviewed && !detail.needsReview ? "Reviewed" : "Mark reviewed"}
-                    </Button>
-                    {detail.archived ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busyAction !== null}
-                        onClick={onRestore}
-                      >
-                        Restore
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busyAction !== null}
-                        onClick={onArchive}
-                      >
-                        Archive
-                      </Button>
-                    )}
+                      onClick={onMarkReviewed}>{detail.reviewed && !detail.needsReview ? "Reviewed" : "Mark reviewed"}</Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon-sm" aria-label="Conversation actions"><Icon name="Ellipsis" size={16} /></Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem disabled={busyAction !== null} onSelect={() => onFlag(!detail.flagged)}>{detail.flagged ? "Remove flag" : "Flag"}</DropdownMenuItem>
+                        <DropdownMenuItem disabled={busyAction !== null} onSelect={detail.archived ? onRestore : onArchive}>{detail.archived ? "Restore" : "Archive"}</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </>
                 ) : null}
                 {detail ? (
@@ -649,7 +505,7 @@ export function ConversationBrowser({
                     title={detailsOpen ? "Hide details" : "Show details"}
                     onClick={() => onDetailsOpenChange(!detailsOpen)}
                   >
-                    <Icon name="LayoutDashboard" size={15} />
+                    <Icon name="Info" size={16} />
                   </Button>
                 ) : null}
               </div>
@@ -677,14 +533,6 @@ export function ConversationBrowser({
               </div>
             ) : (
               <div className="conv-thread-body-wrap">
-                {detail?.needsReview ? (
-                  <div className="conv-attention-banner">
-                    <Icon name="CircleAlert" size={13} aria-hidden="true" />
-                    {detail.reviewedAt
-                      ? "New activity since the last review."
-                      : "This conversation is ready for review."}
-                  </div>
-                ) : null}
                 {messagesError ? (
                   <div className="conv-list-inline-error" role="alert">
                     Could not refresh messages: {messagesError}
