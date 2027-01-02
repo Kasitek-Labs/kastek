@@ -189,9 +189,14 @@ function buildMigrationBlock(sourceBlock, migration, image) {
       end += 1;
     }
     if (
-      ["ports", "volumes", "expose", "healthcheck", "container_name"].includes(
-        key,
-      )
+      [
+        "ports",
+        "volumes",
+        "expose",
+        "healthcheck",
+        "container_name",
+        "pull_policy",
+      ].includes(key)
     ) {
       index = end;
       continue;
