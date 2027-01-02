@@ -23,17 +23,19 @@ pnpm verify:boundaries
 
 ## Landing page
 
-`src/app/page.tsx` renders the live homepage (**KasiTek Labs | Applied AI Lab** — *"AI systems for real-world work."*) using `src/components/landing/landing-page.tsx`, shared chrome (`src/components/site-header.tsx` and `src/components/site-footer.tsx`), and styles in `homepage.module.css` and `showcase.css`.
+`src/app/page.tsx` renders the live homepage (**KasiTek Labs | AI systems for real-world work**) using `src/components/landing/landing-page.tsx`, `landing-v2-header.tsx`, and `landing-v2.module.css`. The page has hero, product rows, services, open-source repositories and footer sections; the Geist webfont is served from `public/fonts/`, and product marks live in `public/labs-v2/`.
 
-The homepage links to signup and to static product pages at `/products/growth`, `/products/agents` and `/products/agencies`. Product copy, links and preview steps live in `src/components/landing/products.ts` and `src/components/landing/product-tour.tsx`. Active homepage graphics live in `public/labs-landing/` (`growth.svg`, `agents.svg`, `agencies.svg`, `mountains.jpg`, `stone.jpg`), and product tour images live in `public/products/`. The preview dialog supports Escape and a close button.
+The homepage links to static product pages at `/products/nexus`, `/products/ripple`, `/products/vessel` and `/products/spectra`, and each product row opens its product app. Product copy, links and preview steps live in `src/components/landing/products.ts` and `src/components/landing/product-tour.tsx`. Product tour images or illustrations live in `public/products/`. The legacy shared chrome and product-page styles remain in `site-header.tsx`, `site-footer.tsx`, `homepage.module.css` and `showcase.css`.
 
-Company and project enquiries stay on Labs routes. Legacy links to `/playground`, `/demo` and `/pricing` temporarily redirect to the homepage product section. Pricing remains on the individual product sites.
+Company and project enquiries stay on Labs routes. Legacy product URLs (`/products/growth`, `/products/agents`, `/products/agencies` and `/products/agency`) permanently redirect to their canonical product pages. Legacy links to `/playground`, `/demo` and `/pricing` temporarily redirect to the homepage product section. Product pricing is handled through the contact page because individual product pricing endpoints are not verified.
+
+The early-access form keeps the legacy API identifiers `kasitek_growth`, `kasitek_agency` and `kasitek_agents` for the Ripple, Vessel and Nexus choices because the Core API contract still validates those values. Spectra is not offered in the early-access form until the Core API accepts a Spectra product identifier.
 
 ## Configuration
 
-- The retired Agents publication widget is not mounted on the homepage. Its configuration was
-  removed from `site-config.ts` and `.env.example`; the Labs landing site has no public runtime
-  configuration.
+- `NEXT_PUBLIC_KASITEK_WIDGET_SCRIPT_URL` sets the public Nexus Agents website widget script
+  mounted in the root layout. Leave it unset to disable the widget. Production uses
+  `https://nexus-agents.kasitek.co.za/v1/public/widgets/wk_m6Sp2x11zaaO1r3JwF_dRo24/widget.js`.
 - `NEXT_PUBLIC_KASITEK_CONTACT_EMAIL` sets the displayed contact address. It defaults to
   `hello@kasitek.co.za`.
 - `CORE_API_BASE_URL`, `NEXT_PUBLIC_API_BASE_URL`, and `NEXT_PUBLIC_KASITEK_PUBLIC_API_URL` set

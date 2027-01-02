@@ -35,7 +35,6 @@ export const EXPECTED_RUNNING_APPS = [
   "worker",
   "knowledge-worker",
   "engine",
-  "engine-ticker",
 ];
 
 const DIGEST_RE = /^sha256:[a-f0-9]{64}$/i;

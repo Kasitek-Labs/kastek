@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { LabsLanding } from "@/components/landing/landing-page";
 
 export const metadata: Metadata = {
-  title: "KasiTek Labs | Applied AI Lab",
+  title: "KasiTek Labs | AI systems for real-world work",
   description:
-    "Developing dependable software products, intelligent agents and open-source infrastructure.",
+    "We build software products, AI agents and open-source infrastructure.",
   openGraph: {
-    title: "KasiTek Labs | Applied AI Lab",
+    title: "KasiTek Labs | AI systems for real-world work",
     description:
-      "Developing dependable software products, intelligent agents and open-source infrastructure.",
+      "We build software products, AI agents and open-source infrastructure.",
     type: "website",
   },
 };

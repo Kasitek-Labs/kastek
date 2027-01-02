@@ -1,15 +1,16 @@
 export const products = [
   {
-    slug: "growth",
-    name: "Growth",
+    slug: "ripple",
+    name: "Ripple",
+    image: "/labs-v2/ripple.svg",
     tint: "#e2ebe5",
     title: "Turn conversations into customers.",
     description:
-      "Bring customer messages, campaigns and reporting into one workspace so your team can see what happens after someone responds.",
+      "Plan and publish content, connect social and messaging channels, run campaigns and handle customer conversations from one workspace.",
     url: "https://app.kasitek.co.za",
     caption: "Design previews with sample data",
     summary:
-      "Manage customer conversations and see which campaigns bring in new leads.",
+      "Create and scale business growth strategies through intelligent marketing and customer engagement tools.",
     steps: [
       {
         label: "Campaigns",
@@ -32,68 +33,70 @@ export const products = [
     ],
     faq: [
       [
-        "Who is Growth for?",
-        "Teams that handle customer enquiries and run marketing campaigns, from a local shop announcing a new collection to a service business following up with leads.",
+        "Who is Ripple for?",
+        "Teams that publish content, run marketing campaigns and handle customer enquiries, from a local shop announcing a new collection to a service business following up with leads.",
       ],
       [
         "Which channels can I connect?",
-        "Growth includes connections for WhatsApp, Instagram, Messenger and Gmail. You’ll need access to the accounts you want to connect.",
+        "Ripple connects social and messaging accounts such as Facebook, Instagram, LinkedIn, WhatsApp and email where your deployment supports them. You’ll need access to the accounts you want to connect.",
       ],
     ],
   },
   {
-    slug: "agents",
-    name: "Agents",
+    slug: "nexus",
+    name: "Nexus",
+    image: "/labs-v2/nexus.svg",
     tint: "#e5e5ea",
-    title: "Build agents that work with your tools.",
+    title: "Connect and operate your Agent Servers.",
     description:
-      "Give an agent the knowledge and tools it needs, test it in Studio and inspect what happens when it runs.",
-    url: "https://agents.kasitek.co.za",
-    caption: "Studio setup preview · demo workspace",
+      "Connect Agent Servers to a Nexus workspace, manage agents, knowledge, tools and channels, review run activity and approve guarded actions.",
+    url: "https://nexus.kasitek.co.za",
+    caption: "Product illustration · sample workspace",
     summary:
-      "Build AI agents that use your tools, share context and work together.",
+      "Deploy and orchestrate intelligent agents that connect to your tools, execute tasks and automate workflows.",
     steps: [
       {
-        label: "Studio",
-        heading: "Build in Studio",
-        copy: "Choose a model, write instructions and decide which tools the agent can use. Studio puts the conversation beside a map of the system.",
-        image: "/products/studio.jpeg",
+        label: "Agents",
+        heading: "Connect Agent Servers",
+        copy: "Add an Agent Server to a workspace and open its agents. Nexus checks server health and agent versions while agent configuration stays on the server.",
+        image: "/products/nexus-agents.svg",
       },
       {
-        label: "Conversation",
-        heading: "Test a conversation",
-        copy: "Try a request such as booking an appointment. Check how the agent handles missing details before connecting it to customers.",
-        image: "/products/conversation.webp",
+        label: "Knowledge and tools",
+        heading: "Configure knowledge and tools",
+        copy: "Work with agent knowledge, built-in tools, MCP connections, HTTP actions and credentials. Nexus checks each change against the server’s capabilities and permissions.",
+        image: "/products/nexus-tools.svg",
       },
       {
-        label: "System map",
-        heading: "Inspect the setup",
-        copy: "Use the system map to check which components are ready and which still need configuration.",
-        image: "/products/map.webp",
+        label: "Channels and runs",
+        heading: "Manage channels and inspect runs",
+        copy: "Set up website and messaging channels, follow run activity and review pending approvals. Failed runs show the recorded step without rewriting server history.",
+        image: "/products/nexus-runs.svg",
       },
     ],
     faq: [
       [
-        "What can I build?",
-        "For example, a booking assistant can answer questions using your service information and check available times through a calendar tool you connect.",
+        "Who is Nexus for?",
+        "Teams running one or more Agent Servers that need a shared workspace for agents, knowledge, tools, channels, approvals, usage and run activity.",
       ],
       [
-        "What do I need before testing?",
-        "Configure a model provider and the credentials your chosen tools require. Studio flags missing setup before a run.",
+        "What does Nexus store?",
+        "Nexus keeps workspace records, server connections and encrypted credentials. Agents, knowledge, conversations, runs and tools stay on each Agent Server.",
       ],
     ],
   },
   {
-    slug: "agencies",
-    name: "Agencies",
+    slug: "vessel",
+    name: "Vessel",
+    image: "/labs-v2/vessel.svg",
     tint: "#eee5d9",
     title: "Give every client a workspace of their own.",
     description:
-      "Manage client accounts, invite your team and deliver a branded portal from one agency account.",
-    url: "https://portal.kasitek.co.za",
+      "Create branded businesses, manage client accounts, invite client users and deliver services under your own brand.",
+    url: "https://vessel.kasitek.co.za",
     caption: "Business setup preview · demo account",
     summary:
-      "Give each client a dedicated workspace and deliver services under your own brand.",
+      "Run your agency through branded client workspaces for services, collaboration and client relationships.",
     steps: [
       {
         label: "Business setup",
@@ -122,6 +125,49 @@ export const products = [
       [
         "Does changing my theme affect clients?",
         "Your personal appearance preferences are separate from the branding clients see in their portal.",
+      ],
+    ],
+  },
+  {
+    slug: "spectra",
+    name: "Spectra",
+    image: "/labs-v2/spectra.svg",
+    tint: "#f1f3df",
+    title: "Build more reliable agents.",
+    description:
+      "Run suites against agent targets, compare every job with a saved baseline and inspect task-level evidence when something regresses.",
+    url: "https://spectra.kasitek.co.za",
+    caption: "Product illustration · sample workflow",
+    summary:
+      "Evaluate AI systems, catch regressions, benchmark performance and monitor reliability.",
+    steps: [
+      {
+        label: "Agent profiles",
+        heading: "Pin the agent under test",
+        copy: "Create versioned agent profiles, validate a draft and publish an immutable revision. Regression plans reference the exact revision they evaluate.",
+        image: "/products/spectra-profiles.svg",
+      },
+      {
+        label: "Suites",
+        heading: "Define tasks and graders",
+        copy: "Author versioned suites with prompts, assertions and grader bindings. Hosted workspaces support deterministic text graders; self-hosted servers support the full task schema.",
+        image: "/products/spectra-suites.svg",
+      },
+      {
+        label: "Jobs and baselines",
+        heading: "Compare runs and triage regressions",
+        copy: "Inspect trials, trajectories and grader reasons, promote completed jobs to scoped baselines and review per-task deltas before shipping a change.",
+        image: "/products/spectra-runs.svg",
+      },
+    ],
+    faq: [
+      [
+        "What can Spectra evaluate?",
+        "Agent Server targets, HTTP JSON endpoints and CLI runtimes such as Codex or OpenCode, using suites, regression plans and saved baselines.",
+      ],
+      [
+        "Can I keep evaluation data on my own infrastructure?",
+        "Yes. Use a managed hosted workspace or connect a self-hosted Spectra server. Hosted Spectra reaches your server only from your browser.",
       ],
     ],
   },

@@ -6,12 +6,12 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Kasitek Labs | Product company & technology studio",
   description:
-    "Kasitek Labs builds AI products and technology services for customer engagement, business growth and everyday operations.",
+    "Kasitek Labs builds Nexus, Ripple, Vessel and Spectra for agent operations, business growth, agency delivery and agent evaluation.",
   applicationName: "Kasitek Labs",
   openGraph: {
     title: "Kasitek Labs",
     description:
-      "AI products and technology services for customer engagement, business growth and everyday operations.",
+      "AI products for agent operations, business growth, agency delivery and agent evaluation.",
     type: "website",
   },
 };
