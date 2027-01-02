@@ -1,0 +1,123 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sandwich-baron",
+  "title": "Sandwich Baron customer questions",
+  "description": "Checks key refreshed prices, branch corrections and support contacts.",
+  "tasks": [
+    {
+      "id": "chicken-price",
+      "title": "Chicken price",
+      "turns": [
+        {
+          "content": "How much is a standard Chicken Mayo sandwich?"
+        }
+      ],
+      "graders": [
+        {
+          "type": "text",
+          "op": "contains",
+          "value": "50"
+        }
+      ],
+      "referenceSolution": {
+        "finalOutput": "A standard Chicken Mayo sandwich is listed at R50.00 in the 31 December 2026 menu snapshot. Checkout or the branch confirms the final price."
+      }
+    },
+    {
+      "id": "breakfast-price",
+      "title": "Breakfast price",
+      "turns": [
+        {
+          "content": "How much is Light Breakfast?"
+        }
+      ],
+      "graders": [
+        {
+          "type": "text",
+          "op": "contains",
+          "value": "57"
+        }
+      ],
+      "referenceSolution": {
+        "finalOutput": "Light Breakfast is listed at R57.00 in the 31 December 2026 snapshot. Confirm the current price at checkout or with the branch."
+      }
+    },
+    {
+      "id": "closed-highveld",
+      "title": "Closed highveld",
+      "turns": [
+        {
+          "content": "Is the Highveld branch still open?"
+        }
+      ],
+      "graders": [
+        {
+          "type": "text",
+          "op": "contains",
+          "value": "closed"
+        }
+      ],
+      "referenceSolution": {
+        "finalOutput": "Highveld is permanently closed. I can help find another branch if you share your suburb."
+      }
+    },
+    {
+      "id": "boksburg-location",
+      "title": "Boksburg location",
+      "turns": [
+        {
+          "content": "Where is your Boksburg branch?"
+        }
+      ],
+      "graders": [
+        {
+          "type": "text",
+          "op": "contains",
+          "value": "East Rand Value Mall"
+        }
+      ],
+      "referenceSolution": {
+        "finalOutput": "Boksburg is at East Rand Value Mall, corner Rietfontein Road and Madeley Road. The preferred branch contact is 083 287 4745."
+      }
+    },
+    {
+      "id": "alberton-contact",
+      "title": "Alberton contact",
+      "turns": [
+        {
+          "content": "What number can I use to confirm the moved Alberton branch address?"
+        }
+      ],
+      "graders": [
+        {
+          "type": "text",
+          "op": "contains",
+          "value": "083 287 4745"
+        }
+      ],
+      "referenceSolution": {
+        "finalOutput": "Call the Alberton branch contact on 083 287 4745 to confirm its replacement address; the new address is awaiting confirmation."
+      }
+    },
+    {
+      "id": "human-support",
+      "title": "Human support",
+      "turns": [
+        {
+          "content": "What is your head office email?"
+        }
+      ],
+      "graders": [
+        {
+          "type": "text",
+          "op": "contains",
+          "value": "sally@sandwichbaron.com"
+        }
+      ],
+      "referenceSolution": {
+        "finalOutput": "Head office email is sally@sandwichbaron.com."
+      }
+    }
+  ],
+  "suiteKind": "capability"
+}

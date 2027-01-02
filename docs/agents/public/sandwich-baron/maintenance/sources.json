@@ -1,0 +1,116 @@
+[
+  {
+    "url": "https://www.sandwichbaron.co.za/sandwich-menu",
+    "fetchedAt": "2026-12-31T14:23:49Z",
+    "sha256": "1fd6178942500a05e59b68d4915ec754d934a8d7583dfcb5889edf386bc37c67",
+    "sourceFile": "sandwich-menu.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/french-menu",
+    "fetchedAt": "2026-12-31T14:23:49Z",
+    "sha256": "45a82eeaf1d41826435a30541a3b033a466e411d2d005b3ecb7d7dc53fcb9a63",
+    "sourceFile": "french-menu.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/footlong-menu",
+    "fetchedAt": "2026-12-31T14:23:50Z",
+    "sha256": "3a537cfca1cc323f64f3c0d902abe65f11b5de3e9f3ef16328c8fd4fb5504fa6",
+    "sourceFile": "footlong-menu.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/breakfast-2",
+    "fetchedAt": "2026-12-31T14:23:53Z",
+    "sha256": "5d93ebc298a11ec1ec5391d17e943fc582e6fbc62283773f162109ffb3da6144",
+    "sourceFile": "breakfast-2.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/salads",
+    "fetchedAt": "2026-12-31T14:23:56Z",
+    "sha256": "5cf7b78a0dcf4efaa9b9c8ef5df60ef65a00b9dbc3fe583d9ec2fcff57b935c5",
+    "sourceFile": "salads.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/baked-potatoes",
+    "fetchedAt": "2026-12-31T14:23:55Z",
+    "sha256": "75662642ade6c31b1e9adbac9ec4907cb312b851625c3bef14741e52be7aaac2",
+    "sourceFile": "baked-potatoes.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/wraps",
+    "fetchedAt": "2026-12-31T14:23:56Z",
+    "sha256": "b7f485a520ef053b88e6fb2b5433cfb082b4841646f5c4e7691c24699fd179c4",
+    "sourceFile": "wraps.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/tramezzini",
+    "fetchedAt": "2026-12-31T14:23:57Z",
+    "sha256": "c0dcd2a586b507f3fc0555964e446ad2bf1f48f824a4462ceebabe0d02546880",
+    "sourceFile": "tramezzini.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/tacos",
+    "fetchedAt": "2026-12-31T14:23:57Z",
+    "sha256": "e9613669d34f08d7c2eff7d53f12ac6725d8d8bdc4e6c83be3d22c05d8db0323",
+    "sourceFile": "tacos.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/lunch-boxes",
+    "fetchedAt": "2026-12-31T14:23:43Z",
+    "sha256": "39b1b34a2fd0a85c01fc9eed57365e14bb70a2cb3db88f840e810f1a8e302f7e",
+    "sourceFile": "lunch-boxes.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/drinks-and-snacks",
+    "fetchedAt": "2026-12-31T14:23:58Z",
+    "sha256": "3f58214469199e21d05ad4af4011ed4be4f6f6e528268cc8990fa40821e89550",
+    "sourceFile": "drinks-and-snacks.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/banting-takeaway-menu",
+    "fetchedAt": "2026-12-31T14:23:54Z",
+    "sha256": "0dc2f5b2b921c048325f291d28ab118a42acdab24780e590ab92257cf0ca5145",
+    "sourceFile": "banting-takeaway-menu.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/party-platters",
+    "fetchedAt": "2026-12-31T14:23:51Z",
+    "sha256": "eeb1f3b7ecfec77aa80c548497d2be83ed7c8a1bb170d986001844ef171a1492",
+    "sourceFile": "party-platters.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/stores",
+    "fetchedAt": "2026-12-31T14:23:51Z",
+    "sha256": "5adc82fda5ee17941e318e77d625dc652b08f3f146aa52f004cbc4539b172345",
+    "sourceFile": "stores.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/",
+    "fetchedAt": "2026-12-31T14:29:38Z",
+    "sha256": "bd62732dfd6fd2c08952b9848852c721440a1ae872a284b69411408667aa3ee1",
+    "sourceFile": "home.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/takeaway-menu",
+    "fetchedAt": "2026-12-31T14:23:54Z",
+    "sha256": "9e4ba50704b0fd017248500f982eb9e9c7560695bb75aee192888eb739b4fa28",
+    "sourceFile": "takeaway-menu.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/contact-us",
+    "fetchedAt": "2026-12-31T14:23:52Z",
+    "sha256": "f3039338fdda2479fe92fb334a15086f7ae057f9302adf53a8e5469280b8c73e",
+    "sourceFile": "contact-us.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/franchising",
+    "fetchedAt": "2026-12-31T14:23:59Z",
+    "sha256": "d674be03cd138cf647cf5403e7880f4c68f935cf2d01ec0431a543c31d157f1c",
+    "sourceFile": "franchising.md"
+  },
+  {
+    "url": "https://www.sandwichbaron.co.za/funeral-and-wedding-catering",
+    "fetchedAt": "2026-12-31T14:23:46Z",
+    "sha256": "9143294a5f75b1d0206e4356cb573cbd91aa638d63a6c12e5fb56861f54944b0",
+    "sourceFile": "funeral-and-wedding-catering.md"
+  }
+]
