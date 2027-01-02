@@ -48,7 +48,7 @@ The compiler writes `api/dist`. Growth no longer carries a Rust
 Core build directory. The prior Rust source remains recoverable from Git history.
 For standalone Core setup, use [`api/.env.example`](https://github.com/Kasitek-Labs/kasitek/blob/main/products/growth/api/.env.example)
 as the non-secret baseline. OIDC client values are listed separately in
-[`api/.env.identity.example`](https://github.com/iamenochchirima/kastek/blob/main/products/growth/api/.env.identity.example).
+[`api/.env.identity.example`](https://github.com/Kasitek-Labs/kasitek/blob/main/products/growth/api/.env.identity.example).
 
 ## Environment files
 
